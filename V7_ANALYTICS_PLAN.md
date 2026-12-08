@@ -39,17 +39,17 @@ Version numbers are not changed by any item here.
 |---|---|---|---|
 | F1 | Recorder: per-minute accumulators and histograms | | Done (a76ffb5); client-side setup timing needs a Watson hook |
 | F2 | Tiers, storage, retention, and cardinality limits | F1 | Done (a76ffb5) except F2.5 sizing |
-| F3 | Gauge sampler | F2 | Not started |
-| F4 | Analytics API: series, breakdown, histogram, gauges, catalog, reset | F2, F3 | Not started |
-| F5 | Live route | F1 | Not started |
+| F3 | Gauge sampler | F2 | In progress |
+| F4 | Analytics API: series, breakdown, histogram, gauges, catalog, reset | F2, F3 | In progress |
+| F5 | Live route | F1 | In progress |
 | F6 | Analytics page shell | F4 | Done (c798051) |
 | F7 | Several instances on one database | F2 | Done (a76ffb5) |
-| F8 | Slow request store | F1 | Not started |
+| F8 | Slow request store | F1 | In progress |
 | F9 | Settings, self-telemetry, overhead budget, and documentation | F1 to F8 | In progress: `ANALYTICS.md` contract merged (95f9338) |
 | F10 | Management API history tab | F6 | Done (fcd2603); page moves into Analytics with F6 |
 | F11 | TCP session history | F1 | Done (a76ffb5) |
 | F12 | TCP telemetry additions | F11.2 | Done (a76ffb5) |
-| F13 | Grafana dashboards reorganized by protocol | F12 | Not started |
+| F13 | Grafana dashboards reorganized by protocol | F12 | In progress |
 | AN-A | Surfaces, wave A (rank 1 to 22) | F1 to F6 | Not started |
 | AN-B | Surfaces, wave B (rank 23 to 50) | AN-A | Not started |
 | AN-C | Surfaces, wave C (rank 51 to 69): the twelve breakdowns in AD16; seven deferred | AN-B | Not started |

@@ -392,8 +392,15 @@ namespace Switchboard.Core.Database
         /// Delete every analytics row of every instance.
         /// </summary>
         /// <param name="token">Cancellation token.</param>
-        /// <returns>Task.</returns>
-        Task DeleteAllAnalyticsAsync(CancellationToken token = default);
+        /// <returns>Rows deleted.</returns>
+        Task<int> DeleteAllAnalyticsAsync(CancellationToken token = default);
+
+        /// <summary>
+        /// Approximate bytes the analytics tables (and their indexes) take in the database.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Bytes, or null when the database cannot report it.</returns>
+        Task<long?> ReadAnalyticsStoredBytesAsync(CancellationToken token = default);
 
         /// <summary>
         /// Replace the gauge sample rows (<c>analytics_samples</c>) of every tier, bucket, and instance present in

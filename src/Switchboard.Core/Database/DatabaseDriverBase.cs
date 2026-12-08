@@ -645,7 +645,7 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
-        public virtual Task DeleteAllAnalyticsAsync(CancellationToken token = default)
+        public virtual Task<int> DeleteAllAnalyticsAsync(CancellationToken token = default)
         {
             ThrowIfDisposed();
             ThrowIfNotConnected();
@@ -703,6 +703,14 @@ namespace Switchboard.Core.Database
         public virtual Task<EnumerationResult<SlowRequest>> EnumerateSlowRequestsAsync(SlowRequestEnumerationQuery? query, CancellationToken token = default)
         {
             return EnumerateAsync<SlowRequest>(query ?? new SlowRequestEnumerationQuery(), token);
+        }
+
+        /// <inheritdoc />
+        public virtual Task<long?> ReadAnalyticsStoredBytesAsync(CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            return AnalyticsAccess().ReadStoredBytesAsync(CreateEnumerationCommandAsync, DatabaseType, token);
         }
 
         /// <summary>

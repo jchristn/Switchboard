@@ -86,7 +86,7 @@ namespace Switchboard.Core.Database
                     while (await reader.ReadAsync(token).ConfigureAwait(false))
                     {
                         string gauge = Text(reader, 3) ?? "";
-                        AnalyticsGaugeDefinition? definition = AnalyticsGaugeNames.Definition(gauge);
+                        AnalyticsGaugeDefinition? definition = AnalyticsGaugeNames.Find(gauge);
                         AnalyticsSampleRow row = new AnalyticsSampleRow
                         {
                             BucketMinutes = (int)Int64(reader, 0),
@@ -210,13 +210,13 @@ namespace Switchboard.Core.Database
         private static bool SampleMatches(AnalyticsSampleRow row, AnalyticsSampleQuery query)
         {
             if (row.Scope == GaugeScopeEnum.Instance && !Matches(query.Instances, row.InstanceId)) return false;
-            AnalyticsGaugeDefinition? d = AnalyticsGaugeNames.Definition(row.Gauge);
+            AnalyticsGaugeDefinition? d = AnalyticsGaugeNames.Find(row.Gauge);
             if (d == null) return true;
-            if (d.Has(AnalyticsDimensionEnum.Listener) && !Matches(query.Listeners, row.Listener)) return false;
-            if (d.Has(AnalyticsDimensionEnum.Protocol) && !Matches(query.Protocols, row.Protocol)) return false;
-            if (d.Has(AnalyticsDimensionEnum.Endpoint) && !Matches(query.Endpoints, row.Endpoint)) return false;
-            if (d.Has(AnalyticsDimensionEnum.Origin) && !Matches(query.Origins, row.Origin)) return false;
-            if (d.Has(AnalyticsDimensionEnum.Certificate) && !Matches(query.Certificates, row.Certificate)) return false;
+            if (d.Dimensions.Contains(AnalyticsDimensionEnum.Listener) && !Matches(query.Listeners, row.Listener)) return false;
+            if (d.Dimensions.Contains(AnalyticsDimensionEnum.Protocol) && !Matches(query.Protocols, row.Protocol)) return false;
+            if (d.Dimensions.Contains(AnalyticsDimensionEnum.Endpoint) && !Matches(query.Endpoints, row.Endpoint)) return false;
+            if (d.Dimensions.Contains(AnalyticsDimensionEnum.Origin) && !Matches(query.Origins, row.Origin)) return false;
+            if (d.Dimensions.Contains(AnalyticsDimensionEnum.Certificate) && !Matches(query.Certificates, row.Certificate)) return false;
             return true;
         }
 

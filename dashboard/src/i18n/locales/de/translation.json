@@ -181,9 +181,15 @@
     "connectTip": "Prüft, ob der Server erreichbar ist und das Token akzeptiert wird, und öffnet dann das Dashboard.",
     "connectingTip": "Server wird kontaktiert…",
     "logoTip": "Switchboard: Anwendungs-Proxy und API-Gateway.",
-    "subtitleTip": "Die Server-URL ist die Adresse, unter der Switchboard lauscht (derselbe Host und Port wie das Gateway). Melden Sie sich mit dem AdminToken oder dem Bearer-Token von Anmeldedaten an, oder mit dem Benutzernamen (oder der E-Mail-Adresse) und dem Passwort eines Benutzers, der ein Passwort hat.",
+    "subtitleTip": "Die Server-URL ist die Management-API von Switchboard: der Management-Listener (standardmäßig Port 9000), kein Gateway-Listener. Melden Sie sich mit dem AdminToken oder dem Bearer-Token einer Anmeldeinformation an, oder mit Benutzername (oder E-Mail) und Passwort eines Benutzers, der ein Passwort hat.",
+    "serverUrlMoved": "Die Management-API ist in v7 auf einen eigenen Port umgezogen: 9000. Die gespeicherte Server-URL {{from}} wurde in {{to}} geändert.",
+    "serverUrlMovedTip": "Seit v7 verbindet sich das Dashboard mit dem Management-Listener (Management.Port, Standard 9000). Gateway-Listener wie Port 8000 bedienen die Management-API nicht mehr. Ändern Sie die URL, wenn Ihr Server einen anderen Port verwendet.",
+    "dismissNotice": "Ausblenden",
+    "dismissNoticeTip": "Diesen Hinweis ausblenden.",
     "errors": {
       "detailTip": "Technische Details, die vom Server oder Browser zurückgegeben wurden.",
+      "managementPortHint": "Das Dashboard verbindet sich mit dem Management-Listener (standardmäßig Port 9000), nicht mit einem Gateway-Listener.",
+      "managementPortHintTip": "Seit v7 hat die Management-API einen eigenen Listener (Management.Port). Ein Gateway-Listener wie Port 8000 bedient sie nicht, und der Browser meldet die abgewiesene ursprungsübergreifende Anfrage als Netzwerk- oder CORS-Fehler.",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "Diese Server-URL ist ungültig",
       "invalidUrl": "Geben Sie eine vollständige URL ein, die mit http:// oder https:// beginnt, zum Beispiel http://localhost:9000.",
@@ -1152,9 +1158,33 @@
     "tcpConnectionsCellTip": "{{connections}} offene TCP-Verbindungen werden auf dieser Instanz an diesen Ursprungsserver weitergeleitet.",
     "tcpConnectionsNaTip": "HTTP-Ursprungsserver führen keine weitergeleiteten TCP-Verbindungen.",
     "tcpConnectionsUnknownTip": "Die aktuelle Verbindungsanzahl ist noch nicht verfügbar.",
+    "sectionConnectionTcpTip": "Wo das TCP-Backend liegt und wie viele Verbindungen Switchboard gleichzeitig dorthin weiterleitet.",
+    "portTcpTip": "TCP-Port des Backends, 1-65535. Weitergeleitete Verbindungen und die TCP-Verbindungsprüfung verwenden ihn.",
+    "typeTcpHint": "Ein TCP-Origin erhält rohe Verbindungen von TCP-Endpunkten und wird per TCP-Verbindungsaufbau geprüft. Einstellungen, die nur für HTTP-Origins gelten, sind ausgeblendet.",
+    "typeTcpResetHint": "Beim Wechsel zu TCP wurde SSL/TLS verwenden ausgeschaltet und ein HTTP/3-Protokoll auf HTTP/1.1 zurückgesetzt: Der Server prüft diese Einstellungen auch bei einem TCP-Origin. Andere HTTP-Einstellungen bleiben erhalten und werden ignoriert.",
+    "typeChangeHint": "Der Server lehnt eine Typänderung ab, solange Endpunkte diesen Origin verwenden: HTTP-Endpunkte nehmen nur HTTP-Origins, TCP-Endpunkte nur TCP-Origins. Lösen Sie ihn zuerst von diesen Endpunkten.",
+    "maxConnectionsTcp": "Max. Verbindungen",
+    "maxConnectionsTcpTip": "Höchstzahl gleichzeitig an diesen Origin weitergeleiteter TCP-Verbindungen (MaxParallelRequests); mindestens 1. Ist sie erreicht, versucht eine neue Verbindung den nächsten Origin des Endpunkts. Standard 10.",
+    "maxConnectionsTcpCellTip": "Bis zu {{count}} offene TCP-Verbindungen gleichzeitig.",
+    "sectionHealthTcpTip": "Regelmäßige TCP-Verbindungsprüfungen, die entscheiden, ob der Origin gesund ist. Ungesunde Origins erhalten keine neuen Verbindungen.",
+    "healthTcpHint": "Ein TCP-Origin wird geprüft, indem eine TCP-Verbindung zu Hostname und Port geöffnet und sofort geschlossen wird. Die Prüfung gelingt, wenn die Verbindung innerhalb des Verbindungs-Timeouts zustande kommt.",
+    "healthCheckIntervalTcpTip": "Millisekunden zwischen TCP-Verbindungsprüfungen; mindestens 1000. Standard 10000 (10 s).",
+    "connectTimeoutTcp": "Verbindungs-Timeout (ms)",
+    "connectTimeoutTcpTip": "Millisekunden, die eine Zustandsprüfung auf den Aufbau der TCP-Verbindung wartet, bevor sie als fehlgeschlagen gilt (HealthCheckRules.TimeoutMs). Bereich 100 bis 60.000; Standard 1.000. Weitergeleitete Client-Verbindungen verwenden stattdessen das Verbindungs-Timeout des TCP-Endpunkts.",
+    "sectionResilienceTcp": "Passiver Ausschluss",
+    "sectionResilienceTcpTip": "Reaktionen auf fehlgeschlagene Verbindungsversuche im echten Verkehr.",
+    "maxFailuresTcpHint": "Aufeinanderfolgende fehlgeschlagene Verbindungsversuche, bevor der Origin ausgeschlossen wird. 0 deaktiviert.",
+    "maxFailuresTcpTip": "Aufeinanderfolgende fehlgeschlagene Verbindungsversuche (abgelehnt, Zeitüberschreitung oder DNS-Fehler), die diesen Origin für neue Verbindungen aus der Rotation nehmen, ohne auf Zustandsprüfungen zu warten. Ein erfolgreicher Verbindungsaufbau setzt den Zähler zurück. 0-1000; 0 deaktiviert. Standard 5.",
+    "hostnameTcpCellTip": "TCP-Verbindungen werden an {{address}} weitergeleitet.",
+    "notApplicableTcpTip": "Gilt nicht für TCP-Origins.",
+    "httpSettings": "HTTP-Einstellungen",
+    "notApplicableTcp": "Gilt nicht für TCP-Origins: SSL, URL und Methode der Zustandsprüfung, Ratenbegrenzung, Slow Start, Protokollierung, Erfassung und HTTP-Verbindungseinstellungen.",
     "menuDuplicateTip": "Öffnet ein neues Origin-Formular, vorausgefüllt aus diesem Origin. Geben Sie der Kopie vor dem Speichern eine eigene Kennung.",
     "healthFromPlaceholder": "Origins suchen",
-    "healthFromOptionTip": "Integritäts-, Auswurf- und Entleerungsstatus von {{name}} übernehmen."
+    "healthFromOptionTip": "Integritäts-, Auswurf- und Entleerungsstatus von {{name}} übernehmen.",
+    "sourceSettingsFile": "Konfigurationsdatei",
+    "sourceSettingsFileTip": "In der Konfigurationsdatei des Servers definiert, die maßgeblich bleibt. Hier nicht bearbeitbar oder löschbar: Ändern Sie die Datei und starten Sie den Server neu.",
+    "settingsFileNotice": "Dieser Origin ist in der Konfigurationsdatei des Servers definiert und hier schreibgeschützt; Drainen funktioniert weiterhin. Um ihn zu ändern oder zu entfernen, bearbeiten Sie die Datei und starten Sie den Server neu."
   },
   "endpoints": {
     "title": "API-Endpunkte",
@@ -1632,7 +1662,9 @@
     "addTip": "Blockiert {{name}}: entfernt ihn aus an Ursprungsserver weitergeleiteten Anfragen, beginnend innerhalb weniger Sekunden.",
     "addDisabledTip": "Geben Sie zuerst einen Header-Namen ein.",
     "pageTip": "Globale Liste von Anfrage-Headern, die vor der Weiterleitung entfernt werden; wird von Endpunkten verwendet, bei denen „Globale blockierte Header verwenden“ an ist.",
-    "searchTip": "Durchsucht blockierte Header auf allen Seiten nach Name."
+    "searchTip": "Durchsucht blockierte Header auf allen Seiten nach Name.",
+    "sourceSettingsFile": "Konfigurationsdatei",
+    "sourceSettingsFileTip": "Durch die Konfigurationsdatei des Servers blockiert, die maßgeblich bleibt. Hier nicht löschbar: Ändern Sie die Datei und starten Sie den Server neu."
   },
   "rewrites": {
     "title": "URL-Umschreibungen",
@@ -1693,7 +1725,10 @@
     "filterMethodAny": "Beliebige Methode",
     "endpointPick": "Endpunkte suchen…",
     "endpointRequired": "Wählen Sie den Endpunkt, zu dem diese Umschreibung gehört.",
-    "menuDuplicateTip": "Öffnet ein neues Rewrite-Formular, vorausgefüllt aus dieser Regel."
+    "menuDuplicateTip": "Öffnet ein neues Rewrite-Formular, vorausgefüllt aus dieser Regel.",
+    "sourceSettingsFile": "Konfigurationsdatei",
+    "sourceSettingsFileTip": "Gehört zu einem Endpunkt aus der Konfigurationsdatei des Servers, die maßgeblich bleibt. Hier nicht bearbeitbar oder löschbar: Ändern Sie die Datei und starten Sie den Server neu.",
+    "settingsFileNotice": "Diese Umschreibung gehört zu einem Endpunkt aus der Konfigurationsdatei des Servers und ist hier schreibgeschützt. Um sie zu ändern oder zu entfernen, bearbeiten Sie die Datei und starten Sie den Server neu."
   },
   "health": {
     "titleFor": "Zustand: {{name}}",
@@ -2393,6 +2428,11 @@
       "expandAddresses": "DNS-Adressen erweitern",
       "expandAddressesHint": "Eine Instanz pro A/AAAA-Adresse, jede mit eigener Zustandsprüfung und eigenen Verbindungen.",
       "expandAddressesTip": "Den Hostnamen bei jeder DNS-Aktualisierung auflösen und über eine Instanz pro Adresse (origin@adresse) verteilen. Host und TLS verwenden weiterhin den Hostnamen. Verschwundene Adressen werden entleert; neue beginnen mit Slow Start.",
+      "connectionTcp": "DNS-Einstellungen",
+      "connectionTcpTip": "Wie Switchboard den Hostnamen dieses TCP-Origins auflöst: eine Instanz pro Adresse und wie oft der Hostname erneut aufgelöst wird.",
+      "dnsRefreshTcpHint": "Mit DNS-Adressen erweitern: wie oft der Hostname erneut aufgelöst wird.",
+      "dnsRefreshSecondsTcpTip": "Bei aktivem DNS-Adressen erweitern die Sekunden zwischen Auflösungen des Hostnamens; 0 löst ihn einmal auf und erneut, wenn sich der Hostname ändert. Ohne Erweiterung löst jede weitergeleitete Verbindung den Hostnamen selbst auf, daher hat der Wert keine Wirkung. Standard 300. Bereich 0 bis 86.400.",
+      "expandAddressesTcpTip": "Den Hostnamen bei jeder DNS-Aktualisierung auflösen und an eine Instanz pro A/AAAA-Adresse (origin@adresse) weiterleiten, jede mit eigener Zustandsprüfung, eigenem Ausschluss, Drain-Zustand und Verbindungszähler. Verschwundene Adressen werden geleert; neue kommen hinzu.",
       "expandAddressesHttp3": "DNS-Adressen erweitern kann nicht mit HTTP/3 verwendet werden."
     },
     "settings": {
@@ -2493,7 +2533,7 @@
       "acmeEmail": "Kontakt-E-Mail",
       "acmeEmailTip": "Optional. Der Dienst sendet Ablauf- und Richtlinienhinweise an diese Adresse.",
       "acmeHostNames": "Hostnamen",
-      "acmeHostNamesTip": "Namen, die in das Zertifikat aufgenommen werden, getrennt durch Kommas oder Leerzeichen. Jeder muss auf diesen Server auflösen. Platzhalter erfordern DNS-01 und werden nicht unterstützt.",
+      "acmeHostNamesTip": "Namen, die in das Zertifikat aufgenommen werden, getrennt durch Kommas oder Leerzeichen. Jeder muss auf diesen Server auflösen. Platzhalter erfordern DNS-01 und werden nicht unterstützt. Ein Zertifikat fasst höchstens 100 Namen.",
       "acmeIncludeEndpointHosts": "Auch Hostnamen der Endpunkte zertifizieren",
       "acmeIncludeEndpointHostsTip": "Fügt die exakten Hostnamen hinzu, nach denen Endpunkte routen. Wenn sich Endpunkte ändern, wird das Zertifikat passend neu ausgestellt.",
       "acmeRenewBeforeDays": "Tage vor Ablauf erneuern",
@@ -2627,7 +2667,8 @@
       "tlsServerName": "Der TLS-Servername des Ursprungsservers muss ein Hostname sein.",
       "tlsKeyWithoutCert": "Die TLS-Clientschlüsseldatei des Ursprungsservers erfordert eine Clientzertifikatsdatei.",
       "sampleRate": "{{field}} muss eine Zahl von 0 bis 1 sein.",
-      "learnHeader": "Der Antwort-Header '{{value}}' zum Lernen ist kein gültiger Header-Name."
+      "learnHeader": "Der Antwort-Header '{{value}}' zum Lernen ist kein gültiger Header-Name.",
+      "acmeHostNamesMax": "Automatisches TLS: Eine Zertifikatsbestellung nimmt höchstens {{max}} Hostnamen auf, angegeben sind {{count}}. Entfernen Sie {{over}} davon."
     },
     "showTip": "Zeigt das Geheimnis als Klartext an, damit Sie es überprüfen können. Stellen Sie sicher, dass niemand Ihren Bildschirm sehen kann.",
     "hideTip": "Maskiert das Geheimnis wieder.",
@@ -2834,7 +2875,10 @@
         "nextCheckTip": "Wann diese Instanz als Nächstes prüft, ob eine Erneuerung fällig ist.",
         "renewals": "Ausgestellt / fehlgeschlagen",
         "renewalsTip": "Von dieser Instanz seit ihrem Start bezogene Zertifikate und fehlgeschlagene Versuche."
-      }
+      },
+      "excluded": "Nicht im Zertifikat, weil eine Bestellung höchstens {{max}} Namen aufnimmt ({{count}} ausgelassen): {{list}}",
+      "excludedTip": "Eine Zertifikatsbestellung nimmt höchstens {{max}} Namen auf: zuerst die konfigurierten Hostnamen, dann die Hostnamen der Endpunkte, jeweils nach Namen sortiert. Namen über dem Limit stehen nicht im Zertifikat.",
+      "excludedMore": "{{count}} weitere"
     },
     "history": {
       "help": "Steuert, wie viele Anfragen dieses Endpunkts im Anfrageverlauf gespeichert werden. Die globale Einstellung für den Anfrageverlauf schaltet weiterhin alles aus.",
@@ -3178,7 +3222,10 @@
     "logSampleRateHint": "Zum Beispiel protokolliert 0.01 etwa eine von hundert Verbindungen.",
     "logsOff": "Aus",
     "logsSummary": "Sampling-Rate {{rate}}",
-    "logsSummaryResets": "Sampling-Rate {{rate}}, Resets immer protokolliert"
+    "logsSummaryResets": "Sampling-Rate {{rate}}, Resets immer protokolliert",
+    "sourceSettingsFile": "Konfigurationsdatei",
+    "sourceSettingsFileTip": "In der Konfigurationsdatei des Servers definiert, die maßgeblich bleibt. Hier nicht bearbeitbar oder löschbar: Ändern Sie die Datei und starten Sie den Server neu.",
+    "settingsFileNotice": "Dieser TCP-Endpunkt ist in der Konfigurationsdatei des Servers definiert und hier schreibgeschützt. Um ihn zu ändern oder zu entfernen, bearbeiten Sie die Datei und starten Sie den Server neu."
   },
   "analytics": {
     "title": "Analytics",

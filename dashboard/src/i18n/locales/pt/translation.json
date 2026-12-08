@@ -181,9 +181,15 @@
     "connectTip": "Verifica se o servidor está acessível e se o token é aceite e, de seguida, abre o painel.",
     "connectingTip": "A contactar o servidor…",
     "logoTip": "Switchboard: proxy de aplicações e gateway de API.",
-    "subtitleTip": "O URL do servidor é o endereço onde o Switchboard escuta (o mesmo anfitrião e porta que o gateway). Inicie sessão com o AdminToken ou com o token bearer de uma credencial, ou com o nome de utilizador (ou e-mail) e a palavra-passe de um utilizador que tenha palavra-passe.",
+    "subtitleTip": "O URL do servidor é a API de gestão do Switchboard: o listener de gestão (porta 9000 por predefinição), não um listener de gateway. Inicie sessão com o AdminToken ou com o token bearer de uma credencial, ou com o nome de utilizador (ou email) e a palavra-passe de um utilizador que tenha palavra-passe.",
+    "serverUrlMoved": "Na v7 a API de gestão passou para uma porta própria, 9000. O URL do servidor guardado {{from}} foi alterado para {{to}}.",
+    "serverUrlMovedTip": "Desde a v7 o painel conecta-se ao listener de gestão (Management.Port, predefinição 9000). Os listeners de gateway, como a porta 8000, já não servem a API de gestão. Altere o URL se o seu servidor utilizar outra porta.",
+    "dismissNotice": "Dispensar",
+    "dismissNoticeTip": "Ocultar este aviso.",
     "errors": {
       "detailTip": "Detalhe técnico devolvido pelo servidor ou pelo navegador.",
+      "managementPortHint": "O painel conecta-se ao listener de gestão (porta 9000 por predefinição), não a um listener de gateway.",
+      "managementPortHintTip": "Desde a v7 a API de gestão tem um listener próprio (Management.Port). Um listener de gateway, como a porta 8000, não a serve, e o navegador reporta o pedido entre origens recusado como erro de rede ou de CORS.",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "Esse URL de servidor não é válido",
       "invalidUrl": "Introduza um URL completo que comece por http:// ou https://, por exemplo http://localhost:9000.",
@@ -1152,9 +1158,33 @@
     "tcpConnectionsCellTip": "{{connections}} ligações TCP abertas reencaminhadas para esta origem nesta instância.",
     "tcpConnectionsNaTip": "As origens HTTP não transportam ligações TCP reencaminhadas.",
     "tcpConnectionsUnknownTip": "A contagem de ligações em tempo real ainda não está disponível.",
+    "sectionConnectionTcpTip": "Onde está o backend TCP e quantas conexões o Switchboard lhe reencaminha em simultâneo.",
+    "portTcpTip": "Porta TCP do backend, 1-65535. As conexões reencaminhadas e a verificação por conexão TCP utilizam-na.",
+    "typeTcpHint": "Uma origem TCP recebe conexões em bruto dos endpoints TCP e é verificada com uma conexão TCP. As definições que só se aplicam a origens HTTP estão ocultas.",
+    "typeTcpResetHint": "Ao mudar para TCP, Utilizar SSL/TLS foi desativado e um protocolo HTTP/3 voltou a HTTP/1.1: o servidor continua a validar estas definições numa origem TCP. As restantes definições HTTP são mantidas e ignoradas.",
+    "typeChangeHint": "O servidor recusa uma mudança de tipo enquanto houver endpoints a utilizar esta origem: os endpoints HTTP só aceitam origens HTTP e os endpoints TCP só origens TCP. Desassocie-a primeiro desses endpoints.",
+    "maxConnectionsTcp": "Máx. conexões",
+    "maxConnectionsTcpTip": "Máximo de conexões TCP reencaminhadas para esta origem em simultâneo (MaxParallelRequests); pelo menos 1. Quando é atingido, uma nova conexão tenta a origem seguinte do endpoint. Predefinição 10.",
+    "maxConnectionsTcpCellTip": "Até {{count}} conexões TCP abertas em simultâneo.",
+    "sectionHealthTcpTip": "Verificações periódicas por conexão TCP que decidem se a origem está saudável. As origens não saudáveis não recebem novas conexões.",
+    "healthTcpHint": "Uma origem TCP é verificada abrindo uma conexão TCP para o seu nome de anfitrião e porta e fechando-a de imediato. A verificação é bem-sucedida se a conexão abrir dentro do tempo limite de conexão.",
+    "healthCheckIntervalTcpTip": "Milissegundos entre verificações por conexão TCP; pelo menos 1000. Predefinição 10000 (10 s).",
+    "connectTimeoutTcp": "Tempo limite de conexão (ms)",
+    "connectTimeoutTcpTip": "Milissegundos que uma verificação aguarda a abertura da conexão TCP antes de a contar como falhada (HealthCheckRules.TimeoutMs). Intervalo de 100 a 60 000; predefinição 1000. As conexões de clientes reencaminhadas utilizam antes o tempo limite de conexão do endpoint TCP.",
+    "sectionResilienceTcp": "Ejeção passiva",
+    "sectionResilienceTcpTip": "Reações às tentativas de conexão falhadas observadas no tráfego real.",
+    "maxFailuresTcpHint": "Tentativas de conexão falhadas consecutivas antes de a origem ser ejetada. 0 desativa.",
+    "maxFailuresTcpTip": "Tentativas de conexão falhadas consecutivas (recusadas, expiradas ou erro de DNS) que retiram esta origem da rotação para novas conexões, sem esperar pelas verificações de estado. Uma conexão bem-sucedida repõe a contagem. 0-1000; 0 desativa. Predefinição 5.",
+    "hostnameTcpCellTip": "As conexões TCP são reencaminhadas para {{address}}.",
+    "notApplicableTcpTip": "Não se aplica a origens TCP.",
+    "httpSettings": "Definições HTTP",
+    "notApplicableTcp": "Não se aplica a origens TCP: SSL, URL e método da verificação de estado, limite de taxa, arranque lento, registo, captura e definições de conexão HTTP.",
     "menuDuplicateTip": "Abre um novo formulário de origem preenchido a partir desta origem. Dê à cópia um identificador próprio antes de salvar.",
     "healthFromPlaceholder": "Pesquisar origens",
-    "healthFromOptionTip": "Usar o estado de integridade, ejeção e drenagem de {{name}}."
+    "healthFromOptionTip": "Usar o estado de integridade, ejeção e drenagem de {{name}}.",
+    "sourceSettingsFile": "Ficheiro de configuração",
+    "sourceSettingsFileTip": "Definido no ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser editado nem eliminado aqui: altere o ficheiro e reinicie o servidor.",
+    "settingsFileNotice": "Esta origem está definida no ficheiro de configuração do servidor e é só de leitura aqui; o escoamento continua a funcionar. Para a alterar ou remover, edite o ficheiro e reinicie o servidor."
   },
   "endpoints": {
     "title": "Endpoints de API",
@@ -1632,7 +1662,9 @@
     "addTip": "Bloqueia {{name}}: remove-o dos pedidos encaminhados para as origens, com efeito em poucos segundos.",
     "addDisabledTip": "Escreva primeiro um nome de cabeçalho.",
     "pageTip": "Lista global de cabeçalhos de pedido removidos antes do encaminhamento, usada pelos endpoints que têm \"Usar cabeçalhos bloqueados globais\" ativado.",
-    "searchTip": "Pesquisa cabeçalhos bloqueados por nome em todas as páginas."
+    "searchTip": "Pesquisa cabeçalhos bloqueados por nome em todas as páginas.",
+    "sourceSettingsFile": "Ficheiro de configuração",
+    "sourceSettingsFileTip": "Bloqueado pelo ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser eliminado aqui: altere o ficheiro e reinicie o servidor."
   },
   "rewrites": {
     "title": "Reescritas de URL",
@@ -1693,7 +1725,10 @@
     "filterMethodAny": "Qualquer método",
     "endpointPick": "Pesquisar endpoints…",
     "endpointRequired": "Escolha o endpoint a que esta reescrita pertence.",
-    "menuDuplicateTip": "Abre um novo formulário de reescrita preenchido a partir desta regra."
+    "menuDuplicateTip": "Abre um novo formulário de reescrita preenchido a partir desta regra.",
+    "sourceSettingsFile": "Ficheiro de configuração",
+    "sourceSettingsFileTip": "Pertence a um endpoint definido no ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser editada nem eliminada aqui: altere o ficheiro e reinicie o servidor.",
+    "settingsFileNotice": "Esta reescrita pertence a um endpoint definido no ficheiro de configuração do servidor e é só de leitura aqui. Para a alterar ou remover, edite o ficheiro e reinicie o servidor."
   },
   "health": {
     "titleFor": "Saúde: {{name}}",
@@ -2393,6 +2428,11 @@
       "expandAddresses": "Expandir endereços DNS",
       "expandAddressesHint": "Uma instância por endereço A/AAAA, cada uma com sua própria verificação de saúde e conexões.",
       "expandAddressesTip": "Resolver o nome do host a cada atualização de DNS e balancear entre uma instância por endereço (origem@endereço). Host e TLS continuam usando o nome do host. Endereços que desaparecem são drenados; novos começam em início lento.",
+      "connectionTcp": "Definições de DNS",
+      "connectionTcpTip": "Como o Switchboard resolve o nome de anfitrião desta origem TCP: uma instância por endereço e com que frequência o nome é resolvido de novo.",
+      "dnsRefreshTcpHint": "Com Expandir endereços DNS, com que frequência o nome de anfitrião é resolvido de novo.",
+      "dnsRefreshSecondsTcpTip": "Com Expandir endereços DNS ativo, segundos entre resoluções do nome de anfitrião; 0 resolve-o uma vez e de novo quando o nome de anfitrião muda. Sem expansão, cada conexão reencaminhada resolve o nome de anfitrião por si, pelo que o valor não tem efeito. Predefinição 300. Intervalo de 0 a 86 400.",
+      "expandAddressesTcpTip": "Resolver o nome de anfitrião em cada atualização de DNS e reencaminhar para uma instância por endereço A/AAAA (origem@endereço), cada uma com a sua verificação de estado, ejeção, estado de drenagem e contagem de conexões. Os endereços que desaparecem são drenados; os novos juntam-se.",
       "expandAddressesHttp3": "Expandir endereços DNS não pode ser usado com HTTP/3."
     },
     "settings": {
@@ -2493,7 +2533,7 @@
       "acmeEmail": "Email de contacto",
       "acmeEmailTip": "Opcional. O serviço envia para aqui avisos de expiração e de políticas.",
       "acmeHostNames": "Nomes de anfitrião",
-      "acmeHostNamesTip": "Nomes a incluir no certificado, separados por vírgulas ou espaços. Cada um tem de resolver para este servidor. Os caracteres universais requerem DNS-01 e não são suportados.",
+      "acmeHostNamesTip": "Nomes a incluir no certificado, separados por vírgulas ou espaços. Cada um tem de resolver para este servidor. Os caracteres universais requerem DNS-01 e não são suportados. Um certificado contém no máximo 100 nomes.",
       "acmeIncludeEndpointHosts": "Certificar também os nomes de anfitrião dos endpoints",
       "acmeIncludeEndpointHostsTip": "Adiciona os nomes de anfitrião exatos em que os endpoints encaminham. Quando os endpoints mudam, o certificado é reemitido em conformidade.",
       "acmeRenewBeforeDays": "Renovar dias antes da expiração",
@@ -2627,7 +2667,8 @@
       "tlsServerName": "O nome do servidor TLS da origem tem de ser um nome de anfitrião.",
       "tlsKeyWithoutCert": "O ficheiro da chave de cliente TLS da origem requer um ficheiro de certificado de cliente.",
       "sampleRate": "{{field}} deve ser um número de 0 a 1.",
-      "learnHeader": "O cabeçalho de resposta para aprender '{{value}}' não é um nome de cabeçalho válido."
+      "learnHeader": "O cabeçalho de resposta para aprender '{{value}}' não é um nome de cabeçalho válido.",
+      "acmeHostNamesMax": "TLS automático: uma encomenda de certificado aceita no máximo {{max}} nomes de anfitrião, e há {{count}}. Remova {{over}}."
     },
     "showTip": "Revela o segredo em texto simples para que o possa verificar. Certifique-se de que ninguém consegue ver o seu ecrã.",
     "hideTip": "Volta a ocultar o segredo.",
@@ -2834,7 +2875,10 @@
         "nextCheckTip": "Quando esta instância verifica novamente se a renovação é devida.",
         "renewals": "Emitidos / falhados",
         "renewalsTip": "Certificados obtidos por esta instância, e tentativas falhadas, desde o seu arranque."
-      }
+      },
+      "excluded": "Fora do certificado porque uma encomenda aceita no máximo {{max}} nomes ({{count}} de fora): {{list}}",
+      "excludedTip": "Uma encomenda de certificado aceita no máximo {{max}} nomes: primeiro os nomes de anfitrião configurados, depois os dos endpoints, cada grupo por ordem de nome. Os nomes acima do limite não constam do certificado.",
+      "excludedMore": "mais {{count}}"
     },
     "history": {
       "help": "Controla quantas requisições deste endpoint são registradas no histórico. A configuração global do histórico ainda desativa todo o registro.",
@@ -3178,7 +3222,10 @@
     "logSampleRateHint": "Por exemplo, 0.01 registra cerca de uma conexão em cem.",
     "logsOff": "Desativado",
     "logsSummary": "Taxa de amostragem {{rate}}",
-    "logsSummaryResets": "Taxa de amostragem {{rate}}, resets sempre registrados"
+    "logsSummaryResets": "Taxa de amostragem {{rate}}, resets sempre registrados",
+    "sourceSettingsFile": "Ficheiro de configuração",
+    "sourceSettingsFileTip": "Definido no ficheiro de configuração do servidor, que continua a ser a referência. Não pode ser editado nem eliminado aqui: altere o ficheiro e reinicie o servidor.",
+    "settingsFileNotice": "Este endpoint TCP está definido no ficheiro de configuração do servidor e é só de leitura aqui. Para o alterar ou remover, edite o ficheiro e reinicie o servidor."
   },
   "analytics": {
     "title": "Análises",

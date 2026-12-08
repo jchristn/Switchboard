@@ -257,6 +257,41 @@ const PAGES = [
       await picker.click();
     },
   },
+  // The first fixture origin is a Tcp origin (with Ssl set, which the TCP form and list leave out).
+  {
+    name: 'origins-tcp-form',
+    path: '/dashboard/origins',
+    act: async (page) => {
+      await page.getByText('Primary backend pool member number 1', { exact: true }).click();
+      await page.getByLabel('Max connections').waitFor();
+    },
+  },
+  {
+    name: 'origins-tcp-form-health',
+    path: '/dashboard/origins',
+    act: async (page) => {
+      await page.getByText('Primary backend pool member number 1', { exact: true }).click();
+      await page.getByLabel('Connect timeout (ms)').scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: 'origins-type-switch',
+    path: '/dashboard/origins',
+    act: async (page) => {
+      // Origin 4 is an HTTP origin with Ssl on, so switching it to Tcp shows the reset note.
+      await page.getByText('Origin 4', { exact: true }).click();
+      await page.getByLabel('Type').selectOption('Tcp');
+      await page.getByText(/Switching to TCP turned off/).scrollIntoViewIfNeeded();
+    },
+  },
+  {
+    name: 'origins-tcp-view',
+    path: '/dashboard/origins',
+    act: async (page) => {
+      await openRowMenu(page);
+      await page.getByRole('menuitem', { name: 'View', exact: true }).click();
+    },
+  },
   { name: 'origins-empty', path: '/dashboard/origins', state: 'empty' },
   { name: 'origins-error', path: '/dashboard/origins', state: 'error' },
   { name: 'endpoints', path: '/dashboard/endpoints', table: true },
@@ -341,6 +376,22 @@ const PAGES = [
     act: async (page) => page.getByRole('button', { name: 'Remove listener redis' }).click(),
   },
   { name: 'api-explorer', path: '/dashboard/api-explorer' },
+  // Sign-in form: signed out, with the default server URL from the page host.
+  { name: 'login', path: '/', signedOut: true },
+  // A server URL on port 8000 saved by a v6 dashboard: moved to 9000 once, with a notice.
+  { name: 'login-migrated', path: '/', signedOut: true, savedServerUrl: 'http://127.0.0.1:8000' },
+  {
+    name: 'login-network-error',
+    path: '/',
+    signedOut: true,
+    offline: true,
+    act: async (page) => {
+      await page.getByLabel('Email or username').fill('admin@switchboard');
+      await page.getByLabel('Password', { exact: true }).fill('password');
+      await page.getByRole('button', { name: 'Sign in' }).click();
+      await page.locator('.login-error').waitFor();
+    },
+  },
 ];
 
 // Checks run in the page. Returns a list of problem strings.
@@ -400,24 +451,29 @@ async function main() {
           if (only && !only.has(def.name)) continue;
           const context = await browser.newContext({ viewport, locale: 'en-US', reducedMotion: 'reduce' });
           await context.addInitScript(
-            ({ origin, theme: th }) => {
+            ({ origin, theme: th, signedOut, savedServerUrl }) => {
               // Also runs on Chromium's own error pages (a failed navigation), where storage is off limits.
               if (!/^https?:$/.test(window.location.protocol)) return;
-              localStorage.setItem('switchboard_server_url', origin);
-              localStorage.setItem('switchboard_token', 'qa-token');
-              localStorage.setItem('switchboard_auth_method', 'token');
+              if (savedServerUrl) localStorage.setItem('switchboard_server_url', savedServerUrl);
+              if (!signedOut) {
+                localStorage.setItem('switchboard_server_url', origin);
+                localStorage.setItem('switchboard_token', 'qa-token');
+                localStorage.setItem('switchboard_auth_method', 'token');
+              }
               localStorage.setItem('switchboard_setup_completed', 'true');
               localStorage.setItem('switchboard_tour_completed', 'true');
               localStorage.setItem('switchboard_theme', th);
               localStorage.setItem('i18nextLng', 'en');
             },
-            { origin: API_ORIGIN, theme }
+            { origin: API_ORIGIN, theme, signedOut: !!def.signedOut, savedServerUrl: def.savedServerUrl || null }
           );
           const page = await context.newPage();
           page.setDefaultTimeout(8000);
           const consoleErrors = [];
           page.on('pageerror', (err) => consoleErrors.push(String(err)));
           await page.route('**/_sb/v1.0/**', async (route) => {
+            // No server answering (the browser reports a network error, as for a CORS block).
+            if (def.offline) return route.abort('connectionrefused');
             const url = new URL(route.request().url());
             const path = url.pathname.replace(/^\/_sb\/v1\.0/, '').replace(/\/enumerate$/, '');
             const { status, body } = isAnalyticsPath(path)

@@ -395,10 +395,10 @@ the open bucket of every tier as last, minimum, maximum, sum, and count. Nothing
 - `certificate` is the first DNS name of a certificate Switchboard holds (ACME or a listener's PFX).
 - A point with `SampleCount: 0` had no reading in that bucket. That is a gap, not a zero, and its value fields
   are null.
-- HTTP listeners report `ConnectionsOpened` only. The web server raises no event when a client connection closes,
-  so `ConnectionsOpen`, `ConnectionsPeak`, and `ConnectionsClosed` are sampled for TCP listeners. For HTTP, the
-  requests in flight are in [`metric=concurrency`](#get-analyticsseries) and the open WebSocket tunnels and SSE
-  streams are in their own gauges.
+- HTTP listeners: the web server raises no event when a client connection closes, so `ConnectionsOpen` is the
+  level read at each sample from its statistics (HTTP/1.1 connections; HTTP/2 and HTTP/3 as open streams, as the
+  live route reports them), and `ConnectionsPeak` and `ConnectionsClosed` are sampled for TCP listeners only.
+  `ConnectionsOpened` is counted for both.
 - `AffinitySessions` has no source yet: learned affinity entries live in the shared state store, which cannot
   count them, so the gauge has no readings (every point is a gap).
 - Samples are stored in `analytics_samples` (one row per tier, bucket, instance, gauge, and dimension values),
@@ -677,8 +677,10 @@ request count for `latency` and `concurrency`, counter total) and which optional
 always carries the count and byte fields.
 
 - `concurrency`: in-flight HTTP requests (a WebSocket tunnel or SSE stream counts while open) and open TCP
-  connections. `PeakConcurrent` is exact (counted on start and end); `AverageConcurrent` is request-seconds or
-  connection-seconds divided by the bucket length.
+  connections. `PeakConcurrent` is counted on start and end per listener and endpoint (or TCP endpoint); a point or
+  total spanning several endpoints reports the highest of them, so it is exact when the query is narrowed or grouped
+  to one endpoint and a lower bound otherwise. `AverageConcurrent` is request-seconds or connection-seconds divided
+  by the bucket length.
 - `counter`: `groupBy` and filters are limited to the counter's dimensions (`400` otherwise).
 
 ```bash
@@ -1135,7 +1137,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | `Listeners[]` | array | Every listener of this instance, by id, at most 100 (`ListenerCount` is the full count) |
 | `Listeners[].Bound` | boolean | Accepting connections now |
 | `Listeners[].RequestsPerSecond`, `ActiveRequests`, `OpenConnections` | | As above, for the listener |
-| `Listeners[].PeakConnectionsLastHour` | integer | Exact peak of `OpenConnections` over the last 60 minutes |
+| `Listeners[].PeakConnectionsLastHour` | integer | Peak of `OpenConnections` over the last 60 minutes, by minute: exact for TCP (counted on accept and close), for HTTP the highest level read by the gauge sampler or this route. Across protocols, the highest protocol's peak |
 | `Listeners[].MaxConnections` | integer or null | TCP listener limit; null when unlimited and for HTTP |
 | `Connections[]` | array | One per listener and protocol with a connection in the last hour, at most 500 (`ConnectionCount`) |
 | `DrainingOrigins[]` | array | Origins draining on this instance, by identifier, at most 100 (`DrainingOriginCount`). Fields as [OriginDrainStatus](REST_API.md#origindrainstatus) |

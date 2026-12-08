@@ -114,7 +114,7 @@ namespace Switchboard.Core.Services
                     _LoginThrottle.RecordFailure(ipKey);
                     _LoginThrottle.RecordFailure(userKey);
                     SwitchboardTelemetry.RecordManagementLogin(TelemetryLabels.LoginResult.Failure);
-                    Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ManagementLoginFailures, null, null, null, null));
+                    AnalyticsRecorder?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ManagementLoginFailures, null, null, null, null));
                     _Logging.Warn(_Header + "failed sign-in for '" + username + "' from " + clientIp);
                     await SendError(ctx, 401, ApiErrorEnum.AuthenticationFailed, InvalidSignInMessage).ConfigureAwait(false);
                     return;
@@ -123,7 +123,7 @@ namespace Switchboard.Core.Services
                 if (!user.Active)
                 {
                     SwitchboardTelemetry.RecordManagementLogin(TelemetryLabels.LoginResult.Inactive);
-                    Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ManagementLoginFailures, null, null, null, null));
+                    AnalyticsRecorder?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ManagementLoginFailures, null, null, null, null));
                     _Logging.Warn(_Header + "sign-in refused for inactive user " + user.Username + " from " + clientIp);
                     await SendError(ctx, 403, ApiErrorEnum.Inactive, "This user is inactive and cannot sign in.").ConfigureAwait(false);
                     return;
@@ -138,7 +138,7 @@ namespace Switchboard.Core.Services
                 user = await _Client.Users.UpdateAsync(user, ctx.Token).ConfigureAwait(false);
 
                 SwitchboardTelemetry.RecordManagementLogin(TelemetryLabels.LoginResult.Success);
-                Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ManagementLogins, null, null, null, null));
+                AnalyticsRecorder?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.ManagementLogins, null, null, null, null));
                 _Logging.Info(_Header + "user " + user.Username + " signed in from " + clientIp + (user.MustChangePassword ? " (password change required)" : ""));
 
                 LoginResponse response = new LoginResponse

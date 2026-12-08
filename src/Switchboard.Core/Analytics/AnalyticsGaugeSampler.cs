@@ -138,7 +138,7 @@ namespace Switchboard.Core.Analytics
                     Dictionary<string, AnalyticsSampleRow> rows = await OpenBucketAsync(tier, start, token).ConfigureAwait(false);
                     foreach (AnalyticsGaugeReading reading in readings)
                     {
-                        AnalyticsGaugeDefinition? definition = AnalyticsGaugeNames.Definition(reading.Gauge);
+                        AnalyticsGaugeDefinition? definition = AnalyticsGaugeNames.Find(reading.Gauge);
                         if (definition == null) continue;
                         if (definition.Scope == GaugeScopeEnum.Shared && !shared) continue;
                         if (Double.IsNaN(reading.Value) || Double.IsInfinity(reading.Value)) continue;

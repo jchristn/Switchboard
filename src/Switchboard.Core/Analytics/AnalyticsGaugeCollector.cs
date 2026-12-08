@@ -10,6 +10,7 @@ namespace Switchboard.Core.Analytics
     using Switchboard.Core.Models;
     using Switchboard.Core.Services;
     using Switchboard.Core.Settings;
+    using WatsonWebserver.Core;
 
     /// <summary>
     /// Reads the gauges of the catalog (ANALYTICS.md, Gauges) from existing state: the recorder's open trackers, the
@@ -48,6 +49,12 @@ namespace Switchboard.Core.Analytics
         /// null adds none.
         /// </summary>
         public Func<IEnumerable<X509Certificate2>>? Certificates { get; set; } = null;
+
+        /// <summary>
+        /// The HTTP listeners, whose web server statistics give the open connections per protocol (HTTP/1.1 connections,
+        /// HTTP/2 and HTTP/3 streams, as the live route reads them); null leaves out the HTTP <c>ConnectionsOpen</c>.
+        /// </summary>
+        public Func<IReadOnlyList<GatewayListener>>? HttpListeners { get; set; } = null;
 
         #endregion
 
@@ -96,12 +103,33 @@ namespace Switchboard.Core.Analytics
             DateTime now = _Clock();
             List<AnalyticsGaugeReading> readings = new List<AnalyticsGaugeReading>();
 
+            Dictionary<string, WebserverStatistics> httpStats = new Dictionary<string, WebserverStatistics>(StringComparer.Ordinal);
+            IReadOnlyList<GatewayListener>? http = HttpListeners?.Invoke();
+            if (http != null)
+            {
+                foreach (GatewayListener l in http)
+                {
+                    WebserverStatistics? stats = l?.Webserver?.Statistics;
+                    if (l?.Id != null && stats != null) httpStats[l.Id] = stats;
+                }
+            }
+
             foreach (AnalyticsOpenSnapshot s in _Recorder.Connections.Drain())
             {
                 string listener = s.Key.Listener;
                 string protocol = s.Key.Dimension;
                 readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.ConnectionsOpened, s.Opened, listener, protocol));
-                if (!s.TracksOpen) continue;
+                if (!s.TracksOpen)
+                {
+                    // HTTP: the web server counts open connections but raises no close event, so the level is read.
+                    if (httpStats.TryGetValue(listener, out WebserverStatistics? stats))
+                    {
+                        long open = HttpOpen(stats, protocol);
+                        _Recorder.Connections.Cell(listener, protocol).ObserveLevel(open);
+                        readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.ConnectionsOpen, open, listener, protocol));
+                    }
+                    continue;
+                }
                 readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.ConnectionsOpen, s.Current, listener, protocol));
                 readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.ConnectionsPeak, s.Peak, listener, protocol));
                 readings.Add(new AnalyticsGaugeReading(AnalyticsGaugeNames.ConnectionsClosed, s.Closed, listener, protocol));
@@ -139,6 +167,19 @@ namespace Switchboard.Core.Analytics
         #endregion
 
         #region Private-Methods
+
+        /// <summary>
+        /// Open HTTP connections of one protocol from a listener's web server statistics (HTTP/2 and HTTP/3 as streams).
+        /// </summary>
+        /// <param name="stats">Statistics.</param>
+        /// <param name="protocol">Protocol name.</param>
+        /// <returns>Open count.</returns>
+        internal static long HttpOpen(WebserverStatistics stats, string? protocol)
+        {
+            if (String.Equals(protocol, nameof(Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Http2), StringComparison.Ordinal)) return stats.ActiveHttp2StreamCount;
+            if (String.Equals(protocol, nameof(Switchboard.Core.Models.Analytics.AnalyticsProtocolEnum.Http3), StringComparison.Ordinal)) return stats.ActiveHttp3StreamCount;
+            return stats.ActiveHttp1ConnectionCount;
+        }
 
         private void CollectOrigins(List<AnalyticsGaugeReading> readings, DateTime now)
         {

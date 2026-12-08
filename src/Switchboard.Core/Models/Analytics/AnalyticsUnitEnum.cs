@@ -4,7 +4,7 @@ namespace Switchboard.Core.Models.Analytics
     using System.Text.Json.Serialization;
 
     /// <summary>
-    /// The unit of a gauge's values (ANALYTICS.md, Gauges).
+    /// Unit of an analytics value.
     /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public enum AnalyticsUnitEnum

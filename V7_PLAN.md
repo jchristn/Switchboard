@@ -42,7 +42,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | M1 | Management API on its own listener | | | Done (2026-12-07, bf4ae74) |
 | L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
 | L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
-| L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74; L3.6 174f090); L3.7 open |
+| L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74; L3.6 174f090; L3.7 2aea2c9) |
 | L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Done (2026-12-07, 1dc84f4; L4.4b 4444911); L4.4c open |
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
@@ -68,7 +68,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | R6 | High availability guide for Switchboard itself | E13 | | In progress: R6.5 (G1 done; remaining after S1/O3 review) |
 | U1 | Dashboard data table compliance | | | Done (2026-12-07; U1.5 4444911) |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | Done (2026-12-07; acceptance in B1 round 1) |
-| C2 | Enumeration compliance audit | | | Done (2026-12-07); C2.10 open |
+| C2 | Enumeration compliance audit | | | Done (2026-12-07; C2.10 2aea2c9) |
 | AN | Analytics across every listener and protocol ([`V7_ANALYTICS_PLAN.md`](V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Not started |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: round 1 recorded (HTTP and TCP); the 8% HTTP gap against round 0 to check in round 2 |
 | R4 | Simulated user testing | | R1, R2 | Not started |
@@ -508,7 +508,7 @@ Status: Done · Depends on: L2
       message "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via
       the API."; the endpoint read model says where it came from; the dashboard shows such endpoints read-only
       with a badge. Tests for the API refusal and the message text.
-- [ ] L3.7 Extend D26 to the other settings-file entities that have the same stored-and-ignored problem: origins
+- [x] L3.7 Extend D26 to the other settings-file entities that have the same stored-and-ignored problem: origins
       (refuse `PUT` and `DELETE` with their own error and message; drain and undrain keep working), routes,
       mappings, and URL rewrites attached to a settings-file endpoint, and settings-file TCP endpoints. Dashboard
       read-only handling for each.
@@ -533,6 +533,7 @@ Log:
   instead of Edit, no Delete, read-only detail; Duplicate kept so an editable copy can be made. Suites
   `V7Unit_SettingsFileEndpoints`, `V7Int_SettingsFileEndpoints`. Same problem found, not fixed: settings-file
   origins, routes, mappings, and rewrites of settings-file endpoints, and settings-file TCP endpoints (L3.7).
+2026-12-07: L3.7 done (9c15d3e, merged 2aea2c9). D26 extended with a 409 code and message per resource: SettingsFileOrigin (PUT/DELETE; drain still works), SettingsFileTcpEndpoint, SettingsFileBlockedHeader (DELETE), and SettingsFileRoute, SettingsFileMapping, SettingsFileRewrite for children of settings-file endpoints (create, update, delete, move onto). 400 validation first. Unstored `Source` field on the six models. Dashboard: badge, View instead of Edit, no Delete. Suites V7Unit_SettingsFileResources, V7Int_SettingsFileResources; four existing cases moved to database resources.
 
 
 ### L4. Listeners in the API, dashboard, and telemetry
@@ -1102,6 +1103,7 @@ Log:
   origin names wrap in the shared `EntityLookup` picker (every page) and in the mapped origins Name column.
   `qa:visual` checks tab overflow and adds `endpoint-mappings-table` and `endpoint-origin-picker` (144
   screenshots, 0 findings).
+2026-12-07: Type-aware origin form, view, and list for Tcp origins (fields checked against the server code; Ssl and Http3 reset when switching to Tcp); sign-in defaults to port 9000 on the dashboard's host, a one-time migration of saved pre-v7 :8000 URLs with a notice, and a management-port hint on network errors (907edc3, merged 347d9af). Open: the server validates TLS files and builds a TLS probe client for Tcp origins with Ssl true, which it should skip.
 
 
 ### K1. Defaults from benchmark round 0
@@ -1185,7 +1187,7 @@ instances by `MaxAddresses`); `/history/timeseries` caps buckets at 1000.
       instances still draining after leaving DNS. Cap the response list with a full count.
 - [x] C2.9 409 messages on `DELETE /origins/{id}` join every `HealthFrom` follower and TCP endpoint user into one
       string. Name at most a few, then the count.
-- [ ] C2.10 Dashboard: show `ExcludedHostNames` in the ACME panel, and check the 100-name limit on `Acme.HostNames`
+- [x] C2.10 Dashboard: show `ExcludedHostNames` in the ACME panel, and check the 100-name limit on `Acme.HostNames`
       in the Settings form before saving.
 
 Log:
@@ -1207,6 +1209,7 @@ Log:
   listener checks stop startup today). Drain and health `Instances` capped at 100 by identifier with
   `InstanceCount`; dashboard health details use it. `DELETE /origins/{id}` 409 messages and the `HealthFrom`
   validation message name at most 10, then "and N more". Pebble suites not run.
+2026-12-07: C2.10 done (9c15d3e, merged 2aea2c9). ACME panel lists ExcludedHostNames with the count; Settings refuses to save more than 100 Acme.HostNames with a message.
 
 
 ## Phase 6: Release

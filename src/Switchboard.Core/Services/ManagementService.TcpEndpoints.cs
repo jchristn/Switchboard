@@ -50,7 +50,7 @@ namespace Switchboard.Core.Services
         private async Task GetTcpEndpointsAsync(HttpContextBase ctx)
         {
             if (!await RequireAdminReadAsync(ctx, "read TCP endpoints").ConfigureAwait(false)) return;
-            await SendEnumerationAsync<EnumerationQuery, TcpEndpointConfig>(ctx, _Client.TcpEndpoints.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<EnumerationQuery, TcpEndpointConfig>(ctx, WithSource<EnumerationQuery, TcpEndpointConfig>(_Client.TcpEndpoints.EnumerateAsync, t => SetTcpEndpointSource(t))).ConfigureAwait(false);
         }
 
         private async Task GetTcpEndpointStatusAsync(HttpContextBase ctx)
@@ -67,7 +67,7 @@ namespace Switchboard.Core.Services
 
                 TcpEndpointConfig? config = await FindTcpEndpointAsync(ctx).ConfigureAwait(false);
                 if (config == null) { await SendNotFound(ctx, "TCP endpoint not found").ConfigureAwait(false); return; }
-                await SendOk(ctx, config).ConfigureAwait(false);
+                await SendOk(ctx, SetTcpEndpointSource(config)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -93,7 +93,7 @@ namespace Switchboard.Core.Services
 
                 TcpEndpointConfig created = await _Client.TcpEndpoints.CreateAsync(config, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created TCP endpoint " + created.Identifier);
-                await SendCreated(ctx, created).ConfigureAwait(false);
+                await SendCreated(ctx, SetTcpEndpointSource(created)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -106,6 +106,7 @@ namespace Switchboard.Core.Services
 
                 TcpEndpointConfig? existing = await FindTcpEndpointAsync(ctx).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "TCP endpoint not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileTcpEndpoint, existing.Identifier, ApiErrorEnum.SettingsFileTcpEndpoint).ConfigureAwait(false)) return;
 
                 TcpEndpointConfig? config = await ReadBody<TcpEndpointConfig>(ctx).ConfigureAwait(false);
                 if (config == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
@@ -116,7 +117,7 @@ namespace Switchboard.Core.Services
 
                 TcpEndpointConfig updated = await _Client.TcpEndpoints.UpdateAsync(config, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "updated TCP endpoint " + updated.Identifier);
-                await SendOk(ctx, updated).ConfigureAwait(false);
+                await SendOk(ctx, SetTcpEndpointSource(updated)).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
         }
@@ -129,6 +130,7 @@ namespace Switchboard.Core.Services
 
                 TcpEndpointConfig? existing = await FindTcpEndpointAsync(ctx).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "TCP endpoint not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileTcpEndpoint, existing.Identifier, ApiErrorEnum.SettingsFileTcpEndpoint).ConfigureAwait(false)) return;
 
                 // Open connections drain: the next configuration reload removes the endpoint, the listener takes no new
                 // connections for it, and the TCP proxy closes the open ones after DrainTimeoutMs.
@@ -137,6 +139,12 @@ namespace Switchboard.Core.Services
                 await SendNoContent(ctx).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        private TcpEndpointConfig SetTcpEndpointSource(TcpEndpointConfig config)
+        {
+            config.Source = SourceOf(IsSettingsFileTcpEndpoint, config.Identifier);
+            return config;
         }
 
         // Admin-only read: read-only administrator credentials are allowed.

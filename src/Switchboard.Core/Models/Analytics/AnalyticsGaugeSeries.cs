@@ -2,11 +2,12 @@
 
 namespace Switchboard.Core.Models.Analytics
 {
+    using System;
     using System.Collections.Generic;
     using System.Text.Json.Serialization;
 
     /// <summary>
-    /// One gauge over time, for one group (ANALYTICS.md, <c>GET /analytics/gauges</c>). Not thread-safe.
+    /// One gauge and group of <c>GET /analytics/gauges</c>.
     /// </summary>
     public class AnalyticsGaugeSeries
     {
@@ -15,62 +16,46 @@ namespace Switchboard.Core.Models.Analytics
         /// <summary>
         /// Gauge name.
         /// </summary>
-        public string Gauge
-        {
-            get => _Gauge;
-            set => _Gauge = value ?? "";
-        }
+        public string Gauge { get; set; } = "";
 
         /// <summary>
-        /// The dimension of the group; null when ungrouped, and when the gauge does not have the requested dimension
-        /// (it then comes back as one series).
+        /// The group's dimension; null when ungrouped.
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public AnalyticsDimensionEnum? Dimension { get; set; } = null;
 
         /// <summary>
-        /// The group's value; null when <see cref="Dimension"/> is null.
+        /// The group's value; null when ungrouped.
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public string? Value { get; set; } = null;
 
         /// <summary>
-        /// Who samples the gauge.
+        /// Which instance samples it.
         /// </summary>
         public GaugeScopeEnum Scope { get; set; } = GaugeScopeEnum.Instance;
 
         /// <summary>
-        /// Level or delta.
+        /// Level or Delta.
         /// </summary>
         public GaugeKindEnum Kind { get; set; } = GaugeKindEnum.Level;
 
         /// <summary>
-        /// Unit of the values.
+        /// Unit.
         /// </summary>
         public AnalyticsUnitEnum Unit { get; set; } = AnalyticsUnitEnum.Count;
 
         /// <summary>
-        /// One point per bucket, oldest first, every bucket of the window present.
+        /// One per bucket, oldest first, every bucket present.
         /// </summary>
-        public List<AnalyticsGaugePoint> Points
-        {
-            get => _Points;
-            set => _Points = value ?? new List<AnalyticsGaugePoint>();
-        }
-
-        #endregion
-
-        #region Private-Members
-
-        private string _Gauge = "";
-        private List<AnalyticsGaugePoint> _Points = new List<AnalyticsGaugePoint>();
+        public List<AnalyticsGaugePoint> Points { get; set; } = new List<AnalyticsGaugePoint>();
 
         #endregion
 
         #region Constructors-and-Factories
 
         /// <summary>
-        /// Instantiate an empty series.
+        /// Instantiate.
         /// </summary>
         public AnalyticsGaugeSeries()
         {

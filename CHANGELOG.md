@@ -165,6 +165,15 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   (`SettingsFile` or `Database`, not stored), also in the OpenAPI document. The dashboard shows a
   **Configuration file** badge on such endpoints and opens them read-only, with **View** instead of **Edit** and
   no **Delete** (**Duplicate** still makes an editable copy).
+- **Other settings-file resources are read-only through the API too.** The same applies to origins (`PUT` and
+  `DELETE`, `409 SettingsFileOrigin`; drain and undrain still work), TCP endpoints (`SettingsFileTcpEndpoint`),
+  blocked headers (`DELETE`, `SettingsFileBlockedHeader`), and the routes (`SettingsFileRoute`), origin mappings
+  (`SettingsFileMapping`), and URL rewrites (`SettingsFileRewrite`) of settings-file endpoints, which are also
+  refused on create and on a move onto such an endpoint. Each message names the resource, for example "The
+  specified origin is hard-coded in the system's configuration file and cannot be edited via the API."
+  `OriginServerConfig`, `TcpEndpointConfig`, `EndpointRoute`, `EndpointOriginMapping`, `UrlRewrite`, and
+  `BlockedHeader` have the read-only `Source`. The dashboard's Origins, TCP Endpoints, URL Rewrites, and Blocked
+  Headers pages show the **Configuration file** badge and offer no **Edit** or **Delete** for them.
 - `Listeners.Tcp` (TCP listener settings and validation; the TCP proxy itself is not in this release yet) and
   `Listeners.ShutdownTimeoutMs` (default 10000; since replaced by `Shutdown.DrainTimeoutMs`, see below).
 - Validation at startup, in `PUT /settings`, and in `POST /config/validate`: `ListenerIdRequired`,
@@ -394,7 +403,8 @@ limits); the new count fields are additions, and a client that reads only the li
   endpoint host names, each in name order. The rest are left off the certificate, logged once per change with
   their count, and reported in `GET /acme` as `ExcludedHostNames` (at most 100) with `ExcludedHostNameCount`.
   `PUT /settings` rejects more than 100 `Acme.HostNames` with `400`; at startup the same check is logged as a
-  settings warning and the first 100 in name order are used.
+  settings warning and the first 100 in name order are used. The dashboard's automatic TLS panel lists the
+  names left out (with the full count), and the Settings form refuses to save more than 100 host names.
 - **DNS instances.** `Instances` in `OriginDrainStatus` and `OriginServerHealthStatus` holds at most 100 entries,
   ordered by identifier, with the new `InstanceCount`; the origin's in-flight and TCP connection totals still
   cover every instance. The dashboard health details show `Instances (N)` from `InstanceCount` and note how
@@ -421,6 +431,19 @@ limits); the new count fields are additions, and a client that reads only the li
 - **Visual QA.** `npm run qa:visual` captures every page at 1280, 768, and 390 px in light and dark themes
   against mocked API responses, with automatic overflow checks (screenshots in `dashboard/qa/`, gitignored).
 - **Narrow screens.** The top bar no longer scrolls the page sideways at 390 px.
+- **Type-aware origin form.** With Type `Tcp`, the origin form, view, and list leave out what a TCP origin does
+  not use (SSL/TLS, health check URL, method, and rules, rate limit, slow start, logging, capture, and the HTTP
+  connection, protocol, and TLS settings). They show what it does use: hostname, port, **Max connections**
+  (`MaxParallelRequests`, the cap on relayed connections), health check interval and thresholds with a
+  **Connect timeout** (`HealthCheckRules.TimeoutMs`), passive ejection, Health from, labels, DNS refresh, and
+  address expansion. Hidden HTTP values are kept, since the server ignores them on a `Tcp` origin. Switching to
+  `Tcp` turns `Ssl` off and an `Http3` protocol back to `Http11`, which the server would otherwise validate and
+  can reject, and says so. A type change the server refuses for an origin in use shows the server's message.
+- **Sign-in server URL.** The default server URL is port 9000 on the host the dashboard was opened from (for
+  example `http://myhost:9000` for a dashboard at `http://myhost:3000`). A server URL on port 8000 saved by a
+  pre-v7 dashboard is moved to the same host on port 9000 once, with a dismissible notice on the sign-in form
+  (local storage key `switchboard_storage_version` records that the move ran). A network or CORS failure at
+  sign-in adds that the dashboard connects to the management listener, not a gateway listener.
 
 #### Benchmarks
 
@@ -550,8 +573,9 @@ them.
   and folds the readings into the open bucket of every tier (last, minimum, maximum, sum, count), stored in the new
   `analytics_samples` table. `Instance` gauges are sampled by every instance; `Shared` gauges (origin state,
   certificates) by the live instance with the lowest `InstanceId`, so they are never counted twice. A bucket with
-  no reading is a gap (`SampleCount: 0`). HTTP listeners report `ConnectionsOpened` only (no close event);
-  `AffinitySessions` has no source yet.
+  no reading is a gap (`SampleCount: 0`). HTTP `ConnectionsOpen` is read from the web server's statistics, and
+  `ConnectionsPeak` and `ConnectionsClosed` are TCP only (no close event for HTTP); `AffinitySessions` has no
+  source yet. `GET /analytics/gauges` reads the samples.
 - Slow requests: HTTP requests whose total time reaches `Analytics.SlowRequestThresholdMs` and TCP connections
   whose time to origin connected reaches it, at most `SlowRequestMaxPerMinute` per instance per minute, written
   with each flush to the new `analytics_slow_requests` table and kept `SlowRequestRetentionDays`. New routes
@@ -564,8 +588,38 @@ them.
   the rest in `(other)`); the client kinds only while `Analytics.CaptureClients` is on. The gRPC status is stored
   by name (`OK`, `UNAVAILABLE`, ...), errors Switchboard sends itself included.
 - `PeakConcurrent` per series and bucket: the most requests (or TCP connections) in flight at once in the
-  listener and endpoint. New column `analytics_rollups.peak_concurrent`, added at startup to existing databases.
+  listener and endpoint, reported by `metric=concurrency`. New column `analytics_rollups.peak_concurrent`, added
+  at startup to existing databases. The live route's `PeakConnectionsLastHour` and `PeakLastHour` come from the
+  same connection tracking.
+- `DELETE /analytics?confirm=true` also clears gauge samples and slow requests, and the sampler's open buckets.
 - **Tests.** `V7Unit_AnalyticsGauges` and `V7Int_AnalyticsGauges` (both providers).
+
+#### Analytics API
+
+The management routes over the rollups ([ANALYTICS.md](ANALYTICS.md#rest-api)); responses are PascalCase.
+
+- `GET /analytics/series`, `/analytics/breakdown`, `/analytics/histogram`, `/analytics/gauges`, and
+  `/analytics/catalog` answer over a named range (`hour`, `day`, `week`, `month`, each with its tier and point
+  count) or a custom window (the finest tier with at most 360 points that its retention still covers). Every
+  answer merges every instance's stored buckets with this instance's unwritten records, and reports the
+  instances and `Partial` (a window older than the tier keeps, or an instance that stopped flushing).
+- Series and breakdowns rank their groups and merge the rest into one `(other)` series or row. Latency summaries
+  (`P50`, `P95`, `P99`, `P999`, `Avg`, `Max`, in milliseconds) come from the merged histograms; the connection setup
+  kinds read the setup rollups, accept only the dimensions they keep, and report `SetupMeasured: false` where
+  HTTP/3 origin connections were left out. Counters, gRPC status names, and the histogram bins (at most 120) follow
+  the contract.
+- `GET /analytics/live` reads this instance from memory: requests per second over the last 10 seconds per
+  listener, requests in flight, open connections per listener and protocol, open WebSocket tunnels and SSE
+  streams, draining origins, readiness, and the other instances from their stored data.
+- `DELETE /analytics?confirm=true` clears every instance's analytics and this instance's unwritten records
+  (`400` without `confirm=true`, `403` for a read-only credential). Reads accept read-only credentials.
+- The gauges route answers from the gauge samples (see below); a bucket with no sample is a gap.
+- `PUT /settings` applies the `Analytics` block: `InstanceId` and `RecorderStripes` after a restart, the rest at
+  once.
+- OpenAPI describes every route and schema (with `maxItems`); Postman has an Analytics folder.
+- Dashboard: the Analytics KPI rows were checked against recorded server responses (a new test replays them with
+  the mock off).
+- **Tests.** `V7Unit_AnalyticsApi` and `V7Int_AnalyticsApi` (both providers).
 
 ## Current Version
 

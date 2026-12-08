@@ -56,22 +56,19 @@ namespace Test.Shared
             string s = UnitSuiteId;
             List<TestCaseDescriptor> cases = new List<TestCaseDescriptor>
             {
-                PolicyTestKit.Case(s, "Catalog", "Every gauge has one definition, names are found case-insensitively, and the averaged gauges are the 0 or 1 ones and CPU", () =>
+                PolicyTestKit.Case(s, "Catalog", "Every gauge has one definition, and names are found case-insensitively", () =>
                 {
-                    Check.Equal(27, AnalyticsGaugeNames.All.Count, "gauges");
-                    Check.Equal(AnalyticsGaugeNames.All.Count, AnalyticsGaugeNames.All.Distinct(StringComparer.OrdinalIgnoreCase).Count(), "unique");
-                    Check.Equal(AnalyticsGaugeNames.ConnectionsOpen, AnalyticsGaugeNames.Find("connectionsopen"), "case-insensitive");
+                    Check.Equal(27, AnalyticsGaugeNames.Definitions.Count, "gauges");
+                    Check.Equal(27, AnalyticsGaugeNames.Definitions.Select(d => d.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count(), "unique");
+                    Check.Equal(AnalyticsGaugeNames.ConnectionsOpen, AnalyticsGaugeNames.Find("connectionsopen")!.Name, "case-insensitive");
                     Check.True(AnalyticsGaugeNames.Find("NoSuchGauge") == null, "unknown");
-                    AnalyticsGaugeDefinition open = AnalyticsGaugeNames.Definition(AnalyticsGaugeNames.ConnectionsOpen)!;
+                    AnalyticsGaugeDefinition open = AnalyticsGaugeNames.Find(AnalyticsGaugeNames.ConnectionsOpen)!;
                     Check.Equal(GaugeScopeEnum.Instance, open.Scope, "instance scope");
-                    Check.True(open.Has(AnalyticsDimensionEnum.Listener) && open.Has(AnalyticsDimensionEnum.Protocol), "listener and protocol");
-                    AnalyticsGaugeDefinition healthy = AnalyticsGaugeNames.Definition(AnalyticsGaugeNames.OriginHealthy)!;
+                    Check.True(open.Dimensions.Contains(AnalyticsDimensionEnum.Listener) && open.Dimensions.Contains(AnalyticsDimensionEnum.Protocol), "listener and protocol");
+                    AnalyticsGaugeDefinition healthy = AnalyticsGaugeNames.Find(AnalyticsGaugeNames.OriginHealthy)!;
                     Check.Equal(GaugeScopeEnum.Shared, healthy.Scope, "shared");
                     Check.Equal(AnalyticsUnitEnum.Boolean, healthy.Unit, "boolean");
-                    Check.True(AnalyticsGaugeNames.AveragesAcrossInstances(healthy), "0 or 1 averaged");
-                    Check.True(AnalyticsGaugeNames.AveragesAcrossInstances(AnalyticsGaugeNames.Definition(AnalyticsGaugeNames.ProcessCpuPercent)!), "CPU averaged");
-                    Check.True(!AnalyticsGaugeNames.AveragesAcrossInstances(open), "counts summed");
-                    Check.Equal(GaugeKindEnum.Delta, AnalyticsGaugeNames.Definition(AnalyticsGaugeNames.GcPauseMs)!.Kind, "GC pause is a delta");
+                    Check.Equal(GaugeKindEnum.Delta, AnalyticsGaugeNames.Find(AnalyticsGaugeNames.GcPauseMs)!.Kind, "GC pause is a delta");
                 }),
 
                 PolicyTestKit.Case(s, "SampleRowAddMerge", "A sample row keeps last, min, max, sum, and count; merging equals adding every reading", () =>
@@ -97,89 +94,32 @@ namespace Test.Shared
                     Check.Equal(3L, a.SampleCount, "clone is a copy");
                 }),
 
-                PolicyTestKit.Case(s, "SeriesGaps", "A bucket with no reading is a gap (SampleCount 0, nulls), and the bucket still filling is Open", () =>
-                {
-                    DateTime from = AnalyticsTiers.Floor(_Base, 1).AddMinutes(-3);
-                    List<AnalyticsSampleRow> rows = new List<AnalyticsSampleRow>
-                    {
-                        Row("node-a", AnalyticsGaugeNames.InstanceUptimeSeconds, from, null, 60, 70),
-                        Row("node-a", AnalyticsGaugeNames.InstanceUptimeSeconds, from.AddMinutes(2), null, 180)
-                    };
-                    AnalyticsSampleQuery q = new AnalyticsSampleQuery { BucketMinutes = 1, FromUtc = from, ToUtc = from.AddMinutes(4), Gauges = new List<string> { AnalyticsGaugeNames.InstanceUptimeSeconds } };
-                    List<List<AnalyticsGaugeSeries>> result = AnalyticsReader.BuildGaugeSeries(rows, q, AnalyticsDimensionEnum.None, _Base);
-                    AnalyticsGaugeSeries series = result.Single().Single();
-                    Check.Equal(4, series.Points.Count, "four buckets");
-                    Check.Equal(2L, series.Points[0].SampleCount, "first");
-                    Check.Equal(65.0, series.Points[0].Average!.Value, "average");
-                    Check.Equal(0L, series.Points[1].SampleCount, "gap");
-                    Check.True(series.Points[1].Last == null && series.Points[1].Average == null && series.Points[1].Sum == null, "gap values are null");
-                    Check.Equal(180.0, series.Points[2].Last!.Value, "third");
-                    Check.True(!series.Points[2].Open && series.Points[3].Open, "only the current bucket is open");
-                    Check.Equal(GaugeScopeEnum.Instance, series.Scope, "scope");
-                    Check.Equal(AnalyticsUnitEnum.Seconds, series.Unit, "unit");
-
-                    List<List<AnalyticsGaugeSeries>> empty = AnalyticsReader.BuildGaugeSeries(new List<AnalyticsSampleRow>(), q, AnalyticsDimensionEnum.None, _Base);
-                    Check.True(empty.Single().Single().Points.All(p => p.SampleCount == 0), "no rows is all gaps");
-                }),
-
-                PolicyTestKit.Case(s, "SeriesSumAverageShared", "Counts are summed across instances, CPU and 0 or 1 gauges averaged, and shared rows merged", () =>
+                PolicyTestKit.Case(s, "GaugeSamples", "Sample rows become gauge samples; shared rows of one bucket and origin merge across instances, instance rows do not", () =>
                 {
                     DateTime start = AnalyticsTiers.Floor(_Base, 1).AddMinutes(-1);
                     List<AnalyticsSampleRow> rows = new List<AnalyticsSampleRow>
                     {
                         Row("node-a", AnalyticsGaugeNames.ConnectionsOpen, start, "default", 10, 20),
                         Row("node-b", AnalyticsGaugeNames.ConnectionsOpen, start, "default", 30, 50),
-                        Row("node-a", AnalyticsGaugeNames.ProcessCpuPercent, start, null, 10, 20),
-                        Row("node-b", AnalyticsGaugeNames.ProcessCpuPercent, start, null, 30, 50),
-                        Shared("node-a", AnalyticsGaugeNames.OriginHealthy, start.AddSeconds(0), "o1", 1),
-                        Shared("node-b", AnalyticsGaugeNames.OriginHealthy, start, "o1", 0)
+                        Shared("node-a", AnalyticsGaugeNames.OriginHealthy, start, "o1", 1),
+                        Shared("node-b", AnalyticsGaugeNames.OriginHealthy, start, "o1", 0),
+                        Shared("node-b", AnalyticsGaugeNames.OriginHealthy, start, "o2", 1),
+                        Shared("node-b", AnalyticsGaugeNames.OriginHealthy, start.AddMinutes(1), "o1", 1)
                     };
-                    AnalyticsSampleQuery q = new AnalyticsSampleQuery
-                    {
-                        BucketMinutes = 1,
-                        FromUtc = start,
-                        ToUtc = start.AddMinutes(1),
-                        Gauges = new List<string> { AnalyticsGaugeNames.ConnectionsOpen, AnalyticsGaugeNames.ProcessCpuPercent, AnalyticsGaugeNames.OriginHealthy }
-                    };
-                    List<List<AnalyticsGaugeSeries>> result = AnalyticsReader.BuildGaugeSeries(rows, q, AnalyticsDimensionEnum.None, _Base);
-                    AnalyticsGaugePoint open = result[0].Single().Points.Single();
-                    Check.Equal(2L, open.SampleCount, "summed: samples per instance");
-                    Check.Equal(55.0, open.Average!.Value, "summed average");
-                    Check.Equal(70.0, open.Last!.Value, "summed last");
-                    Check.Equal(40.0, open.Min!.Value, "summed min");
-                    Check.Equal(70.0, open.Max!.Value, "summed max");
-                    AnalyticsGaugePoint cpu = result[1].Single().Points.Single();
-                    Check.Equal(4L, cpu.SampleCount, "averaged: every reading");
-                    Check.Equal(27.5, cpu.Average!.Value, "averaged average");
-                    Check.Equal(35.0, cpu.Last!.Value, "averaged last");
-                    Check.Equal(10.0, cpu.Min!.Value, "averaged min");
-                    Check.Equal(50.0, cpu.Max!.Value, "averaged max");
-                    AnalyticsGaugePoint healthy = result[2].Single().Points.Single();
-                    Check.Equal(2L, healthy.SampleCount, "shared rows of one origin merge");
-                    Check.Equal(0.5, healthy.Average!.Value, "shared average");
-
-                    List<List<AnalyticsGaugeSeries>> byInstance = AnalyticsReader.BuildGaugeSeries(rows, q, AnalyticsDimensionEnum.Instance, _Base);
-                    Check.Equal(2, byInstance[0].Count, "an instance gauge groups by instance");
-                    Check.Equal("node-b", byInstance[0][0].Value, "highest average first");
-                    Check.Equal(1, byInstance[2].Count, "a shared gauge has no instance group");
-                    Check.True(byInstance[2][0].Value == null, "shared gauge ungrouped");
-                }),
-
-                PolicyTestKit.Case(s, "SeriesRanking", "Grouped series are ranked by their highest average; ties by value", () =>
-                {
-                    DateTime start = AnalyticsTiers.Floor(_Base, 1).AddMinutes(-2);
-                    List<AnalyticsSampleRow> rows = new List<AnalyticsSampleRow>
-                    {
-                        Row("node-a", AnalyticsGaugeNames.ConnectionsOpen, start, "small", 1),
-                        Row("node-a", AnalyticsGaugeNames.ConnectionsOpen, start, "large", 100),
-                        Row("node-a", AnalyticsGaugeNames.ConnectionsOpen, start.AddMinutes(1), "medium", 40),
-                        Row("node-a", AnalyticsGaugeNames.ConnectionsOpen, start, "tie-b", 5),
-                        Row("node-a", AnalyticsGaugeNames.ConnectionsOpen, start, "tie-a", 5)
-                    };
-                    AnalyticsSampleQuery q = new AnalyticsSampleQuery { BucketMinutes = 1, FromUtc = start, ToUtc = start.AddMinutes(2), Gauges = new List<string> { AnalyticsGaugeNames.ConnectionsOpen } };
-                    List<AnalyticsGaugeSeries> list = AnalyticsReader.BuildGaugeSeries(rows, q, AnalyticsDimensionEnum.Listener, _Base).Single();
-                    Check.Equal("large,medium,tie-a,tie-b,small", String.Join(",", list.Select(x => x.Value)), "order");
-                    Check.True(list.All(x => x.Dimension == AnalyticsDimensionEnum.Listener), "dimension set");
+                    List<AnalyticsGaugeSample> result = AnalyticsReader.ToGaugeSamples(rows);
+                    Check.Equal(2, result.Count(x => x.Gauge == AnalyticsGaugeNames.ConnectionsOpen), "instance rows kept apart");
+                    AnalyticsGaugeSample a = result.Single(x => x.Gauge == AnalyticsGaugeNames.ConnectionsOpen && x.InstanceId == "node-a");
+                    Check.Equal(20.0, a.Last, "last");
+                    Check.Equal(10.0, a.Min, "min");
+                    Check.Equal(30.0, a.Sum, "sum");
+                    Check.Equal(2L, a.Count, "count");
+                    Check.Equal("default", a.Listener, "listener");
+                    Check.Equal(start, a.BucketStartUtc, "bucket");
+                    AnalyticsGaugeSample o1 = result.Single(x => x.Origin == "o1" && x.BucketStartUtc == start);
+                    Check.Equal(2L, o1.Count, "shared rows merged");
+                    Check.Equal(1.0, o1.Sum, "merged sum");
+                    Check.Equal(3, result.Count(x => x.Gauge == AnalyticsGaugeNames.OriginHealthy), "other origins and buckets apart");
+                    Check.Equal(1L, rows[2].SampleCount, "input rows unchanged");
                 }),
 
                 PolicyTestKit.Case(s, "Sketch", "The top-values sketch keeps its capacity, the most frequent values, and the total count", () =>
@@ -307,6 +247,24 @@ namespace Test.Shared
                     AnalyticsOpenSnapshot s2 = second.Single(x => x.Key.Dimension == "Http11");
                     Check.Equal(1L, s2.Peak, "peak restarts at the current count");
                     Check.Equal(0L, s2.Opened, "opened resets");
+                }),
+
+                PolicyTestKit.Case(s, "PeakLastHour", "An open cell keeps the highest count of the last hour, from opens or from observed levels", () =>
+                {
+                    AnalyticsOpenTracker tracker = new AnalyticsOpenTracker();
+                    AnalyticsOpenCell tcp = tracker.Cell("tcp1", "Tcp");
+                    for (int i = 0; i < 5; i++) tcp.Open();
+                    for (int i = 0; i < 4; i++) tcp.Close();
+                    tracker.Drain();
+                    Check.Equal(1L, tcp.Current, "current");
+                    Check.Equal(5L, tcp.PeakLastHour, "peak survives the drain");
+                    AnalyticsOpenCell http = tracker.Cell("default", "Http11");
+                    http.CountOpened();
+                    http.ObserveLevel(12);
+                    http.ObserveLevel(3);
+                    http.ObserveLevel(-1);
+                    Check.Equal(0L, http.Current, "observing changes no count");
+                    Check.Equal(12L, http.PeakLastHour, "highest observed level");
                 }),
 
                 PolicyTestKit.Case(s, "OpenTrackerCap", "Past MaxKeys new keys share the listener's (other) cell", () =>
@@ -487,20 +445,26 @@ namespace Test.Shared
                         Check.Equal(GaugeScopeEnum.Shared, shared.Scope, "scope stored");
                         Check.Equal(1.0, shared.Last, "node-a's reading");
 
-                        AnalyticsReader reader = new AnalyticsReader(db.Driver, null, clock.Func);
-                        AnalyticsSampleQuery q = new AnalyticsSampleQuery
-                        {
-                            BucketMinutes = 1,
-                            FromUtc = AnalyticsTiers.Floor(_Base, 1),
-                            ToUtc = AnalyticsTiers.Floor(_Base, 1).AddMinutes(1),
-                            Gauges = new List<string> { AnalyticsGaugeNames.ConnectionsOpen, AnalyticsGaugeNames.OriginHealthy }
-                        };
-                        List<List<AnalyticsGaugeSeries>> series = await reader.ReadGaugeSeriesAsync(q, AnalyticsDimensionEnum.None).ConfigureAwait(false);
-                        Check.Equal(5.0, series[0].Single().Points.Single().Last!.Value, "summed across instances");
-                        q.Instances = new List<string> { "node-b" };
-                        series = await reader.ReadGaugeSeriesAsync(q, AnalyticsDimensionEnum.None).ConfigureAwait(false);
-                        Check.Equal(3.0, series[0].Single().Points.Single().Last!.Value, "instance filter");
-                        Check.Equal(1L, series[1].Single().Points.Single().SampleCount, "instance filter leaves shared gauges alone");
+                        // The analytics API reads the samples through the reader (AnalyticsQueryService.GaugeSamples).
+                        AnalyticsReader reader = new AnalyticsReader(db.Driver, flushA, clock.Func);
+                        AnalyticsBucketQuery bq = new AnalyticsBucketQuery { BucketMinutes = 1, FromUtc = AnalyticsTiers.Floor(_Base, 1), ToUtc = AnalyticsTiers.Floor(_Base, 1).AddMinutes(1) };
+                        List<string> names = new List<string> { AnalyticsGaugeNames.ConnectionsOpen, AnalyticsGaugeNames.OriginHealthy };
+                        List<AnalyticsGaugeSample> samples = await reader.ReadGaugeSamplesAsync(bq, names).ConfigureAwait(false);
+                        Check.Equal(2, samples.Count(x => x.Gauge == AnalyticsGaugeNames.ConnectionsOpen), "one sample per instance");
+                        Check.Equal("node-a", samples.Single(x => x.Gauge == AnalyticsGaugeNames.OriginHealthy).InstanceId, "one shared sample");
+                        bq.Instances = new List<string> { "node-b" };
+                        samples = await reader.ReadGaugeSamplesAsync(bq, names).ConfigureAwait(false);
+                        Check.Equal(3.0, samples.Single(x => x.Gauge == AnalyticsGaugeNames.ConnectionsOpen).Last, "instance filter");
+                        Check.Equal(1, samples.Count(x => x.Gauge == AnalyticsGaugeNames.OriginHealthy), "instance filter leaves shared gauges alone");
+
+                        AnalyticsQueryService query = new AnalyticsQueryService(db.Driver, reader, flushA, new SwitchboardSettings(), "node-a", "test", clock.Func);
+                        query.GaugeSamples = reader.ReadGaugeSamplesAsync;
+                        AnalyticsGaugesResponse gauges = await query.GaugesAsync(AnalyticsQuery.Parse(AnalyticsViewEnum.Gauges, n => n == "range" ? "hour" : n == "metric" ? "ConnectionsOpen,OriginHealthy" : null)).ConfigureAwait(false);
+                        Check.True(!gauges.Partial, "sampled");
+                        AnalyticsGaugePoint open = gauges.Series[0].Points.Single(p => p.SampleCount > 0);
+                        Check.Equal(5.0, open.Last!.Value, "summed across instances");
+                        Check.Equal(AnalyticsTiers.Floor(_Base, 1), open.BucketStartUtc, "bucket");
+                        Check.Equal(1.0, gauges.Series[1].Points.Single(p => p.SampleCount > 0).Last!.Value, "shared gauge from node-a");
 
                         // node-a stops flushing; once it is no longer alive node-b samples the shared gauges.
                         clock.Now = AnalyticsTiers.Floor(_Base, 1).AddMinutes(2).AddSeconds(5);
@@ -617,6 +581,49 @@ namespace Test.Shared
                     EnumerationResult<SlowRequest> stored = await db.Driver.EnumerateSlowRequestsAsync(null).ConfigureAwait(false);
                     Check.Equal(r.Id, stored.Objects.Single().Id, "stored");
                     Check.Equal("node-a", stored.Objects.Single().InstanceId, "instance");
+                }),
+
+                DbCase(s, "AnalyticsApiWiring", "The analytics API reports PeakConcurrent, and DELETE /analytics clears gauge samples, slow requests, and the sampler's open buckets", async db =>
+                {
+                    Clock clock = new Clock(_Base);
+                    AnalyticsFlushService flush = Flusher(db.Driver, "node-a", clock);
+                    AnalyticsReader reader = new AnalyticsReader(db.Driver, flush, clock.Func);
+                    AnalyticsQueryService query = new AnalyticsQueryService(db.Driver, reader, flush, new SwitchboardSettings(), "node-a", "test", clock.Func);
+                    AnalyticsSeriesKey key = new AnalyticsSeriesKey("default", AnalyticsProtocolEnum.Http11, ClientHttpVersionEnum.Http11, "ep", null, "o1",
+                        ClientHttpVersionEnum.Http11, StatusClassEnum.Success, 200, ResponseSourceEnum.Origin, null);
+                    flush.Recorder.Record(key, 1000, 500, 400, 100, 0, 0, 6);
+                    flush.Recorder.Record(key, 1000, 500, 400, 100, 0, 0, 2);
+                    flush.Recorder.AddSlowRequest(Slow(3000), _Base);
+                    Check.True(await flush.FlushAsync().ConfigureAwait(false), "flushed");
+
+                    AnalyticsSeriesResponse series = await query.SeriesAsync(AnalyticsQuery.Parse(AnalyticsViewEnum.Series, n => n == "range" ? "hour" : n == "metric" ? "concurrency" : null)).ConfigureAwait(false);
+                    Check.Equal((long?)6, series.Totals.PeakConcurrent, "total peak");
+                    Check.True(series.Series.SelectMany(x => x.Points).Any(pt => pt.PeakConcurrent == 6), "point peak");
+
+                    double uptime = 100;
+                    using (AnalyticsGaugeSampler sampler = Sampler(db.Driver, "node-a", clock, () => Uptime(uptime)))
+                    {
+                        query.Sampler = sampler;
+                        await sampler.SampleAsync().ConfigureAwait(false);
+                        Check.True((await db.Driver.ReadAnalyticsSamplesAsync(Window(1)).ConfigureAwait(false)).Count == 1, "sampled");
+                        AnalyticsResetResponse reset = await query.ResetAsync().ConfigureAwait(false);
+                        Check.True(reset.DeletedRows > 0, "deleted");
+                        Check.Equal(0, (await db.Driver.ReadAnalyticsSamplesAsync(Window(1)).ConfigureAwait(false)).Count, "samples cleared");
+                        Check.Equal(0, (await db.Driver.EnumerateSlowRequestsAsync(null).ConfigureAwait(false)).Objects.Count, "slow requests cleared");
+
+                        // The sampler starts its bucket over instead of writing the cleared readings back.
+                        uptime = 200;
+                        clock.Now = clock.Now.AddSeconds(5);
+                        await sampler.SampleAsync().ConfigureAwait(false);
+                        AnalyticsSampleRow row = (await db.Driver.ReadAnalyticsSamplesAsync(Window(1)).ConfigureAwait(false)).Single();
+                        Check.Equal(1L, row.SampleCount, "one sample after the reset");
+                        Check.Equal(200.0, row.Sum, "only the new reading");
+                    }
+
+                    flush.Recorder.AddSlowRequest(Slow(4000), _Base);
+                    await query.ResetAsync().ConfigureAwait(false);
+                    await flush.FlushAsync().ConfigureAwait(false);
+                    Check.Equal(0, (await db.Driver.EnumerateSlowRequestsAsync(null).ConfigureAwait(false)).Objects.Count, "unwritten slow requests discarded");
                 }),
 
                 DbCase(s, "PeakConcurrentStored", "Peak concurrency is stored with the rollup and survives the read-back merge", async db =>

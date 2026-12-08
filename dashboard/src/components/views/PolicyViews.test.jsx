@@ -668,6 +668,47 @@ describe('SettingsView with v6 settings', () => {
     expect(c.updateSettings).not.toHaveBeenCalled();
   });
 
+  it('blocks saving more host names than one certificate order takes, with a clear message', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({ ...settings(), acme: acmeSettings() }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const names = Array.from({ length: 101 }, (_, i) => `h${i}.example.com`).join(' ');
+    type(await screen.findByLabelText('Host names'), names);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('one certificate order takes at most 100 host names, and 101 are listed. Remove 1 of them.');
+    expect(c.updateSettings).not.toHaveBeenCalled();
+
+    type(screen.getByLabelText('Host names'), Array.from({ length: 100 }, (_, i) => `h${i}.example.com`).join(' '));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].acme.hostNames).toHaveLength(100);
+  });
+
+  it('shows the host names left out of the certificate past the order limit, with the full count', async () => {
+    const c = client();
+    c.getAcmeStatus = vi.fn().mockResolvedValue(
+      acmeStatus({ skippedHostNames: [], excludedHostNames: ['z1.example.com', 'z2.example.com'], excludedHostNameCount: 5 })
+    );
+    c.renewAcmeCertificate = vi.fn();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const note = await screen.findByText(/Left out of the certificate/);
+    expect(note).toHaveTextContent('one order takes at most 100 names (5 left out): z1.example.com, z2.example.com, and 3 more');
+    expect(note.getAttribute('title')).toMatch(/at most 100 names/);
+  });
+
+  it('shows no left-out note when every name fits', async () => {
+    const c = client();
+    c.getAcmeStatus = vi.fn().mockResolvedValue(acmeStatus({ excludedHostNames: [], excludedHostNameCount: 0 }));
+    c.renewAcmeCertificate = vi.fn();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    expect(await screen.findByText('Certificate issued')).toBeInTheDocument();
+    expect(screen.queryByText(/Left out of the certificate/)).toBeNull();
+  });
+
   const acmeStatus = (over = {}) => ({
     enabled: true,
     directoryUrl: 'https://acme-staging-v02.api.letsencrypt.org/directory',

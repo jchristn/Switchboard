@@ -141,6 +141,15 @@
         }
 
         /// <summary>
+        /// Answers the analytics API (series, breakdowns, histograms, gauges, the catalog, the reset, and the live
+        /// route). Null before the listeners are started.
+        /// </summary>
+        public Switchboard.Core.Analytics.AnalyticsQueryService AnalyticsQuery
+        {
+            get => _AnalyticsQuery;
+        }
+
+        /// <summary>
         /// What shutdown drains besides the HTTP listeners. TCP listener hosts register here (as
         /// <see cref="IListenerHost"/>, which the listener API also reads for <c>Bound</c>); at shutdown each one is told
         /// to stop accepting and is waited for, together with the HTTP listeners, up to <c>Shutdown.DrainTimeoutMs</c>.
@@ -246,6 +255,7 @@
         private Switchboard.Core.Analytics.AnalyticsReader _AnalyticsReader = null;
         private Switchboard.Core.Analytics.AnalyticsGaugeSampler _AnalyticsSampler = null;
         private readonly DateTime _StartedUtc = DateTime.UtcNow;
+        private Switchboard.Core.Analytics.AnalyticsQueryService _AnalyticsQuery = null;
         private ResponseCacheService _ResponseCache = null;
         private Switchboard.Core.SharedState.ISharedStateStore _SharedState = null;
         private AcmeCertificateService _AcmeService = null;
@@ -787,13 +797,16 @@
                         _Settings,
                         Constants.SettingsFile);
                     _ManagementService.ResponseCache = _ResponseCache;
-                    _ManagementService.Analytics = _AnalyticsRecorder;
+                    _ManagementService.AnalyticsRecorder = _AnalyticsRecorder;
                     _ManagementService.AnalyticsReader = _AnalyticsReader;
 
                     _ManagementService.CredentialsChanged = () => _GatewayService?.ClearCredentialCache();
                     _ManagementService.Readiness = _Readiness;
                     _ManagementService.ListenerSource = DescribeListeners;
                     _ManagementService.IsSettingsFileEndpoint = _ConfigurationReloadService.IsSettingsFileEndpoint;
+                    _ManagementService.IsSettingsFileOrigin = _ConfigurationReloadService.IsSettingsFileOrigin;
+                    _ManagementService.IsSettingsFileTcpEndpoint = _ConfigurationReloadService.IsSettingsFileTcpEndpoint;
+                    _ManagementService.IsSettingsFileBlockedHeader = _ConfigurationReloadService.IsSettingsFileBlockedHeader;
 
                     // Management API history (F10): always created with the management API, so ManagementHistory.Enable
                     // can be switched on and off without a restart.
@@ -856,6 +869,22 @@
                 }
                 if (_ManagementService != null) _ManagementService.TcpProxy = _TcpProxy;
 
+                // Analytics API (F4, F5): windowed answers from the stored rollups plus this instance's unwritten
+                // records; the live route from the listeners, the TCP proxy, and the gateway in memory.
+                _AnalyticsQuery = new Switchboard.Core.Analytics.AnalyticsQueryService(
+                    _DatabaseDriver,
+                    _AnalyticsReader,
+                    _AnalyticsFlush,
+                    _Settings,
+                    _AnalyticsFlush.InstanceId,
+                    Constants.SoftwareVersion);
+                _AnalyticsQuery.HttpListeners = () => _Listeners.ToList();
+                _AnalyticsQuery.TcpListeners = () => _TcpListeners.ToList();
+                _AnalyticsQuery.TcpProxy = _TcpProxy;
+                _AnalyticsQuery.Gateway = _GatewayService;
+                _AnalyticsQuery.Readiness = _Readiness;
+                if (_ManagementService != null) _ManagementService.Analytics = _AnalyticsQuery;
+
                 if (_Settings.Management.Enable && _ManagementService != null)
                     StartManagementListener();
                 else
@@ -882,6 +911,7 @@
             // Gauges (F3): sampled from existing state every Analytics.SampleIntervalSeconds.
             Switchboard.Core.Analytics.AnalyticsGaugeCollector collector = new Switchboard.Core.Analytics.AnalyticsGaugeCollector(_AnalyticsRecorder, _Settings, _StartedUtc);
             collector.Readiness = _Readiness;
+            collector.HttpListeners = () => _Listeners.ToList();
             Switchboard.Core.SharedState.ISharedStateStore sharedState = _SharedState;
             if (sharedState != null) collector.SharedStoreUp = () => sharedState.IsAvailable;
             RequestHistoryCaptureService historyService = _RequestHistoryService;
@@ -889,6 +919,11 @@
             _AnalyticsSampler = new Switchboard.Core.Analytics.AnalyticsGaugeSampler(
                 _Settings, _DatabaseDriver, _AnalyticsFlush.InstanceId, collector.Collect, _Logging);
             _AnalyticsSampler.Start();
+            if (_AnalyticsQuery != null)
+            {
+                _AnalyticsQuery.GaugeSamples = _AnalyticsReader.ReadGaugeSamplesAsync;
+                _AnalyticsQuery.Sampler = _AnalyticsSampler;
+            }
 
             // Every listener is up: readiness answers 200 from now on (unless drained).
             _Readiness.MarkStarted();

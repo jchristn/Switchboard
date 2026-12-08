@@ -271,17 +271,28 @@ namespace Switchboard.Core.Analytics
         }
 
         /// <summary>
-        /// Forget the open buckets this instance wrote (after the analytics tables were cleared), so the next flush
-        /// reads them back from storage. Slow requests not yet written are discarded.
+        /// Clear analytics (<c>DELETE /analytics?confirm=true</c>): delete every instance's rows (gauge samples and slow
+        /// requests included), and discard what this instance recorded and has not written yet (slow requests included),
+        /// its open buckets, and minutes kept from a failed flush. Runs under
+        /// the flush lock, so no flush writes this instance's old records back afterwards.
         /// </summary>
-        public void ResetOpenBuckets()
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Rows deleted.</returns>
+        public async Task<int> ResetAsync(CancellationToken token = default)
         {
-            _FlushLock.Wait();
+            await _FlushLock.WaitAsync(token).ConfigureAwait(false);
             try
             {
+                int deleted = await _Driver.DeleteAllAnalyticsAsync(token).ConfigureAwait(false);
                 _Open.Clear();
+                Recorder.Drain();
                 _PendingSlow.Clear();
                 Recorder.SlowRequests.Clear();
+                lock (_PendingLock)
+                {
+                    _Pending.Clear();
+                }
+                return deleted;
             }
             finally
             {

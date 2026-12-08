@@ -4,7 +4,7 @@ namespace Switchboard.Core.Models.Analytics
     using System.Text.Json.Serialization;
 
     /// <summary>
-    /// What a gauge reading is (ANALYTICS.md, Gauges): the current value, or the change since the previous sample.
+    /// How a gauge reading is read.
     /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public enum GaugeKindEnum
@@ -16,7 +16,7 @@ namespace Switchboard.Core.Models.Analytics
         Level,
 
         /// <summary>
-        /// The change since the previous sample, so the bucket's sum is the bucket's total.
+        /// The change since the previous sample.
         /// </summary>
         [EnumMember(Value = "Delta")]
         Delta

@@ -2,6 +2,7 @@
 
 namespace Switchboard.Core.Analytics
 {
+    using System;
     using System.Threading;
 
     /// <summary>
@@ -38,9 +39,33 @@ namespace Switchboard.Core.Analytics
             }
         }
 
+        /// <summary>
+        /// The most open at once over the last 60 minutes (by minute; at least <see cref="Current"/>): exact for opens
+        /// counted with <see cref="Open"/>, else the highest level passed to <see cref="ObserveLevel"/>.
+        /// </summary>
+        public long PeakLastHour
+        {
+            get
+            {
+                long now = MinuteNow();
+                long peak = Current;
+                for (int i = 0; i < HourSlots; i++)
+                {
+                    if (now - Volatile.Read(ref _HourMinute[i]) >= HourSlots) continue;
+                    long value = Interlocked.Read(ref _HourMax[i]);
+                    if (value > peak) peak = value;
+                }
+                return peak;
+            }
+        }
+
         #endregion
 
         #region Private-Members
+
+        private const int HourSlots = 60;
+        private readonly long[] _HourMax = new long[HourSlots];
+        private readonly long[] _HourMinute = new long[HourSlots];
 
         private long _Current = 0;
         private long _Peak = 0;
@@ -71,7 +96,19 @@ namespace Switchboard.Core.Analytics
             long current = Interlocked.Increment(ref _Current);
             Interlocked.Increment(ref _Opened);
             AnalyticsBucketHistogram.UpdateMax(ref _Peak, current);
+            NoteHour(current);
             return current;
+        }
+
+        /// <summary>
+        /// Note a level read elsewhere (for connections whose opens and closes cannot be counted here), so that
+        /// <see cref="PeakLastHour"/> covers it. Changes no count.
+        /// </summary>
+        /// <param name="level">Open now; below 0 is ignored.</param>
+        public void ObserveLevel(long level)
+        {
+            if (level < 0) return;
+            NoteHour(level);
         }
 
         /// <summary>
@@ -90,6 +127,29 @@ namespace Switchboard.Core.Analytics
         public void CountOpened()
         {
             Interlocked.Increment(ref _Opened);
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static long MinuteNow()
+        {
+            return Environment.TickCount64 / 60000;
+        }
+
+        // Raise the current minute's maximum; a slot left from an older minute starts over.
+        private void NoteHour(long value)
+        {
+            long minute = MinuteNow();
+            int slot = (int)(minute % HourSlots);
+            if (Volatile.Read(ref _HourMinute[slot]) != minute)
+            {
+                Interlocked.Exchange(ref _HourMax[slot], value);
+                Volatile.Write(ref _HourMinute[slot], minute);
+                return;
+            }
+            AnalyticsBucketHistogram.UpdateMax(ref _HourMax[slot], value);
         }
 
         #endregion

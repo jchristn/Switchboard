@@ -626,6 +626,7 @@ namespace Switchboard.Core.Services
                 new Dictionary<string, object> { ["name"] = "Session", ["description"] = "Password sign-in, sign-out, and changing your own password" },
                 new Dictionary<string, object> { ["name"] = "History", ["description"] = "Request history and statistics" },
                 new Dictionary<string, object> { ["name"] = "Management History", ["description"] = "Requests received on the management listener: caller, route, status, and duration (administrators only)" },
+                new Dictionary<string, object> { ["name"] = "Analytics", ["description"] = "Traffic analytics: time series, breakdowns, histograms, gauges, the catalog, and the live view" },
                 new Dictionary<string, object> { ["name"] = "Cache", ["description"] = "Response cache statistics and purging" },
                 new Dictionary<string, object> { ["name"] = "TLS", ["description"] = "Automatic TLS certificates (ACME)" },
                 new Dictionary<string, object> { ["name"] = "Listeners", ["description"] = "Configured HTTP and TCP listeners (read only; defined in the settings file)" },
@@ -684,8 +685,32 @@ namespace Switchboard.Core.Services
             AddTcpEndpointSchemas(schemas);
             AddTcpSessionSchemas(schemas);
             AddSlowRequestSchemas(schemas);
+            AddAnalyticsSchemas(schemas);
             AddConfigValidationSchemas(schemas);
+            AddSourceProperty(schemas, "OriginServerConfig", "origin", "PUT and DELETE return 409 SettingsFileOrigin; drain and undrain still work.");
+            AddSourceProperty(schemas, "EndpointRoute", "route", "the route belongs to a settings-file endpoint: POST, PUT, and DELETE return 409 SettingsFileRoute.");
+            AddSourceProperty(schemas, "EndpointOriginMapping", "mapping", "the mapping belongs to a settings-file endpoint: POST and DELETE return 409 SettingsFileMapping.");
+            AddSourceProperty(schemas, "UrlRewrite", "rewrite", "the rewrite belongs to a settings-file endpoint: POST, PUT, and DELETE return 409 SettingsFileRewrite.");
+            AddSourceProperty(schemas, "BlockedHeader", "blocked header", "DELETE returns 409 SettingsFileBlockedHeader.");
+            AddSourceProperty(schemas, "TcpEndpointConfig", "TCP endpoint", "PUT and DELETE return 409 SettingsFileTcpEndpoint.");
             return schemas;
+        }
+
+        // L3.7: the read-only, unstored Source of a resource that can come from the configuration file.
+        private static void AddSourceProperty(Dictionary<string, object> schemas, string schemaName, string resource, string refusal)
+        {
+            if (schemas.TryGetValue(schemaName, out object schema)
+                && schema is Dictionary<string, object> dict
+                && dict["properties"] is Dictionary<string, object> props)
+            {
+                props["Source"] = new Dictionary<string, object>
+                {
+                    ["type"] = "string",
+                    ["enum"] = new List<string> { "Database", "SettingsFile" },
+                    ["readOnly"] = true,
+                    ["description"] = "Where the " + resource + " is defined on the instance that answered. SettingsFile: the configuration file stays the source of truth, and " + refusal + " Not stored; ignored on create and update."
+                };
+            }
         }
 
         private static void AddPolicyProperties(Dictionary<string, object> schemas, string schemaName, Type policyInterface)
@@ -982,8 +1007,14 @@ namespace Switchboard.Core.Services
             AddErrorResponse(endpointItem["put"], "409", "SettingsFileEndpoint: the endpoint is defined in the configuration file and cannot be updated through the API");
             AddErrorResponse(endpointItem["delete"], "409", "SettingsFileEndpoint: the endpoint is defined in the configuration file and cannot be deleted through the API");
 
+            // Origins from the configuration file (L3.7)
+            Dictionary<string, object> originItem = (Dictionary<string, object>)paths[basePath + "/origins/{guid}"];
+            AddErrorResponse(originItem["put"], "409", "SettingsFileOrigin: the origin is defined in the configuration file and cannot be updated through the API");
+            AddErrorResponse(originItem["delete"], "409", "SettingsFileOrigin: the origin is defined in the configuration file and cannot be deleted through the API");
+
             // Routes
             AddCrudPaths(paths, basePath, "/routes", "Routes", "EndpointRoute", "Endpoint route", "id");
+            AddSettingsFileChildResponses(paths, basePath + "/routes", "SettingsFileRoute", "route", true);
 
             // Mappings
             paths[basePath + "/mappings"] = new Dictionary<string, object>
@@ -1000,9 +1031,11 @@ namespace Switchboard.Core.Services
                 ["get"] = BuildGetOperation("Mappings", "EndpointOriginMapping", "Get endpoint-origin mapping by ID", "id"),
                 ["delete"] = BuildDeleteOperation("Mappings", "Delete endpoint-origin mapping", "id")
             };
+            AddSettingsFileChildResponses(paths, basePath + "/mappings", "SettingsFileMapping", "mapping", false);
 
             // Rewrites
             AddCrudPaths(paths, basePath, "/rewrites", "Rewrites", "UrlRewrite", "URL rewrite rule", "id");
+            AddSettingsFileChildResponses(paths, basePath + "/rewrites", "SettingsFileRewrite", "rewrite", true);
 
             // Headers
             paths[basePath + "/headers"] = new Dictionary<string, object>
@@ -1019,6 +1052,7 @@ namespace Switchboard.Core.Services
                 ["get"] = BuildGetOperation("Headers", "BlockedHeader", "Get blocked header by ID", "id"),
                 ["delete"] = BuildDeleteOperation("Headers", "Delete blocked header", "id")
             };
+            AddErrorResponse(((Dictionary<string, object>)paths[basePath + "/headers/{id}"])["delete"], "409", "SettingsFileBlockedHeader: the header is blocked by the configuration file and cannot be deleted through the API");
 
             // Users
             AddCrudPaths(paths, basePath, "/users", "Users", "UserMaster", "User", "guid");
@@ -1078,6 +1112,7 @@ namespace Switchboard.Core.Services
             AddTcpEndpointPaths(paths, basePath);
             AddTcpSessionPaths(paths, basePath);
             AddSlowRequestPaths(paths, basePath);
+            AddAnalyticsPaths(paths, basePath);
             AddConfigValidationPaths(paths, basePath);
 
             return paths;
@@ -1647,6 +1682,16 @@ namespace Switchboard.Core.Services
                     ["404"] = new Dictionary<string, object> { ["description"] = "Not found", ["content"] = new Dictionary<string, object> { ["application/json"] = new Dictionary<string, object> { ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/ApiErrorResponse" } } } }
                 }
             };
+        }
+
+        // Routes, mappings, and rewrites of an endpoint from the configuration file cannot be created, changed, or deleted.
+        private static void AddSettingsFileChildResponses(Dictionary<string, object> paths, string collectionPath, string code, string resource, bool hasUpdate)
+        {
+            string description = code + ": the " + resource + " belongs to an endpoint defined in the configuration file and cannot be changed through the API";
+            AddErrorResponse(((Dictionary<string, object>)paths[collectionPath])["post"], "409", description);
+            Dictionary<string, object> item = (Dictionary<string, object>)paths[collectionPath + "/{id}"];
+            if (hasUpdate) AddErrorResponse(item["put"], "409", description);
+            AddErrorResponse(item["delete"], "409", description);
         }
 
         private static void AddErrorResponse(object operation, string status, string description)

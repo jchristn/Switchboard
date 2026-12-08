@@ -448,7 +448,13 @@ Error responses are **PascalCase**:
 | `NotFound` | 404 | Resource not found |
 | `PasswordChangeRequired` | 403 | A sign-in session must change its password (`PUT /me/password`) before calling this route |
 | `ServiceUnavailable` | 503 | Gateway: endpoint in maintenance, or a pinning rule's origin is unavailable |
+| `SettingsFileBlockedHeader` | 409 | `DELETE` on a blocked header from the settings file (see [Settings-file endpoints](#settings-file-endpoints)) |
 | `SettingsFileEndpoint` | 409 | `PUT` or `DELETE` on an endpoint defined in the settings file (see [Settings-file endpoints](#settings-file-endpoints)) |
+| `SettingsFileMapping` | 409 | `POST` or `DELETE` on an origin mapping of a settings-file endpoint |
+| `SettingsFileOrigin` | 409 | `PUT` or `DELETE` on an origin defined in the settings file (drain and undrain still work) |
+| `SettingsFileRewrite` | 409 | `POST`, `PUT`, or `DELETE` on a URL rewrite of a settings-file endpoint |
+| `SettingsFileRoute` | 409 | `POST`, `PUT`, or `DELETE` on a route of a settings-file endpoint |
+| `SettingsFileTcpEndpoint` | 409 | `PUT` or `DELETE` on a TCP endpoint defined in the settings file |
 | `SlowDown` | 429 | Rate limit exceeded |
 | `TokenExpired` | 401 | Authentication token has expired |
 | `TooLarge` | 413 | Request body exceeds size limit |
@@ -922,6 +928,23 @@ returns has `Source`: `SettingsFile` for an endpoint in this instance's settings
 To change or remove such an endpoint, edit the settings file and restart. `Source` describes the instance that
 answered: another instance sharing the database whose settings file does not define the endpoint reports
 `Database` and accepts changes, which take effect there only.
+
+The other resources the settings file defines are treated the same way. Each one the API returns has `Source`,
+and a change that would be stored and ignored is refused with `409`, a code of its own, and the same message
+naming the resource ("The specified origin is hard-coded in the system's configuration file and cannot be edited
+via the API."):
+
+| Resource | Refused | Error | Name in the message |
+|----------|---------|-------|---------------------|
+| Origin from the settings file | `PUT`, `DELETE` (drain and undrain still work) | `SettingsFileOrigin` | origin |
+| TCP endpoint from the settings file | `PUT`, `DELETE` | `SettingsFileTcpEndpoint` | TCP endpoint |
+| Route of a settings-file endpoint | `POST`, `PUT` (also a `PUT` that moves a route onto such an endpoint), `DELETE` | `SettingsFileRoute` | route |
+| Origin mapping of a settings-file endpoint | `POST`, `DELETE` | `SettingsFileMapping` | origin mapping |
+| URL rewrite of a settings-file endpoint | `POST`, `PUT` (also a move onto such an endpoint), `DELETE` | `SettingsFileRewrite` | URL rewrite |
+| Blocked header from the settings file (any case) | `DELETE` | `SettingsFileBlockedHeader` | blocked header |
+
+Routes, mappings, and rewrites follow their endpoint's `Source`. A request that is invalid anyway (for example a
+mapping to an origin that does not exist) still gets its `400` first.
 
 **Example: create an endpoint with policies**
 
@@ -1417,6 +1440,12 @@ Common parameters: `range` (`hour`, `day`, `week`, `month`) or `fromUtc` and `to
 and `groupBy` with `top` (1 to 50, the rest as `(other)`). Latency percentiles are reported as `P50`, `P95`, `P99`,
 `P999`, `Avg`, and `Max`, in milliseconds.
 
+Parameter values may be percent-encoded (a browser's `URLSearchParams` sends `protocol=Http11%2CHttp2`). An invalid
+parameter is `400` naming it (`Invalid 'range': 'year' is not one of hour, day, week, month.`). Reads accept
+read-only credentials; `DELETE /analytics` with a read-only credential is `403`. A management service hosted
+without the daemon (no analytics) answers `404` on these routes. Until the gauge sampler runs, `/analytics/gauges`
+answers every requested gauge as gaps (`SampleCount: 0`) with `Partial: true`.
+
 ```bash
 curl -H "Authorization: Bearer sbadmin" \
   'http://localhost:9000/_sb/v1.0/analytics/series?metric=latency&latency=ttfb&range=day&groupBy=listener'
@@ -1546,7 +1575,7 @@ Returns the full server configuration with secrets (`Database.Password`, `Manage
 `Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`, and the certificate password
 `Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry) masked as `"********"`. The top-level configuration objects
 are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
-`TcpSessionHistory`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
+`TcpSessionHistory`, `Analytics`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
 `SharedState`, and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
 metadata arrays.
 
@@ -1619,6 +1648,11 @@ rows are removed on the `RequestHistory.CleanupIntervalSeconds` schedule:
 |-------|------|---------|-------------|
 | `TcpSessionHistory.Enable` | boolean | true | Store a [TCP session](#tcp-sessions) for each closed connection the TCP history policy keeps. False stores none; the live table (`/tcp-sessions/active`) still works |
 | `TcpSessionHistory.RetentionDays` | integer | 7 | Days to keep TCP sessions (0-3650, clamped); 0 keeps them until `POST /tcp-sessions/cleanup` |
+
+The `Analytics` block (v7; replaced by `PUT /settings` only when the body includes it, and copied onto the live
+settings, so the recorder applies `Enable`, `ExcludePaths`, `MaxSeries`, and `CaptureClients` at once).
+`Analytics.InstanceId` and `Analytics.RecorderStripes` are listed in `restartRequiredSettings`, every other field
+in `runtimeEditableSettings`. Fields, defaults, and ranges: [ANALYTICS.md](ANALYTICS.md#settings).
 
 The `Shutdown` block (applies immediately; replaced by `PUT /settings` only when the body includes it):
 
@@ -1966,6 +2000,7 @@ The listener errors also stop startup, with a message naming the setting and
 | `DrainStartedUtc` | datetime | No | null | When the current drain started (UTC). Read-only |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
+| `Source` | string | No | `"Database"` | Read-only. `SettingsFile` when the origin is defined in the answering instance's settings file, else `Database`. `PUT` and `DELETE` return `409 SettingsFileOrigin`; drain and undrain still work. Not stored; ignored on create and update (v7.0.0) |
 
 `HealthCheckRules`:
 
@@ -2241,6 +2276,7 @@ The policy objects are summarized below with their defaults. Every field, range,
 | `RequiresAuthentication` | boolean | No | false | Require authentication |
 | `SortOrder` | integer | No | 0 | Matching priority (lower = first). Catch-all routes are always tried after routes without a catch-all |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
+| `Source` | string | No | `"Database"` | Read-only. `SettingsFile` when the route belongs to an endpoint from the answering instance's settings file, else `Database`. `POST`, `PUT`, and `DELETE` return `409 SettingsFileRoute`. Not stored; ignored on create and update (v7.0.0) |
 
 **HTTP Methods:** `GET`, `POST`, `PUT`, `DELETE`, `PATCH`, `HEAD`, `OPTIONS`
 
@@ -2275,6 +2311,7 @@ The policy objects are summarized below with their defaults. Every field, range,
 | `CanaryHeader` | string | No | null | Request header that pins matching requests to this origin |
 | `CanaryValue` | string | No | null | Required value of `CanaryHeader` for the match |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
+| `Source` | string | No | `"Database"` | Read-only. `SettingsFile` when the mapping belongs to an endpoint from the answering instance's settings file, else `Database`. `POST` and `DELETE` return `409 SettingsFileMapping`. Not stored; ignored on create and update (v7.0.0) |
 
 Weight, priority, and canary are per endpoint-origin mapping, so the same origin can play different
 roles across endpoints (for example, a canary target for one endpoint and a full-weight backend for
@@ -2311,6 +2348,7 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 | `TargetPattern` | string | Yes | - | URL pattern to rewrite to; `{name}` or `{*name}` placeholders take values captured by the source |
 | `SortOrder` | integer | No | 0 | Evaluation order within the endpoint (lower first; equal values keep creation order). Method-specific rules are checked before any-method rules, and rules without a catch-all before catch-all rules; among matching catch-alls the most specific wins regardless of `SortOrder` |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
+| `Source` | string | No | `"Database"` | Read-only. `SettingsFile` when the rewrite belongs to an endpoint from the answering instance's settings file, else `Database`. `POST`, `PUT`, and `DELETE` return `409 SettingsFileRewrite`. Not stored; ignored on create and update (v7.0.0) |
 
 **Example:**
 
@@ -2334,6 +2372,7 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 | `Id` | integer | No | Auto-generated | Primary key |
 | `HeaderName` | string | Yes | - | Header name (case-insensitive) |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
+| `Source` | string | No | `"Database"` | Read-only. `SettingsFile` when the header is blocked by the answering instance's settings file, else `Database`. `DELETE` returns `409 SettingsFileBlockedHeader`. Not stored; ignored on create and update (v7.0.0) |
 
 **Example:**
 
@@ -2499,6 +2538,7 @@ The password hash is never returned and is ignored in request bodies.
 | `History` | object | No | null | Connection volume (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for the open and close log lines and the [TCP session](#tcp-sessions) row, decided once per connection; `AlwaysRecordErrors` keeps every connection whose outcome is not `Clean` (resets, timeouts, dial failures, rejections, drains). Null inherits `Listeners.Tcp[].History`, else every connection is recorded. Rows are stored only while `TcpSessionHistory.Enable` is true |
 | `CreatedUtc` | datetime | No | now | Creation time; read only |
 | `ModifiedUtc` | datetime | No | null | Last update; read only |
+| `Source` | string | No | `"Database"` | Read-only. `SettingsFile` when the TCP endpoint is defined in the answering instance's settings file, else `Database`. `PUT` and `DELETE` return `409 SettingsFileTcpEndpoint`. Not stored; ignored on create and update (v7.0.0) |
 
 ### TcpEndpointStatus
 

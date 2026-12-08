@@ -137,6 +137,43 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
+        /// True when the origin is part of the settings-file baseline. Such an origin keeps its settings-file definition
+        /// at runtime (only its drain state is read from the database), so other changes to its database copy have no
+        /// effect on this instance.
+        /// </summary>
+        /// <param name="identifier">Origin identifier.</param>
+        /// <returns>True for a settings-file origin; false otherwise, including for a null or empty identifier.</returns>
+        public bool IsSettingsFileOrigin(string identifier)
+        {
+            if (String.IsNullOrEmpty(identifier)) return false;
+            return _BaselineOriginIdentifiers.Contains(identifier);
+        }
+
+        /// <summary>
+        /// True when the TCP endpoint is part of the settings-file baseline. Such a TCP endpoint keeps its settings-file
+        /// definition at runtime, so changes to its database copy have no effect on this instance.
+        /// </summary>
+        /// <param name="identifier">TCP endpoint identifier.</param>
+        /// <returns>True for a settings-file TCP endpoint; false otherwise, including for a null or empty identifier.</returns>
+        public bool IsSettingsFileTcpEndpoint(string identifier)
+        {
+            if (String.IsNullOrEmpty(identifier)) return false;
+            return _BaselineTcpEndpointIdentifiers.Contains(identifier);
+        }
+
+        /// <summary>
+        /// True when the header is in the settings-file baseline of blocked headers (compared without regard to case).
+        /// Such a header stays blocked on this instance whatever the database holds.
+        /// </summary>
+        /// <param name="headerName">Header name.</param>
+        /// <returns>True for a settings-file blocked header; false otherwise, including for a null or empty name.</returns>
+        public bool IsSettingsFileBlockedHeader(string headerName)
+        {
+            if (String.IsNullOrEmpty(headerName)) return false;
+            return _BaselineBlockedHeaders.Contains(headerName, StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
         /// Reload configuration from the database into settings, merging database-only resources on
         /// top of the baseline. No-op (returns false) when the projected configuration is unchanged
         /// since the last reload.

@@ -1,4 +1,5 @@
 import PropTypes from 'prop-types';
+import { Badge } from '../ui';
 import './ResourceViews.css';
 
 // Small form controls shared by the endpoint and origin editors. Every control puts the same
@@ -12,6 +13,27 @@ export const numberInput = (value) => (value === '' ? '' : Number(value));
 export function withItemTips(items, tips) {
   return items.map((item) => (item && tips[item.key] ? { ...item, title: tips[item.key] } : item));
 }
+
+// A resource from the server's configuration file (Source "SettingsFile"): an origin, TCP endpoint, blocked
+// header, or a route, mapping, or rewrite of a configuration-file endpoint. The file stays the source of truth, so
+// the management API refuses to change or delete it (409) and the dashboard shows it read-only (L3.7).
+export function isSettingsFileResource(row) {
+  return row?.source === 'SettingsFile';
+}
+
+// The "Configuration file" badge shown next to such a resource; label and tooltip come from the view's namespace.
+export function SettingsFileBadge({ label, tip }) {
+  return (
+    <Badge tone="neutral" title={tip}>
+      {label}
+    </Badge>
+  );
+}
+
+SettingsFileBadge.propTypes = {
+  label: PropTypes.string.isRequired,
+  tip: PropTypes.string.isRequired,
+};
 
 // Range check for a whole-number form field. Pushes a translated message onto `errors`.
 export function checkIntField(errors, t, value, label, min, max) {

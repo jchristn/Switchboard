@@ -35,6 +35,14 @@ namespace Switchboard.Core.Models
         /// </summary>
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 
+        /// <summary>
+        /// Where this blocked header is defined on the instance that answered. Set by the management API on every blocked header it
+        /// returns; not stored, and ignored on create and update. <see cref="ConfigurationSourceEnum.SettingsFile"/> means
+        /// the blocked header comes from this instance's settings file, which stays the source of truth, so the management API
+        /// refuses to delete it (409 <c>SettingsFileBlockedHeader</c>). Default is <see cref="ConfigurationSourceEnum.Database"/>.
+        /// </summary>
+        public ConfigurationSourceEnum Source { get; set; } = ConfigurationSourceEnum.Database;
+
         #endregion
 
         #region Private-Members

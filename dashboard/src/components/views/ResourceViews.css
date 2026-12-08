@@ -226,3 +226,11 @@
   max-height: 240px;
   overflow-y: auto;
 }
+
+/* Identifier cell plus the configuration-file badge (L3.7) */
+.rv-identifier-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+}

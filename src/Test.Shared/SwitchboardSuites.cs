@@ -106,6 +106,8 @@ namespace Test.Shared
                 suites.AddRange(V7TcpSuites.Integration);
                 suites.AddRange(V7SettingsFileEndpointSuites.Unit);
                 suites.AddRange(V7SettingsFileEndpointSuites.Integration);
+                suites.AddRange(V7SettingsFileResourceSuites.Unit);
+                suites.AddRange(V7SettingsFileResourceSuites.Integration);
                 suites.AddRange(V7TcpHistorySuites.Unit);
                 suites.AddRange(V7TcpHistorySuites.Integration);
                 suites.AddRange(V7TcpSessionSuites.Unit);
@@ -118,6 +120,8 @@ namespace Test.Shared
                 suites.AddRange(V7AnalyticsSuites.Integration);
                 suites.AddRange(V7AnalyticsGaugeSuites.Unit);
                 suites.AddRange(V7AnalyticsGaugeSuites.Integration);
+                suites.AddRange(V7AnalyticsApiSuites.Unit);
+                suites.AddRange(V7AnalyticsApiSuites.Integration);
                 return suites;
             }
         }
@@ -174,10 +178,12 @@ namespace Test.Shared
                     .Concat(V7ListenerApiSuites.Unit)
                     .Concat(V7ReadinessSuites.Unit)
                     .Concat(V7SettingsFileEndpointSuites.Unit)
+                    .Concat(V7SettingsFileResourceSuites.Unit)
                     .Concat(V7KeepAliveSuites.Unit)
                     .Concat(V7EnumerationCapSuites.Unit)
                     .Concat(V7AnalyticsSuites.Unit)
                     .Concat(V7AnalyticsGaugeSuites.Unit)
+                    .Concat(V7AnalyticsApiSuites.Unit)
                     .ToList();
             }
         }

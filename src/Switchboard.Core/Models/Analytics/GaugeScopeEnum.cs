@@ -4,20 +4,19 @@ namespace Switchboard.Core.Models.Analytics
     using System.Text.Json.Serialization;
 
     /// <summary>
-    /// Who samples a gauge (ANALYTICS.md, Gauges): every instance its own, or one instance for all.
+    /// Which instance samples a gauge.
     /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public enum GaugeScopeEnum
     {
         /// <summary>
-        /// Every instance samples its own value.
+        /// Every instance samples its own.
         /// </summary>
         [EnumMember(Value = "Instance")]
         Instance,
 
         /// <summary>
-        /// One instance (the live instance with the lowest identifier) samples for all, so the value is never double
-        /// counted.
+        /// One instance samples for all (the live instance with the lowest identifier).
         /// </summary>
         [EnumMember(Value = "Shared")]
         Shared

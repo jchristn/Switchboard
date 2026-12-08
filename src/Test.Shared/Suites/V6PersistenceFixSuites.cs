@@ -945,10 +945,13 @@ namespace Test.Shared
                 {
                     Resp o = await Mgmt(h, "POST", "/origins", new { Identifier = "pf-guidless-origin", Hostname = "localhost", Port = 1 });
                     Check.True(o.Status == 200 || o.Status == 201, "origin created: " + o.Status + " " + o.Body);
-                    Resp r = await Mgmt(h, "POST", "/routes", new { EndpointIdentifier = "test-endpoint", HttpMethod = "GET", UrlPattern = "/pf-guidless" });
+                    // A database endpoint: children of the settings-file endpoint cannot be created through the API (L3.7).
+                    Resp e = await Mgmt(h, "POST", "/endpoints", new ApiEndpointConfig { Identifier = "pf-guidless-ep", Name = "pf-guidless-ep", LoadBalancingMode = "RoundRobin" });
+                    Check.Equal(201, e.Status, "endpoint created: " + e.Body);
+                    Resp r = await Mgmt(h, "POST", "/routes", new { EndpointIdentifier = "pf-guidless-ep", HttpMethod = "GET", UrlPattern = "/pf-guidless" });
                     Check.True(r.Status == 200 || r.Status == 201, "route created: " + r.Status + " " + r.Body);
-                    Check.True(r.Body.Contains(DeterministicGuid.FromString("test-endpoint").ToString(), StringComparison.OrdinalIgnoreCase), "route GUID derived: " + r.Body);
-                    Resp m = await Mgmt(h, "POST", "/mappings", new { EndpointIdentifier = "test-endpoint", OriginIdentifier = "pf-guidless-origin" });
+                    Check.True(r.Body.Contains(DeterministicGuid.FromString("pf-guidless-ep").ToString(), StringComparison.OrdinalIgnoreCase), "route GUID derived: " + r.Body);
+                    Resp m = await Mgmt(h, "POST", "/mappings", new { EndpointIdentifier = "pf-guidless-ep", OriginIdentifier = "pf-guidless-origin" });
                     Check.True(m.Status == 200 || m.Status == 201, "mapping created: " + m.Status + " " + m.Body);
                     Check.True(m.Body.Contains(DeterministicGuid.FromString("pf-guidless-origin").ToString(), StringComparison.OrdinalIgnoreCase), "origin GUID derived: " + m.Body);
                 }),

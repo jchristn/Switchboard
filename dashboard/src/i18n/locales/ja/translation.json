@@ -181,9 +181,15 @@
     "connectTip": "サーバーに到達でき、トークンが受け付けられることを確認してから、ダッシュボードを開きます。",
     "connectingTip": "サーバーに接続しています…",
     "logoTip": "Switchboard: アプリケーションプロキシおよびAPIゲートウェイ。",
-    "subtitleTip": "サーバー URL は Switchboard が待ち受けている場所 (ゲートウェイと同じホストとポート) です。AdminToken または認証情報のベアラートークンでサインインするか、パスワードが設定されているユーザーのユーザー名 (またはメールアドレス) とパスワードでサインインします。",
+    "subtitleTip": "サーバー URL は Switchboard の管理 API、つまり管理リスナー (既定ではポート 9000) で、ゲートウェイリスナーではありません。AdminToken か資格情報のベアラートークン、またはパスワードを持つユーザーのユーザー名 (またはメール) とパスワードでサインインします。",
+    "serverUrlMoved": "v7 で管理 API は専用のポート 9000 に移りました。保存されていたサーバー URL {{from}} を {{to}} に変更しました。",
+    "serverUrlMovedTip": "v7 以降、ダッシュボードは管理リスナー (Management.Port、既定値 9000) に接続します。ポート 8000 などのゲートウェイリスナーは管理 API を提供しなくなりました。サーバーが別のポートを使う場合は URL を変更してください。",
+    "dismissNotice": "閉じる",
+    "dismissNoticeTip": "この通知を非表示にします。",
     "errors": {
       "detailTip": "サーバーまたはブラウザーから返された技術的な詳細です。",
+      "managementPortHint": "ダッシュボードはゲートウェイリスナーではなく、管理リスナー (既定ではポート 9000) に接続します。",
+      "managementPortHintTip": "v7 以降、管理 API は専用のリスナー (Management.Port) を持ちます。ポート 8000 などのゲートウェイリスナーは管理 API を提供しないため、ブラウザーは拒否されたクロスオリジン要求をネットワークエラーまたは CORS エラーとして報告します。",
       "httpStatus": "HTTP {{status}}",
       "invalidUrlTitle": "サーバー URL が正しくありません",
       "invalidUrl": "http:// または https:// で始まる完全な URL を入力してください (例: http://localhost:9000)。",
@@ -1152,9 +1158,33 @@
     "tcpConnectionsCellTip": "このインスタンスでこのオリジンへ中継されている開いた TCP 接続: {{connections}} 件。",
     "tcpConnectionsNaTip": "HTTP オリジンには中継される TCP 接続はありません。",
     "tcpConnectionsUnknownTip": "ライブの接続数はまだ取得できません。",
+    "sectionConnectionTcpTip": "TCP バックエンドの場所と、Switchboard が同時に中継する接続数。",
+    "portTcpTip": "バックエンドの TCP ポート (1-65535)。中継する接続と TCP 接続によるヘルスチェックの両方で使われます。",
+    "typeTcpHint": "TCP オリジンは TCP エンドポイントから生の接続を受け取り、TCP 接続でチェックされます。HTTP オリジンにのみ適用される設定は非表示です。",
+    "typeTcpResetHint": "TCP に切り替えたため、SSL/TLS を使用 をオフにし、HTTP/3 プロトコルを HTTP/1.1 に戻しました。サーバーは TCP オリジンでもこれらの設定を検証します。その他の HTTP 設定は保持され、無視されます。",
+    "typeChangeHint": "このオリジンをエンドポイントが使用している間、サーバーは種類の変更を拒否します。HTTP エンドポイントは HTTP オリジンのみ、TCP エンドポイントは TCP オリジンのみを受け付けます。先にそれらのエンドポイントから外してください。",
+    "maxConnectionsTcp": "最大接続数",
+    "maxConnectionsTcpTip": "このオリジンへ同時に中継する TCP 接続の上限 (MaxParallelRequests)。1 以上。上限に達すると、新しい接続はエンドポイントの次のオリジンを試します。既定値 10。",
+    "maxConnectionsTcpCellTip": "同時に最大 {{count}} 個の TCP 接続を開きます。",
+    "sectionHealthTcpTip": "オリジンが正常かどうかを判断する定期的な TCP 接続チェック。異常なオリジンには新しい接続が送られません。",
+    "healthTcpHint": "TCP オリジンは、ホスト名とポートへ TCP 接続を開いてすぐに閉じることでチェックされます。接続タイムアウト内に接続が開けば成功です。",
+    "healthCheckIntervalTcpTip": "TCP 接続チェックの間隔 (ミリ秒)。1000 以上。既定値 10000 (10 秒)。",
+    "connectTimeoutTcp": "接続タイムアウト (ms)",
+    "connectTimeoutTcpTip": "ヘルスチェックが TCP 接続の確立を待つミリ秒数。超えると失敗と数えます (HealthCheckRules.TimeoutMs)。範囲 100 から 60,000、既定値 1,000。中継するクライアント接続には TCP エンドポイントの接続タイムアウトが使われます。",
+    "sectionResilienceTcp": "パッシブ排除",
+    "sectionResilienceTcpTip": "実際のトラフィックで発生した接続失敗への対応。",
+    "maxFailuresTcpHint": "オリジンを排除するまでの連続した接続失敗回数。0 で無効。",
+    "maxFailuresTcpTip": "ヘルスチェックを待たずに、このオリジンを新しい接続のローテーションから外す連続した接続失敗 (拒否、タイムアウト、DNS エラー) の回数。接続に成功するとカウントはリセットされます。0-1000、0 で無効。既定値 5。",
+    "hostnameTcpCellTip": "TCP 接続は {{address}} へ中継されます。",
+    "notApplicableTcpTip": "TCP オリジンには適用されません。",
+    "httpSettings": "HTTP 設定",
+    "notApplicableTcp": "TCP オリジンには適用されません: SSL、ヘルスチェックの URL とメソッド、レート制限、スロースタート、ログ、キャプチャ、HTTP 接続設定。",
     "menuDuplicateTip": "このオリジンの内容を入力済みの新しいオリジンフォームを開きます。保存する前にコピーに固有の識別子を付けてください。",
     "healthFromPlaceholder": "オリジンを検索",
-    "healthFromOptionTip": "{{name}} からヘルス、除外、ドレインの状態を取得します。"
+    "healthFromOptionTip": "{{name}} からヘルス、除外、ドレインの状態を取得します。",
+    "sourceSettingsFile": "構成ファイル",
+    "sourceSettingsFileTip": "サーバーの構成ファイルで定義されており、構成ファイルが常に優先されます。ここでは編集も削除もできません。ファイルを変更してサーバーを再起動してください。",
+    "settingsFileNotice": "このオリジンはサーバーの構成ファイルで定義されているため、ここでは読み取り専用です（ドレインは引き続き使用できます）。変更または削除するには、ファイルを編集してサーバーを再起動してください。"
   },
   "endpoints": {
     "title": "APIエンドポイント",
@@ -1632,7 +1662,9 @@
     "addTip": "{{name}} をブロックします。数秒以内に、オリジンに転送されるリクエストから削除されるようになります。",
     "addDisabledTip": "先にヘッダー名を入力してください。",
     "pageTip": "転送前に削除されるリクエストヘッダーのグローバルリストです。「グローバルのブロックヘッダーを使用」がオンのエンドポイントで使用されます。",
-    "searchTip": "名前で、すべてのページからブロックされたヘッダーを検索します。"
+    "searchTip": "名前で、すべてのページからブロックされたヘッダーを検索します。",
+    "sourceSettingsFile": "構成ファイル",
+    "sourceSettingsFileTip": "サーバーの構成ファイルによってブロックされており、構成ファイルが常に優先されます。ここでは削除できません。ファイルを変更してサーバーを再起動してください。"
   },
   "rewrites": {
     "title": "URLリライト",
@@ -1693,7 +1725,10 @@
     "filterMethodAny": "すべてのメソッド",
     "endpointPick": "エンドポイントを検索…",
     "endpointRequired": "このリライトが属するエンドポイントを選択してください。",
-    "menuDuplicateTip": "このルールの内容を入力済みの新しいリライトフォームを開きます。"
+    "menuDuplicateTip": "このルールの内容を入力済みの新しいリライトフォームを開きます。",
+    "sourceSettingsFile": "構成ファイル",
+    "sourceSettingsFileTip": "サーバーの構成ファイルで定義されたエンドポイントに属しており、構成ファイルが常に優先されます。ここでは編集も削除もできません。ファイルを変更してサーバーを再起動してください。",
+    "settingsFileNotice": "この書き換えはサーバーの構成ファイルで定義されたエンドポイントに属しているため、ここでは読み取り専用です。変更または削除するには、ファイルを編集してサーバーを再起動してください。"
   },
   "health": {
     "titleFor": "ヘルス: {{name}}",
@@ -2393,6 +2428,11 @@
       "expandAddresses": "DNS アドレスを展開",
       "expandAddressesHint": "A/AAAA アドレスごとに 1 インスタンス。それぞれ独自のヘルスチェックと接続を持ちます。",
       "expandAddressesTip": "DNS 更新のたびにホスト名を解決し、アドレスごとのインスタンス（origin@address）に分散します。Host と TLS は引き続きホスト名を使います。消えたアドレスはドレインされ、新しいアドレスはスロースタートで始まります。",
+      "connectionTcp": "DNS 設定",
+      "connectionTcpTip": "Switchboard がこの TCP オリジンのホスト名を解決する方法: アドレスごとに 1 インスタンス、およびホスト名を再解決する頻度。",
+      "dnsRefreshTcpHint": "DNS アドレスを展開 が有効なとき、ホスト名を再解決する間隔。",
+      "dnsRefreshSecondsTcpTip": "DNS アドレスを展開 が有効なとき、ホスト名を解決する間隔 (秒)。0 は 1 回だけ解決し、ホスト名が変わったときに再解決します。展開しない場合は中継する接続ごとにホスト名を解決するため、この値は効果がありません。既定値 300。範囲 0 から 86,400。",
+      "expandAddressesTcpTip": "DNS 更新のたびにホスト名を解決し、A/AAAA アドレスごとに 1 つのインスタンス (origin@address) へ中継します。各インスタンスは独自のヘルスチェック、排除、ドレイン状態、接続数を持ちます。消えたアドレスはドレインされ、新しいアドレスが加わります。",
       "expandAddressesHttp3": "DNS アドレスの展開は HTTP/3 と併用できません。"
     },
     "settings": {
@@ -2493,7 +2533,7 @@
       "acmeEmail": "連絡先メールアドレス",
       "acmeEmailTip": "省略可能。サービスから有効期限やポリシーに関する通知がここに送信されます。",
       "acmeHostNames": "ホスト名",
-      "acmeHostNamesTip": "証明書に記載する名前です。カンマまたはスペースで区切ります。それぞれがこのサーバーに名前解決される必要があります。ワイルドカードには DNS-01 が必要なため、サポートされていません。",
+      "acmeHostNamesTip": "証明書に記載する名前です。カンマまたはスペースで区切ります。それぞれがこのサーバーに名前解決される必要があります。ワイルドカードには DNS-01 が必要なため、サポートされていません。1 枚の証明書に含められる名前は最大 100 個です。",
       "acmeIncludeEndpointHosts": "エンドポイントのホスト名も証明書に含める",
       "acmeIncludeEndpointHostsTip": "エンドポイントがルーティングに使用する完全一致のホスト名を追加します。エンドポイントが変更されると、それに合わせて証明書が再発行されます。",
       "acmeRenewBeforeDays": "有効期限の何日前に更新するか",
@@ -2627,7 +2667,8 @@
       "tlsServerName": "オリジン TLS のサーバー名はホスト名である必要があります。",
       "tlsKeyWithoutCert": "オリジン TLS のクライアントキーファイルにはクライアント証明書ファイルが必要です。",
       "sampleRate": "{{field}} は 0 から 1 の数値である必要があります。",
-      "learnHeader": "学習する応答ヘッダー '{{value}}' は有効なヘッダー名ではありません。"
+      "learnHeader": "学習する応答ヘッダー '{{value}}' は有効なヘッダー名ではありません。",
+      "acmeHostNamesMax": "自動 TLS: 1 回の証明書オーダーに含められるホスト名は最大 {{max}} 個ですが、{{count}} 個指定されています。{{over}} 個削除してください。"
     },
     "showTip": "シークレットを平文で表示し、確認できるようにします。画面が他の人に見られていないことを確認してください。",
     "hideTip": "シークレットを再びマスクします。",
@@ -2834,7 +2875,10 @@
         "nextCheckTip": "このインスタンスが次に更新時期かどうかを確認する日時です。",
         "renewals": "発行 / 失敗",
         "renewalsTip": "このインスタンスの起動以降に取得した証明書の数と、失敗した試行の数です。"
-      }
+      },
+      "excluded": "1 回のオーダーは最大 {{max}} 個の名前までのため、証明書から除外されました（{{count}} 個）: {{list}}",
+      "excludedTip": "証明書オーダーに含められる名前は最大 {{max}} 個です。設定されたホスト名が先、次にエンドポイントのホスト名で、それぞれ名前順です。上限を超えた名前は証明書に含まれません。",
+      "excludedMore": "ほか {{count}} 個"
     },
     "history": {
       "help": "このエンドポイントのリクエストをどれだけリクエスト履歴に記録するかを制御します。グローバルのリクエスト履歴設定は引き続きすべての記録をオフにします。",
@@ -3178,7 +3222,10 @@
     "logSampleRateHint": "たとえば 0.01 で約 100 接続に 1 つを記録します。",
     "logsOff": "オフ",
     "logsSummary": "サンプルレート {{rate}}",
-    "logsSummaryResets": "サンプルレート {{rate}}、リセットは常に記録"
+    "logsSummaryResets": "サンプルレート {{rate}}、リセットは常に記録",
+    "sourceSettingsFile": "構成ファイル",
+    "sourceSettingsFileTip": "サーバーの構成ファイルで定義されており、構成ファイルが常に優先されます。ここでは編集も削除もできません。ファイルを変更してサーバーを再起動してください。",
+    "settingsFileNotice": "この TCP エンドポイントはサーバーの構成ファイルで定義されているため、ここでは読み取り専用です。変更または削除するには、ファイルを編集してサーバーを再起動してください。"
   },
   "analytics": {
     "title": "アナリティクス",

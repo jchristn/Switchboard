@@ -61,7 +61,7 @@ The built files will be in `dashboard/dist/` and can be served by any static fil
 ### Connecting to Switchboard
 
 1. Open the dashboard in your browser
-2. Enter your Switchboard management URL (e.g., `http://localhost:9000`; since v7 the management API has its own port, `Management.Port`)
+2. Enter your Switchboard management URL (e.g., `http://localhost:9000`; since v7 the management API has its own port, `Management.Port`). The field starts with port 9000 on the host you opened the dashboard from
 3. Choose how to sign in:
    - **Email & password** (the default) - Enter the email address or username and the password of a user who has a password, then click **Sign in**. The server issues a session token. On a fresh install, use email `admin@switchboard` and password `password`. The dashboard then suggests choosing a new password; click **Skip for now** to go straight to the dashboard and change it later from the user menu
    - **Access token** - Enter a bearer token: the admin token (configured in `sb.json` as `Management.AdminToken`, default: `sbadmin`) or a credential's bearer token, then click **Connect**
@@ -72,7 +72,7 @@ The default credentials (`admin@switchboard` / `password`, and the token `sbadmi
 - Server URL: `http://localhost:9000`
 - Admin Token: `sbadmin` (from `sb.sqlite.json`)
 
-The URL and token (or session token) are stored in the browser's local storage so the session is restored on the next visit. The dashboard remembers which sign-in method you used last. Use the log out button in the top bar to clear them; for a password sign-in this also ends the session on the server.
+The URL and token (or session token) are stored in the browser's local storage so the session is restored on the next visit. A URL on port 8000 remembered from a v6 dashboard is changed once to the same host on port 9000, with a notice on the sign-in form (see [V6_TO_V7_MIGRATION.md](V6_TO_V7_MIGRATION.md#dashboard-server-url-and-the-settings-page)). The dashboard remembers which sign-in method you used last. Use the log out button in the top bar to clear them; for a password sign-in this also ends the session on the server.
 
 If an administrator set your password with **Require a password change at next sign-in**, or reset it, the dashboard asks for a new password right after you sign in. Nothing else is available until you change it or sign out. The same screen appears if the server reports that your password must be changed at any point.
 
@@ -222,6 +222,7 @@ The table pages through the configured origin servers (see [Tables, Search, and 
    - **Name** - Display name
    - **Hostname** and **Port**
    - **Use SSL/TLS** - Enable for HTTPS connections
+   - **Type** - **HTTP** (the default) or **TCP**. HTTP endpoints take only HTTP origins and TCP endpoints only TCP origins, so the server refuses a type change while endpoints of the other kind use the origin; the form shows the server's message
 3. Configure health checks:
    - **Health from** - Optionally pick another origin whose health, ejection, and drain state this origin uses; it then runs no health check of its own. The picker searches the existing origins and leaves out this origin and origins that take their health from another one
    - **Health Check URL** - Endpoint to check (e.g., `/health`)
@@ -239,6 +240,16 @@ The table pages through the configured origin servers (see [Tables, Search, and 
    - **Health check rules** - Expected status codes (for example `200-299,301`; setting a value disables redirect following), body contains, Host header, probe port (0 uses the origin port), probe timeout, and probe headers
    - **Connection settings** - DNS refresh (maximum pooled connection lifetime, so a moved hostname is re-resolved), idle connection lifetime, and max connections (0 is unlimited)
 6. Click **Create** or **Update**
+
+With Type **TCP**, the form shows only what a TCP origin uses. A TCP origin relays raw connections and is checked by opening a TCP connection to its hostname and port, so it has no SSL/TLS setting, health check URL, method, or rules, rate limit, slow start, logging, capture, or HTTP connection, protocol, and TLS settings. It shows:
+- **Hostname** and **Port**
+- **Max connections** - The most TCP connections relayed to the origin at once (stored as `MaxParallelRequests`); when it is full, a new connection tries the endpoint's next origin
+- **Health from**, **Health Check Interval (ms)**, **Unhealthy Threshold**, **Healthy Threshold**, and **Connect timeout (ms)**, how long each check waits for the connection to open (`HealthCheckRules.TimeoutMs`)
+- **Passive ejection** - Ejection threshold (consecutive failed connection attempts), duration, maximum duration, and backoff window
+- **Labels**
+- **DNS settings** - **Expand DNS addresses** and **DNS refresh (seconds)**, how often an expanded hostname is resolved again
+
+Values of the hidden HTTP fields are kept, since the server ignores them on a TCP origin. Switching an origin to TCP turns **Use SSL/TLS** off and sets an HTTP/3 protocol back to HTTP/1.1, because the server still validates those, and the form says so. The origin's view and the list leave the HTTP-only values out for TCP origins.
 
 Changes take effect immediately without restarting Switchboard. If the server rejects a policy, the problems are listed in the form.
 
@@ -529,7 +540,7 @@ Choose a language with the selector on the login screen or in the top bar. The c
 
 1. Read the message on the login screen (see [Connecting to Switchboard](#connecting-to-switchboard))
 2. Verify the Switchboard server is running
-3. Check the server URL is correct (include the scheme and port)
+3. Check the server URL is correct (include the scheme and port). It must point at the management listener (port 9000 by default), not a gateway listener: a gateway listener does not serve the management API, and the browser reports a network or CORS error
 4. Verify the token matches `Management.AdminToken` or an active credential without API key endpoints. For password sign-in, check that the user is active and has a password (see [Users](#users))
 5. If the dashboard is served over HTTPS, the server URL must also use HTTPS
 

@@ -7,181 +7,192 @@ namespace Switchboard.Core.Analytics
     using Switchboard.Core.Models.Analytics;
 
     /// <summary>
-    /// The gauges of the catalog (ANALYTICS.md, Gauges), with their dimensions, scope, kind, and unit. Names match
-    /// case-insensitively in queries (<see cref="Find"/>) and are stored as written here.
+    /// Names of the gauges the sampler records (ANALYTICS.md, Gauges), one constant per gauge, and their definitions as the
+    /// catalog returns them. Names match case-insensitively in a query and come back as written here.
     /// </summary>
     public static class AnalyticsGaugeNames
     {
         #region Public-Members
 
         /// <summary>
-        /// Open client connections. Dimensions: listener, protocol. Instance, level, count.
+        /// Open client connections. Dimensions: listener, protocol.
         /// </summary>
         public const string ConnectionsOpen = "ConnectionsOpen";
 
         /// <summary>
-        /// Exact peak of open connections since the previous sample, counted on connect and disconnect. Dimensions:
-        /// listener, protocol. Instance, level, count.
+        /// Exact peak of open client connections since the last sample, counted on connect and disconnect. Dimensions: listener, protocol.
         /// </summary>
         public const string ConnectionsPeak = "ConnectionsPeak";
 
         /// <summary>
-        /// Connections opened since the previous sample. Dimensions: listener, protocol. Instance, delta, count.
+        /// Client connections opened since the last sample. Dimensions: listener, protocol.
         /// </summary>
         public const string ConnectionsOpened = "ConnectionsOpened";
 
         /// <summary>
-        /// Connections closed since the previous sample. Dimensions: listener, protocol. Instance, delta, count.
+        /// Client connections closed since the last sample. Dimensions: listener, protocol.
         /// </summary>
         public const string ConnectionsClosed = "ConnectionsClosed";
 
         /// <summary>
-        /// Open WebSocket tunnels. Dimensions: listener, endpoint. Instance, level, count.
+        /// Open WebSocket tunnels. Dimensions: listener, endpoint.
         /// </summary>
         public const string WebSocketTunnelsOpen = "WebSocketTunnelsOpen";
 
         /// <summary>
-        /// Open server-sent event streams. Dimensions: listener, endpoint. Instance, level, count.
+        /// Open server-sent event streams. Dimensions: listener, endpoint.
         /// </summary>
         public const string SseStreamsOpen = "SseStreamsOpen";
 
         /// <summary>
-        /// 1 when the origin is healthy and neither ejected nor draining. Dimensions: origin. Shared, level, boolean.
+        /// 1 when the origin is healthy and neither ejected nor draining. Dimensions: origin.
         /// </summary>
         public const string OriginHealthy = "OriginHealthy";
 
         /// <summary>
-        /// 1 when the origin is unhealthy and neither ejected nor draining. Dimensions: origin. Shared, level, boolean.
+        /// 1 when the origin is unhealthy. Dimensions: origin.
         /// </summary>
         public const string OriginUnhealthy = "OriginUnhealthy";
 
         /// <summary>
-        /// 1 when the origin is passively ejected and not draining. Dimensions: origin. Shared, level, boolean.
+        /// 1 when the origin is ejected. Dimensions: origin.
         /// </summary>
         public const string OriginEjected = "OriginEjected";
 
         /// <summary>
-        /// 1 when the origin is draining. Dimensions: origin. Shared, level, boolean.
+        /// 1 when the origin is draining. Dimensions: origin.
         /// </summary>
         public const string OriginDraining = "OriginDraining";
 
         /// <summary>
-        /// Requests in flight to the origin on this instance. Dimensions: origin. Instance, level, count.
+        /// Requests in flight to the origin. Dimensions: origin.
         /// </summary>
         public const string OriginActiveRequests = "OriginActiveRequests";
 
         /// <summary>
-        /// Requests waiting for an origin slot (<c>MaxParallelRequests</c>) on this instance. Dimensions: origin.
-        /// Instance, level, count.
+        /// Requests waiting for the origin. Dimensions: origin.
         /// </summary>
         public const string OriginPendingRequests = "OriginPendingRequests";
 
         /// <summary>
-        /// Open TCP proxy connections to the origin on this instance. Dimensions: origin. Instance, level, count.
+        /// TCP connections open to the origin. Dimensions: origin.
         /// </summary>
         public const string OriginTcpConnections = "OriginTcpConnections";
 
         /// <summary>
-        /// Learned affinity sessions pinned to the origin. Dimensions: origin. Shared, level, count.
+        /// Learned affinity sessions pinned to the origin. Dimensions: origin.
         /// </summary>
         public const string AffinitySessions = "AffinitySessions";
 
         /// <summary>
-        /// 1 while the instance is ready. Instance, level, boolean.
+        /// 1 when the instance is ready. Dimensions: none.
         /// </summary>
         public const string InstanceReady = "InstanceReady";
 
         /// <summary>
-        /// 1 while the instance is drained. Instance, level, boolean.
+        /// 1 when the instance is drained. Dimensions: none.
         /// </summary>
         public const string InstanceDrained = "InstanceDrained";
 
         /// <summary>
-        /// 1 while the instance is shutting down. Instance, level, boolean.
+        /// 1 when the instance is shutting down. Dimensions: none.
         /// </summary>
         public const string InstanceShuttingDown = "InstanceShuttingDown";
 
         /// <summary>
-        /// Seconds since the instance started. Instance, level, seconds.
+        /// Seconds since the instance started. Dimensions: none.
         /// </summary>
         public const string InstanceUptimeSeconds = "InstanceUptimeSeconds";
 
         /// <summary>
-        /// Days until a certificate Switchboard holds expires. Dimensions: certificate. Shared, level, days.
+        /// Days until a certificate Switchboard holds expires. Dimensions: certificate.
         /// </summary>
         public const string CertificateDaysToExpiry = "CertificateDaysToExpiry";
 
         /// <summary>
-        /// 1 while the shared state store answers. Instance, level, boolean.
+        /// 1 when the shared state store answers. Dimensions: none.
         /// </summary>
         public const string SharedStoreUp = "SharedStoreUp";
 
         /// <summary>
-        /// Process CPU over the sample interval, percent of one core times the core count. Instance, level, percent.
+        /// Process CPU use. Dimensions: none.
         /// </summary>
         public const string ProcessCpuPercent = "ProcessCpuPercent";
 
         /// <summary>
-        /// Process working set. Instance, level, bytes.
+        /// Process working set. Dimensions: none.
         /// </summary>
         public const string ProcessWorkingSetBytes = "ProcessWorkingSetBytes";
 
         /// <summary>
-        /// Managed heap size. Instance, level, bytes.
+        /// Managed heap size. Dimensions: none.
         /// </summary>
         public const string GcHeapBytes = "GcHeapBytes";
 
         /// <summary>
-        /// Garbage collection pause time since the previous sample. Instance, delta, milliseconds.
+        /// Garbage collection pause time since the last sample. Dimensions: none.
         /// </summary>
         public const string GcPauseMs = "GcPauseMs";
 
         /// <summary>
-        /// Work items queued in the thread pool. Instance, level, count.
+        /// Work items queued to the thread pool. Dimensions: none.
         /// </summary>
         public const string ThreadPoolQueueLength = "ThreadPoolQueueLength";
 
         /// <summary>
-        /// Handles the process holds. Instance, level, count.
+        /// Process handles. Dimensions: none.
         /// </summary>
         public const string ProcessHandles = "ProcessHandles";
 
         /// <summary>
-        /// Request history records queued for the writer. Instance, level, count.
+        /// History rows waiting to be written. Dimensions: none.
         /// </summary>
         public const string HistoryQueueDepth = "HistoryQueueDepth";
 
         /// <summary>
         /// Every gauge definition, in catalog order.
         /// </summary>
-        public static IReadOnlyList<AnalyticsGaugeDefinition> Definitions { get; } = BuildDefinitions();
-
-        /// <summary>
-        /// Every gauge name, in catalog order.
-        /// </summary>
-        public static IReadOnlyList<string> All { get; } = BuildNames();
+        public static IReadOnlyList<AnalyticsGaugeDefinition> Definitions { get; } = new List<AnalyticsGaugeDefinition>
+        {
+            Define(ConnectionsOpen, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Protocol),
+            Define(ConnectionsPeak, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Protocol),
+            Define(ConnectionsOpened, GaugeScopeEnum.Instance, GaugeKindEnum.Delta, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Protocol),
+            Define(ConnectionsClosed, GaugeScopeEnum.Instance, GaugeKindEnum.Delta, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Protocol),
+            Define(WebSocketTunnelsOpen, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(SseStreamsOpen, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(OriginHealthy, GaugeScopeEnum.Shared, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean, AnalyticsDimensionEnum.Origin),
+            Define(OriginUnhealthy, GaugeScopeEnum.Shared, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean, AnalyticsDimensionEnum.Origin),
+            Define(OriginEjected, GaugeScopeEnum.Shared, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean, AnalyticsDimensionEnum.Origin),
+            Define(OriginDraining, GaugeScopeEnum.Shared, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean, AnalyticsDimensionEnum.Origin),
+            Define(OriginActiveRequests, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Origin),
+            Define(OriginPendingRequests, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Origin),
+            Define(OriginTcpConnections, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Origin),
+            Define(AffinitySessions, GaugeScopeEnum.Shared, GaugeKindEnum.Level, AnalyticsUnitEnum.Count, AnalyticsDimensionEnum.Origin),
+            Define(InstanceReady, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean),
+            Define(InstanceDrained, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean),
+            Define(InstanceShuttingDown, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean),
+            Define(InstanceUptimeSeconds, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Seconds),
+            Define(CertificateDaysToExpiry, GaugeScopeEnum.Shared, GaugeKindEnum.Level, AnalyticsUnitEnum.Days, AnalyticsDimensionEnum.Certificate),
+            Define(SharedStoreUp, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Boolean),
+            Define(ProcessCpuPercent, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Percent),
+            Define(ProcessWorkingSetBytes, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Bytes),
+            Define(GcHeapBytes, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Bytes),
+            Define(GcPauseMs, GaugeScopeEnum.Instance, GaugeKindEnum.Delta, AnalyticsUnitEnum.Ms),
+            Define(ThreadPoolQueueLength, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count),
+            Define(ProcessHandles, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count),
+            Define(HistoryQueueDepth, GaugeScopeEnum.Instance, GaugeKindEnum.Level, AnalyticsUnitEnum.Count)
+        };
 
         #endregion
 
         #region Public-Methods
 
         /// <summary>
-        /// The catalog spelling of a gauge name, matched case-insensitively.
-        /// </summary>
-        /// <param name="name">Name to look up.</param>
-        /// <returns>Catalog name, or null when unknown.</returns>
-        public static string? Find(string? name)
-        {
-            AnalyticsGaugeDefinition? definition = Definition(name);
-            return definition?.Name;
-        }
-
-        /// <summary>
         /// The definition of a gauge, matched case-insensitively.
         /// </summary>
         /// <param name="name">Name to look up.</param>
         /// <returns>Definition, or null when unknown.</returns>
-        public static AnalyticsGaugeDefinition? Definition(string? name)
+        public static AnalyticsGaugeDefinition? Find(string? name)
         {
             if (String.IsNullOrEmpty(name)) return null;
             foreach (AnalyticsGaugeDefinition definition in Definitions)
@@ -191,71 +202,20 @@ namespace Switchboard.Core.Analytics
             return null;
         }
 
-        /// <summary>
-        /// Whether readings of a gauge are averaged rather than summed when instances are merged (ANALYTICS.md,
-        /// <c>GET /analytics/gauges</c>): <see cref="ProcessCpuPercent"/> and the 0 or 1 gauges.
-        /// </summary>
-        /// <param name="definition">Gauge definition.</param>
-        /// <returns>True to average.</returns>
-        /// <exception cref="ArgumentNullException">Thrown when <paramref name="definition"/> is null.</exception>
-        public static bool AveragesAcrossInstances(AnalyticsGaugeDefinition definition)
-        {
-            ArgumentNullException.ThrowIfNull(definition);
-            return definition.Unit == AnalyticsUnitEnum.Boolean || String.Equals(definition.Name, ProcessCpuPercent, StringComparison.Ordinal);
-        }
-
         #endregion
 
         #region Private-Methods
 
-        private static List<AnalyticsGaugeDefinition> BuildDefinitions()
+        private static AnalyticsGaugeDefinition Define(string name, GaugeScopeEnum scope, GaugeKindEnum kind, AnalyticsUnitEnum unit, params AnalyticsDimensionEnum[] dimensions)
         {
-            AnalyticsDimensionEnum listener = AnalyticsDimensionEnum.Listener;
-            AnalyticsDimensionEnum protocol = AnalyticsDimensionEnum.Protocol;
-            AnalyticsDimensionEnum endpoint = AnalyticsDimensionEnum.Endpoint;
-            AnalyticsDimensionEnum origin = AnalyticsDimensionEnum.Origin;
-            GaugeScopeEnum instance = GaugeScopeEnum.Instance;
-            GaugeScopeEnum shared = GaugeScopeEnum.Shared;
-            GaugeKindEnum level = GaugeKindEnum.Level;
-            GaugeKindEnum delta = GaugeKindEnum.Delta;
-
-            return new List<AnalyticsGaugeDefinition>
+            return new AnalyticsGaugeDefinition
             {
-                new AnalyticsGaugeDefinition(ConnectionsOpen, instance, level, AnalyticsUnitEnum.Count, listener, protocol),
-                new AnalyticsGaugeDefinition(ConnectionsPeak, instance, level, AnalyticsUnitEnum.Count, listener, protocol),
-                new AnalyticsGaugeDefinition(ConnectionsOpened, instance, delta, AnalyticsUnitEnum.Count, listener, protocol),
-                new AnalyticsGaugeDefinition(ConnectionsClosed, instance, delta, AnalyticsUnitEnum.Count, listener, protocol),
-                new AnalyticsGaugeDefinition(WebSocketTunnelsOpen, instance, level, AnalyticsUnitEnum.Count, listener, endpoint),
-                new AnalyticsGaugeDefinition(SseStreamsOpen, instance, level, AnalyticsUnitEnum.Count, listener, endpoint),
-                new AnalyticsGaugeDefinition(OriginHealthy, shared, level, AnalyticsUnitEnum.Boolean, origin),
-                new AnalyticsGaugeDefinition(OriginUnhealthy, shared, level, AnalyticsUnitEnum.Boolean, origin),
-                new AnalyticsGaugeDefinition(OriginEjected, shared, level, AnalyticsUnitEnum.Boolean, origin),
-                new AnalyticsGaugeDefinition(OriginDraining, shared, level, AnalyticsUnitEnum.Boolean, origin),
-                new AnalyticsGaugeDefinition(OriginActiveRequests, instance, level, AnalyticsUnitEnum.Count, origin),
-                new AnalyticsGaugeDefinition(OriginPendingRequests, instance, level, AnalyticsUnitEnum.Count, origin),
-                new AnalyticsGaugeDefinition(OriginTcpConnections, instance, level, AnalyticsUnitEnum.Count, origin),
-                new AnalyticsGaugeDefinition(AffinitySessions, shared, level, AnalyticsUnitEnum.Count, origin),
-                new AnalyticsGaugeDefinition(InstanceReady, instance, level, AnalyticsUnitEnum.Boolean),
-                new AnalyticsGaugeDefinition(InstanceDrained, instance, level, AnalyticsUnitEnum.Boolean),
-                new AnalyticsGaugeDefinition(InstanceShuttingDown, instance, level, AnalyticsUnitEnum.Boolean),
-                new AnalyticsGaugeDefinition(InstanceUptimeSeconds, instance, level, AnalyticsUnitEnum.Seconds),
-                new AnalyticsGaugeDefinition(CertificateDaysToExpiry, shared, level, AnalyticsUnitEnum.Days, AnalyticsDimensionEnum.Certificate),
-                new AnalyticsGaugeDefinition(SharedStoreUp, instance, level, AnalyticsUnitEnum.Boolean),
-                new AnalyticsGaugeDefinition(ProcessCpuPercent, instance, level, AnalyticsUnitEnum.Percent),
-                new AnalyticsGaugeDefinition(ProcessWorkingSetBytes, instance, level, AnalyticsUnitEnum.Bytes),
-                new AnalyticsGaugeDefinition(GcHeapBytes, instance, level, AnalyticsUnitEnum.Bytes),
-                new AnalyticsGaugeDefinition(GcPauseMs, instance, delta, AnalyticsUnitEnum.Ms),
-                new AnalyticsGaugeDefinition(ThreadPoolQueueLength, instance, level, AnalyticsUnitEnum.Count),
-                new AnalyticsGaugeDefinition(ProcessHandles, instance, level, AnalyticsUnitEnum.Count),
-                new AnalyticsGaugeDefinition(HistoryQueueDepth, instance, level, AnalyticsUnitEnum.Count)
+                Name = name,
+                Dimensions = new List<AnalyticsDimensionEnum>(dimensions),
+                Scope = scope,
+                Kind = kind,
+                Unit = unit
             };
-        }
-
-        private static List<string> BuildNames()
-        {
-            List<string> names = new List<string>();
-            foreach (AnalyticsGaugeDefinition definition in BuildDefinitions()) names.Add(definition.Name);
-            return names;
         }
 
         #endregion
