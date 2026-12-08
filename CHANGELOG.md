@@ -74,11 +74,11 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   went from about 8,800 to 57,000 records per second on SQLite and from about 880 to 18,000 on PostgreSQL.
 - New metric `switchboard_history_records_total` with `outcome` `written`, `sampled_out`, `disabled`, or
   `dropped`.
-- **TCP connection logs use the same controls.** TCP connections have no history table (only metrics and
-  logs), so `TcpEndpoints[].History` and the listener default `Listeners.Tcp[].History` govern the open and
-  close log lines instead: `Enabled` false writes neither, `SampleRate` keeps that fraction of connections
+- **TCP connection logs use the same controls.** `TcpEndpoints[].History` and the listener default
+  `Listeners.Tcp[].History` govern the open and close log lines (and, since F11, the
+  [TCP session](#tcp-session-history) row): `Enabled` false writes neither, `SampleRate` keeps that fraction of connections
   (one decision per connection, so both lines or neither), and `AlwaysRecordErrors` keeps the close line of a
-  connection that ended with a reset. Endpoint, then listener, then log everything (the v7 default so far).
+  connection whose outcome is not `Clean` (it was a reset only, before the close reasons below). Endpoint, then listener, then log everything (the v7 default so far).
   Metrics, spans, and the rejection and connect failure lines are not affected, and `RequestHistory.Enable`
   does not turn these lines off (it still decides whether the client address is in them). Stored in three new
   `tcp_endpoints` columns (`history_enabled`, `history_sample_rate`, `history_always_record_errors`, all null
@@ -304,7 +304,8 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   `switchboard_tcp_connection_duration_seconds` (`reason`), `switchboard_tcp_bytes_total` (`direction`), and
   `switchboard_tcp_connect_failures_total` (`reason`), with endpoint, listener, and origin labels; accept and
   connect spans; open and close log lines. The client address is logged only when request history is enabled.
-  No connection history table in v7.0. The Grafana traffic dashboard has a TCP proxy row.
+  The Grafana traffic dashboard has a TCP proxy row. See [TCP session history](#tcp-session-history) for the
+  close reasons and the instruments added since.
 - **Dashboard.** A TCP Endpoints page (list, detail, form; the origin picker offers `Tcp` origins only, asking
   the server for them with `type=Tcp`, so its search and totals page correctly) and open TCP connection counts per
   endpoint and per origin.
@@ -320,6 +321,51 @@ Work on `feature/v7.0`, not yet released. See `V7_PLAN.md`.
   round-robin position started over for every connection, so `RoundRobin` (and ties under `LeastConnections`)
   sent every new connection to the first available origin. `TcpProxyService` now chooses on the live endpoint, so
   connections take turns.
+
+#### TCP session history
+
+- **One row per closed TCP connection** in the new `tcp_session_history` table (SQLite and PostgreSQL, created at
+  startup): listener, endpoint, origin, client and origin address and port, accept, origin connect, and close
+  times, connect latency and its phases (`DnsMs`, `TcpConnectMs`, `ProxyHeaderMs`, `ConnectAttempts`), duration,
+  bytes each way, close reason, outcome group, PROXY header, TLS server name, and `InstanceId`. Rejections and dial
+  failures get a row too. The TCP history policy (`TcpEndpoints[].History`, then `Listeners.Tcp[].History`) decides
+  with the same roll as the log lines, and keeps every connection whose outcome is not `Clean` when
+  `AlwaysRecordErrors` is on. Rows are written in batches by `TcpSessionCaptureService` (the `RequestHistory`
+  batch and queue settings) and removed after `TcpSessionHistory.RetentionDays`.
+- **Settings.** `TcpSessionHistory` with `Enable` (true) and `RetentionDays` (7, 0-3650); both apply immediately
+  through `PUT /settings`. `Listeners.Tcp[].CaptureSni` (true) records the TLS server name.
+- **Close reasons.** `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`, `LifetimeExceeded`,
+  `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`, `RejectedLimit`, `RejectedFilter`,
+  `NoEndpoint`, `Drained`, and `ShutDown`, in the outcome groups `Clean`, `DialFailure`, `ResetOrTimeout`,
+  `Rejected`, and `Drained`. The relay records which side ended first (when the FIN is read) and whether it was a
+  reset; a connection closed by the proxy keeps the reason it was closed for.
+- **SNI.** The first bytes the client sends are shown to a TLS ClientHello parser as a read-only copy, at most
+  16389 bytes and only within 250 ms of accept; nothing is held back, changed, or delayed, so server-first
+  protocols are unaffected. Malformed and non-TLS input give no name.
+- **API.** `GET /tcp-sessions` and `POST /tcp-sessions/enumerate` (filters `listener`, `tcpEndpoint`, `origin`,
+  `clientIp`, `closeReason`, `outcome`, `minDurationMs`, `minBytes`; search matches the client address and server
+  name), `GET /tcp-sessions/{id}` (ConnectionGUID or Id), `GET /tcp-sessions/stats`, `GET /tcp-sessions/timeseries`
+  (outcome groups, bytes, connect latency, peak and average concurrency), `POST /tcp-sessions/cleanup`, and the live
+  table `GET /tcp-sessions/active` and `POST /tcp-sessions/active/enumerate`. In OpenAPI, REST_API.md,
+  ANALYTICS.md, and Postman (a TCP Sessions folder).
+- **Telemetry (breaking label values).** `switchboard_tcp_connection_duration_seconds` `reason` is now
+  `client_fin`, `origin_fin`, `client_rst`, `origin_rst`, `idle_timeout`, `lifetime`, `drained`, or `shut_down`
+  (`completed` and `reset` are gone). `switchboard_tcp_connections_total` adds the `outcome` values `clean`
+  and `reset_or_timeout`, counted (like `drained`) when a relayed connection closes. New
+  `switchboard_tcp_connect_duration_seconds` (`outcome` `connected`, `connect_refused`, `connect_timeout`,
+  `dns_error`, `no_healthy_origin`), `switchboard_tcp_connection_bytes` (`direction`, power-of-two buckets from 64
+  bytes to 64 GiB), and `switchboard_tcp_failovers_total` (`from_origin`, `to_origin`).
+  `switchboard_origin_up` adds `origin_type` (`http` or `tcp`).
+- **Library.** `Models.Analytics` (`TcpSessionRecord`, `TcpActiveSession`, the query classes,
+  `TcpCloseReasonEnum`, `TcpOutcomeEnum`, `TcpCloseReasons`, `TcpSessionTimeSeriesBucket`),
+  `SwitchboardClient.TcpSessions` (`ITcpSessionMethods`), `TcpProxyService.Sessions`, `ActiveSessions()`, and
+  `Tcp.TlsClientHelloParser`.
+- **Dashboard.** A TCP Sessions page next to Request History: KPIs, activity stacked by outcome group, filters, the
+  closed session table with a detail view, and the live sessions table.
+- **Tests.** `V7Unit_TcpSessions` (the parser on real OpenSSL and .NET ClientHellos, every prefix, malformed and
+  non-TLS input, random damage, the time limit; mappings, labels, aggregator, query parser, settings, OpenAPI,
+  storage on both providers) and `V7Int_TcpSessions` (every close reason over real sockets, failover, PROXY
+  header timing, SNI on and off, sampling, `Enable` false, and the routes).
 
 #### Enumeration compliance
 

@@ -10,6 +10,7 @@ export const NAV_GROUPS = [
     items: [
       { to: '/dashboard', end: true, labelKey: 'nav.overview', tipKey: 'nav.overviewTip', icon: 'Gauge', titleKey: 'overview.title', subtitleKey: 'overview.subtitle' },
       { to: '/dashboard/analytics', labelKey: 'nav.analytics', tipKey: 'nav.analyticsTip', icon: 'Analytics', titleKey: 'analytics.title', subtitleKey: 'analytics.subtitle' },
+      { to: '/dashboard/tcp-sessions', labelKey: 'nav.tcpSessions', tipKey: 'nav.tcpSessionsTip', icon: 'Activity', titleKey: 'tcpSessions.title', subtitleKey: 'tcpSessions.subtitle' },
       { to: '/dashboard/observability', labelKey: 'nav.observability', tipKey: 'nav.observabilityTip', icon: 'Eye', titleKey: 'observability.title', subtitleKey: 'observability.subtitle' },
     ],
   },

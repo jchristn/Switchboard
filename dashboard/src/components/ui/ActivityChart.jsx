@@ -51,8 +51,9 @@ export function generateBuckets(rangeId, nowMs = Date.now()) {
 }
 
 // Overlay server buckets onto a skeleton by flooring each server bucket's start to
-// the skeleton's grid and accumulating counts.
-export function mergeBuckets(skeleton, serverBuckets) {
+// the skeleton's grid and accumulating counts. `keys` names extra per-bucket counts (the chart's
+// `series`) that are accumulated the same way.
+export function mergeBuckets(skeleton, serverBuckets, keys = []) {
   if (!Array.isArray(skeleton) || skeleton.length === 0) return skeleton || [];
   const list = Array.isArray(serverBuckets) ? serverBuckets : [];
   const firstMs = Date.parse(skeleton[0].bucketStartUtc);
@@ -65,6 +66,7 @@ export function mergeBuckets(skeleton, serverBuckets) {
     total: b.total || 0,
     success: b.success || 0,
     failure: b.failure || 0,
+    ...Object.fromEntries(keys.map((k) => [k, b[k] || 0])),
   }));
 
   const indexByMs = new Map();
@@ -83,6 +85,7 @@ export function mergeBuckets(skeleton, serverBuckets) {
     merged[idx].success += Math.max(0, success);
     merged[idx].failure += Math.max(0, failure);
     merged[idx].total += Math.max(0, total);
+    for (const k of keys) merged[idx][k] += Math.max(0, Number(sb[k]) || 0);
   }
 
   return merged;
@@ -143,7 +146,9 @@ function labelFormatFor(rangeId) {
   return { month: 'short', day: 'numeric' };
 }
 
-// Hand-rolled stacked success/failure bar chart (no charting library).
+// Hand-rolled stacked success/failure bar chart (no charting library). With `series` (a list of
+// { key, label, color, tip }), each bar stacks those per-bucket counts instead, first entry at the bottom,
+// and the legend and hover card list them; without it the chart is the success/failure chart.
 export default function ActivityChart({
   data,
   rangeId = 'hour',
@@ -155,8 +160,11 @@ export default function ActivityChart({
   onToggleAutoRefresh,
   title,
   nowMs,
+  series,
 }) {
   const { t } = useTranslation();
+  const seriesList = Array.isArray(series) && series.length > 0 ? series : null;
+  const seriesKeys = useMemo(() => (seriesList ? seriesList.map((s) => s.key) : []), [seriesList]);
   const [tooltip, setTooltip] = useState(null);
   const svgRef = useRef(null);
 
@@ -165,8 +173,8 @@ export default function ActivityChart({
       ? data
       : (data && (data.buckets || data.series)) || [];
     const skeleton = generateBuckets(rangeId, nowMs || Date.now());
-    return mergeBuckets(skeleton, serverBuckets);
-  }, [data, rangeId, nowMs]);
+    return mergeBuckets(skeleton, serverBuckets, seriesKeys);
+  }, [data, rangeId, nowMs, seriesKeys]);
 
   const maxTotal = useMemo(
     () => Math.max(1, ...buckets.map((b) => b.total || 0)),
@@ -207,6 +215,7 @@ export default function ActivityChart({
       acc.total += b.total || 0;
       acc.success += b.success || 0;
       acc.failure += b.failure || 0;
+      for (const k of seriesKeys) acc[k] = (acc[k] || 0) + (b[k] || 0);
       return acc;
     },
     { total: 0, success: 0, failure: 0 }
@@ -234,13 +243,21 @@ export default function ActivityChart({
       <div className="sb-chart__header">
         <div
           className="sb-chart__title"
-          title={t('chart.titleTip', {
-            minutes: bucketMinutes(rangeId),
-            buckets: buckets.length,
-            total: formatNumber(totals.total),
-            success: formatNumber(totals.success),
-            failure: formatNumber(totals.failure),
-          })}
+          title={
+            seriesList
+              ? t('chart.seriesTitleTip', {
+                  minutes: bucketMinutes(rangeId),
+                  buckets: buckets.length,
+                  total: formatNumber(totals.total),
+                })
+              : t('chart.titleTip', {
+                  minutes: bucketMinutes(rangeId),
+                  buckets: buckets.length,
+                  total: formatNumber(totals.total),
+                  success: formatNumber(totals.success),
+                  failure: formatNumber(totals.failure),
+                })
+          }
         >
           {chartTitle}
         </div>
@@ -294,7 +311,9 @@ export default function ActivityChart({
         >
           {/* y axis caption: hover explains the scale */}
           <g className="sb-chart__axis" data-testid="chart-y-axis">
-            <title>{t('chart.yAxisTip', { minutes: bucketMinutes(rangeId), max: formatNumber(axisMax) })}</title>
+            <title>
+              {t(seriesList ? 'chart.seriesYAxisTip' : 'chart.yAxisTip', { minutes: bucketMinutes(rangeId), max: formatNumber(axisMax) })}
+            </title>
             <rect x={0} y={PAD_TOP} width={PAD_LEFT - 2} height={PLOT_H} fill="transparent" />
           </g>
           {/* y grid lines + labels */}
@@ -316,7 +335,12 @@ export default function ActivityChart({
                   textAnchor="end"
                   className="sb-chart__axis-text"
                 >
-                  <title>{t('chart.yTickTip', { value: formatNumber(Math.round(value)), minutes: bucketMinutes(rangeId) })}</title>
+                  <title>
+                    {t(seriesList ? 'chart.seriesYTickTip' : 'chart.yTickTip', {
+                      value: formatNumber(Math.round(value)),
+                      minutes: bucketMinutes(rangeId),
+                    })}
+                  </title>
                   {formatNumber(Math.round(value))}
                 </text>
               </g>
@@ -339,11 +363,15 @@ export default function ActivityChart({
                 key={b.bucketStartUtc}
                 className="sb-chart__bar-group"
                 data-testid="chart-bucket"
-                aria-label={t('chart.bucketAria', {
-                  time: formatDateTime(b.bucketStartUtc),
-                  total: formatNumber(total),
-                  failure: formatNumber(failure),
-                })}
+                aria-label={
+                  seriesList
+                    ? t('chart.seriesBucketAria', { time: formatDateTime(b.bucketStartUtc), total: formatNumber(total) })
+                    : t('chart.bucketAria', {
+                        time: formatDateTime(b.bucketStartUtc),
+                        total: formatNumber(total),
+                        failure: formatNumber(failure),
+                      })
+                }
                 onMouseEnter={(e) => showTooltip(e, b)}
                 onMouseMove={(e) => showTooltip(e, b)}
                 onMouseLeave={() => setTooltip(null)}
@@ -358,7 +386,20 @@ export default function ActivityChart({
                   height={PLOT_H}
                   fill="transparent"
                 />
-                {failure > 0 && (
+                {seriesList &&
+                  stackSeries(seriesList, b).map((seg) => (
+                    <rect
+                      key={seg.key}
+                      className="sb-chart__segment"
+                      x={x}
+                      y={baseY - ((seg.offset + seg.value) / axisMax) * PLOT_H}
+                      width={barWidth}
+                      height={Math.max(0, (seg.value / axisMax) * PLOT_H)}
+                      fill={seg.color}
+                      rx="1"
+                    />
+                  ))}
+                {!seriesList && failure > 0 && (
                   <rect
                     x={x}
                     y={failY}
@@ -368,7 +409,7 @@ export default function ActivityChart({
                     rx="1"
                   />
                 )}
-                {success > 0 && (
+                {!seriesList && success > 0 && (
                   <rect
                     x={x}
                     y={succY}
@@ -411,11 +452,18 @@ export default function ActivityChart({
         </svg>
 
         {allZero && !loading && (
-          <div className="sb-chart__nodata" title={t('chart.noDataTip')}>{t('chart.noData')}</div>
+          <div className="sb-chart__nodata" title={t(seriesList ? 'chart.seriesNoDataTip' : 'chart.noDataTip')}>
+            {t('chart.noData')}
+          </div>
         )}
 
         {loading && (
-          <div className="sb-chart__loading" role="status" aria-live="polite" title={t('chart.loadingTip')}>
+          <div
+            className="sb-chart__loading"
+            role="status"
+            aria-live="polite"
+            title={t(seriesList ? 'chart.seriesLoadingTip' : 'chart.loadingTip')}
+          >
             <span className="sb-chart__spinner" aria-hidden="true" />
             <span>{t('common.loading')}</span>
           </div>
@@ -423,26 +471,45 @@ export default function ActivityChart({
       </div>
 
       <div className="sb-chart__legend">
-        <span
-          className="sb-chart__legend-item"
-          title={t('chart.successLegendTip', {
-            count: formatNumber(totals.success),
-            rate: formatPercent(totals.total ? (totals.success / totals.total) * 100 : null),
-          })}
-        >
-          <span className="sb-chart__swatch" style={{ background: 'var(--color-success)' }} aria-hidden="true" />
-          {t('chart.success')}
-        </span>
-        <span
-          className="sb-chart__legend-item"
-          title={t('chart.failureLegendTip', {
-            count: formatNumber(totals.failure),
-            rate: formatPercent(totals.total ? (totals.failure / totals.total) * 100 : null),
-          })}
-        >
-          <span className="sb-chart__swatch" style={{ background: 'var(--color-danger)' }} aria-hidden="true" />
-          {t('chart.failure')}
-        </span>
+        {seriesList &&
+          seriesList.map((s) => (
+            <span
+              key={s.key}
+              className="sb-chart__legend-item"
+              title={t('chart.seriesLegendTip', {
+                description: s.tip || s.label,
+                count: formatNumber(totals[s.key] || 0),
+                rate: formatPercent(totals.total ? ((totals[s.key] || 0) / totals.total) * 100 : null),
+              })}
+            >
+              <span className="sb-chart__swatch" style={{ background: s.color }} aria-hidden="true" />
+              {s.label}
+            </span>
+          ))}
+        {!seriesList && (
+          <>
+            <span
+              className="sb-chart__legend-item"
+              title={t('chart.successLegendTip', {
+                count: formatNumber(totals.success),
+                rate: formatPercent(totals.total ? (totals.success / totals.total) * 100 : null),
+              })}
+            >
+              <span className="sb-chart__swatch" style={{ background: 'var(--color-success)' }} aria-hidden="true" />
+              {t('chart.success')}
+            </span>
+            <span
+              className="sb-chart__legend-item"
+              title={t('chart.failureLegendTip', {
+                count: formatNumber(totals.failure),
+                rate: formatPercent(totals.total ? (totals.failure / totals.total) * 100 : null),
+              })}
+            >
+              <span className="sb-chart__swatch" style={{ background: 'var(--color-danger)' }} aria-hidden="true" />
+              {t('chart.failure')}
+            </span>
+          </>
+        )}
       </div>
 
       {tooltip &&
@@ -452,16 +519,79 @@ export default function ActivityChart({
             style={tooltipPosition(tooltip.x, tooltip.y)}
             role="tooltip"
           >
-            <BucketTooltip
-              info={describeBucket(tooltip.bucket, rangeId, effectiveNow)}
-              clickable={!!onBucketClick}
-                          />
+            {seriesList ? (
+              <SeriesTooltip
+                info={describeBucket(tooltip.bucket, rangeId, effectiveNow)}
+                bucket={tooltip.bucket}
+                series={seriesList}
+                clickable={!!onBucketClick}
+              />
+            ) : (
+              <BucketTooltip
+                info={describeBucket(tooltip.bucket, rangeId, effectiveNow)}
+                clickable={!!onBucketClick}
+              />
+            )}
           </div>,
           document.body
         )}
     </div>
   );
 }
+
+// The stacked segments of one bar in series mode: each series' count and the count stacked below it.
+export function stackSeries(series, bucket) {
+  let offset = 0;
+  const out = [];
+  for (const s of series) {
+    const value = Math.max(0, Number(bucket?.[s.key]) || 0);
+    if (value > 0) out.push({ key: s.key, color: s.color, value, offset });
+    offset += value;
+  }
+  return out;
+}
+
+function SeriesTooltip({ info, bucket, series, clickable }) {
+  const { t } = useTranslation();
+  return (
+    <div className="sb-chart__tip">
+      <div className="sb-chart__tip-time">
+        {t('chart.tipRange', { start: formatDateTime(info.startMs), end: formatDateTime(info.endMs) })}
+        {info.inProgress && <span className="sb-chart__tip-note"> {t('chart.tipInProgress')}</span>}
+      </div>
+      <div className="sb-chart__tip-row">
+        <span>{t('chart.seriesTipTotal')}</span>
+        <strong>{formatNumber(info.total)}</strong>
+      </div>
+      {series.map((s) => {
+        const value = Number(bucket?.[s.key]) || 0;
+        return (
+          <div className="sb-chart__tip-row" key={s.key}>
+            <span>
+              <span className="sb-chart__swatch sb-chart__swatch--sm" style={{ background: s.color }} aria-hidden="true" />
+              {s.label}
+            </span>
+            <strong>
+              {formatNumber(value)} ({formatPercent(info.total > 0 ? (value / info.total) * 100 : null)})
+            </strong>
+          </div>
+        );
+      })}
+      <div className="sb-chart__tip-row">
+        <span>{t('chart.seriesTipPerMinute')}</span>
+        <strong>{formatNumber(info.perMinute, undefined, { maximumFractionDigits: 1 })}</strong>
+      </div>
+      {clickable && <div className="sb-chart__tip-hint">{t('chart.seriesTipClick')}</div>}
+    </div>
+  );
+}
+
+SeriesTooltip.propTypes = {
+  info: PropTypes.object.isRequired,
+  bucket: PropTypes.object.isRequired,
+  series: PropTypes.array.isRequired,
+  clickable: PropTypes.bool,
+};
 
 function BucketTooltip({ info, clickable }) {
   const { t } = useTranslation();
@@ -519,4 +649,12 @@ ActivityChart.propTypes = {
   onToggleAutoRefresh: PropTypes.func,
   title: PropTypes.node,
   nowMs: PropTypes.number,
+  series: PropTypes.arrayOf(
+    PropTypes.shape({
+      key: PropTypes.string.isRequired,
+      label: PropTypes.node.isRequired,
+      color: PropTypes.string.isRequired,
+      tip: PropTypes.string,
+    })
+  ),
 };

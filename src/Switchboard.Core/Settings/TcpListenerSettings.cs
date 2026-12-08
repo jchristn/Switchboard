@@ -103,13 +103,22 @@ namespace Switchboard.Core.Settings
         public bool NoDelay { get; set; } = true;
 
         /// <summary>
-        /// Connection log default for connections accepted on this listener, used when the TCP endpoint does not set
-        /// its own <c>History</c> policy. It governs the connection open and close log lines (TCP connections have no
-        /// history table; see <see cref="TcpEndpoint.History"/>). Resolution order: the endpoint's <c>History</c>, then
-        /// this value, then the built-in default (every connection logged). Default is null (no listener default).
-        /// Read at startup.
+        /// History default for connections accepted on this listener, used when the TCP endpoint does not set its own
+        /// <c>History</c> policy. It decides which connections get a TCP session history record and their open and close
+        /// log lines (see <see cref="TcpEndpoint.History"/>). Resolution order: the endpoint's <c>History</c>, then this
+        /// value, then the built-in default (every connection recorded and logged). Default is null (no listener
+        /// default). Read at startup.
         /// </summary>
         public HistoryPolicy? History { get; set; } = null;
+
+        /// <summary>
+        /// Read the server name (SNI) from the client's TLS ClientHello into TCP session history (v7, F11.7). TLS is not
+        /// terminated: the first bytes the client sends are inspected as they are relayed, unchanged and without waiting
+        /// for them, up to <see cref="Tcp.TlsSniCapture.MaxBytes"/> bytes and <see cref="Tcp.TlsSniCapture.TimeoutMs"/>
+        /// milliseconds after accept. A connection that is not TLS, sends no SNI, or takes longer records no server
+        /// name. Default is true. Read for each new connection.
+        /// </summary>
+        public bool CaptureSni { get; set; } = true;
 
         #endregion
 

@@ -385,6 +385,35 @@ namespace Switchboard.Core.Database.Sqlite
                     listener_id TEXT
                 );
 
+                -- TCP session history (v7, F11): one row per connection accepted on a TCP listener, written at close
+                CREATE TABLE IF NOT EXISTS tcp_session_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    connection_guid TEXT NOT NULL,
+                    instance_id TEXT,
+                    listener_id TEXT NOT NULL,
+                    tcp_endpoint_identifier TEXT,
+                    origin_identifier TEXT,
+                    client_address TEXT,
+                    client_port INTEGER NOT NULL DEFAULT 0,
+                    origin_address TEXT,
+                    origin_port INTEGER,
+                    connected_utc TEXT NOT NULL,
+                    origin_connected_utc TEXT,
+                    closed_utc TEXT NOT NULL,
+                    connect_latency_ms REAL,
+                    dns_ms REAL,
+                    tcp_connect_ms REAL,
+                    proxy_header_ms REAL,
+                    connect_attempts INTEGER NOT NULL DEFAULT 0,
+                    duration_ms REAL NOT NULL DEFAULT 0,
+                    bytes_from_client INTEGER NOT NULL DEFAULT 0,
+                    bytes_to_client INTEGER NOT NULL DEFAULT 0,
+                    close_reason TEXT NOT NULL,
+                    outcome TEXT NOT NULL,
+                    proxy_protocol INTEGER NOT NULL DEFAULT 0,
+                    sni_hostname TEXT
+                );
+
                 -- Indexes
                 CREATE INDEX IF NOT EXISTS idx_credentials_user_guid ON credentials(user_guid);
                 CREATE INDEX IF NOT EXISTS idx_credentials_token_hash ON credentials(bearer_token_hash);
@@ -407,6 +436,13 @@ namespace Switchboard.Core.Database.Sqlite
                 CREATE INDEX IF NOT EXISTS idx_tcp_endpoints_created ON tcp_endpoints(created_utc);
                 CREATE UNIQUE INDEX IF NOT EXISTS idx_tcp_endpoints_listener ON tcp_endpoints(listener_id);
                 CREATE INDEX IF NOT EXISTS idx_tcp_endpoint_origins_origin ON tcp_endpoint_origins(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_closed ON tcp_session_history(closed_utc);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_listener ON tcp_session_history(listener_id);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_endpoint ON tcp_session_history(tcp_endpoint_identifier);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_origin ON tcp_session_history(origin_identifier);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_reason ON tcp_session_history(close_reason);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_outcome ON tcp_session_history(outcome);
+                CREATE INDEX IF NOT EXISTS idx_tcp_sessions_guid ON tcp_session_history(connection_guid);
 
                 -- Insert initial schema version if not exists
                 INSERT OR IGNORE INTO schema_version (version, applied_utc, description)
@@ -601,7 +637,7 @@ namespace Switchboard.Core.Database.Sqlite
             List<string> parameters = columns.Select(c => "@" + c).ToList();
 
             // Auto-increment tables report the new row id back to the record, as the other drivers do.
-            bool hasAutoIncrement = record is EndpointOriginMapping or EndpointRoute or UrlRewrite or BlockedHeader;
+            bool hasAutoIncrement = record is EndpointOriginMapping or EndpointRoute or UrlRewrite or BlockedHeader or TcpSessionRecord;
             string sql = $"INSERT INTO {tableName} ({String.Join(", ", columns)}) VALUES ({String.Join(", ", parameters)})";
             if (hasAutoIncrement) sql += "; SELECT last_insert_rowid();";
 
@@ -616,6 +652,12 @@ namespace Switchboard.Core.Database.Sqlite
                 if (hasAutoIncrement)
                 {
                     object? result = await cmd.ExecuteScalarAsync(token).ConfigureAwait(false);
+                    if (record is TcpSessionRecord session)
+                    {
+                        session.Id = Convert.ToInt64(result, System.Globalization.CultureInfo.InvariantCulture);
+                        return record;
+                    }
+
                     int newId = Convert.ToInt32(result);
 
                     if (record is EndpointOriginMapping mapping)
@@ -639,16 +681,24 @@ namespace Switchboard.Core.Database.Sqlite
         /// <inheritdoc />
         public override async Task<int> InsertRequestHistoryBatchAsync(IReadOnlyList<RequestHistory> records, CancellationToken token = default)
         {
-            return await InsertBatchAsync("request_history", records, token).ConfigureAwait(false);
+            return await InsertBatchAsync(records, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
         public override async Task<int> InsertManagementHistoryBatchAsync(IReadOnlyList<ManagementHistoryRecord> records, CancellationToken token = default)
         {
-            return await InsertBatchAsync("management_history", records, token).ConfigureAwait(false);
+            return await InsertBatchAsync(records, token).ConfigureAwait(false);
         }
 
-        private async Task<int> InsertBatchAsync<T>(string tableName, IReadOnlyList<T> records, CancellationToken token) where T : class
+        /// <inheritdoc />
+        public override async Task<int> InsertTcpSessionBatchAsync(IReadOnlyList<TcpSessionRecord> records, CancellationToken token = default)
+        {
+            return await InsertBatchAsync(records, token).ConfigureAwait(false);
+        }
+
+        // One statement, prepared once and run per record, inside one transaction: a single commit (and journal sync)
+        // for the whole batch instead of one per record.
+        private async Task<int> InsertBatchAsync<T>(IReadOnlyList<T> records, CancellationToken token) where T : class
         {
             ThrowIfDisposed();
             ThrowIfNotConnected();
@@ -656,10 +706,8 @@ namespace Switchboard.Core.Database.Sqlite
             if (records.Any(r => r == null)) throw new ArgumentNullException(nameof(records), "The batch contains a null record.");
             if (records.Count == 0) return 0;
 
-            // One statement, prepared once and run per record, inside one transaction: a single commit (and journal
-            // sync) for the whole batch instead of one per record.
             List<string> columns = GetColumnValues(records[0]).Keys.ToList();
-            string sql = "INSERT INTO " + tableName + " (" + String.Join(", ", columns) + ") VALUES (" + String.Join(", ", columns.Select(c => "@" + c)) + ")";
+            string sql = "INSERT INTO " + GetTableName<T>() + " (" + String.Join(", ", columns) + ") VALUES (" + String.Join(", ", columns.Select(c => "@" + c)) + ")";
 
             using (SqliteCommand cmd = await CreateCommandAsync(token).ConfigureAwait(false))
             using (SqliteTransaction transaction = _Connection!.BeginTransaction())
@@ -998,6 +1046,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(SchemaVersion) => "schema_version",
                 nameof(AcmeRecord) => "acme_records",
                 nameof(TcpEndpointConfig) => "tcp_endpoints",
+                nameof(TcpSessionRecord) => "tcp_session_history",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -1020,6 +1069,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(SchemaVersion) => "version",
                 nameof(AcmeRecord) => "id",
                 nameof(TcpEndpointConfig) => "identifier",
+                nameof(TcpSessionRecord) => "id",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
             };
         }
@@ -1032,6 +1082,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(UserMaster) => "guid",
                 nameof(Credential) => "guid",
                 nameof(RequestHistory) => "request_id",
+                nameof(TcpSessionRecord) => "connection_guid",
                 _ => "guid"
             };
         }
@@ -1239,6 +1290,34 @@ namespace Switchboard.Core.Database.Sqlite
                     values["client_ip"] = mh.ClientIp;
                     values["request_body_size"] = mh.RequestBodySize;
                     values["request_body"] = mh.RequestBody;
+                    break;
+
+                case TcpSessionRecord ts:
+                    // id is assigned by the database.
+                    values["connection_guid"] = ts.ConnectionGUID.ToString();
+                    values["instance_id"] = ts.InstanceId;
+                    values["listener_id"] = ts.ListenerId;
+                    values["tcp_endpoint_identifier"] = ts.TcpEndpointIdentifier;
+                    values["origin_identifier"] = ts.OriginIdentifier;
+                    values["client_address"] = ts.ClientAddress;
+                    values["client_port"] = ts.ClientPort;
+                    values["origin_address"] = ts.OriginAddress;
+                    values["origin_port"] = ts.OriginPort;
+                    values["connected_utc"] = NormalizeUtc(ts.ConnectedUtc).ToString("o");
+                    values["origin_connected_utc"] = NormalizeUtc(ts.OriginConnectedUtc)?.ToString("o");
+                    values["closed_utc"] = NormalizeUtc(ts.ClosedUtc).ToString("o");
+                    values["connect_latency_ms"] = ts.ConnectLatencyMs;
+                    values["dns_ms"] = ts.DnsMs;
+                    values["tcp_connect_ms"] = ts.TcpConnectMs;
+                    values["proxy_header_ms"] = ts.ProxyHeaderMs;
+                    values["connect_attempts"] = ts.ConnectAttempts;
+                    values["duration_ms"] = ts.DurationMs;
+                    values["bytes_from_client"] = ts.BytesFromClient;
+                    values["bytes_to_client"] = ts.BytesToClient;
+                    values["close_reason"] = ts.CloseReason.ToString();
+                    values["outcome"] = ts.Outcome.ToString();
+                    values["proxy_protocol"] = ts.ProxyProtocol ? 1 : 0;
+                    values["sni_hostname"] = ts.SniHostname;
                     break;
 
                 case SchemaVersion sv:
@@ -1561,6 +1640,41 @@ namespace Switchboard.Core.Database.Sqlite
                 return (t as T)!;
             }
 
+            if (type == typeof(TcpSessionRecord))
+            {
+                TcpSessionRecord ts = new TcpSessionRecord
+                {
+                    Id = reader.GetInt64(reader.GetOrdinal("id")),
+                    ConnectionGUID = Guid.Parse(reader.GetString(reader.GetOrdinal("connection_guid"))),
+                    InstanceId = ReadNullableString(reader, "instance_id"),
+                    ListenerId = reader.GetString(reader.GetOrdinal("listener_id")),
+                    TcpEndpointIdentifier = ReadNullableString(reader, "tcp_endpoint_identifier"),
+                    OriginIdentifier = ReadNullableString(reader, "origin_identifier"),
+                    ClientAddress = ReadNullableString(reader, "client_address"),
+                    ClientPort = reader.GetInt32(reader.GetOrdinal("client_port")),
+                    OriginAddress = ReadNullableString(reader, "origin_address"),
+                    OriginPort = ReadNullableInt(reader, "origin_port"),
+                    ConnectedUtc = ReadUtc(reader, "connected_utc"),
+                    ClosedUtc = ReadUtc(reader, "closed_utc"),
+                    ConnectLatencyMs = ReadNullableDouble(reader, "connect_latency_ms"),
+                    DnsMs = ReadNullableDouble(reader, "dns_ms"),
+                    TcpConnectMs = ReadNullableDouble(reader, "tcp_connect_ms"),
+                    ProxyHeaderMs = ReadNullableDouble(reader, "proxy_header_ms"),
+                    ConnectAttempts = reader.GetInt32(reader.GetOrdinal("connect_attempts")),
+                    DurationMs = reader.GetDouble(reader.GetOrdinal("duration_ms")),
+                    BytesFromClient = reader.GetInt64(reader.GetOrdinal("bytes_from_client")),
+                    BytesToClient = reader.GetInt64(reader.GetOrdinal("bytes_to_client")),
+                    CloseReason = ParseCloseReason(reader.GetString(reader.GetOrdinal("close_reason"))),
+                    Outcome = ParseOutcome(reader.GetString(reader.GetOrdinal("outcome"))),
+                    ProxyProtocol = reader.GetInt32(reader.GetOrdinal("proxy_protocol")) == 1,
+                    SniHostname = ReadNullableString(reader, "sni_hostname")
+                };
+                string? originConnected = ReadNullableString(reader, "origin_connected_utc");
+                if (!String.IsNullOrEmpty(originConnected))
+                    ts.OriginConnectedUtc = ParseUtc(originConnected);
+                return (ts as T)!;
+            }
+
             if (type == typeof(SchemaVersion))
             {
                 SchemaVersion sv = new SchemaVersion
@@ -1589,6 +1703,20 @@ namespace Switchboard.Core.Database.Sqlite
             }
             if (reader.IsDBNull(ordinal)) return null;
             return reader.GetString(ordinal);
+        }
+
+        private static int? ReadNullableInt(SqliteDataReader reader, string column)
+        {
+            int ordinal = reader.GetOrdinal(column);
+            if (reader.IsDBNull(ordinal)) return null;
+            return reader.GetInt32(ordinal);
+        }
+
+        private static double? ReadNullableDouble(SqliteDataReader reader, string column)
+        {
+            int ordinal = reader.GetOrdinal(column);
+            if (reader.IsDBNull(ordinal)) return null;
+            return reader.GetDouble(ordinal);
         }
 
         private static DateTime ReadUtc(SqliteDataReader reader, string column)

@@ -169,6 +169,53 @@ namespace Switchboard.Core.Services
                         management.StatusFilter = managementStatus;
                     }
                     break;
+
+                case TcpSessionEnumerationQuery session:
+                    session.ListenerId = Value(get, "listener");
+                    session.TcpEndpointIdentifier = Value(get, "tcpEndpoint");
+                    session.OriginIdentifier = Value(get, "origin");
+                    session.ClientIp = Value(get, "clientIp");
+                    session.CloseReason = Value(get, "closeReason");
+                    if (session.CloseReason != null)
+                    {
+                        foreach (string part in session.CloseReason.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            if (!TcpCloseReasons.TryParse(part, out _))
+                                return Fail(out error, "closeReason", part, "one of " + String.Join(", ", Enum.GetNames<TcpCloseReasonEnum>()));
+                        }
+                    }
+                    session.Outcome = Value(get, "outcome");
+                    if (session.Outcome != null)
+                    {
+                        foreach (string part in session.Outcome.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            if (!TcpCloseReasons.TryParseOutcome(part, out _))
+                                return Fail(out error, "outcome", part, "one of " + String.Join(", ", Enum.GetNames<TcpOutcomeEnum>()));
+                        }
+                    }
+                    string? minDuration = Value(get, "minDurationMs");
+                    if (minDuration != null)
+                    {
+                        if (!Double.TryParse(minDuration, NumberStyles.Float, CultureInfo.InvariantCulture, out double minDurationMs)
+                            || Double.IsNaN(minDurationMs) || Double.IsInfinity(minDurationMs) || minDurationMs < 0)
+                            return Fail(out error, "minDurationMs", minDuration, "a number of 0 or more");
+                        session.MinDurationMs = minDurationMs;
+                    }
+                    string? minBytesValue = Value(get, "minBytes");
+                    if (minBytesValue != null)
+                    {
+                        if (!Int64.TryParse(minBytesValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out long minBytes) || minBytes < 0)
+                            return Fail(out error, "minBytes", minBytesValue, "a non-negative integer");
+                        session.MinBytes = minBytes;
+                    }
+                    break;
+
+                case TcpActiveSessionEnumerationQuery active:
+                    active.ListenerId = Value(get, "listener");
+                    active.TcpEndpointIdentifier = Value(get, "tcpEndpoint");
+                    active.OriginIdentifier = Value(get, "origin");
+                    active.ClientIp = Value(get, "clientIp");
+                    break;
             }
 
             return true;

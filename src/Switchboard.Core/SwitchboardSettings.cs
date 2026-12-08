@@ -214,6 +214,23 @@
         }
 
         /// <summary>
+        /// TCP session history settings (v7): one record per connection accepted on a TCP listener, written when it
+        /// closes, kept as the TCP history policy decides.
+        /// </summary>
+        public TcpSessionHistorySettings TcpSessionHistory
+        {
+            get
+            {
+                return _TcpSessionHistory;
+            }
+            set
+            {
+                if (value == null) value = new TcpSessionHistorySettings();
+                _TcpSessionHistory = value;
+            }
+        }
+
+        /// <summary>
         /// Telemetry settings.
         /// Enable to export metrics, traces, and logs via OpenTelemetry.
         /// </summary>
@@ -372,6 +389,7 @@
         private ManagementSettings _Management = new ManagementSettings();
         private RequestHistorySettings _RequestHistory = new RequestHistorySettings();
         private ManagementHistorySettings _ManagementHistory = new ManagementHistorySettings();
+        private TcpSessionHistorySettings _TcpSessionHistory = new TcpSessionHistorySettings();
         private TelemetrySettings _Telemetry = new TelemetrySettings();
         private ForwardingSettings _Forwarding = new ForwardingSettings();
         private CorsPolicy _Cors = new CorsPolicy();

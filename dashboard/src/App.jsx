@@ -9,6 +9,7 @@ import EndpointsView from './components/views/EndpointsView';
 import TcpEndpointsView from './components/views/TcpEndpointsView';
 import ListenersView from './components/views/ListenersView';
 import AnalyticsView from './components/views/AnalyticsView';
+import TcpSessionsView from './components/views/TcpSessionsView';
 import SettingsView from './components/views/SettingsView';
 import UsersView from './components/views/UsersView';
 import CredentialsView from './components/views/CredentialsView';
@@ -72,6 +73,7 @@ function App() {
         <Route path="analytics/:view" element={<AnalyticsView />} />
         <Route path="history" element={<HistoryRedirect />} />
         <Route path="management-history" element={<ManagementHistoryRedirect />} />
+        <Route path="tcp-sessions" element={<TcpSessionsView />} />
         <Route path="observability" element={<ObservabilityView />} />
         <Route path="users" element={<UsersView />} />
         <Route path="credentials" element={<CredentialsView />} />

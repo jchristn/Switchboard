@@ -507,7 +507,7 @@ v6.0.1 can open a database that v7 has migrated. v7's changes are all additions:
 - new columns, each nullable or with a default: `api_endpoints.listeners`, `api_endpoints.preserve_host`,
   `origin_servers.type` (default `Http`), `origin_servers.health_from`, `origin_servers.draining`,
   `origin_servers.drain_started_utc`, and `request_history.listener_id` (with an index);
-- a new table, `origin_labels`.
+- new tables: `origin_labels` and `tcp_session_history` (v6 does not know TCP and never reads it).
 
 No existing column is renamed, retyped, or dropped, and `schema_version` is unchanged. The v6.0.1 drivers read
 every row by column name (`GetOrdinal`), so the extra columns returned by their `SELECT *` queries are ignored,
@@ -643,7 +643,10 @@ to an origin of `Type` `Tcp`. See [LOAD_BALANCING.md](../LOAD_BALANCING.md) and 
 | `Listeners.Tcp[].KeepAliveIntervalSeconds` | integer | `10` | Time between probes (1 to 600) |
 | `Listeners.Tcp[].KeepAliveRetryCount` | integer | `5` | Unanswered probes before the connection is dead (1 to 100) |
 | `Listeners.Tcp[].NoDelay` | bool | `true` | Disable Nagle's algorithm |
-| `Listeners.Tcp[].History` | object or null | `null` | Connection log default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) for a TCP endpoint on this listener that sets none. Order: endpoint, then listener, then log every connection. Restart |
+| `Listeners.Tcp[].History` | object or null | `null` | Connection log and TCP session default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) for a TCP endpoint on this listener that sets none. Order: endpoint, then listener, then record every connection. Restart |
+| `Listeners.Tcp[].CaptureSni` | bool | `true` | Record the TLS server name of each connection in its TCP session, read from a copy of the client's first bytes (at most 16389 bytes, within 250 ms of accept; the relayed bytes are never changed or delayed). Restart |
+| `TcpSessionHistory.Enable` | bool | `true` | Store one row per closed TCP connection in `tcp_session_history` (`/tcp-sessions`). Applies immediately |
+| `TcpSessionHistory.RetentionDays` | integer | `7` | Days to keep TCP sessions (0 to 3650; 0 keeps them). Applies immediately |
 
 | Setting | Type | Default | Meaning |
 |---|---|---|---|
@@ -657,7 +660,28 @@ to an origin of `Type` `Tcp`. See [LOAD_BALANCING.md](../LOAD_BALANCING.md) and 
 | `TcpEndpoints[].DrainTimeoutMs` | integer | 30000 | Time open connections get after the endpoint changes or is deleted, an origin drains, or the listener stops, ms (0 to 3600000; at shutdown at most `Shutdown.DrainTimeoutMs`) |
 | `TcpEndpoints[].IpFilter` | object | disabled | `Enabled`, `Mode` (`Allow`/`Deny`), `Cidrs`; checked before an origin is chosen |
 | `TcpEndpoints[].ProxyProtocol` | string | `None` | `V2` sends the PROXY protocol v2 binary header with TLV `0xE0` (listener `Id`) before the first byte |
-| `TcpEndpoints[].History` | object or null | `null` | Connection log volume (`Enabled`, `SampleRate`, `AlwaysRecordErrors`, as for HTTP request history): governs the open and close log lines; a reset keeps its close line when `AlwaysRecordErrors` is true. `null` inherits `Listeners.Tcp[].History`, else every connection is logged. No connection history table |
+| `TcpEndpoints[].History` | object or null | `null` | Connection log volume (`Enabled`, `SampleRate`, `AlwaysRecordErrors`, as for HTTP request history): governs the open and close log lines and the TCP session row (one decision per connection); a connection whose outcome is not `Clean` is kept when `AlwaysRecordErrors` is true. `null` inherits `Listeners.Tcp[].History`, else every connection is recorded |
+
+#### TCP telemetry label changes
+
+Early v7 builds labelled `switchboard_tcp_connection_duration_seconds` with `reason` `completed` or `reset`.
+The `reason` values are now the close reasons of the TCP session history:
+
+| Old `reason` | New `reason` |
+|---|---|
+| `completed` | `client_fin` (the client ended first) or `origin_fin` (the origin ended first) |
+| `reset` | `client_rst` or `origin_rst` (the side that reset) |
+| `idle_timeout` | `idle_timeout` (unchanged) |
+| `lifetime` | `lifetime` (unchanged) |
+| `drained` | `drained` (an endpoint, origin, or listener drain) or `shut_down` (the listener stopped) |
+
+Queries such as `rate(switchboard_tcp_connection_duration_seconds_count{reason="reset"}[5m])` become
+`{reason=~"client_rst|origin_rst"}`, and `reason="completed"` becomes `reason=~"client_fin|origin_fin"`.
+`switchboard_tcp_connections_total` keeps its `outcome` values and adds `clean` and `reset_or_timeout`, which
+with `drained` count each relayed connection again when it closes (so a `sum` over every `outcome` counts a relayed
+connection twice, once as `relayed` and once at close; filter by `outcome`). New instruments:
+`switchboard_tcp_connect_duration_seconds`, `switchboard_tcp_connection_bytes`, and
+`switchboard_tcp_failovers_total`. `switchboard_origin_up` has a new `origin_type` label (`http` or `tcp`).
 
 ## Management API clients
 
@@ -677,6 +701,10 @@ Beyond the port change, the API itself grew:
   `GET`/`PUT`/`DELETE /tcp-endpoints/{id}`, `GET /tcp-endpoints/status`, `POST /tcp-endpoints/status/enumerate`.
   `OriginServerHealthStatus` has `TcpConnections`. Deleting an origin a TCP endpoint lists is `409`
   (`OriginInUseByTcpEndpoint`). `POST /config/validate` accepts `tcpEndpoints`.
+- New TCP session routes: `GET /tcp-sessions`, `POST /tcp-sessions/enumerate`, `GET /tcp-sessions/{id}`,
+  `GET /tcp-sessions/stats`, `GET /tcp-sessions/timeseries`, `POST /tcp-sessions/cleanup` (write access),
+  `GET /tcp-sessions/active`, and `POST /tcp-sessions/active/enumerate`. The settings document has
+  `TcpSessionHistory`.
 - New origin drain routes: `GET /origins/{id}/drain`, `POST /origins/{id}/drain`, `POST /origins/{id}/undrain`.
 - New management API history routes (administrators only): `GET /management-history`,
   `POST /management-history/enumerate`, `GET /management-history/{id}`, `GET /management-history/stats`,

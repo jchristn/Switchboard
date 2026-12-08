@@ -273,6 +273,74 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
+        public abstract Task<int> InsertTcpSessionBatchAsync(IReadOnlyList<TcpSessionRecord> records, CancellationToken token = default);
+
+        /// <inheritdoc />
+        public virtual async Task<TcpSessionRecord?> SelectTcpSessionAsync(long? id, Guid? connectionGuid, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            if (!id.HasValue && !connectionGuid.HasValue) return null;
+
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            string where = id.HasValue
+                ? "id = " + AddParameter(parameters, id.Value)
+                : "connection_guid = " + AddParameter(parameters, connectionGuid!.Value.ToString());
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = "SELECT * FROM tcp_session_history WHERE " + where + " ORDER BY id LIMIT 1";
+                ApplyParameters(cmd, parameters);
+                using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    if (await reader.ReadAsync(token).ConfigureAwait(false)) return MapEnumerationRecord<TcpSessionRecord>(reader);
+                }
+            }
+
+            return null;
+        }
+
+        /// <inheritdoc />
+        public virtual async Task<int> DeleteTcpSessionsOlderThanAsync(DateTime olderThanUtc, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            string cutoff = AddParameter(parameters, ToDateTimeParameter(NormalizeUtc(olderThanUtc)));
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = "DELETE FROM tcp_session_history WHERE closed_utc < " + cutoff;
+                ApplyParameters(cmd, parameters);
+                return await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+            }
+        }
+
+        /// <inheritdoc />
+        public virtual async Task<Dictionary<TcpOutcomeEnum, long>> CountTcpSessionsByOutcomeAsync(CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+
+            Dictionary<TcpOutcomeEnum, long> counts = new Dictionary<TcpOutcomeEnum, long>();
+            foreach (TcpOutcomeEnum outcome in Enum.GetValues<TcpOutcomeEnum>()) counts[outcome] = 0;
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = "SELECT outcome, COUNT(*) FROM tcp_session_history GROUP BY outcome";
+                using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    {
+                        if (reader.IsDBNull(0)) continue;
+                        if (!Enum.TryParse(reader.GetString(0), true, out TcpOutcomeEnum outcome) || !Enum.IsDefined(outcome)) continue;
+                        counts[outcome] += Convert.ToInt64(reader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture);
+                    }
+                }
+            }
+
+            return counts;
+        }
+
+        /// <inheritdoc />
         public abstract Task<T?> SelectByIdAsync<T>(string id, CancellationToken token = default) where T : class;
 
         /// <inheritdoc />
@@ -588,6 +656,30 @@ namespace Switchboard.Core.Database
             if (!String.IsNullOrEmpty(value) && Enum.TryParse(value, true, out TcpProxyProtocolEnum parsed) && Enum.IsDefined(parsed))
                 return parsed;
             return TcpProxyProtocolEnum.None;
+        }
+
+        /// <summary>
+        /// Parse a stored TCP close reason. Null, empty, or unknown text is <see cref="TcpCloseReasonEnum.ClientFin"/>.
+        /// </summary>
+        /// <param name="value">Stored value; may be null.</param>
+        /// <returns>Close reason.</returns>
+        protected static TcpCloseReasonEnum ParseCloseReason(string? value)
+        {
+            if (!String.IsNullOrEmpty(value) && Enum.TryParse(value, true, out TcpCloseReasonEnum parsed) && Enum.IsDefined(parsed))
+                return parsed;
+            return TcpCloseReasonEnum.ClientFin;
+        }
+
+        /// <summary>
+        /// Parse a stored TCP outcome group. Null, empty, or unknown text is <see cref="TcpOutcomeEnum.Clean"/>.
+        /// </summary>
+        /// <param name="value">Stored value; may be null.</param>
+        /// <returns>Outcome.</returns>
+        protected static TcpOutcomeEnum ParseOutcome(string? value)
+        {
+            if (!String.IsNullOrEmpty(value) && Enum.TryParse(value, true, out TcpOutcomeEnum parsed) && Enum.IsDefined(parsed))
+                return parsed;
+            return TcpOutcomeEnum.Clean;
         }
 
         /// <summary>
@@ -949,6 +1041,48 @@ namespace Switchboard.Core.Database
                         if (!StatusCodeFilter.TryParse(management.StatusFilter, out StatusCodeFilter? managementFilter, out string? managementInvalid) || managementFilter == null)
                             throw new EnumerationQueryException("status", "Invalid 'status' filter: '" + managementInvalid + "' is not an exact code (200), range (403-429), class (4xx), comparison (>=200), or exclusion (!2xx).");
                         AddStatusFilter(clauses, parameters, managementFilter);
+                    }
+                    break;
+
+                case TcpSessionEnumerationQuery session:
+                    if (!String.IsNullOrWhiteSpace(session.ListenerId))
+                        clauses.Add("LOWER(listener_id) = " + AddParameter(parameters, session.ListenerId.Trim().ToLowerInvariant()));
+                    AddEquals(clauses, parameters, "tcp_endpoint_identifier", session.TcpEndpointIdentifier);
+                    AddEquals(clauses, parameters, "origin_identifier", session.OriginIdentifier);
+                    AddEquals(clauses, parameters, "client_address", session.ClientIp);
+                    if (!String.IsNullOrWhiteSpace(session.CloseReason))
+                    {
+                        List<string> names = new List<string>();
+                        foreach (string part in session.CloseReason.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            if (!TcpCloseReasons.TryParse(part, out TcpCloseReasonEnum reason))
+                                throw new EnumerationQueryException("closeReason", "Invalid 'closeReason': '" + part + "' is not one of " + String.Join(", ", Enum.GetNames<TcpCloseReasonEnum>()) + ".");
+                            names.Add(AddParameter(parameters, reason.ToString()));
+                        }
+                        if (names.Count > 0) clauses.Add("close_reason IN (" + String.Join(", ", names) + ")");
+                    }
+                    if (!String.IsNullOrWhiteSpace(session.Outcome))
+                    {
+                        List<string> names = new List<string>();
+                        foreach (string part in session.Outcome.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                        {
+                            if (!TcpCloseReasons.TryParseOutcome(part, out TcpOutcomeEnum outcome))
+                                throw new EnumerationQueryException("outcome", "Invalid 'outcome': '" + part + "' is not one of " + String.Join(", ", Enum.GetNames<TcpOutcomeEnum>()) + ".");
+                            names.Add(AddParameter(parameters, outcome.ToString()));
+                        }
+                        if (names.Count > 0) clauses.Add("outcome IN (" + String.Join(", ", names) + ")");
+                    }
+                    if (session.MinDurationMs.HasValue)
+                    {
+                        if (session.MinDurationMs.Value < 0 || Double.IsNaN(session.MinDurationMs.Value))
+                            throw new EnumerationQueryException("minDurationMs", "Invalid 'minDurationMs': '" + session.MinDurationMs.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) + "' is not a number of 0 or more.");
+                        clauses.Add("duration_ms >= " + AddParameter(parameters, session.MinDurationMs.Value));
+                    }
+                    if (session.MinBytes.HasValue)
+                    {
+                        if (session.MinBytes.Value < 0)
+                            throw new EnumerationQueryException("minBytes", "Invalid 'minBytes': '" + session.MinBytes.Value + "' is not a non-negative integer.");
+                        clauses.Add("(bytes_from_client + bytes_to_client) >= " + AddParameter(parameters, session.MinBytes.Value));
                     }
                     break;
             }

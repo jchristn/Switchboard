@@ -276,6 +276,16 @@ export function analyticsMockScenario() {
   }
 }
 
+// Array filters become comma-separated lists; an empty array is left out.
+function withCommaLists(query) {
+  if (!query || !query.filters) return query;
+  const filters = {};
+  Object.entries(query.filters).forEach(([key, value]) => {
+    filters[key] = Array.isArray(value) ? value.filter((v) => v !== undefined && v !== null && v !== '').join(',') : value;
+  });
+  return { ...query, filters };
+}
+
 export class ApiClient {
   constructor(baseUrl, token, basePath = '/_sb/v1.0') {
     this.baseUrl = (baseUrl || '').replace(/\/$/, '');
@@ -724,6 +734,34 @@ export class ApiClient {
   }
   runManagementHistoryCleanup(days = 0) {
     return this.post('/management-history/cleanup', undefined, { days });
+  }
+
+  // ---- TCP session history (F11) ----
+  // filters: { listener, tcpEndpoint, origin, clientIp, closeReason, outcome, minDurationMs, minBytes };
+  // closeReason and outcome take an array (joined with commas) or a comma list. search matches the client
+  // address and SNI host name; createdAfterUtc/createdBeforeUtc bound ClosedUtc.
+  enumerateTcpSessions(query = {}) {
+    return this._enumerate('/tcp-sessions', withCommaLists(query));
+  }
+  // {id} is the ConnectionGUID or the numeric Id.
+  getTcpSessionDetail(id) {
+    return this.get(`/tcp-sessions/${encodeURIComponent(id)}`);
+  }
+  // Resolves to { deletedRecords }.
+  runTcpSessionCleanup(days = 0) {
+    return this.post('/tcp-sessions/cleanup', undefined, { days });
+  }
+  // Resolves to { totalSessions, failedSessions, successRate, activeSessions }.
+  getTcpSessionStats() {
+    return this.get('/tcp-sessions/stats');
+  }
+  // Bucketed activity for the chart, with a count per outcome in every bucket.
+  getTcpSessionTimeseries({ start, end, intervalMinutes } = {}) {
+    return this.get('/tcp-sessions/timeseries', { start, end, intervalMinutes });
+  }
+  // Connections open on this instance now. filters: { listener, tcpEndpoint, origin, clientIp }.
+  enumerateActiveTcpSessions(query = {}) {
+    return this._enumerate('/tcp-sessions/active', withCommaLists(query));
   }
 
   // ---- Settings (B2/B3) ----
