@@ -159,6 +159,8 @@ namespace Test.Shared
                 suites.AddRange(V71ReviewFixesSuites.Integration);
                 suites.AddRange(V72HealthIntervalSuites.Unit);
                 suites.AddRange(V72HealthIntervalSuites.Integration);
+                suites.AddRange(V72DotSegmentsSuites.Unit);
+                suites.AddRange(V72DotSegmentsSuites.Integration);
                 return suites;
             }
         }
@@ -237,6 +239,7 @@ namespace Test.Shared
                     .Concat(V71EmbeddingGuideSuites.Unit)
                     .Concat(V71ReviewFixesSuites.Unit)
                     .Concat(V72HealthIntervalSuites.Unit)
+                    .Concat(V72DotSegmentsSuites.Unit)
                     .ToList();
             }
         }

@@ -1708,6 +1708,16 @@
             return SecretRedactor.Fingerprint(key);
         }
 
+        // The outbound URI. .NET canonicalizes a URI as it parses it: '.' and '..' segments (percent-encoded ones too) are
+        // resolved. An endpoint with PreservePathDotSegments (SB-6, 7.2.0) skips that, so the path and query go out exactly
+        // as built; every other endpoint keeps the 7.1.0 behavior.
+        private static Uri OriginUri(string url, ApiEndpoint endpoint)
+        {
+            if (endpoint != null && endpoint.PreservePathDotSegments)
+                return new Uri(url, new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true });
+            return new Uri(url);
+        }
+
         private string BuildOriginPathAndQuery(HttpContextBase ctx, ApiEndpoint endpoint, RequestFacts facts)
         {
             string url = UrlTools.RewriteUrl(
@@ -1845,8 +1855,10 @@
                 head.Add("Connection", "Upgrade");
                 head.Add(headers);
 
+                // The prefix and path are joined by parsing them as a URI, which resolves dot segments unless the endpoint
+                // preserves them (SB-6).
                 string pathAndQuery = origin.UrlPrefix.Length > 0
-                    ? new Uri(origin.UrlPrefix + BuildOriginPathAndQuery(ctx, endpoint, facts)).PathAndQuery
+                    ? OriginUri(origin.UrlPrefix + BuildOriginPathAndQuery(ctx, endpoint, facts), endpoint).PathAndQuery
                     : BuildOriginPathAndQuery(ctx, endpoint, facts);
                 facts.OriginTarget = pathAndQuery;
 
@@ -3480,7 +3492,7 @@
 
                     // The origin is called with HttpClient directly (not RestWrapper) so the HTTP version can be
                     // chosen per origin and the response body can be relayed byte for byte as it arrives.
-                    Uri originUri = new Uri(url);
+                    Uri originUri = OriginUri(url, ep);
                     (Version requestVersion, HttpVersionPolicy versionPolicy) = OriginProtocolSelector.Select(
                         origin.Connection,
                         String.Equals(originUri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase),

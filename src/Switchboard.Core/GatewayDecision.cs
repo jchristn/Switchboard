@@ -16,7 +16,7 @@ namespace Switchboard.Core
     /// affinity, an opaque <see cref="State"/> for later hooks, and request history tags. A decision that rewrites the
     /// request bypasses the response cache unless it sets <see cref="CacheVaryKey"/>.
     /// <para>
-    /// The gateway checks the decision with <see cref="Validate"/> before using it; a decision with problems fails closed
+    /// The gateway checks the decision with <see cref="Validate(bool)"/> before using it; a decision with problems fails closed
     /// with 500, as a hook exception does. Messages never contain the values that failed, so they are safe to log.
     /// </para>
     /// <para>
@@ -103,8 +103,10 @@ namespace Switchboard.Core
         /// <summary>
         /// Path sent to the origin instead of the received one, applied after the endpoint's static <c>RewriteUrls</c> and
         /// on every retry. Must be absolute (start with <c>/</c>), contain no query, fragment, or control characters, and
-        /// have no <c>.</c> or <c>..</c> segment once percent-decoded. The origin's URL prefix is still put in front. Null
-        /// (the default) keeps the path.
+        /// have no <c>.</c> or <c>..</c> segment once percent-decoded, unless the endpoint sets
+        /// <see cref="ApiEndpoint.PreservePathDotSegments"/> (7.2.0; <see cref="GatewayDecisionContext.PreservePathDotSegments"/>
+        /// tells the hook), in which case dot segments are allowed and sent as written. The origin's URL prefix is still
+        /// put in front. Null (the default) keeps the path.
         /// </summary>
         public string? RewritePath { get; set; } = null;
 
@@ -378,6 +380,21 @@ namespace Switchboard.Core
         /// <returns>Problems; empty when the decision is valid. Never null.</returns>
         public List<string> Validate()
         {
+            return Validate(false);
+        }
+
+        /// <summary>
+        /// Check the decision for an endpoint. The gateway calls this with the endpoint's
+        /// <see cref="ApiEndpoint.PreservePathDotSegments"/> before using a decision and fails the request closed (500)
+        /// when it returns any problem. With <paramref name="preservePathDotSegments"/> true, <see cref="RewritePath"/> may
+        /// contain <c>.</c> and <c>..</c> segments; every other rule (a leading <c>/</c>, no query, fragment, or control
+        /// characters) still applies. Messages name the field and the rule, never the value. 7.2.0.
+        /// </summary>
+        /// <param name="preservePathDotSegments">True when the endpoint preserves dot segments; false applies the 7.1.0 rules
+        /// (the same as <see cref="Validate()"/>).</param>
+        /// <returns>Problems; empty when the decision is valid. Never null.</returns>
+        public List<string> Validate(bool preservePathDotSegments)
+        {
             List<string> problems = new List<string>();
 
             if (!Enum.IsDefined(typeof(GatewayDecisionKindEnum), Kind)) problems.Add("Kind is not a defined value.");
@@ -391,8 +408,12 @@ namespace Switchboard.Core
                 CheckHeaders(problems, "ResponseHeaders", ResponseHeaders, true);
             }
 
-            if (RewritePath != null && !IsValidRewritePath(RewritePath))
-                problems.Add("RewritePath must start with '/', contain no query, fragment, or control characters, and no '.' or '..' segments.");
+            if (RewritePath != null && !IsValidRewritePath(RewritePath, preservePathDotSegments))
+            {
+                problems.Add(preservePathDotSegments
+                    ? "RewritePath must start with '/' and contain no query, fragment, or control characters."
+                    : "RewritePath must start with '/', contain no query, fragment, or control characters, and no '.' or '..' segments.");
+            }
             if (RewriteQuery != null && (HasControlCharacters(RewriteQuery) || RewriteQuery.Contains('#')))
                 problems.Add("RewriteQuery must contain no fragment or control characters.");
 
@@ -491,7 +512,7 @@ namespace Switchboard.Core
             }
         }
 
-        private static bool IsValidRewritePath(string path)
+        private static bool IsValidRewritePath(string path, bool allowDotSegments)
         {
             if (path.Length == 0 || path[0] != '/') return false;
             if (path.IndexOf('?') >= 0 || path.IndexOf('#') >= 0 || HasControlCharacters(path)) return false;
@@ -507,6 +528,7 @@ namespace Switchboard.Core
             }
 
             if (HasControlCharacters(decoded)) return false;
+            if (allowDotSegments) return true;
             foreach (string segment in decoded.Split('/', '\\'))
             {
                 if (segment == "." || segment == "..") return false;

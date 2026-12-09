@@ -136,6 +136,14 @@ namespace Switchboard.Core
         public bool IsGrpc { get; init; } = false;
 
         /// <summary>
+        /// True when the matched endpoint sets <see cref="ApiEndpoint.PreservePathDotSegments"/>: the path is sent to the
+        /// origin as received (dot segments and percent-encoding kept), and a <see cref="GatewayDecision.RewritePath"/> may
+        /// contain <c>.</c> and <c>..</c> segments. False (the default, and when no endpoint matched) applies the 7.1.0
+        /// rules: such a RewritePath fails the request with 500. 7.2.0.
+        /// </summary>
+        public bool PreservePathDotSegments { get; init; } = false;
+
+        /// <summary>
         /// What the hook can see of the request body: <see cref="GatewayBodyStateEnum.Buffered"/> only on an endpoint with
         /// <c>Hooks.DecisionBodyLimitBytes</c> above 0, on a route its <c>Hooks.DecisionBodyRoutes</c> covers, for a body
         /// within the limits. See <see cref="GatewayBodyStateEnum"/>.

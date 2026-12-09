@@ -33,6 +33,13 @@ upgrading across several versions, start with the oldest section that applies an
 No action is required. Settings files, the management API, and the dashboard from v7.1.x keep working. Everything
 new in v7.2.0 is off until you configure it.
 
+Database changes, made by Switchboard at startup on SQLite and PostgreSQL:
+
+- a new column `api_endpoints.preserve_path_dot_segments` (false for existing rows).
+
+On PostgreSQL the database user Switchboard connects with needs the right to alter tables (DDL) for that first
+start, as it did for earlier upgrades.
+
 What changes in behavior for an existing configuration:
 
 - **Origin `HealthCheckIntervalMs` accepts 250 to 999.** These values used to throw `ArgumentOutOfRangeException`

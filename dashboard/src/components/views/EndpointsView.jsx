@@ -106,6 +106,7 @@ const EMPTY_ENDPOINT = {
   timeoutMs: 60000,
   blockHttp10: false,
   preserveHost: false,
+  preservePathDotSegments: false,
   maxRequestBodySize: 536870912,
   includeAuthContextHeader: true,
   authContextHeader: 'x-sb-auth-context',
@@ -151,6 +152,7 @@ export function endpointToForm(e) {
     timeoutMs: e.timeoutMs ?? d.timeoutMs,
     blockHttp10: boolOr(e.blockHttp10, d.blockHttp10),
     preserveHost: boolOr(e.preserveHost, d.preserveHost),
+    preservePathDotSegments: boolOr(e.preservePathDotSegments, d.preservePathDotSegments),
     maxRequestBodySize: e.maxRequestBodySize ?? d.maxRequestBodySize,
     includeAuthContextHeader: boolOr(e.includeAuthContextHeader, d.includeAuthContextHeader),
     authContextHeader: e.authContextHeader ?? d.authContextHeader,
@@ -1209,7 +1211,17 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
         />
         <CheckField label={t('endpoints.blockHttp10')} tip={t('endpoints.blockHttp10Tip')} {...check('blockHttp10')} />
         <CheckField label={t('endpoints.preserveHost')} tip={t('endpoints.preserveHostTip')} {...check('preserveHost')} />
+        <CheckField
+          label={t('endpoints.preservePathDotSegments')}
+          tip={t('endpoints.preservePathDotSegmentsTip')}
+          {...check('preservePathDotSegments')}
+        />
       </div>
+      {form.preservePathDotSegments && (
+        <p className="form-hint" role="note">
+          {t('endpoints.preservePathDotSegmentsWarning')}
+        </p>
+      )}
 
       <h4 className="ep-form-section" title={t('endpoints.sectionLoggingTip')}>
         {t('endpoints.sectionLogging')}

@@ -84,6 +84,14 @@ namespace Switchboard.Core.Models
         public bool PreserveHost { get; set; } = false;
 
         /// <summary>
+        /// True to send the request path to the origin exactly as received or rewritten, with '.' and '..' segments and
+        /// percent-encoding preserved, and to allow such segments in a decision's <c>RewritePath</c>. Only for origins
+        /// that treat the path as an opaque key; route matching and every path-based policy still see the path as
+        /// received. Default false (7.1.0 behavior). Stored in the <c>preserve_path_dot_segments</c> column. 7.2.0.
+        /// </summary>
+        public bool PreservePathDotSegments { get; set; } = false;
+
+        /// <summary>
         /// Maximum request body size in bytes; 0 for no limit.
         /// Default is 512MB.
         /// </summary>

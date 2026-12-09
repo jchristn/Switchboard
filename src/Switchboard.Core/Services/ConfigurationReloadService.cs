@@ -585,6 +585,7 @@ namespace Switchboard.Core.Services
 
             if (!String.IsNullOrEmpty(cfg.AuthContextHeader)) ep.AuthContextHeader = cfg.AuthContextHeader;
             ep.PreserveHost = cfg.PreserveHost;
+            ep.PreservePathDotSegments = cfg.PreservePathDotSegments;
             PolicyCloner.CopyEndpointPolicies(cfg, ep);
             ep.Listeners = new List<string>(cfg.Listeners);
 
@@ -708,6 +709,7 @@ namespace Switchboard.Core.Services
                     .Append(e.CaptureRequestHeaders).Append('|').Append(e.CaptureResponseHeaders).Append('|')
                     .Append(e.MaxCaptureRequestBodySize).Append('|').Append(e.MaxCaptureResponseBodySize).Append('|')
                     .Append(e.PreserveHost).Append('|')
+                    .Append(e.PreservePathDotSegments).Append('|')
                     .Append(String.Join(",", e.Listeners)).Append('|')
                     .Append(PolicyCloner.EndpointSignature(e)).Append(';');
             }

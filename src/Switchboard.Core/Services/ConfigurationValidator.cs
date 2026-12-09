@@ -8,6 +8,7 @@ namespace Switchboard.Core.Services
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Settings;
+    using UrlMatcher;
 
     /// <summary>
     /// The whole-configuration check behind <c>POST /config/validate</c>, shared with
@@ -23,6 +24,12 @@ namespace Switchboard.Core.Services
         /// <c>HealthCheckIntervalMs</c>. 7.2.0.
         /// </summary>
         internal const string HealthCheckTimeoutExceedsIntervalCode = "HealthCheckTimeoutExceedsInterval";
+
+        /// <summary>
+        /// Warning code for an endpoint with <c>PreservePathDotSegments</c> whose routes include a prefix (catch-all)
+        /// route and span both authentication groups. 7.2.0.
+        /// </summary>
+        internal const string PreservePathDotSegmentsWithPrefixPolicyCode = "PreservePathDotSegmentsWithPrefixPolicy";
 
         #endregion
 
@@ -208,6 +215,28 @@ namespace Switchboard.Core.Services
                         origin = origin.Identifier
                     }));
                 }
+            }
+
+            // SB-6 (7.2.0): with dot segments preserved, a path such as /public/../admin matches a /public/ prefix route but
+            // reaches an origin that resolves dot segments as /admin, past the authentication the other group requires.
+            foreach (ApiEndpointConfig endpoint in endpoints.Where(e => e.PreservePathDotSegments))
+            {
+                List<EndpointRoute> own = routes
+                    .Where(r => String.Equals(r.EndpointIdentifier, endpoint.Identifier, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+                bool prefix = own.Any(r => RouteMatcher.TryParsePattern(r.UrlPattern, out UrlPattern? parsed, out _) && parsed != null && parsed.IsCatchAll);
+                bool bothGroups = own.Any(r => r.RequiresAuthentication) && own.Any(r => !r.RequiresAuthentication);
+                if (!prefix || !bothGroups) continue;
+                string message = "Endpoint '" + endpoint.Identifier + "' preserves dot segments (PreservePathDotSegments) and has "
+                    + "prefix routes with authenticated and unauthenticated routes: a path such as /public/../admin matches the "
+                    + "unauthenticated route, and an origin that resolves dot segments serves the other one. Use it only for "
+                    + "origins that treat the path literally, or keep the two groups on separate endpoints.";
+                issues.Add(new ConfigurationIssue(PreservePathDotSegmentsWithPrefixPolicyCode, message, true, endpoint.Identifier, null, null, new
+                {
+                    code = PreservePathDotSegmentsWithPrefixPolicyCode,
+                    message,
+                    endpoint = endpoint.Identifier
+                }));
             }
 
             // Learned affinity and shared rate limits share nothing between instances with the Memory store (D22).

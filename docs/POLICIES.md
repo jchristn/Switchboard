@@ -43,6 +43,7 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
   - [Connection](#connection)
 - [Credential API key scoping](#credential-api-key-scoping)
 - [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)
+- [Dot segments in paths: PreservePathDotSegments](#dot-segments-in-paths-preservepathdotsegments)
 - [WebSocket proxying](#websocket-proxying)
 - [gRPC proxying](#grpc-proxying)
 - [Listener protocols: HTTP/2, HTTP/3, and mTLS](#listener-protocols-http2-http3-and-mtls)
@@ -1533,6 +1534,43 @@ A TLS origin keeps its own name for SNI and certificate validation when the `Hos
 
 ---
 
+## Dot segments in paths: PreservePathDotSegments
+
+Endpoint `PreservePathDotSegments` (bool, default `false`, v7.2.0) is for origins that treat the path after a
+prefix as an opaque key, such as object stores, where `a/../b` and `./x` are legal key names.
+
+By default (and in every version before v7.2.0) the gateway resolves `.` and `..` segments when it builds the
+request to the origin, percent-encoded ones (`%2E%2E`) included: a request for `/b/a/../k` matches routes as
+`/b/a/../k` but reaches the origin as `/b/k`. A decision hook's `RewritePath` with a `.` or `..` segment fails the
+request with `500`. Static `RewriteUrls` results are resolved the same way.
+
+With `PreservePathDotSegments` on:
+
+- The path and query go to the origin exactly as received or rewritten (by `RewriteUrls` or a decision's
+  `RewritePath`): dot segments and percent-encoding are kept. This applies to HTTP/1.1, HTTP/2, and HTTP/3
+  requests to the origin and to WebSocket upgrades.
+- A decision's `RewritePath` may contain `.` and `..` segments. It must still start with `/` and contain no `?`,
+  `#`, or control characters (before or after percent-decoding). `GatewayDecisionContext.PreservePathDotSegments`
+  tells the hook which rule applies.
+- Nothing else changes: route matching, host and condition matching, the IP filter, authentication, rate limits,
+  and every other path-based policy still see the path as received.
+
+**Security.** Keep it off for origins that resolve dot segments themselves. For such an origin a path such as
+`/public/../admin` matches a `/public/{*rest}` route (and its policies) and is then served as `/admin`. The
+configuration check reports the warning `PreservePathDotSegmentsWithPrefixPolicy` for an endpoint with the flag
+whose routes include a prefix (catch-all) route and span both the unauthenticated and the authenticated group.
+
+```json
+{
+  "Identifier": "objects",
+  "PreservePathDotSegments": true,
+  "Unauthenticated": { "ParameterizedUrls": { "GET": [ "/bucket/{*key}" ] } },
+  "OriginServers": [ "object-store" ]
+}
+```
+
+---
+
 ## WebSocket proxying
 
 No configuration is needed. A `GET` request with `Upgrade: websocket` that matches an endpoint route runs
@@ -1712,7 +1750,7 @@ client may use HTTP/1.1 or HTTP/2, in any combination.
 |---|---|
 | `POST`/`PUT /endpoints`, `POST`/`PUT /origins` | `400 BadRequest`, description `Invalid endpoint policies: ...` / `Invalid origin policies: ...` (problems joined with `; `) |
 | `PUT /settings` | `400 BadRequest`, description `Invalid settings: ...` (forwarding, global CORS, error templates) |
-| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store; warning `HookHandlerNotRegistered` for an endpoint whose `Hooks.DecisionHandler` or `Hooks.WebSocketInterceptor` this process cannot resolve; warning `HealthCheckTimeoutExceedsInterval` for an origin whose `HealthCheckRules.TimeoutMs` is greater than its `HealthCheckIntervalMs` (v7.2.0) |
+| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store; warning `HookHandlerNotRegistered` for an endpoint whose `Hooks.DecisionHandler` or `Hooks.WebSocketInterceptor` this process cannot resolve; warning `HealthCheckTimeoutExceedsInterval` for an origin whose `HealthCheckRules.TimeoutMs` is greater than its `HealthCheckIntervalMs` (v7.2.0); warning `PreservePathDotSegmentsWithPrefixPolicy` for an endpoint with `PreservePathDotSegments`, a prefix route, and routes in both authentication groups (v7.2.0) |
 | Startup and configuration reload | Logged as warnings. `HookHandlerNotRegistered` is also logged when the daemon starts (`StartAsync`, or the constructor with `AutoStart`), for decision handlers, WebSocket interceptors, and TCP session handlers, and each time `SwitchboardDaemon.Callbacks` is assigned after that; `ApplyConfigurationAsync` returns it like `POST /config/validate` |
 
 Checks performed:

@@ -710,6 +710,7 @@ namespace Switchboard.Core.Services
                 MaxCaptureResponseBodySize = endpoint.MaxCaptureResponseBodySize
             };
             config.PreserveHost = endpoint.PreserveHost;
+            config.PreservePathDotSegments = endpoint.PreservePathDotSegments;
             PolicyCloner.CopyEndpointPolicies(endpoint, config);
             config.Listeners = new List<string>(endpoint.Listeners);
             return config;

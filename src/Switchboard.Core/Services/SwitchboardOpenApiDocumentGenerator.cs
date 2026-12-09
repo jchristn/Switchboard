@@ -845,6 +845,7 @@ namespace Switchboard.Core.Services
                         ["TimeoutMs"] = new Dictionary<string, object> { ["type"] = "integer" },
                         ["BlockHttp10"] = new Dictionary<string, object> { ["type"] = "boolean" },
                         ["PreserveHost"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Send the client's Host (or :authority) to the origin unchanged. A request HeaderRules rule that sets Host wins. TLS origins keep their own server name for SNI and certificate validation." },
+                        ["PreservePathDotSegments"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Send the path to the origin as received or rewritten, with '.' and '..' segments and percent-encoding preserved, and allow them in a decision's RewritePath (7.2.0). Only for origins that treat the path as an opaque key: routes and policies still match the path as received." },
                         ["MaxRequestBodySize"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64" },
                         ["StickySessionEnabled"] = new Dictionary<string, object> { ["type"] = "boolean", ["description"] = "Enable session affinity via consistent hashing." },
                         ["StickySessionHeader"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Header whose value is the affinity key; null uses client IP." },

@@ -296,6 +296,7 @@ namespace Switchboard.Core.Database.Sqlite
                     load_balancing_mode TEXT NOT NULL DEFAULT 'RoundRobin',
                     block_http10 INTEGER NOT NULL DEFAULT 0,
                     preserve_host INTEGER NOT NULL DEFAULT 0,
+                    preserve_path_dot_segments INTEGER NOT NULL DEFAULT 0,
                     max_request_body_size INTEGER NOT NULL DEFAULT 536870912,
                     log_request_full INTEGER NOT NULL DEFAULT 0,
                     log_request_body INTEGER NOT NULL DEFAULT 0,
@@ -565,6 +566,8 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_session_history') WHERE name='proxy_protocol_received'", "ALTER TABLE tcp_session_history ADD COLUMN proxy_protocol_received INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             // Schema migration (v7.1.0, E8): the key of the TCP endpoint's session handler (NULL relays bytes).
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='handler'", "ALTER TABLE tcp_endpoints ADD COLUMN handler TEXT", token).ConfigureAwait(false);
+            // Schema migration (v7.2.0, SB-6): endpoint PreservePathDotSegments.
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='preserve_path_dot_segments'", "ALTER TABLE api_endpoints ADD COLUMN preserve_path_dot_segments INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             // Schema migrations (v7.0.0, F10): management API history. The indexes behind its time window, user, and route
             // filters are created with the other history indexes below.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='management_history'", ManagementHistoryTableSql, token).ConfigureAwait(false);
@@ -1507,6 +1510,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["load_balancing_mode"] = e.LoadBalancingMode;
                     values["block_http10"] = e.BlockHttp10 ? 1 : 0;
                     values["preserve_host"] = e.PreserveHost ? 1 : 0;
+                    values["preserve_path_dot_segments"] = e.PreservePathDotSegments ? 1 : 0;
                     values["max_request_body_size"] = e.MaxRequestBodySize;
                     values["log_request_full"] = e.LogRequestFull ? 1 : 0;
                     values["log_request_body"] = e.LogRequestBody ? 1 : 0;
@@ -1786,6 +1790,7 @@ namespace Switchboard.Core.Database.Sqlite
                     LoadBalancingMode = reader.GetString(reader.GetOrdinal("load_balancing_mode")),
                     BlockHttp10 = reader.GetInt32(reader.GetOrdinal("block_http10")) == 1,
                     PreserveHost = reader.GetInt32(reader.GetOrdinal("preserve_host")) == 1,
+                    PreservePathDotSegments = reader.GetInt32(reader.GetOrdinal("preserve_path_dot_segments")) == 1,
                     MaxRequestBodySize = reader.GetInt64(reader.GetOrdinal("max_request_body_size")),
                     LogRequestFull = reader.GetInt32(reader.GetOrdinal("log_request_full")) == 1,
                     LogRequestBody = reader.GetInt32(reader.GetOrdinal("log_request_body")) == 1,

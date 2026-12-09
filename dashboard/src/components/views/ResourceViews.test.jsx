@@ -192,6 +192,25 @@ describe('EndpointsView', () => {
     });
   });
 
+  it('edits PreservePathDotSegments with its tooltip and shows the security note while it is on', async () => {
+    expect(endpointToForm(null).preservePathDotSegments).toBe(false);
+    expect(endpointToForm({ ...endpointRecord(), preservePathDotSegments: true }).preservePathDotSegments).toBe(true);
+    const client = endpointClient();
+    mocks.auth.apiClient = client;
+    renderEndpoints();
+    fireEvent.click(await screen.findByText('Endpoint One'));
+    await screen.findByRole('dialog');
+    const box = screen.getByLabelText(en.endpoints.preservePathDotSegments);
+    expect(box).toHaveAttribute('title', en.endpoints.preservePathDotSegmentsTip);
+    expect(box).not.toBeChecked();
+    expect(screen.queryByText(en.endpoints.preservePathDotSegmentsWarning)).toBeNull();
+    fireEvent.click(box);
+    expect(screen.getByText(en.endpoints.preservePathDotSegmentsWarning)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(client.updateEndpoint).toHaveBeenCalledTimes(1));
+    expect(client.updateEndpoint.mock.calls[0][1]).toMatchObject({ preservePathDotSegments: true, futureServerField: { keep: true } });
+  });
+
   it('offers the HTTP listeners from GET /listeners in the endpoint form', async () => {
     const client = {
       ...endpointClient(),

@@ -523,6 +523,7 @@ if (tenant.Suspended) return Task.FromResult(Refuse(tenant, 403, "tenant suspend
 | `Scheme`, `Host`, `HttpVersion` | Client-facing scheme and host, and the client's HTTP version |
 | `ContentLength` | Declared body length, or -1 |
 | `IsWebSocketUpgrade`, `IsGrpc` | Request kind |
+| `PreservePathDotSegments` | True when the endpoint sets `PreservePathDotSegments` (v7.2.0): the path goes to the origin as received, and `RewritePath` may contain `.` and `..` segments |
 | `BodyState`, `Body` | `None`, `Buffered`, `Streamed`, or `TooLarge`; `Body` holds the bytes only when `Buffered`. See [Request bodies](#request-bodies) |
 | `LegacyAuth` | The allowed result of authentication on `Authenticated` routes, otherwise null |
 
@@ -565,7 +566,7 @@ private static GatewayDecision ContinueFor(Tenant tenant)
 
 | Member | Effect |
 |---|---|
-| `RewritePath` | Path sent to the origin, applied after `RewriteUrls` and on every retry. Absolute, without `?`, `#`, control characters, or `.` and `..` segments (checked after decoding) |
+| `RewritePath` | Path sent to the origin, applied after `RewriteUrls` and on every retry. Absolute, without `?`, `#`, control characters, or `.` and `..` segments (checked after decoding). On an endpoint with `PreservePathDotSegments` (v7.2.0) `.` and `..` segments are allowed and reach the origin as written; the other rules still apply (see [POLICIES.md](POLICIES.md#dot-segments-in-paths-preservepathdotsegments)) |
 | `RewriteQuery` | Query sent to the origin, with or without a leading `?`; an empty string removes it. A stripped API key query parameter stays stripped |
 | `ReplaceBody(body, contentType)` | A new request body for the origin, sent on every attempt with its own `Content-Length`. Only a `Buffered` body can be replaced; see [Request bodies](#request-bodies) |
 | `SetHeaders`, `RemoveHeaders` (`SetHeader`, `RemoveHeader`) | Request headers for the origin. Removes run first, then sets, after the endpoint's request header rules. `Host` and the framing and hop-by-hop headers cannot be set; a header on the blocked headers list is never sent |
