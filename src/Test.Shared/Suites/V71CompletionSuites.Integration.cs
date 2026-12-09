@@ -650,9 +650,16 @@ namespace Test.Shared
             })).ToArray();
             await Task.WhenAll(workers).ConfigureAwait(false);
             double elapsed = sw.Elapsed.TotalSeconds;
+            long total = Interlocked.Read(ref sent);
+
+            // The gateway queues a summary in its finally block, after the response has gone out, so the client can see
+            // its last response before that summary is queued. Wait for every request to be summarized or counted as
+            // dropped (or for the deadline, which the assertion below then reports), and only then drain.
+            DateTime queuedDeadline = DateTime.UtcNow.AddSeconds(30);
+            while (Interlocked.Read(ref delivered) + d.DroppedRequests < total && DateTime.UtcNow < queuedDeadline)
+                await Task.Delay(20, ct).ConfigureAwait(false);
             Check.True(await d.DrainAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(false), "drained");
 
-            long total = Interlocked.Read(ref sent);
             double rate = total / elapsed;
             Console.WriteLine("  V71Int_Completion AcceptanceLoad: " + total + " requests in " + elapsed.ToString("F1") + " s = "
                 + rate.ToString("F0") + " requests per second; " + delivered + " summaries, " + d.DroppedRequests + " dropped, " + failed + " client failures");
