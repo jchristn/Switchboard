@@ -130,6 +130,7 @@ namespace Test.Shared
                 suites.AddRange(V7AnalyticsCounterSuites.Integration);
                 suites.AddRange(V7StorageSuites.Unit);
                 suites.AddRange(V7StorageSuites.Integration);
+                suites.AddRange(CompatSuites.All);
                 return suites;
             }
         }
