@@ -299,7 +299,8 @@
     "attnConfig": {
       "EndpointListenersNotFound": "Endpunkt {{endpoint}} ist hier inaktiv: Keiner seiner Listener läuft auf dieser Instanz",
       "EndpointListenerNotFound": "Endpunkt {{endpoint}} nennt Listener {{listener}}, der auf dieser Instanz nicht läuft",
-      "ListenerWithoutEndpoints": "Listener {{listener}} bedient keinen Endpunkt; jede Anfrage an ihn wird mit 400 beantwortet"
+      "ListenerWithoutEndpoints": "Listener {{listener}} bedient keinen Endpunkt; jede Anfrage an ihn wird mit 400 beantwortet",
+      "HookHandlerNotRegistered": "Endpunkt {{endpoint}} nennt den Hook-Handler {{handler}}, den dieser Switchboard-Prozess nicht registriert hat; seine Anfragen werden mit 503 beantwortet"
     },
     "attnConfigWarning": "Konfigurationswarnung: {{message}}",
     "attnConfigError": "Konfigurationsfehler: {{message}}",
@@ -482,7 +483,20 @@
     "filterListenerTip": "Nur Anfragen anzeigen, die auf diesem HTTP-Listener empfangen wurden (exakte ID-Übereinstimmung).",
     "listenerAny": "Beliebiger Listener",
     "listener": "Listener",
-    "listenerTip": "ID des HTTP-Listeners, der diese Anfrage empfangen hat."
+    "listenerTip": "ID des HTTP-Listeners, der diese Anfrage empfangen hat.",
+    "colTags": "Tags",
+    "colTagsTip": "Schlüssel-Wert-Tags, die der Entscheidungs-Hook der einbettenden Anwendung an die Anfrage gehängt hat. Standardmäßig ausgeblendet; über die Spaltenauswahl einblenden.",
+    "tagsNoneTip": "Diese Anfrage hat keine Tags.",
+    "tagCellTip": "Tag {{key}} = {{value}}",
+    "filterTags": "Tags",
+    "filterTagsTip": "Nur Anfragen mit diesen Tags. Durch Kommas getrennte Begriffe key:value müssen alle zutreffen; ein Schlüssel allein passt zu jedem Wert, zum Beispiel tenant:acme, plan.",
+    "tagsPlaceholder": "tenant:acme, plan",
+    "tagsInvalid": "Ungültiger Tag-Begriff: {{term}}",
+    "tags": "Tags",
+    "tagsTip": "Schlüssel-Wert-Paare, die der Entscheidungs-Hook der Anwendung, in die Switchboard eingebettet ist, an diese Anfrage gehängt hat.",
+    "tagKeyTip": "Tag-Schlüssel {{key}}",
+    "tagEmpty": "(leer)",
+    "tagEmptyTip": "Dieses Tag hat einen leeren Wert."
   },
   "managementHistory": {
     "title": "Management-API",
@@ -1447,7 +1461,8 @@
       "ipFilter": "Erlaubt- oder Sperrliste für Client-IPs; abgelehnte Clients erhalten 403.",
       "affinity": "Ein signiertes Affinitäts-Cookie hält jeden Client beim selben Ursprungsserver.",
       "hosts": "Nur Anfragen für die aufgeführten Host-Namen passen auf diesen Endpunkt.",
-      "headerRules": "Header-Regeln fügen Anfrage- oder Antwort-Header hinzu, setzen oder entfernen sie."
+      "headerRules": "Header-Regeln fügen Anfrage- oder Antwort-Header hinzu, setzen oder entfernen sie.",
+      "hooks": "Hooks der einbettenden Anwendung sehen die Anfragen oder WebSocket-Nachrichten dieses Endpunkts."
     },
     "colLoadBalancingTip": "Lastverteilungsmodus, mit dem für jede Anfrage ein Ursprungsserver gewählt wird. Fahren Sie mit der Maus über einen Wert, um zu sehen, was er bewirkt.",
     "colActionsTip": "Endpunkt anzeigen, Routen verwalten, als JSON anzeigen, bearbeiten oder löschen.",
@@ -2316,7 +2331,8 @@
       "pinning": "Pinning-Regeln",
       "compression": "Komprimierung",
       "cache": "Antwort-Cache",
-      "history": "Verlauf"
+      "history": "Verlauf",
+      "hooks": "Hooks"
     },
     "hosts": {
       "help": "Hostnamen, die dieser Endpunkt bedient: ein exakter Name, '*.example.com' oder '*'. Leer lassen, um jeden Host zu bedienen. Endpunkte mit passendem Host haben Vorrang vor hostunabhängigen Endpunkten.",
@@ -2765,7 +2781,8 @@
       "headerRules": "Header-Regeln",
       "compression": "Komprimierung",
       "cache": "Cache",
-      "history": "Verlauf"
+      "history": "Verlauf",
+      "hooks": "Hooks"
     },
     "origin": {
       "healthRules": "Regeln für die Zustandsprüfung",
@@ -3120,7 +3137,8 @@
       "pinning": "Sendet bestimmte Benutzer, Mandanten oder Geräte an einen gewählten Ursprungsserver, bevor die Lastverteilung läuft.",
       "compression": "Komprimiert Antworten des Ursprungsservers (Brotli, gzip, Deflate) für Clients, die das unterstützen, und dekomprimiert optional komprimierte Anfragetexte. Standardmäßig aus.",
       "cache": "Speichert Antworten des Ursprungsservers und beantwortet wiederholte Anfragen aus dem Cache, gemäß Cache-Control, Expires, ETag, Last-Modified und Vary des Ursprungsservers.",
-      "history": "Wie viele Anfragen dieses Endpunkts im Anfrageverlauf gespeichert werden."
+      "history": "Wie viele Anfragen dieses Endpunkts im Anfrageverlauf gespeichert werden.",
+      "hooks": "Code-Hooks, die die Anwendung benennt, in die Switchboard eingebettet ist. Hier nur lesbar."
     },
     "badgeTips": {
       "none": "Auf diesem Endpunkt sind keine v6-Richtlinien aktiv: keine integrierte Authentifizierung, Ratenbegrenzung, CORS-Überschreibung, Wartung, Pinning, IP-Filter, Affinitäts-Cookie, Host-Einschränkung oder Header-Regeln.",
@@ -3137,7 +3155,8 @@
       "headerRules": "Header-Regeln fügen Anfrage- oder Antwort-Header hinzu, setzen oder entfernen sie.",
       "compression": "Antworten werden für Clients komprimiert, die einen passenden Accept-Encoding-Header senden, oder komprimierte Anfragetexte werden dekodiert, bevor sie den Ursprungsserver erreichen.",
       "cache": "Antwort-Caching ist aktiv: Wiederholte GET- und HEAD-Anfragen können aus dem Cache beantwortet werden (X-Cache: HIT).",
-      "history": "Der Anfrageverlauf wird für diesen Endpunkt gesampelt oder ist ausgeschaltet."
+      "history": "Der Anfrageverlauf wird für diesen Endpunkt gesampelt oder ist ausgeschaltet.",
+      "hooks": "Ein Entscheidungs-Hook oder WebSocket-Interceptor der Anwendung, in die Switchboard eingebettet ist, läuft auf diesem Endpunkt."
     },
     "cache": {
       "help": "Zwischengespeicherte Antworten folgen den Headern des Ursprungsservers: Cache-Control, Expires, ETag, Last-Modified und Vary bestimmen, was wie lange gespeichert wird. Antworten mit no-store, private, Set-Cookie oder Vary: * werden nie gespeichert. Jede Antwort dieses Endpunkts enthält X-Cache (HIT, MISS, REVALIDATED oder BYPASS).",
@@ -3307,6 +3326,35 @@
       "sampleRateHint": "Zum Beispiel speichert 0.1 etwa jede zehnte Anfrage.",
       "alwaysRecordErrors": "Fehler immer speichern",
       "alwaysRecordErrorsTip": "Jede 4xx- und 5xx-Antwort unabhängig von der Stichprobenrate speichern."
+    },
+    "hooks": {
+      "help": "Von der Anwendung festgelegt, in die Switchboard eingebettet ist; Hooks laufen nur im Prozess dieser Anwendung.",
+      "readOnly": "Nur lesbar",
+      "readOnlyTip": "Hooks werden im Code der einbettenden Anwendung, in ihrer Einstellungsdatei oder über die Management-API festgelegt. Das Dashboard kann sie nicht ändern, und beim Speichern dieses Endpunkts bleiben sie unverändert.",
+      "none": "Keine Hooks",
+      "noneTip": "Kein Entscheidungs-Hook, kein Anfragetext für einen Hook und kein WebSocket-Interceptor. Anfragen durchlaufen nur die eingebauten Richtlinien.",
+      "notSet": "Nicht gesetzt",
+      "notSetTip": "Für diesen Hook ist kein Schlüssel gesetzt.",
+      "decisionHandler": "Entscheidungs-Handler",
+      "decisionHandlerTip": "Schlüssel des im Code registrierten Entscheidungs-Handlers. Der Hook kann jede Anfrage durchlassen, selbst beantworten oder umschreiben. Hat dieser Prozess keinen Handler für den Schlüssel, werden Anfragen mit 503 beantwortet.",
+      "decisionTimeout": "Entscheidungs-Timeout",
+      "decisionTimeoutTip": "Zeit, die der Entscheidungs-Hook pro Anfrage brauchen darf, bevor die Anfrage mit 504 scheitert. Zwischen 100 ms und 60 Sekunden.",
+      "decisionTimeoutInherit": "Standard der Anwendung",
+      "decisionTimeoutInheritTip": "Für diesen Endpunkt nicht gesetzt: Es gilt das Hook-Timeout der Anwendung (5 Sekunden, sofern die Anwendung es nicht geändert hat).",
+      "msTip": "{{ms}} ms",
+      "bytesTip": "{{bytes}} Bytes",
+      "decisionBodyLimit": "Anfragetext für den Hook",
+      "decisionBodyLimitTip": "Größter Anfragetext, der in den Speicher gelesen wird, damit der Entscheidungs-Hook ihn prüfen kann. Bis zu 16 MiB.",
+      "decisionBodyNone": "Nicht gepuffert",
+      "decisionBodyNoneTip": "Der Hook sieht den Anfragetext nie, und Anfragetexte werden weiter zum Origin gestreamt.",
+      "decisionBodyRoutes": "Routen mit Anfragetext",
+      "decisionBodyRoutesTip": "Methoden und Routenmuster, deren Anfragetexte für den Hook gelesen werden. Leer bedeutet jede Route.",
+      "decisionBodyRoutesAll": "Jede Route",
+      "decisionBodyRoutesAllTip": "Keine Routenliste: Ist ein Limit für den Anfragetext gesetzt, gilt es für jede Route dieses Endpunkts.",
+      "webSocketInterceptor": "WebSocket-Interceptor",
+      "webSocketInterceptorTip": "Schlüssel des im Code registrierten WebSocket-Interceptors. Er sieht die Nachrichten der WebSocket-Verbindungen dieses Endpunkts.",
+      "webSocketMaxMessage": "WebSocket-Nachrichtenlimit",
+      "webSocketMaxMessageTip": "Größte WebSocket-Nachricht, die an den Interceptor übergeben wird; eine größere schließt die Verbindung mit Code 1009. Standard 1 MiB, höchstens 64 MiB."
     }
   },
   "copy": {
@@ -4283,7 +4331,8 @@
         "RateLimited": "Ratenbegrenzt",
         "TooLarge": "Anfrage zu groß",
         "Timeout": "Zeitüberschreitung des Ursprungsservers",
-        "NoOrigin": "Kein Ursprungsserver verfügbar"
+        "NoOrigin": "Kein Ursprungsserver verfügbar",
+        "Hook": "Entscheidungs-Hook"
       },
       "latency": {
         "totalTitle": "Perzentile der Gesamtzeit",

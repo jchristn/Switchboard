@@ -46,6 +46,7 @@ const EMPTY_FILTERS = {
   endpoint: '',
   origin: '',
   listener: '',
+  tags: '',
 };
 
 // Typed text (status grammar, path) waits for a pause before it becomes a server request.
@@ -59,6 +60,43 @@ function useDebounced(value, ms = TEXT_DEBOUNCE_MS) {
   return debounced;
 }
 
+// History tags (set by the embedding application's decision hook): keys are 1 to 32 characters of letters,
+// digits, `_`, `.`, and `-`; values are at most 128 characters.
+const TAG_KEY_PATTERN = /^[A-Za-z0-9_.-]{1,32}$/;
+const TAG_VALUE_MAX = 128;
+
+/**
+ * Parse the tags filter text: comma-separated `key:value` terms (ANDed on the server), where a bare `key` matches
+ * records that have the key with any value. Returns { valid, value, invalidTerm }: `value` is the normalized
+ * `tags` query parameter (terms trimmed, blanks dropped), or '' when there is nothing to send.
+ */
+export function parseTagsFilter(text) {
+  const terms = String(text || '')
+    .split(',')
+    .map((term) => term.trim())
+    .filter(Boolean);
+  const normalized = [];
+  for (const term of terms) {
+    const colon = term.indexOf(':');
+    const key = (colon < 0 ? term : term.slice(0, colon)).trim();
+    const value = colon < 0 ? null : term.slice(colon + 1).trim();
+    if (!TAG_KEY_PATTERN.test(key) || (value !== null && value.length > TAG_VALUE_MAX)) {
+      return { valid: false, value: '', invalidTerm: term };
+    }
+    normalized.push(value === null ? key : `${key}:${value}`);
+  }
+  return { valid: true, value: normalized.join(','), invalidTerm: null };
+}
+
+/** The tags of a history record as sorted [key, value] pairs (empty when it has none). */
+export function recordTags(record) {
+  const tags = record?.tags;
+  if (!tags || typeof tags !== 'object' || Array.isArray(tags)) return [];
+  return Object.entries(tags)
+    .filter(([key]) => key)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
 /**
  * The server-side history query for the filter bar: every filter goes to the server
  * (GET {base}/history), which applies them to the whole retained history before paging.
@@ -67,6 +105,7 @@ function useDebounced(value, ms = TEXT_DEBOUNCE_MS) {
 export function historyQueryFilters(filters) {
   const status = String(filters.status || '').trim();
   const parsed = parseStatusFilter(status);
+  const tags = parseTagsFilter(filters.tags);
   return {
     method: filters.method || undefined,
     status: status && parsed.valid ? status : undefined,
@@ -75,6 +114,7 @@ export function historyQueryFilters(filters) {
     origin: filters.origin || undefined,
     listener: String(filters.listener || '').trim() || undefined,
     search: String(filters.path || '').trim() || undefined,
+    tags: tags.valid && tags.value ? tags.value : undefined,
     createdAfterUtc: localInputToIso(filters.from),
     createdBeforeUtc: localInputToIso(filters.to),
   };
@@ -101,7 +141,8 @@ function localInputToIso(value) {
 /**
  * The filters and chart range a link opens Request History with. Analytics click-through (AN-14) and the old
  * `/dashboard/history` address both pass them in the query string: `listener`, `endpoint`, `origin`, `status`
- * (statusFilter grammar), `failed=1`, a custom window as `from` and `to` (ISO 8601), or a preset `range`.
+ * (statusFilter grammar), `tags` (the tags filter grammar, for example `tenant:acme,plan`), `failed=1`, a custom
+ * window as `from` and `to` (ISO 8601), or a preset `range`.
  */
 export function historyStateFromSearch(searchParams, nowMs = Date.now()) {
   const single = (name) => {
@@ -118,6 +159,7 @@ export function historyStateFromSearch(searchParams, nowMs = Date.now()) {
     endpoint: single('endpoint'),
     origin: single('origin'),
     status: String(searchParams.get('status') || '').trim(),
+    tags: String(searchParams.get('tags') || '').trim(),
   };
   let rangeId = TIME_RANGES[String(searchParams.get('range') || '').toLowerCase()] ? String(searchParams.get('range')).toLowerCase() : 'hour';
   if (searchParams.get('from') && searchParams.get('to')) {
@@ -182,9 +224,10 @@ function HistoryView({ embedded = false }) {
   const debouncedStatus = useDebounced(filters.status);
   const debouncedPath = useDebounced(filters.path);
   const debouncedListener = useDebounced(filters.listener);
+  const debouncedTags = useDebounced(filters.tags);
   const queryFilters = useMemo(
-    () => historyQueryFilters({ ...filters, status: debouncedStatus, path: debouncedPath, listener: debouncedListener }),
-    [filters, debouncedStatus, debouncedPath, debouncedListener]
+    () => historyQueryFilters({ ...filters, status: debouncedStatus, path: debouncedPath, listener: debouncedListener, tags: debouncedTags }),
+    [filters, debouncedStatus, debouncedPath, debouncedListener, debouncedTags]
   );
   const table = useServerTable({
     tableKey: 'history',
@@ -210,7 +253,8 @@ function HistoryView({ embedded = false }) {
           filters.failedOnly ||
           filters.endpoint ||
           filters.origin ||
-          filters.listener
+          filters.listener ||
+          filters.tags
       ),
     [filters]
   );
@@ -230,6 +274,7 @@ function HistoryView({ embedded = false }) {
   };
 
   const statusFilter = useMemo(() => parseStatusFilter(filters.status), [filters.status]);
+  const tagsFilter = useMemo(() => parseTagsFilter(filters.tags), [filters.tags]);
 
   // ---- Stats ----
   const loadStats = useCallback(async () => {
@@ -420,6 +465,25 @@ function HistoryView({ embedded = false }) {
           r.clientIp ? <span title={t('history.clientCellTip', { ip: r.clientIp })}>{r.clientIp}</span> : '—',
       },
       {
+        key: 'tags',
+        label: t('history.colTags'),
+        tooltip: t('history.colTagsTip'),
+        defaultHidden: true,
+        render: (r) => {
+          const tags = recordTags(r);
+          if (tags.length === 0) return <span title={t('history.tagsNoneTip')}>-</span>;
+          return (
+            <span className="history-tags">
+              {tags.map(([key, value]) => (
+                <code key={key} className="history-tag" title={t('history.tagCellTip', { key, value })}>
+                  {key}={value}
+                </code>
+              ))}
+            </span>
+          );
+        },
+      },
+      {
         key: 'actions',
         label: t('common.actions'),
         tooltip: t('history.colActionsTip'),
@@ -602,6 +666,28 @@ function HistoryView({ embedded = false }) {
                   onChange={(e) => updateFilter({ listener: e.target.value })}
                 />
               )}
+            </Field>
+            <Field
+              className="history-tags-field"
+              label={<span title={t('history.filterTagsTip')}>{t('history.filterTags')}</span>}
+              hint={
+                tagsFilter.valid ? null : (
+                  <span className="history-status-error" role="alert">
+                    {t('history.tagsInvalid', { term: tagsFilter.invalidTerm })}
+                  </span>
+                )
+              }
+            >
+              <input
+                type="text"
+                className="sb-input"
+                title={t('history.filterTagsTip')}
+                aria-label={t('history.filterTags')}
+                aria-invalid={tagsFilter.valid ? undefined : true}
+                placeholder={t('history.tagsPlaceholder')}
+                value={filters.tags}
+                onChange={(e) => updateFilter({ tags: e.target.value })}
+              />
             </Field>
             <Field label={<span title={t('history.filterFromTip')}>{t('history.filterFrom')}</span>}>
               <input

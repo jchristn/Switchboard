@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   CHART_VIEWS,
+  RESPONSE_SOURCES,
   VIEW_SURFACES,
   analyticsQuery,
   bucketForWindow,
@@ -18,6 +19,9 @@ import {
   windowFor,
   writeAnalyticsParams,
 } from './analytics';
+import { resources } from '../i18n/resources';
+import { SWITCHBOARD_SOURCES } from '../components/analytics/panels/ErrorsPanels';
+import { REJECTION_SOURCES } from '../components/analytics/panels/RejectionPanels';
 
 const NOW = Date.UTC(2026, 11, 7, 12, 7, 30);
 const MIN = 60000;
@@ -221,6 +225,16 @@ describe('presentation helpers', () => {
     expect(styleForSeries('endpoint-b', 1).color).toBe('var(--color-chart-2)');
     // Never cycled: past the eighth slot a series keeps the last slot (callers fold the rest into "(other)").
     expect(styleForSeries('endpoint-z', 11).color).toBe('var(--color-chart-8)');
+  });
+
+  it('ends the response sources with Hook, as the server enum does, and labels it in every locale (E3)', () => {
+    expect(RESPONSE_SOURCES.at(-1)).toBe('Hook');
+    expect(SWITCHBOARD_SOURCES).toContain('Hook');
+    expect(REJECTION_SOURCES).not.toContain('Hook');
+    expect(resources.en.translation.analytics.http.sources.Hook).toBe('Decision hook');
+    for (const [locale, { translation }] of Object.entries(resources)) {
+      for (const source of RESPONSE_SOURCES) expect([locale, source, typeof translation.analytics.http.sources[source]]).toEqual([locale, source, 'string']);
+    }
   });
 
   it('picks latency precision by size', () => {

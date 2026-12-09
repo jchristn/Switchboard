@@ -299,7 +299,8 @@
     "attnConfig": {
       "EndpointListenersNotFound": "Titik akhir {{endpoint}} tidak aktif di sini: tiada pendengarnya berjalan pada instans ini",
       "EndpointListenerNotFound": "Titik akhir {{endpoint}} menamakan pendengar {{listener}}, yang tidak berjalan pada instans ini",
-      "ListenerWithoutEndpoints": "Pendengar {{listener}} tidak melayan sebarang titik akhir; setiap permintaan kepadanya dijawab 400"
+      "ListenerWithoutEndpoints": "Pendengar {{listener}} tidak melayan sebarang titik akhir; setiap permintaan kepadanya dijawab 400",
+      "HookHandlerNotRegistered": "Titik akhir {{endpoint}} menamakan pengendali cangkuk {{handler}}, yang belum didaftarkan oleh proses Switchboard ini; permintaannya dijawab dengan 503"
     },
     "attnConfigWarning": "Amaran konfigurasi: {{message}}",
     "attnConfigError": "Ralat konfigurasi: {{message}}",
@@ -482,7 +483,20 @@
     "filterListenerTip": "Tunjukkan hanya permintaan yang diterima pada pendengar HTTP ini (padanan ID tepat).",
     "listenerAny": "Mana-mana pendengar",
     "listener": "Pendengar",
-    "listenerTip": "ID pendengar HTTP yang menerima permintaan ini."
+    "listenerTip": "ID pendengar HTTP yang menerima permintaan ini.",
+    "colTags": "Tag",
+    "colTagsTip": "Tag kunci/nilai yang dilampirkan oleh cangkuk keputusan aplikasi hos pada permintaan. Disembunyikan secara lalai; hidupkannya dengan pemilih lajur.",
+    "tagsNoneTip": "Permintaan ini tiada tag.",
+    "tagCellTip": "Tag {{key}} = {{value}}",
+    "filterTags": "Tag",
+    "filterTagsTip": "Hanya permintaan dengan tag ini. Semua terma key:value yang dipisahkan dengan koma mesti sepadan; kunci sahaja sepadan dengan sebarang nilai, contohnya tenant:acme, plan.",
+    "tagsPlaceholder": "tenant:acme, plan",
+    "tagsInvalid": "Terma tag tidak sah: {{term}}",
+    "tags": "Tag",
+    "tagsTip": "Pasangan kunci/nilai yang dilampirkan pada permintaan ini oleh cangkuk keputusan aplikasi yang membenamkan Switchboard.",
+    "tagKeyTip": "Kunci tag {{key}}",
+    "tagEmpty": "(kosong)",
+    "tagEmptyTip": "Tag ini mempunyai nilai kosong."
   },
   "managementHistory": {
     "title": "API pengurusan",
@@ -1447,7 +1461,8 @@
       "ipFilter": "Senarai benarkan atau tolak IP klien; klien yang ditolak mendapat 403.",
       "affinity": "Kuki afiniti bertandatangan mengekalkan setiap klien pada pelayan asal yang sama.",
       "hosts": "Hanya permintaan untuk nama Host yang disenaraikan sepadan dengan endpoint ini.",
-      "headerRules": "Peraturan pengepala menambah, menetapkan atau membuang pengepala permintaan atau respons."
+      "headerRules": "Peraturan pengepala menambah, menetapkan atau membuang pengepala permintaan atau respons.",
+      "hooks": "Cangkuk daripada aplikasi hos melihat permintaan atau mesej WebSocket titik akhir ini."
     },
     "colLoadBalancingTip": "Mod pengimbangan beban yang digunakan untuk memilih pelayan asal bagi setiap permintaan. Layangkan tetikus pada nilai untuk melihat fungsinya.",
     "colActionsTip": "Lihat, urus laluan, lihat JSON, edit atau padam endpoint.",
@@ -2313,7 +2328,8 @@
       "pinning": "Peraturan pengepinan",
       "compression": "Pemampatan",
       "cache": "Cache respons",
-      "history": "Sejarah"
+      "history": "Sejarah",
+      "hooks": "Cangkuk"
     },
     "hosts": {
       "help": "Nama hos yang dihidangkan endpoint ini: nama tepat, '*.example.com' atau '*'. Biarkan kosong untuk menghidangkan sebarang hos. Endpoint dengan hos yang sepadan menang berbanding endpoint tanpa hos.",
@@ -2762,7 +2778,8 @@
       "headerRules": "Peraturan pengepala",
       "compression": "Pemampatan",
       "cache": "Cache",
-      "history": "Sejarah"
+      "history": "Sejarah",
+      "hooks": "Cangkuk"
     },
     "origin": {
       "healthRules": "Peraturan semakan kesihatan",
@@ -3117,7 +3134,8 @@
       "pinning": "Hantar pengguna, penyewa atau peranti tertentu ke pelayan asal pilihan, sebelum pengimbangan beban dijalankan.",
       "compression": "Memampatkan respons daripada origin (Brotli, gzip, Deflate) untuk klien yang menyokongnya, dan secara pilihan menyahmampat badan permintaan termampat. Dimatikan secara lalai.",
       "cache": "Simpan respons pelayan asal dan jawab permintaan berulang daripada cache, mengikut Cache-Control, Expires, ETag, Last-Modified dan Vary pelayan asal.",
-      "history": "Berapa banyak permintaan titik akhir ini ditulis ke sejarah permintaan."
+      "history": "Berapa banyak permintaan titik akhir ini ditulis ke sejarah permintaan.",
+      "hooks": "Cangkuk kod yang dinamakan oleh aplikasi yang membenamkan Switchboard. Dipaparkan di sini untuk dibaca sahaja."
     },
     "badgeTips": {
       "none": "Tiada dasar v6 aktif pada endpoint ini: tiada pengesahan terbina dalam, had kadar, penggantian CORS, penyelenggaraan, pengepinan, penapis IP, kuki afiniti, sekatan hos atau peraturan pengepala.",
@@ -3134,7 +3152,8 @@
       "headerRules": "Peraturan pengepala menambah, menetapkan atau membuang pengepala permintaan atau respons.",
       "compression": "Respons dimampatkan untuk klien yang menghantar pengepala Accept-Encoding yang sepadan, atau badan permintaan termampat dinyahkod sebelum sampai ke origin.",
       "cache": "Cache respons dihidupkan: permintaan GET dan HEAD berulang boleh dijawab daripada cache (X-Cache: HIT).",
-      "history": "Sejarah permintaan untuk titik akhir ini disampel atau dimatikan."
+      "history": "Sejarah permintaan untuk titik akhir ini disampel atau dimatikan.",
+      "hooks": "Cangkuk keputusan atau pemintas WebSocket daripada aplikasi yang membenamkan Switchboard berjalan pada titik akhir ini."
     },
     "cache": {
       "help": "Respons dalam cache mengikut pengepala pelayan asal: Cache-Control, Expires, ETag, Last-Modified dan Vary menentukan apa yang disimpan dan untuk berapa lama. Respons no-store, private, Set-Cookie dan Vary: * tidak pernah disimpan. Setiap respons pada endpoint ini membawa X-Cache (HIT, MISS, REVALIDATED atau BYPASS).",
@@ -3304,6 +3323,35 @@
       "sampleRateHint": "Contohnya 0.1 merekod kira-kira satu daripada setiap sepuluh permintaan.",
       "alwaysRecordErrors": "Sentiasa rekod ralat",
       "alwaysRecordErrorsTip": "Rekod setiap respons 4xx dan 5xx tanpa mengira kadar sampel."
+    },
+    "hooks": {
+      "help": "Ditetapkan oleh aplikasi yang membenamkan Switchboard; cangkuk hanya berjalan dalam proses aplikasi itu.",
+      "readOnly": "Baca sahaja",
+      "readOnlyTip": "Cangkuk ditetapkan dalam kod aplikasi hos, fail tetapannya, atau melalui API pengurusan. Papan pemuka tidak dapat mengubahnya, dan menyimpan titik akhir ini mengekalkannya seperti sedia ada.",
+      "none": "Tiada cangkuk",
+      "noneTip": "Tiada cangkuk keputusan, tiada badan permintaan untuk cangkuk, dan tiada pemintas WebSocket. Permintaan hanya melalui dasar terbina dalam.",
+      "notSet": "Tidak ditetapkan",
+      "notSetTip": "Tiada kunci ditetapkan untuk cangkuk ini.",
+      "decisionHandler": "Pengendali keputusan",
+      "decisionHandlerTip": "Kunci pengendali keputusan yang didaftarkan dalam kod. Cangkuk boleh membenarkan setiap permintaan, menjawabnya, atau menulisnya semula. Jika proses ini tiada pengendali untuk kunci tersebut, permintaan dijawab dengan 503.",
+      "decisionTimeout": "Had masa keputusan",
+      "decisionTimeoutTip": "Masa yang boleh diambil oleh cangkuk keputusan bagi setiap permintaan sebelum permintaan gagal dengan 504. Antara 100 ms dan 60 saat.",
+      "decisionTimeoutInherit": "Lalai aplikasi",
+      "decisionTimeoutInheritTip": "Tidak ditetapkan untuk titik akhir ini: had masa cangkuk aplikasi digunakan (5 saat melainkan aplikasi mengubahnya).",
+      "msTip": "{{ms}} ms",
+      "bytesTip": "{{bytes}} bait",
+      "decisionBodyLimit": "Badan permintaan untuk cangkuk",
+      "decisionBodyLimitTip": "Badan permintaan terbesar yang dibaca ke dalam memori supaya cangkuk keputusan dapat memeriksanya. Sehingga 16 MiB.",
+      "decisionBodyNone": "Tidak ditimbal",
+      "decisionBodyNoneTip": "Cangkuk tidak pernah melihat badan permintaan, dan badan terus distrim ke asal.",
+      "decisionBodyRoutes": "Laluan badan",
+      "decisionBodyRoutesTip": "Kaedah dan corak laluan yang badan permintaannya dibaca untuk cangkuk. Kosong bermaksud semua laluan.",
+      "decisionBodyRoutesAll": "Semua laluan",
+      "decisionBodyRoutesAllTip": "Tiada senarai laluan: apabila had badan ditetapkan, ia terpakai pada semua laluan titik akhir ini.",
+      "webSocketInterceptor": "Pemintas WebSocket",
+      "webSocketInterceptorTip": "Kunci pemintas WebSocket yang didaftarkan dalam kod. Ia melihat mesej sambungan WebSocket titik akhir ini.",
+      "webSocketMaxMessage": "Had mesej WebSocket",
+      "webSocketMaxMessageTip": "Mesej WebSocket terbesar yang diserahkan kepada pemintas; mesej yang lebih besar menutup sambungan dengan kod 1009. Lalai 1 MiB, sehingga 64 MiB."
     }
   },
   "copy": {
@@ -4273,7 +4321,8 @@
         "RateLimited": "Had kadar dicapai",
         "TooLarge": "Permintaan terlalu besar",
         "Timeout": "Tamat masa pelayan asal",
-        "NoOrigin": "Tiada pelayan asal tersedia"
+        "NoOrigin": "Tiada pelayan asal tersedia",
+        "Hook": "Cangkuk keputusan"
       },
       "latency": {
         "totalTitle": "Persentil jumlah masa",

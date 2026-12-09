@@ -66,13 +66,13 @@ export function configHidden(validation) {
 }
 
 // Codes worded by the dashboard; any other issue shows the server's message.
-const CONFIG_CODES = ['EndpointListenersNotFound', 'EndpointListenerNotFound', 'ListenerWithoutEndpoints'];
+const CONFIG_CODES = ['EndpointListenersNotFound', 'EndpointListenerNotFound', 'ListenerWithoutEndpoints', 'HookHandlerNotRegistered'];
 
 /** The attention item of one configuration issue: its words and the page where it is fixed. */
 function configAlert(issue, t) {
   const to = issue.endpoint ? '/dashboard/endpoints' : issue.listener ? '/dashboard/listeners' : issue.origin ? '/dashboard/origins' : '/dashboard/settings';
   const message = CONFIG_CODES.includes(issue.code)
-    ? t(`overview.attnConfig.${issue.code}`, { endpoint: issue.endpoint ?? '', listener: issue.listener ?? '' })
+    ? t(`overview.attnConfig.${issue.code}`, { endpoint: issue.endpoint ?? '', listener: issue.listener ?? '', handler: issue.handler ?? '' })
     : t(issue.severity === 'error' ? 'overview.attnConfigError' : 'overview.attnConfigWarning', { message: issue.message ?? issue.code ?? '' });
   return { message, tip: t('overview.attnConfigTip'), to };
 }

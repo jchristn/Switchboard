@@ -92,6 +92,8 @@ export const RESPONSE_SOURCES = [
   'TooLarge',
   'Timeout',
   'NoOrigin',
+  // Answered by the embedding application's decision hook (GatewayDecision.Respond); no origin was contacted.
+  'Hook',
 ];
 export const TCP_CLOSE_REASONS = [
   'ClientFin',

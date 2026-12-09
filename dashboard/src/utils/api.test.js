@@ -438,6 +438,20 @@ describe('key conversion for v6 policy payloads', () => {
     expect(keysToPascalCase(camel)).toEqual(server);
   });
 
+  it('keeps the method keys of Hooks.DecisionBodyRoutes untouched in both directions (E3)', () => {
+    const server = { Identifier: 'ep', Hooks: { DecisionHandler: 'auth', DecisionBodyRoutes: { POST: ['/rpc'], GET: ['/q'] } } };
+    const camel = keysToCamelCase(server);
+    expect(camel.hooks).toEqual({ decisionHandler: 'auth', decisionBodyRoutes: { POST: ['/rpc'], GET: ['/q'] } });
+    expect(keysToPascalCase(camel)).toEqual(server);
+  });
+
+  it('keeps request history tag keys untouched in records and in the enumeration filter (E3)', () => {
+    const page = { Objects: [{ RequestId: 'r1', Tags: { Tenant: 'acme', 'plan.tier': 'pro', ID: 'x' } }] };
+    expect(keysToCamelCase(page).objects[0].tags).toEqual({ Tenant: 'acme', 'plan.tier': 'pro', ID: 'x' });
+    expect(keysToCamelCase({ RequestId: 'r1', Tags: { Tenant: 'acme' } }).tags).toEqual({ Tenant: 'acme' });
+    expect(keysToPascalCase({ tags: { tenant: 'acme', plan: null } })).toEqual({ Tags: { tenant: 'acme', plan: null } });
+  });
+
   it('only treats Headers as opaque under HealthCheckRules', () => {
     expect(keysToCamelCase({ Other: { Headers: { 'X-A': { Inner: 1 } } } })).toEqual({ other: { headers: { 'x-a': { inner: 1 } } } });
   });

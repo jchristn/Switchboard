@@ -2,6 +2,7 @@ import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Badge, Icons, Tooltip } from '../ui';
+import { useFormatters } from '../../hooks/useFormatters';
 import {
   KEY_SOURCES,
   KEY_SOURCES_NEEDING_NAME,
@@ -30,6 +31,8 @@ import {
   defaultStaticKey,
   defaultPinningRule,
   normalizeEndpointPolicies,
+  endpointHooks,
+  hooksAtDefaults,
   sectionSummary,
   setIn,
 } from '../../utils/policies';
@@ -63,6 +66,7 @@ export const ENDPOINT_POLICY_SECTIONS = [
   'cache',
   'pinning',
   'history',
+  'hooks',
 ];
 
 const JWT_ALGORITHMS = ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512'];
@@ -131,6 +135,7 @@ export default function EndpointPolicyEditor({ form, setForm, readOnly = false, 
         {section === 'cache' && <CacheSection {...shared} />}
         {section === 'pinning' && <PinningSection {...shared} boundOrigins={boundOrigins} />}
         {section === 'history' && <HistorySection {...shared} />}
+        {section === 'hooks' && <HooksSection p={form} t={t} />}
       </section>
     </div>
   );
@@ -1334,3 +1339,94 @@ function HistorySection({ p, set, readOnly, t }) {
   );
 }
 HistorySection.propTypes = sectionPropTypes;
+
+// ---- Hooks ----
+// Read-only: hooks are code in the application that embeds Switchboard, named here by key. The section reads the
+// loaded record (not the normalized one) and has no inputs, so a save sends the Hooks object back as it was loaded.
+function HooksSection({ p, t }) {
+  const fmt = useFormatters();
+  const h = endpointHooks(p);
+  const notSet = (
+    <span className="pol-muted" title={t('policies.hooks.notSetTip')}>
+      {t('policies.hooks.notSet')}
+    </span>
+  );
+  const key = (value) => (value ? <code className="pol-mono pol-hooks__key">{value}</code> : notSet);
+  const routes = Object.entries(h.decisionBodyRoutes).filter(([, patterns]) => Array.isArray(patterns) && patterns.length > 0);
+  const rows = [
+    ['decisionHandler', key(h.decisionHandler)],
+    [
+      'decisionTimeout',
+      h.decisionTimeoutMs == null ? (
+        <span className="pol-muted" title={t('policies.hooks.decisionTimeoutInheritTip')}>
+          {t('policies.hooks.decisionTimeoutInherit')}
+        </span>
+      ) : (
+        <span title={t('policies.hooks.msTip', { ms: fmt.number(h.decisionTimeoutMs) })}>{fmt.duration(h.decisionTimeoutMs)}</span>
+      ),
+    ],
+    [
+      'decisionBodyLimit',
+      h.decisionBodyLimitBytes > 0 ? (
+        <span title={t('policies.hooks.bytesTip', { bytes: fmt.number(h.decisionBodyLimitBytes) })}>{fmt.bytes(h.decisionBodyLimitBytes)}</span>
+      ) : (
+        <span className="pol-muted" title={t('policies.hooks.decisionBodyNoneTip')}>
+          {t('policies.hooks.decisionBodyNone')}
+        </span>
+      ),
+    ],
+    [
+      'decisionBodyRoutes',
+      routes.length === 0 ? (
+        <span className="pol-muted" title={t('policies.hooks.decisionBodyRoutesAllTip')}>
+          {t('policies.hooks.decisionBodyRoutesAll')}
+        </span>
+      ) : (
+        <ul className="pol-hooks__routes">
+          {routes.map(([method, patterns]) => (
+            <li key={method}>
+              <code className="pol-mono">{method}</code>{' '}
+              {patterns.map((pattern) => (
+                <code key={pattern} className="pol-mono pol-hooks__pattern">
+                  {pattern}
+                </code>
+              ))}
+            </li>
+          ))}
+        </ul>
+      ),
+    ],
+    ['webSocketInterceptor', key(h.webSocketInterceptor)],
+    [
+      'webSocketMaxMessage',
+      <span key="ws" title={t('policies.hooks.bytesTip', { bytes: fmt.number(h.webSocketMaxMessageBytes) })}>
+        {fmt.bytes(h.webSocketMaxMessageBytes)}
+      </span>,
+    ],
+  ];
+  return (
+    <>
+      <p className="pol-help" role="note" title={t('policies.hooks.readOnlyTip')}>
+        <Badge tone="neutral" title={t('policies.hooks.readOnlyTip')}>
+          {t('policies.hooks.readOnly')}
+        </Badge>{' '}
+        {t('policies.hooks.help')}
+      </p>
+      {hooksAtDefaults(p) ? (
+        <p className="pol-hooks__none" data-testid="hooks-none" title={t('policies.hooks.noneTip')}>
+          {t('policies.hooks.none')}
+        </p>
+      ) : (
+        <dl className="pol-hooks" data-testid="hooks-list">
+          {rows.map(([name, value]) => (
+            <div key={name} className="pol-hooks__row">
+              <dt title={t(`policies.hooks.${name}Tip`)}>{t(`policies.hooks.${name}`)}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
+  );
+}
+HooksSection.propTypes = { p: PropTypes.object.isRequired, t: PropTypes.func.isRequired };

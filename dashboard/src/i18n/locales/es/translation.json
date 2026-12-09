@@ -299,7 +299,8 @@
     "attnConfig": {
       "EndpointListenersNotFound": "El endpoint {{endpoint}} está inactivo aquí: ninguno de sus listeners se ejecuta en esta instancia",
       "EndpointListenerNotFound": "El endpoint {{endpoint}} nombra el listener {{listener}}, que no se ejecuta en esta instancia",
-      "ListenerWithoutEndpoints": "El listener {{listener}} no sirve ningún endpoint; cada solicitud recibe 400"
+      "ListenerWithoutEndpoints": "El listener {{listener}} no sirve ningún endpoint; cada solicitud recibe 400",
+      "HookHandlerNotRegistered": "El endpoint {{endpoint}} nombra el manejador de hook {{handler}}, que este proceso de Switchboard no ha registrado; sus solicitudes se responden con 503"
     },
     "attnConfigWarning": "Advertencia de configuración: {{message}}",
     "attnConfigError": "Error de configuración: {{message}}",
@@ -482,7 +483,20 @@
     "filterListenerTip": "Mostrar solo las solicitudes recibidas en este listener HTTP (coincidencia exacta de ID).",
     "listenerAny": "Cualquier listener",
     "listener": "Listener",
-    "listenerTip": "ID del listener HTTP que recibió esta solicitud."
+    "listenerTip": "ID del listener HTTP que recibió esta solicitud.",
+    "colTags": "Etiquetas",
+    "colTagsTip": "Etiquetas clave/valor que el hook de decisión de la aplicación integradora añadió a la solicitud. Oculta por defecto; actívela con el selector de columnas.",
+    "tagsNoneTip": "Esta solicitud no tiene etiquetas.",
+    "tagCellTip": "Etiqueta {{key}} = {{value}}",
+    "filterTags": "Etiquetas",
+    "filterTagsTip": "Solo solicitudes con estas etiquetas. Todos los términos key:value separados por comas deben coincidir; una clave sola coincide con cualquier valor, por ejemplo tenant:acme, plan.",
+    "tagsPlaceholder": "tenant:acme, plan",
+    "tagsInvalid": "Término de etiqueta no válido: {{term}}",
+    "tags": "Etiquetas",
+    "tagsTip": "Pares clave/valor que el hook de decisión de la aplicación que integra Switchboard añadió a esta solicitud.",
+    "tagKeyTip": "Clave de etiqueta {{key}}",
+    "tagEmpty": "(vacío)",
+    "tagEmptyTip": "Esta etiqueta tiene un valor vacío."
   },
   "managementHistory": {
     "title": "API de administración",
@@ -1447,7 +1461,8 @@
       "ipFilter": "Lista de IP de cliente permitidas o denegadas; los clientes rechazados reciben 403.",
       "affinity": "Una cookie de afinidad firmada mantiene a cada cliente en el mismo origen.",
       "hosts": "Solo las solicitudes para los nombres de Host indicados coinciden con este endpoint.",
-      "headerRules": "Las reglas de encabezados agregan, establecen o eliminan encabezados de solicitud o de respuesta."
+      "headerRules": "Las reglas de encabezados agregan, establecen o eliminan encabezados de solicitud o de respuesta.",
+      "hooks": "Los hooks de la aplicación integradora ven las solicitudes o los mensajes WebSocket de este endpoint."
     },
     "colLoadBalancingTip": "Modo de balanceo de carga usado para elegir un origen en cada solicitud. Pase el cursor sobre un valor para ver qué hace.",
     "colActionsTip": "Ver, administrar rutas, ver JSON, editar o eliminar el endpoint.",
@@ -2319,7 +2334,8 @@
       "pinning": "Reglas de fijación",
       "compression": "Compresión",
       "cache": "Caché de respuestas",
-      "history": "Historial"
+      "history": "Historial",
+      "hooks": "Hooks"
     },
     "hosts": {
       "help": "Nombres de host que atiende este endpoint: un nombre exacto, '*.example.com' o '*'. Déjalo vacío para atender cualquier host. Los endpoints con un host coincidente tienen prioridad sobre los endpoints independientes del host.",
@@ -2768,7 +2784,8 @@
       "headerRules": "Reglas de encabezados",
       "compression": "Compresión",
       "cache": "Caché",
-      "history": "Historial"
+      "history": "Historial",
+      "hooks": "Hooks"
     },
     "origin": {
       "healthRules": "Reglas de comprobación de estado",
@@ -3123,7 +3140,8 @@
       "pinning": "Envía usuarios, inquilinos o dispositivos concretos a un origen elegido, antes de que se ejecute el balanceo de carga.",
       "compression": "Comprime las respuestas del origen (Brotli, gzip, Deflate) para los clientes que lo admiten y, opcionalmente, descomprime los cuerpos de solicitud comprimidos. Desactivada de forma predeterminada.",
       "cache": "Almacena las respuestas del origen y responde a las solicitudes repetidas desde la caché, según Cache-Control, Expires, ETag, Last-Modified y Vary del origen.",
-      "history": "Cuántas solicitudes de este endpoint se guardan en el historial de solicitudes."
+      "history": "Cuántas solicitudes de este endpoint se guardan en el historial de solicitudes.",
+      "hooks": "Hooks de código que nombra la aplicación que integra Switchboard. Aquí solo se muestran."
     },
     "badgeTips": {
       "none": "No hay políticas v6 activas en este endpoint: ni autenticación integrada, ni límite de tasa, ni anulación de CORS, ni mantenimiento, ni fijación, ni filtro de IP, ni cookie de afinidad, ni restricción de host, ni reglas de encabezados.",
@@ -3140,7 +3158,8 @@
       "headerRules": "Las reglas de encabezados agregan, establecen o eliminan encabezados de solicitud o de respuesta.",
       "compression": "Las respuestas se comprimen para los clientes que envían un encabezado Accept-Encoding compatible, o los cuerpos de solicitud comprimidos se decodifican antes de llegar al origen.",
       "cache": "El almacenamiento en caché de respuestas está activado: las solicitudes GET y HEAD repetidas pueden responderse desde la caché (X-Cache: HIT).",
-      "history": "El historial de solicitudes se muestrea o está desactivado para este endpoint."
+      "history": "El historial de solicitudes se muestrea o está desactivado para este endpoint.",
+      "hooks": "Un hook de decisión o un interceptor de WebSocket de la aplicación que integra Switchboard se ejecuta en este endpoint."
     },
     "cache": {
       "help": "Las respuestas en caché siguen los encabezados del origen: Cache-Control, Expires, ETag, Last-Modified y Vary deciden qué se almacena y durante cuánto tiempo. Las respuestas con no-store, private, Set-Cookie o Vary: * nunca se almacenan. Todas las respuestas de este endpoint incluyen X-Cache (HIT, MISS, REVALIDATED o BYPASS).",
@@ -3310,6 +3329,35 @@
       "sampleRateHint": "Por ejemplo, 0.1 registra aproximadamente una de cada diez solicitudes.",
       "alwaysRecordErrors": "Registrar siempre los errores",
       "alwaysRecordErrorsTip": "Registrar cada respuesta 4xx y 5xx sea cual sea la tasa de muestreo."
+    },
+    "hooks": {
+      "help": "Los define la aplicación que integra Switchboard; los hooks solo se ejecutan en el proceso de esa aplicación.",
+      "readOnly": "Solo lectura",
+      "readOnlyTip": "Los hooks se definen en el código de la aplicación integradora, en su archivo de configuración o mediante la API de administración. El panel no puede cambiarlos y, al guardar este endpoint, se conservan tal cual.",
+      "none": "Sin hooks",
+      "noneTip": "Sin hook de decisión, sin cuerpo de solicitud para un hook y sin interceptor de WebSocket. Las solicitudes solo pasan por las políticas integradas.",
+      "notSet": "Sin definir",
+      "notSetTip": "Este hook no tiene ninguna clave definida.",
+      "decisionHandler": "Manejador de decisión",
+      "decisionHandlerTip": "Clave del manejador de decisión registrado en código. El hook puede dejar pasar cada solicitud, responderla o reescribirla. Si este proceso no tiene un manejador para la clave, las solicitudes se responden con 503.",
+      "decisionTimeout": "Tiempo límite de decisión",
+      "decisionTimeoutTip": "Tiempo que el hook de decisión puede tardar por solicitud antes de que la solicitud falle con 504. Entre 100 ms y 60 segundos.",
+      "decisionTimeoutInherit": "Valor predeterminado de la aplicación",
+      "decisionTimeoutInheritTip": "No se define para este endpoint: se aplica el tiempo límite de hooks de la aplicación (5 segundos salvo que la aplicación lo haya cambiado).",
+      "msTip": "{{ms}} ms",
+      "bytesTip": "{{bytes}} bytes",
+      "decisionBodyLimit": "Cuerpo de la solicitud para el hook",
+      "decisionBodyLimitTip": "Cuerpo de solicitud más grande que se lee en memoria para que el hook de decisión pueda examinarlo. Hasta 16 MiB.",
+      "decisionBodyNone": "Sin búfer",
+      "decisionBodyNoneTip": "El hook nunca ve el cuerpo de la solicitud y los cuerpos siguen transmitiéndose al origen.",
+      "decisionBodyRoutes": "Rutas con cuerpo",
+      "decisionBodyRoutesTip": "Métodos y patrones de ruta cuyos cuerpos de solicitud se leen para el hook. Vacío significa todas las rutas.",
+      "decisionBodyRoutesAll": "Todas las rutas",
+      "decisionBodyRoutesAllTip": "Sin lista de rutas: si hay un límite de cuerpo, se aplica a todas las rutas de este endpoint.",
+      "webSocketInterceptor": "Interceptor de WebSocket",
+      "webSocketInterceptorTip": "Clave del interceptor de WebSocket registrado en código. Ve los mensajes de las conexiones WebSocket de este endpoint.",
+      "webSocketMaxMessage": "Límite de mensaje WebSocket",
+      "webSocketMaxMessageTip": "Mensaje WebSocket más grande que se entrega al interceptor; uno mayor cierra la conexión con el código 1009. 1 MiB por defecto, hasta 64 MiB."
     }
   },
   "copy": {
@@ -4293,7 +4341,8 @@
         "RateLimited": "Límite de tasa alcanzado",
         "TooLarge": "Solicitud demasiado grande",
         "Timeout": "Tiempo de espera del servidor de origen agotado",
-        "NoOrigin": "Ningún servidor de origen disponible"
+        "NoOrigin": "Ningún servidor de origen disponible",
+        "Hook": "Hook de decisión"
       },
       "latency": {
         "totalTitle": "Percentiles del tiempo total",

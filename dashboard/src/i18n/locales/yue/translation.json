@@ -299,7 +299,8 @@
     "attnConfig": {
       "EndpointListenersNotFound": "端點 {{endpoint}} 喺呢度冇啟用：佢嘅監聽器冇一個喺呢個實例運行",
       "EndpointListenerNotFound": "端點 {{endpoint}} 指明監聽器 {{listener}}，但佢唔喺呢個實例運行",
-      "ListenerWithoutEndpoints": "監聽器 {{listener}} 冇服務任何端點；所有請求都會收到 400"
+      "ListenerWithoutEndpoints": "監聽器 {{listener}} 冇服務任何端點；所有請求都會收到 400",
+      "HookHandlerNotRegistered": "端點 {{endpoint}} 指定咗鉤子處理程式 {{handler}}，但係呢個 Switchboard 程序未註冊佢；佢嘅請求會以 503 回應"
     },
     "attnConfigWarning": "設定警告：{{message}}",
     "attnConfigError": "設定錯誤：{{message}}",
@@ -482,7 +483,20 @@
     "filterListenerTip": "只顯示喺呢個 HTTP 監聽器接收嘅請求 (ID 完全符合)。",
     "listenerAny": "任何監聽器",
     "listener": "監聽器",
-    "listenerTip": "接收呢個請求嘅 HTTP 監聽器 ID。"
+    "listenerTip": "接收呢個請求嘅 HTTP 監聽器 ID。",
+    "colTags": "標籤",
+    "colTagsTip": "嵌入應用程式嘅決策鉤子加落請求度嘅鍵值標籤。預設隱藏；可以用欄位選擇器打開。",
+    "tagsNoneTip": "呢個請求冇標籤。",
+    "tagCellTip": "標籤 {{key}} = {{value}}",
+    "filterTags": "標籤",
+    "filterTagsTip": "只顯示有呢啲標籤嘅請求。用逗號分隔嘅 key:value 條件要全部符合；淨係寫鍵就符合任何值，例如 tenant:acme, plan。",
+    "tagsPlaceholder": "tenant:acme, plan",
+    "tagsInvalid": "無效嘅標籤條件：{{term}}",
+    "tags": "標籤",
+    "tagsTip": "嵌入 Switchboard 嘅應用程式嘅決策鉤子加落呢個請求度嘅鍵值對。",
+    "tagKeyTip": "標籤鍵 {{key}}",
+    "tagEmpty": "（空白）",
+    "tagEmptyTip": "呢個標籤嘅值係空白。"
   },
   "managementHistory": {
     "title": "管理 API",
@@ -1447,7 +1461,8 @@
       "ipFilter": "客戶端 IP 允許或拒絕清單；被拒絕嘅客戶端會收到 403。",
       "affinity": "已簽署嘅親和性 cookie 令每個客戶端保持喺同一個來源。",
       "hosts": "只有 Host 名稱喺清單內嘅請求先會符合此端點。",
-      "headerRules": "標頭規則會新增、設定或移除請求或回應標頭。"
+      "headerRules": "標頭規則會新增、設定或移除請求或回應標頭。",
+      "hooks": "嵌入應用程式嘅鉤子睇到呢個端點嘅請求或者 WebSocket 訊息。"
     },
     "colLoadBalancingTip": "用嚟為每個請求揀選來源嘅負載平衡模式。將游標移到數值上可睇其作用。",
     "colActionsTip": "查看、管理路由、查看 JSON、編輯或刪除端點。",
@@ -2313,7 +2328,8 @@
       "pinning": "固定規則",
       "compression": "壓縮",
       "cache": "回應快取",
-      "history": "歷史記錄"
+      "history": "歷史記錄",
+      "hooks": "鉤子"
     },
     "hosts": {
       "help": "呢個端點服務嘅主機名稱：精確名稱、'*.example.com' 或者 '*'。留空就服務任何主機。主機符合嘅端點會優先於唔分主機嘅端點。",
@@ -2762,7 +2778,8 @@
       "headerRules": "標頭規則",
       "compression": "壓縮",
       "cache": "快取",
-      "history": "歷史記錄"
+      "history": "歷史記錄",
+      "hooks": "鉤子"
     },
     "origin": {
       "healthRules": "健康檢查規則",
@@ -3117,7 +3134,8 @@
       "pinning": "喺負載平衡運行之前，將特定用戶、租戶或裝置送到指定來源。",
       "compression": "為支援壓縮嘅客戶端壓縮來自源站嘅回應（Brotli、gzip、Deflate），亦可以選擇解壓縮已壓縮嘅請求主體。預設關閉。",
       "cache": "儲存來源嘅回應，並用快取答覆重複請求，跟從來源嘅 Cache-Control、Expires、ETag、Last-Modified 同 Vary。",
-      "history": "呢個端點有幾多請求寫入請求歷史記錄。"
+      "history": "呢個端點有幾多請求寫入請求歷史記錄。",
+      "hooks": "由嵌入 Switchboard 嘅應用程式指定嘅程式碼鉤子。呢度只可以睇。"
     },
     "badgeTips": {
       "none": "此端點未啟用任何 v6 策略：冇內建驗證、速率限制、CORS 覆寫、維護、固定、IP 篩選、親和性 cookie、主機限制或標頭規則。",
@@ -3134,7 +3152,8 @@
       "headerRules": "標頭規則會新增、設定或移除請求或回應標頭。",
       "compression": "對傳送咗相符 Accept-Encoding 標頭嘅客戶端壓縮回應，或者喺已壓縮嘅請求主體到達源站之前將佢解碼。",
       "cache": "回應快取已開啟：重複嘅 GET 同 HEAD 請求可以由快取答覆（X-Cache: HIT）。",
-      "history": "呢個端點嘅請求歷史記錄已經抽樣或者已經關閉。"
+      "history": "呢個端點嘅請求歷史記錄已經抽樣或者已經關閉。",
+      "hooks": "嵌入 Switchboard 嘅應用程式嘅決策鉤子或者 WebSocket 攔截器喺呢個端點上運行。"
     },
     "cache": {
       "help": "快取會跟從來源嘅標頭：Cache-Control、Expires、ETag、Last-Modified 同 Vary 決定儲存咩同儲存幾耐。no-store、private、Set-Cookie 同 Vary: * 嘅回應永遠唔會儲存。呢個端點嘅每個回應都會帶 X-Cache（HIT、MISS、REVALIDATED 或者 BYPASS）。",
@@ -3304,6 +3323,35 @@
       "sampleRateHint": "例如 0.1 大約每十個請求記錄一個。",
       "alwaysRecordErrors": "一定記錄錯誤",
       "alwaysRecordErrorsTip": "無論抽樣率係幾多，都記錄每個 4xx 同 5xx 回應。"
+    },
+    "hooks": {
+      "help": "由嵌入 Switchboard 嘅應用程式設定；鉤子只會喺嗰個應用程式嘅程序入面運行。",
+      "readOnly": "唯讀",
+      "readOnlyTip": "鉤子喺嵌入應用程式嘅程式碼、佢嘅設定檔或者管理 API 度設定。儀表板改唔到佢哋，儲存呢個端點嘅時候會原封不動保留。",
+      "none": "冇鉤子",
+      "noneTip": "冇決策鉤子，冇俾鉤子讀嘅請求內容，亦冇 WebSocket 攔截器。請求只會經過內置策略。",
+      "notSet": "未設定",
+      "notSetTip": "呢個鉤子冇設定鍵。",
+      "decisionHandler": "決策處理程式",
+      "decisionHandlerTip": "喺程式碼度註冊嘅決策處理程式嘅鍵。鉤子可以放行、直接回應或者改寫每個請求。如果呢個程序冇呢個鍵嘅處理程式，請求會以 503 回應。",
+      "decisionTimeout": "決策逾時",
+      "decisionTimeoutTip": "決策鉤子處理每個請求可以用嘅時間，超過之後請求會以 504 失敗。介乎 100 毫秒同 60 秒之間。",
+      "decisionTimeoutInherit": "應用程式預設值",
+      "decisionTimeoutInheritTip": "呢個端點冇設定：用應用程式嘅鉤子逾時（除非應用程式改咗，否則係 5 秒）。",
+      "msTip": "{{ms}} 毫秒",
+      "bytesTip": "{{bytes}} 位元組",
+      "decisionBodyLimit": "俾鉤子讀嘅請求內容",
+      "decisionBodyLimitTip": "為咗俾決策鉤子檢查而讀入記憶體嘅最大請求內容。最多 16 MiB。",
+      "decisionBodyNone": "唔緩衝",
+      "decisionBodyNoneTip": "鉤子永遠睇唔到請求內容，內容會繼續以串流方式傳去源站。",
+      "decisionBodyRoutes": "讀取內容嘅路由",
+      "decisionBodyRoutesTip": "為鉤子讀取請求內容嘅方法同路由模式。空白即係所有路由。",
+      "decisionBodyRoutesAll": "所有路由",
+      "decisionBodyRoutesAllTip": "冇路由清單：設定咗內容上限嘅話，就適用於呢個端點嘅所有路由。",
+      "webSocketInterceptor": "WebSocket 攔截器",
+      "webSocketInterceptorTip": "喺程式碼度註冊嘅 WebSocket 攔截器嘅鍵。佢睇到呢個端點 WebSocket 連線入面嘅訊息。",
+      "webSocketMaxMessage": "WebSocket 訊息上限",
+      "webSocketMaxMessageTip": "交俾攔截器嘅最大 WebSocket 訊息；再大嘅訊息會以代碼 1009 關閉連線。預設 1 MiB，最多 64 MiB。"
     }
   },
   "copy": {
@@ -4273,7 +4321,8 @@
         "RateLimited": "已限流",
         "TooLarge": "請求太大",
         "Timeout": "來源伺服器逾時",
-        "NoOrigin": "冇可用嘅來源伺服器"
+        "NoOrigin": "冇可用嘅來源伺服器",
+        "Hook": "決策鉤子"
       },
       "latency": {
         "totalTitle": "總時間百分位數",

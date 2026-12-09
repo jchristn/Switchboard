@@ -20,7 +20,7 @@ import HistoryView from './HistoryView';
 import RequestDetailsModal from './RequestDetailsModal';
 import ObservabilityView from './ObservabilityView';
 import ApiExplorerView, { describeSpecError } from './ApiExplorerView';
-import { historyQueryFilters } from './HistoryView';
+import { historyQueryFilters, historyStateFromSearch, parseTagsFilter, recordTags } from './HistoryView';
 import { page, pagedFrom } from '../../test/enumeration';
 
 const t = (key, opts) => i18n.t(key, opts);
@@ -179,6 +179,33 @@ describe('OverviewView', () => {
     expect(screen.getByText(t('overview.attnConfigWarning', { message: 'Endpoint api uses a shared rate limit on the Memory store.' }))).toBeInTheDocument();
   });
 
+  it('words the HookHandlerNotRegistered warning and links it to Endpoints (E3)', async () => {
+    const c = overviewClient();
+    c.validateConfig = vi.fn().mockResolvedValue({
+      valid: true,
+      errorCount: 0,
+      warningCount: 1,
+      errors: [],
+      warnings: [
+        {
+          code: 'HookHandlerNotRegistered',
+          message: 'Endpoint api names decision handler tenant-auth, which is not registered.',
+          endpoint: 'api',
+          handler: 'tenant-auth',
+          hook: 'Decision',
+        },
+      ],
+    });
+    mocks.auth.apiClient = c;
+    inRouter(<OverviewView />);
+    const text = t('overview.attnConfig.HookHandlerNotRegistered', { endpoint: 'api', handler: 'tenant-auth' });
+    expect(text).toContain('tenant-auth');
+    expect(text).toContain('503');
+    const item = await screen.findByText(text);
+    expect(item.closest('button')).toHaveAttribute('title', t('overview.attnConfigTip'));
+    expect(screen.queryByText(/is not registered\./)).toBeNull();
+  });
+
   it('lists at most five configuration issues and counts the rest', async () => {
     const c = overviewClient();
     const warnings = Array.from({ length: 6 }, (_, i) => ({ code: 'ListenerWithoutEndpoints', message: 'x', listener: `l${i}` }));
@@ -324,6 +351,67 @@ describe('HistoryView', () => {
     await waitFor(() => expect(lastQuery(c).filters).toMatchObject({ success: false }));
   });
 
+  it('shows tags as key=value chips in the optional Tags column (E3)', async () => {
+    localStorage.setItem('switchboard_columns_history', JSON.stringify({ tags: true }));
+    mocks.auth.apiClient = historyClient([{ ...historyRecord, tags: { tenant: 'acme', plan: 'pro' } }]);
+    const { container } = inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+    const headers = [...container.querySelectorAll('thead th[scope="col"]')].map((th) => th.title);
+    expect(headers).toContain(t('history.colTagsTip'));
+    // Sorted by key.
+    expect([...container.querySelectorAll('.history-tag')].map((el) => el.textContent)).toEqual(['plan=pro', 'tenant=acme']);
+    expect(screen.getByText('tenant=acme')).toHaveAttribute('title', t('history.tagCellTip', { key: 'tenant', value: 'acme' }));
+  });
+
+  it('hides the Tags column by default', async () => {
+    mocks.auth.apiClient = historyClient([{ ...historyRecord, tags: { tenant: 'acme' } }]);
+    const { container } = inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+    expect(container.querySelector('.history-tag')).toBeNull();
+  });
+
+  it('sends the tags filter to the server and flags an invalid term (E3)', async () => {
+    const c = historyClient();
+    mocks.auth.apiClient = c;
+    inRouter(<HistoryView />);
+    await screen.findByText('/api/things');
+    const box = screen.getByRole('textbox', { name: t('history.filterTags') });
+    expect(box).toHaveAttribute('title', t('history.filterTagsTip'));
+    fireEvent.change(box, { target: { value: ' tenant:acme , plan ' } });
+    await waitFor(() => expect(lastQuery(c).filters.tags).toBe('tenant:acme,plan'));
+    expect(lastQuery(c).page).toBe(1);
+    fireEvent.change(box, { target: { value: 'bad key:x' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(t('history.tagsInvalid', { term: 'bad key:x' }));
+    await waitFor(() => expect(lastQuery(c).filters.tags).toBeUndefined());
+  });
+
+  it('opens with the tags filter from the address', async () => {
+    const c = historyClient();
+    mocks.auth.apiClient = c;
+    render(
+      <MemoryRouter initialEntries={['/dashboard/history?tags=tenant:acme']}>
+        <HistoryView />
+      </MemoryRouter>
+    );
+    await screen.findByText('/api/things');
+    expect(screen.getByRole('textbox', { name: t('history.filterTags') })).toHaveValue('tenant:acme');
+    expect(lastQuery(c).filters.tags).toBe('tenant:acme');
+    expect(historyStateFromSearch(new URLSearchParams('tags=plan')).filters.tags).toBe('plan');
+  });
+
+  it('parses the tags filter grammar', () => {
+    expect(parseTagsFilter('')).toEqual({ valid: true, value: '', invalidTerm: null });
+    expect(parseTagsFilter('tenant:acme,plan:pro')).toMatchObject({ valid: true, value: 'tenant:acme,plan:pro' });
+    expect(parseTagsFilter('tenant, ,region:eu-west:1')).toMatchObject({ valid: true, value: 'tenant,region:eu-west:1' });
+    expect(parseTagsFilter('tenant:')).toMatchObject({ valid: true, value: 'tenant:' });
+    expect(parseTagsFilter(`${'k'.repeat(33)}:v`)).toMatchObject({ valid: false });
+    expect(parseTagsFilter(`k:${'v'.repeat(129)}`)).toMatchObject({ valid: false });
+    expect(parseTagsFilter(':acme')).toMatchObject({ valid: false, invalidTerm: ':acme' });
+    expect(recordTags({ tags: { b: '2', a: '1' } })).toEqual([['a', '1'], ['b', '2']]);
+    expect(recordTags({})).toEqual([]);
+    expect(recordTags({ tags: null })).toEqual([]);
+  });
+
   it('builds the server query from the filter bar', () => {
     expect(historyQueryFilters({ method: '', status: 'abc', path: ' ', from: '', to: '', failedOnly: false, endpoint: '', origin: '' })).toEqual({
       method: undefined,
@@ -339,6 +427,8 @@ describe('HistoryView', () => {
     const q = historyQueryFilters({ method: 'GET', status: '4xx,!404', path: ' /x ', from: '2026-01-01T00:00', to: '', failedOnly: true, endpoint: 'ep', origin: 'o', listener: 'web' });
     expect(q).toMatchObject({ method: 'GET', status: '4xx,!404', success: false, endpoint: 'ep', origin: 'o', listener: 'web', search: '/x' });
     expect(q.createdAfterUtc).toBe(new Date('2026-01-01T00:00').toISOString());
+    expect(historyQueryFilters({ ...q, tags: 'tenant:acme' }).tags).toBe('tenant:acme');
+    expect(historyQueryFilters({ tags: 'bad key' }).tags).toBeUndefined();
   });
 });
 
@@ -354,6 +444,17 @@ describe('RequestDetailsModal', () => {
     expect(screen.getByRole('button', { name: t('history.copyUrlTip') })).toBeInTheDocument();
     expect(screen.getByText(t('history.listener'))).toHaveAttribute('title', t('history.listenerTip'));
     expect(screen.getByText('web')).toBeInTheDocument();
+    expect(screen.queryByTestId('rd-tags')).toBeNull();
+  });
+
+  it('shows the tags the decision hook set (E3)', () => {
+    render(<RequestDetailsModal open record={{ ...historyRecord, tags: { tenant: 'acme', note: '' } }} onClose={() => {}} onViewJson={() => {}} />);
+    const section = screen.getByTestId('rd-tags');
+    expect(screen.getByText(t('history.tags'))).toHaveAttribute('title', t('history.tagsTip'));
+    expect(section).toHaveTextContent('tenant');
+    expect(section).toHaveTextContent('acme');
+    expect(screen.getByText('note')).toHaveAttribute('title', t('history.tagKeyTip', { key: 'note' }));
+    expect(screen.getByText(t('history.tagEmpty'))).toHaveAttribute('title', t('history.tagEmptyTip'));
   });
 });
 

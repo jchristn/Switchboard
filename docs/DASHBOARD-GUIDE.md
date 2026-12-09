@@ -172,6 +172,8 @@ The Overview page provides a live summary of your gateway:
 - **Attention** - A drained instance (readiness 503 on every listener), draining origins and draining addresses of DNS-expanded origins, issues from the configuration check (`POST /config/validate`: for example an endpoint inactive here because none of its listeners runs on this instance, or a listener that serves no endpoint; at most five, the rest counted), unhealthy origins, failed requests in the selected window, and storage warnings (low free disk on the database volume, or a history kept with no limit)
 - **Quick Actions** - Add an origin, create an endpoint, open the API Explorer, view failures
 
+The `HookHandlerNotRegistered` warning reads, for example, "Endpoint api names hook handler tenant-auth, which this Switchboard process has not registered". The endpoint's Hooks policy names a decision handler key, and the process you are connected to has no handler for it. Switchboard fails closed, so every request to that endpoint gets `503` until the embedding application registers the handler or the key is cleared. Click the item to open API Endpoints.
+
 ### Analytics
 
 Traffic analytics for every listener, protocol, endpoint, TCP endpoint, and origin, read from the server's
@@ -284,7 +286,10 @@ Every filter is applied by the server to all retained history, and the table pag
 - **Path contains** - Partial match on the path
 - **Endpoint** and **Origin** - Searchable lookups
 - **From** / **To** - Date and time range in your local timezone
+- **Tags** - Tags set by a decision hook, as comma-separated `key:value` terms that must all match. A key on its own, such as `plan`, matches any value of that key. `tenant:acme, plan` finds requests tagged for tenant `acme` that also carry a `plan` tag. An invalid term (a key longer than 32 characters or with characters other than letters, digits, `_`, `.`, and `-`, or a value over 128 characters) is flagged and not sent
 - **Failures only** - Requests the server recorded as failed. Clicking the **Failures** tile sets this filter and clears the others
+
+A link can open the page with filters already set: `?tags=tenant:acme` works next to `endpoint`, `status`, and the other address parameters.
 
 #### Viewing Details
 
@@ -294,8 +299,13 @@ Click any row to see full request details:
 - Request and response headers
 - Request and response bodies (if captured; large bodies are marked truncated, binary bodies are marked binary)
 - Status, sizes, duration, and whether the request was authenticated
+- Tags, when the request has any
 
 **Replay in API Explorer** opens the request in the API Explorer. A single record can be deleted from the row's action menu.
+
+#### Tags
+
+When Switchboard runs inside another application, that application's decision hook can attach up to eight key/value tags to a request, such as the tenant or the plan it resolved. Standalone servers never set tags, so most installations can ignore this column. The table has a **Tags** column that starts hidden; turn it on with **Columns** and each record shows its tags as small `key=value` chips. The request details list the same tags with copy buttons. Tags are recorded with the history row and removed with it by cleanup.
 
 #### Cleanup
 
@@ -548,6 +558,12 @@ Phase-specific timeouts: **Connect timeout (ms)**, **Response headers timeout (m
 #### Pinning Rules
 
 Route requests whose key matches one of the listed **Values** to a specific attached **Origin**. Each rule has a name, an Enabled flag, a key source, and a fallback **When the origin is unavailable**: **Use the normal pool** or **Reject with 503**. Rules can be reordered. Only origins attached to the endpoint can be selected; attach origins on the Origin Servers tab first.
+
+#### Hooks
+
+The **Hooks** section is read-only. Hooks are code in the application that embeds Switchboard and run only in that application's process; the endpoint names them by key. The application sets them in its code, its settings file, or through the management API, and the dashboard cannot change them. Saving the endpoint from the dashboard sends the Hooks policy back exactly as it was loaded, so editing a rate limit cannot clear a hook by accident.
+
+An endpoint with nothing set shows **No hooks**. Otherwise the section lists the **Decision handler** key, the **Decision timeout** (or **Application default**, which is 5 seconds unless the application changed it), the **Request body for the hook** limit and the **Body routes** it applies to, the **WebSocket interceptor** key, and the **WebSocket message limit**. Endpoints with a decision handler or a WebSocket interceptor show a **Hooks** badge in the endpoint list. If the process you are connected to has no handler for the key, the endpoint's requests get `503` and the Overview flags it (see [Overview](#overview)). Requests a decision hook answers itself appear in Analytics with the response source **Decision hook**.
 
 ### TCP Endpoints
 

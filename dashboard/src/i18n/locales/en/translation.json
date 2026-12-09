@@ -299,7 +299,8 @@
     "attnConfig": {
       "EndpointListenersNotFound": "Endpoint {{endpoint}} is inactive here: none of its listeners runs on this instance",
       "EndpointListenerNotFound": "Endpoint {{endpoint}} names listener {{listener}}, which does not run on this instance",
-      "ListenerWithoutEndpoints": "Listener {{listener}} serves no endpoint; every request to it is answered 400"
+      "ListenerWithoutEndpoints": "Listener {{listener}} serves no endpoint; every request to it is answered 400",
+      "HookHandlerNotRegistered": "Endpoint {{endpoint}} names hook handler {{handler}}, which this Switchboard process has not registered; its requests are answered with 503"
     },
     "attnConfigWarning": "Configuration warning: {{message}}",
     "attnConfigError": "Configuration error: {{message}}",
@@ -482,7 +483,20 @@
     "filterListenerTip": "Show only requests received on this HTTP listener (exact ID match).",
     "listenerAny": "Any listener",
     "listener": "Listener",
-    "listenerTip": "ID of the HTTP listener that received this request."
+    "listenerTip": "ID of the HTTP listener that received this request.",
+    "colTags": "Tags",
+    "colTagsTip": "Key/value tags the embedding application's decision hook attached to the request. Hidden by default; turn it on with the column selector.",
+    "tagsNoneTip": "This request has no tags.",
+    "tagCellTip": "Tag {{key}} = {{value}}",
+    "filterTags": "Tags",
+    "filterTagsTip": "Only requests with these tags. Comma-separated key:value terms must all match; a key on its own matches any value, for example tenant:acme, plan.",
+    "tagsPlaceholder": "tenant:acme, plan",
+    "tagsInvalid": "Not a valid tag term: {{term}}",
+    "tags": "Tags",
+    "tagsTip": "Key/value pairs that the decision hook of the application embedding Switchboard attached to this request.",
+    "tagKeyTip": "Tag key {{key}}",
+    "tagEmpty": "(empty)",
+    "tagEmptyTip": "This tag has an empty value."
   },
   "managementHistory": {
     "title": "Management API",
@@ -1447,7 +1461,8 @@
       "ipFilter": "Client IP allow or deny list; rejected clients get 403.",
       "affinity": "A signed affinity cookie keeps each client on the same origin.",
       "hosts": "Only requests for the listed Host names match this endpoint.",
-      "headerRules": "Header rules add, set or remove request or response headers."
+      "headerRules": "Header rules add, set or remove request or response headers.",
+      "hooks": "Hooks from the embedding application see this endpoint's requests or WebSocket messages."
     },
     "colLoadBalancingTip": "Load-balancing mode used to choose an origin for each request. Hover a value for what it does.",
     "colActionsTip": "View, manage routes, view JSON, edit or delete the endpoint.",
@@ -2316,7 +2331,8 @@
       "pinning": "Pinning rules",
       "compression": "Compression",
       "cache": "Response cache",
-      "history": "History"
+      "history": "History",
+      "hooks": "Hooks"
     },
     "hosts": {
       "help": "Host names this endpoint serves: an exact name, '*.example.com', or '*'. Leave empty to serve any host. Endpoints with a matching host win over host-agnostic endpoints.",
@@ -2765,7 +2781,8 @@
       "headerRules": "Header rules",
       "compression": "Compression",
       "cache": "Cache",
-      "history": "History"
+      "history": "History",
+      "hooks": "Hooks"
     },
     "origin": {
       "healthRules": "Health check rules",
@@ -3120,7 +3137,8 @@
       "pinning": "Send specific users, tenants, or devices to a chosen origin, before load balancing runs.",
       "compression": "Compress responses from the origin (Brotli, gzip, deflate) for clients that accept it, and optionally decompress compressed request bodies. Off by default.",
       "cache": "Store origin responses and answer repeat requests from the cache, following the origin's Cache-Control, Expires, ETag, Last-Modified, and Vary.",
-      "history": "How many of this endpoint's requests are written to request history."
+      "history": "How many of this endpoint's requests are written to request history.",
+      "hooks": "Code hooks named by the application that embeds Switchboard. Shown here read-only."
     },
     "badgeTips": {
       "none": "No v6 policies are active on this endpoint: no built-in auth, rate limit, CORS override, maintenance, pinning, IP filter, affinity cookie, host restriction, or header rules.",
@@ -3137,7 +3155,8 @@
       "headerRules": "Header rules add, set, or remove request or response headers.",
       "compression": "Responses are compressed for clients that send a matching Accept-Encoding header, or compressed request bodies are decoded before they reach the origin.",
       "cache": "Response caching is on: repeat GET and HEAD requests can be answered from the cache (X-Cache: HIT).",
-      "history": "Request history is sampled or turned off for this endpoint."
+      "history": "Request history is sampled or turned off for this endpoint.",
+      "hooks": "A decision hook or WebSocket interceptor from the application that embeds Switchboard runs on this endpoint."
     },
     "cache": {
       "help": "Cached responses follow the origin's headers: Cache-Control, Expires, ETag, Last-Modified, and Vary decide what is stored and for how long. no-store, private, Set-Cookie, and Vary: * responses are never stored. Every response on this endpoint carries X-Cache (HIT, MISS, REVALIDATED, or BYPASS).",
@@ -3307,6 +3326,35 @@
       "sampleRateHint": "For example 0.1 records about one request in ten.",
       "alwaysRecordErrors": "Always record errors",
       "alwaysRecordErrorsTip": "Record every 4xx and 5xx response whatever the sample rate."
+    },
+    "hooks": {
+      "help": "Set by the application that embeds Switchboard; hooks run only in that application's process.",
+      "readOnly": "Read-only",
+      "readOnlyTip": "Hooks are set in the embedding application's code, its settings file, or the management API. The dashboard cannot change them, and saving this endpoint keeps them as they are.",
+      "none": "No hooks",
+      "noneTip": "No decision hook, no request body for a hook, and no WebSocket interceptor. Requests go through the built-in policies only.",
+      "notSet": "Not set",
+      "notSetTip": "No key is set for this hook.",
+      "decisionHandler": "Decision handler",
+      "decisionHandlerTip": "Key of the decision handler registered in code. The hook can let each request through, answer it, or rewrite it. If this process has no handler for the key, requests are answered with 503.",
+      "decisionTimeout": "Decision timeout",
+      "decisionTimeoutTip": "Time the decision hook may take per request before the request fails with 504. Between 100 ms and 60 seconds.",
+      "decisionTimeoutInherit": "Application default",
+      "decisionTimeoutInheritTip": "Not set for this endpoint: the application's hook timeout applies (5 seconds unless the application changed it).",
+      "msTip": "{{ms}} ms",
+      "bytesTip": "{{bytes}} bytes",
+      "decisionBodyLimit": "Request body for the hook",
+      "decisionBodyLimitTip": "Largest request body read into memory so the decision hook can inspect it. Up to 16 MiB.",
+      "decisionBodyNone": "Not buffered",
+      "decisionBodyNoneTip": "The hook never sees the request body, and bodies keep streaming to the origin.",
+      "decisionBodyRoutes": "Body routes",
+      "decisionBodyRoutesTip": "Methods and route patterns whose request bodies are read for the hook. Empty means every route.",
+      "decisionBodyRoutesAll": "Every route",
+      "decisionBodyRoutesAllTip": "No route list: when a body limit is set, it applies to every route of this endpoint.",
+      "webSocketInterceptor": "WebSocket interceptor",
+      "webSocketInterceptorTip": "Key of the WebSocket interceptor registered in code. It sees the messages of this endpoint's WebSocket connections.",
+      "webSocketMaxMessage": "WebSocket message limit",
+      "webSocketMaxMessageTip": "Largest WebSocket message handed to the interceptor; a larger one closes the connection with code 1009. Default 1 MiB, up to 64 MiB."
     }
   },
   "copy": {
@@ -4283,7 +4331,8 @@
         "RateLimited": "Rate limited",
         "TooLarge": "Request too large",
         "Timeout": "Origin timeout",
-        "NoOrigin": "No origin available"
+        "NoOrigin": "No origin available",
+        "Hook": "Decision hook"
       },
       "latency": {
         "totalTitle": "Total time percentiles",

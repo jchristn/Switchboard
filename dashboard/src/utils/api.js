@@ -12,6 +12,10 @@ const OPAQUE_DICTIONARIES = [
   [null, 'ForwardClaims'],
   ['HealthCheckRules', 'Headers'],
   [null, 'Labels'],
+  // Endpoint Hooks policy: HTTP method -> route patterns (method names are not property names).
+  ['Hooks', 'DecisionBodyRoutes'],
+  // Request history tags set by the embedding application's decision hook (record field and enumeration filter).
+  [null, 'Tags'],
 ];
 
 function isOpaque(parentKey, key) {

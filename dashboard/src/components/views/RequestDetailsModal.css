@@ -106,6 +106,13 @@
   color: var(--color-text-muted);
 }
 
+/* Tag keys are technical strings: keep them left-to-right in RTL layouts. */
+.rd-tag__key {
+  font-family: var(--font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
 .rd-idgrid__muted {
   font-size: var(--font-size-sm);
   color: var(--color-text-subtle);
