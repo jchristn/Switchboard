@@ -137,7 +137,7 @@ client differently.
 | Drain of an origin instance expanded from DNS | Yes | Expanded instances are never stored; drain one on every Switchboard instance. |
 | Listener rename aliases | Yes | Until that instance restarts; see above. |
 | In-memory response cache | Yes | Use a Redis or PepperX `ResponseCache` store to share it. |
-| Learned affinity with the `Memory` store | Yes | Use a shared `SharedState` store. |
+| Learned affinity with the `Memory` store | Yes | Use a shared `SharedState` store (Redis or PepperX), or, in an embedding application, a shared store supplied by the host ([EMBEDDING.md](EMBEDDING.md#shared-state-from-the-host), 7.2.0). With a shared store, a session learned through one instance is routed to its origin by every instance. If the store fails, `Affinity.LearnedOnStoreFailure` `LocalFallback` keeps each instance routing the sessions it served itself, and `LearnedOnOriginUnavailable` `Keep` stops one instance's transient health view from removing an entry for all of them ([POLICIES.md](POLICIES.md#learned-affinity)). |
 | Hooks registered by an embedding application | Yes | Code, not configuration: each process registers its own. Every instance that shares the database must register every handler key its endpoints and TCP endpoints name (decision handlers, WebSocket interceptors, and TCP session handlers), or the instance missing one answers that endpoint's requests, or its WebSocket upgrades, with 503, and resets that TCP endpoint's connections at accept. `POST /config/validate` on each instance reports a missing key as `HookHandlerNotRegistered` (v7.1.0; see [EMBEDDING.md](EMBEDDING.md#several-instances)). |
 
 Sticky sessions based on a key (`StickySessionEnabled` with `Affinity.KeySource`) need no shared state at all.

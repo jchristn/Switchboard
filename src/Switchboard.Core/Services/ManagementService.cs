@@ -2366,6 +2366,7 @@ namespace Switchboard.Core.Services
 
             view.RestartRequiredSettings = _RestartRequiredSettings;
             view.RuntimeEditableSettings = _RuntimeEditableSettings;
+            DescribeHostStores(view);
             return view;
         }
 
@@ -2580,6 +2581,13 @@ namespace Switchboard.Core.Services
 
         private async Task<bool> ValidateEndpointPoliciesAsync(HttpContextBase ctx, ApiEndpointConfig config, IEnumerable<string>? boundOrigins)
         {
+            List<string> refreshProblems = PolicyValidator.ValidateLearnedRefreshInterval(config.Affinity);
+            if (refreshProblems.Count > 0)
+            {
+                await SendBadRequest(ctx, PolicyValidator.InvalidLearnedRefreshIntervalCode + ": " + String.Join(" ", refreshProblems)).ConfigureAwait(false);
+                return false;
+            }
+
             List<string> problems = PolicyValidator.ValidateEndpoint(config, boundOrigins);
             problems.AddRange(PolicyValidator.ValidateEndpointListeners(config.Listeners));
             if (problems.Count == 0) return true;
@@ -2798,7 +2806,8 @@ namespace Switchboard.Core.Services
 
                 // The checks live in ConfigurationValidator, shared with SwitchboardDaemon.ApplyConfigurationAsync (7.1.0);
                 // each issue carries the item this route has always returned.
-                List<ConfigurationIssue> issues = ConfigurationValidator.Validate(endpoints, origins, routes, mappings, tcpEndpoints, _SwitchboardSettings, CallbacksSource?.Invoke());
+                (bool? storeShared, bool? affinityShared) = EffectiveSharing();
+                List<ConfigurationIssue> issues = ConfigurationValidator.Validate(endpoints, origins, routes, mappings, tcpEndpoints, _SwitchboardSettings, CallbacksSource?.Invoke(), storeShared, affinityShared);
                 List<object> errors = issues.Where(i => !i.IsWarning).Select(i => i.Detail).ToList();
                 List<object> warnings = issues.Where(i => i.IsWarning).Select(i => i.Detail).ToList();
 

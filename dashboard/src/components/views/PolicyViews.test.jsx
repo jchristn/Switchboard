@@ -537,6 +537,45 @@ describe('SettingsView with v6 settings', () => {
     expect(mocks.app.showError).toHaveBeenCalledWith('Failed to save settings: ' + explained);
   });
 
+  it('reports a shared state store supplied by the host application and does not send it back (7.2.0)', async () => {
+    const c = client();
+    c.getSettings = vi.fn().mockImplementation(async () => ({
+      ...settings(),
+      sharedState: { store: 'Memory' },
+      sharedStateStoreInUse: 'host:kv-main',
+      learnedAffinityStoreInUse: 'host:kv-main',
+      restartRequiredNote: 'SharedState is stored and takes effect after a restart only on an instance without a host store.',
+    }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const section = within(await screen.findByRole('region', { name: 'Shared state store' }));
+    const note = section.getByTestId('host-store-note');
+    expect(note).toHaveTextContent('This instance uses the shared state store supplied by the host application: host:kv-main.');
+    expect(note).toHaveTextContent('SharedState is stored and takes effect after a restart only on an instance without a host store.');
+    expect(note).not.toHaveTextContent('Learned affinity on this instance');
+    fireEvent.click((await managementSection()).getByLabelText('Require client certificates (mutual TLS)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const body = c.updateSettings.mock.calls[0][0];
+    expect(body.sharedStateStoreInUse).toBeUndefined();
+    expect(body.learnedAffinityStoreInUse).toBeUndefined();
+    expect(body.restartRequiredNote).toBeUndefined();
+  });
+
+  it('names only the learned affinity store when the host supplies just that one, and shows nothing without a host store', async () => {
+    const c = client();
+    c.getSettings = vi.fn().mockImplementation(async () => ({ ...settings(), learnedAffinityStoreInUse: 'host:sessions' }));
+    mocks.auth.apiClient = c;
+    const { unmount } = render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const section = within(await screen.findByRole('region', { name: 'Shared state store' }));
+    expect(section.getByTestId('host-store-note')).toHaveTextContent('Learned affinity on this instance uses the store supplied by the host application: host:sessions.');
+    unmount();
+    mocks.auth.apiClient = client();
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const plain = within(await screen.findByRole('region', { name: 'Shared state store' }));
+    expect(plain.queryByTestId('host-store-note')).toBeNull();
+  });
+
   it('saves forwarding, CORS, error templates, and keeps the masked secret', async () => {
     const c = client();
     mocks.auth.apiClient = c;

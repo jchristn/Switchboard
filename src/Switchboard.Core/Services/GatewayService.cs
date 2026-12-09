@@ -722,13 +722,43 @@
 
                 #region Learned-Affinity
 
-                // The origin recorded for the request's learned key (Affinity.LearnFromResponseHeader). Never logged.
+                // The origin recorded for the request's learned key (Affinity.LearnFromResponseHeader). Never logged. The
+                // lookup runs on the client's token (a host store is bounded by SharedStateStoreTimeoutMs on top), and a
+                // store failure is handled by Affinity.LearnedOnStoreFailure (7.2.0).
                 string learnedOrigin = null;
+                Switchboard.Core.SharedState.LearnedLookup learnedLookup = Switchboard.Core.SharedState.LearnedLookup.None;
                 if (LearnedAffinity != null && Switchboard.Core.SharedState.LearnedAffinityService.IsEnabled(endpoint))
                 {
                     state.LearnedKey = Switchboard.Core.SharedState.LearnedAffinityService.ResolveRequestKey(endpoint, facts);
                     if (state.LearnedKey != null)
-                        learnedOrigin = await LearnedAffinity.LookupAsync(endpoint.Identifier, state.LearnedKey).ConfigureAwait(false);
+                    {
+                        CancellationToken lookupToken = ClientToken(ctx);
+                        try
+                        {
+                            learnedLookup = await LearnedAffinity.LookupForRequestAsync(endpoint, state.LearnedKey, lookupToken).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (lookupToken.IsCancellationRequested)
+                        {
+                            // The client went away during the lookup: nobody is left to answer.
+                            facts.AnalyticsMarks.ClientAbortStatus = 499;
+                            if (captureContext != null)
+                            {
+                                captureContext.StatusCode = 499;
+                                captureContext.ErrorMessage = "Client disconnected";
+                            }
+                            AbortClientConnection(ctx);
+                            return;
+                        }
+
+                        learnedOrigin = learnedLookup.Origin;
+                        if (learnedLookup.Reject)
+                        {
+                            NameValueCollection retryAfter = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
+                            retryAfter.Add("Retry-After", "1");
+                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "The session routing store is unavailable; retry shortly", captureContext, retryAfter, captureMessage: "Learned affinity store unavailable", policy: TelemetryLabels.Policy.AffinityStoreUnavailable).ConfigureAwait(false);
+                            return;
+                        }
+                    }
                 }
 
                 #endregion
@@ -776,7 +806,7 @@
 
                     OriginSelection selection = FindOriginServer(endpoint, facts, cookieOrigin, triedOrigins, learnedOrigin);
                     if (attempt == 0 && state.LearnedKey != null && LearnedAffinity != null
-                        && await LearnedAffinity.OnSelectedAsync(endpoint, state.LearnedKey, learnedOrigin, selection, ctx.Request.Method == HttpMethod.DELETE).ConfigureAwait(false))
+                        && await LearnedAffinity.OnSelectedForRequestAsync(endpoint, state.LearnedKey, learnedLookup, selection, ctx.Request.Method == HttpMethod.DELETE).ConfigureAwait(false))
                         state.LearnedHitOrigin = learnedOrigin;
                     if (selection.Rejected)
                     {

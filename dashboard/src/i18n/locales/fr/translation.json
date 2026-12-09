@@ -2534,7 +2534,32 @@
       "learnedTtlSeconds": "Durée de vie des entrées apprises (secondes)",
       "learnedTtlSecondsTip": "Durée de vie d’une entrée apprise après son enregistrement ou sa dernière utilisation. Par défaut 300. Plage de 1 à 604 800.",
       "drainTimeoutMs": "Maintien des sessions épinglées pendant le drainage (ms)",
-      "drainTimeoutMsTip": "Quand une origine est drainée, les requêtes déjà épinglées sur elle par une entrée apprise ou un cookie d'affinité l'atteignent encore pendant cette durée après le début du drainage ; les nouvelles sessions vont ailleurs immédiatement. 0 les déplace immédiatement. Par défaut 30 000. Plage 0 à 3 600 000."
+      "drainTimeoutMsTip": "Quand une origine est drainée, les requêtes déjà épinglées sur elle par une entrée apprise ou un cookie d'affinité l'atteignent encore pendant cette durée après le début du drainage ; les nouvelles sessions vont ailleurs immédiatement. 0 les déplace immédiatement. Par défaut 30 000. Plage 0 à 3 600 000.",
+      "learnedOnStoreFailure": "Quand le magasin appris échoue",
+      "learnedOnStoreFailureTip": "Ce que fait l’affinité apprise quand le magasin d’état partagé ne peut pas être lu (une erreur, un délai dépassé ou le magasin qui se déclare indisponible). L’affinité est une optimisation du routage, pas un contrôle d’accès : échouer en mode ouvert est recommandé. Par défaut Balance.",
+      "storeFailure": {
+        "Balance": "Répartir normalement",
+        "LocalFallback": "Utiliser la mémoire de cette instance",
+        "Reject503": "Refuser avec 503"
+      },
+      "storeFailureTips": {
+        "Balance": "Choisir une origine comme si rien n’était enregistré. Par défaut.",
+        "LocalFallback": "Router les sessions que cette instance a enregistrées ou rafraîchies depuis sa propre mémoire ; répartir le reste. Recommandé derrière plusieurs instances.",
+        "Reject503": "Répondre 503 avec Retry-After: 1 aux requêtes qui portent une clé apprise ; les requêtes sans clé sont réparties. Uniquement pour les origines pour lesquelles une requête mal routée est nuisible."
+      },
+      "learnedOnOriginUnavailable": "Quand l’origine apprise est indisponible",
+      "learnedOnOriginUnavailableTip": "Ce qu’il advient d’une entrée apprise quand son origine est en mauvaise santé, éjectée ou au-delà de sa durée de maintien de drainage sur cette instance. Par défaut Forget.",
+      "originUnavailable": {
+        "Forget": "Oublier l’entrée",
+        "Keep": "Conserver l’entrée"
+      },
+      "originUnavailableTips": {
+        "Forget": "Retirer l’entrée du magasin et choisir une autre origine. Par défaut.",
+        "Keep": "Choisir une autre origine pour cette requête mais conserver l’entrée, pour que la session revienne dès que cette instance revoit son origine. Les vues de santé diffèrent brièvement entre instances."
+      },
+      "learnedRefreshIntervalSeconds": "Intervalle de rafraîchissement de la durée de vie (secondes)",
+      "learnedRefreshIntervalSecondsHint": "0 rafraîchit à chaque requête.",
+      "learnedRefreshIntervalSecondsTip": "Délai minimal entre deux écritures de cette instance dans le magasin pour relancer la durée de vie d’une entrée apprise. 0 (par défaut) écrit à chaque requête qui l’utilise. Doit être inférieur à la moitié de la durée de vie des entrées apprises. Plage de 0 à 302 400."
     },
     "auth": {
       "help": "L'authentification intégrée s'exécute avant le callback d'authentification. Les échecs renvoient 401.",
@@ -3033,7 +3058,12 @@
       "sharedStateRedisKeyPrefix": "Préfixe de clé Redis",
       "sharedStateRedisKeyPrefixTip": "Préfixe de chaque clé. Les instances qui partagent limites et affinité doivent utiliser le même préfixe. Par défaut switchboard-state:.",
       "sharedStateRedisTimeoutMs": "Délai Redis (ms)",
-      "sharedStateRedisTimeoutMsTip": "Délai de connexion et de chaque commande, de 50 à 60000. Par défaut 500. Une commande qui expire est un échec du magasin."
+      "sharedStateRedisTimeoutMsTip": "Délai de connexion et de chaque commande, de 50 à 60000. Par défaut 500. Une commande qui expire est un échec du magasin.",
+      "sharedStateHostStore": "Cette instance utilise le magasin d’état partagé fourni par l’application hôte : {{name}}.",
+      "sharedStateHostStoreTip": "L’application qui intègre Switchboard a fourni son propre magasin (SwitchboardHostOptions.SharedStateStore). Les champs ci-dessus sont enregistrés mais ne s’appliquent pas à cette instance.",
+      "sharedStateHostAffinityStore": "L’affinité apprise de cette instance utilise le magasin fourni par l’application hôte : {{name}}.",
+      "sharedStateHostAffinityStoreTip": "L’application qui intègre Switchboard a fourni un magasin pour l’affinité apprise (SwitchboardHostOptions.LearnedAffinityStore). Les limites de débit partagées utilisent toujours le magasin défini ci-dessus.",
+      "sharedStateHostNoteTip": "Indiqué par le serveur : quels paramètres enregistrés s’appliquent à cette instance."
     },
     "credential": {
       "apiKeyEndpoints": "Points de terminaison par clé API",
@@ -3116,7 +3146,8 @@
       "learnHeader": "L'en-tête de réponse à apprendre '{{value}}' n'est pas un nom d'en-tête valide.",
       "acmeHostNamesMax": "TLS automatique : une commande de certificat accepte au plus {{max}} noms d'hôte, et {{count}} sont indiqués. Retirez-en {{over}}.",
       "analyticsInstanceId": "L'ID d'instance d'analyse « {{value}} » doit comporter 1 à 64 lettres, chiffres, '.', '-', '_' ou ':'.",
-      "analyticsExcludePathsMax": "Les analyses conservent au plus {{max}} chemins exclus ; {{count}} sont indiqués."
+      "analyticsExcludePathsMax": "Les analyses conservent au plus {{max}} chemins exclus ; {{count}} sont indiqués.",
+      "learnedRefreshInterval": "L’intervalle de rafraîchissement de la durée de vie ({{value}}) doit être inférieur à la moitié de la durée de vie des entrées apprises ({{ttl}})."
     },
     "showTip": "Affiche le secret en clair pour que vous puissiez le vérifier. Assurez-vous que personne ne peut voir votre écran.",
     "hideTip": "Masque à nouveau le secret.",

@@ -2531,7 +2531,32 @@
       "learnedTtlSeconds": "Learned entry lifetime (seconds)",
       "learnedTtlSecondsTip": "How long a learned entry lives after it was recorded or last used. Default 300. Range 1 to 604,800.",
       "drainTimeoutMs": "Drain hold for pinned sessions (ms)",
-      "drainTimeoutMsTip": "When an origin drains, requests already pinned to it by a learned entry or an affinity cookie keep reaching it for this long after the drain starts; new sessions go elsewhere at once. 0 moves pins at once. Default 30,000. Range 0 to 3,600,000."
+      "drainTimeoutMsTip": "When an origin drains, requests already pinned to it by a learned entry or an affinity cookie keep reaching it for this long after the drain starts; new sessions go elsewhere at once. 0 moves pins at once. Default 30,000. Range 0 to 3,600,000.",
+      "learnedOnStoreFailure": "When the learned store fails",
+      "learnedOnStoreFailureTip": "What learned affinity does when the shared state store cannot be read (an error, a timeout, or the store reporting itself unavailable). Affinity is a routing optimization, not access control, so failing open is recommended. Default Balance.",
+      "storeFailure": {
+        "Balance": "Balance normally",
+        "LocalFallback": "Use this instance's memory",
+        "Reject503": "Reject with 503"
+      },
+      "storeFailureTips": {
+        "Balance": "Select an origin as if nothing were recorded. The default.",
+        "LocalFallback": "Route sessions this instance recorded or refreshed from its own memory; balance the rest. Recommended behind several instances.",
+        "Reject503": "Answer requests that carry a learned key with 503 and Retry-After: 1; requests without a key are balanced. Only for origins where a misrouted request is harmful."
+      },
+      "learnedOnOriginUnavailable": "When the learned origin is unavailable",
+      "learnedOnOriginUnavailableTip": "What happens to a learned entry when the origin it names is unhealthy, ejected, or past its drain hold on this instance. Default Forget.",
+      "originUnavailable": {
+        "Forget": "Forget the entry",
+        "Keep": "Keep the entry"
+      },
+      "originUnavailableTips": {
+        "Forget": "Remove the entry from the store and select another origin. The default.",
+        "Keep": "Select another origin for this request but keep the entry, so the session returns once this instance sees its origin again. Health views differ briefly between instances."
+      },
+      "learnedRefreshIntervalSeconds": "Lifetime refresh interval (seconds)",
+      "learnedRefreshIntervalSecondsHint": "0 refreshes on every request.",
+      "learnedRefreshIntervalSecondsTip": "Shortest time between two store writes this instance makes to restart a learned entry's lifetime. 0 (the default) writes on every request that uses it. Must be less than half the learned entry lifetime. Range 0 to 302,400."
     },
     "auth": {
       "help": "Built-in authentication runs before the authentication callback. Failures return 401.",
@@ -3030,7 +3055,12 @@
       "sharedStateRedisKeyPrefix": "State store Redis key prefix",
       "sharedStateRedisKeyPrefixTip": "Prefix of every key. Instances that share limits and affinity must use the same prefix. Default switchboard-state:.",
       "sharedStateRedisTimeoutMs": "State store Redis timeout (ms)",
-      "sharedStateRedisTimeoutMsTip": "Timeout for connecting and for each command, 50 to 60000. Default 500. A command that times out is a store failure."
+      "sharedStateRedisTimeoutMsTip": "Timeout for connecting and for each command, 50 to 60000. Default 500. A command that times out is a store failure.",
+      "sharedStateHostStore": "This instance uses the shared state store supplied by the host application: {{name}}.",
+      "sharedStateHostStoreTip": "The embedding application passed its own store (SwitchboardHostOptions.SharedStateStore). The fields above are saved but do not apply to this instance.",
+      "sharedStateHostAffinityStore": "Learned affinity on this instance uses the store supplied by the host application: {{name}}.",
+      "sharedStateHostAffinityStoreTip": "The embedding application passed a store for learned affinity (SwitchboardHostOptions.LearnedAffinityStore). Shared rate limits still use the store set above.",
+      "sharedStateHostNoteTip": "Reported by the server: which saved settings take effect on this instance."
     },
     "credential": {
       "apiKeyEndpoints": "API key endpoints",
@@ -3113,7 +3143,8 @@
       "learnHeader": "Learn from response header '{{value}}' is not a valid header name.",
       "acmeHostNamesMax": "Automatic TLS: one certificate order takes at most {{max}} host names, and {{count}} are listed. Remove {{over}} of them.",
       "analyticsInstanceId": "Analytics instance ID \"{{value}}\" must be 1 to 64 letters, digits, '.', '-', '_', or ':'.",
-      "analyticsExcludePathsMax": "Analytics keeps at most {{max}} excluded paths; {{count}} are listed."
+      "analyticsExcludePathsMax": "Analytics keeps at most {{max}} excluded paths; {{count}} are listed.",
+      "learnedRefreshInterval": "Lifetime refresh interval ({{value}}) must be less than half the learned entry lifetime ({{ttl}})."
     },
     "showTip": "Reveal the secret as plain text so you can check it. Make sure nobody can see your screen.",
     "hideTip": "Mask the secret again.",

@@ -2528,7 +2528,32 @@
       "learnedTtlSeconds": "Hayat entri dipelajari (saat)",
       "learnedTtlSecondsTip": "Berapa lama entri yang dipelajari kekal selepas direkodkan atau terakhir digunakan. Lalai 300. Julat 1 hingga 604,800.",
       "drainTimeoutMs": "Tempoh kekal sesi yang disematkan semasa pengurasan (ms)",
-      "drainTimeoutMsTip": "Apabila asal dikuras, permintaan yang sudah disematkan kepadanya melalui entri yang dipelajari atau kuki afiniti terus sampai kepadanya selama tempoh ini selepas pengurasan bermula; sesi baharu terus ke tempat lain. 0 memindahkannya serta-merta. Lalai 30,000. Julat 0 hingga 3,600,000."
+      "drainTimeoutMsTip": "Apabila asal dikuras, permintaan yang sudah disematkan kepadanya melalui entri yang dipelajari atau kuki afiniti terus sampai kepadanya selama tempoh ini selepas pengurasan bermula; sesi baharu terus ke tempat lain. 0 memindahkannya serta-merta. Lalai 30,000. Julat 0 hingga 3,600,000.",
+      "learnedOnStoreFailure": "Apabila stor yang dipelajari gagal",
+      "learnedOnStoreFailureTip": "Apa yang dilakukan afiniti dipelajari apabila stor keadaan dikongsi tidak dapat dibaca (ralat, tamat masa, atau stor melaporkan dirinya tidak tersedia). Afiniti ialah pengoptimuman penghalaan, bukan kawalan akses, jadi gagal secara terbuka disyorkan. Lalai Balance.",
+      "storeFailure": {
+        "Balance": "Imbang seperti biasa",
+        "LocalFallback": "Guna memori instans ini",
+        "Reject503": "Tolak dengan 503"
+      },
+      "storeFailureTips": {
+        "Balance": "Pilih asalan seolah-olah tiada apa yang direkodkan. Lalai.",
+        "LocalFallback": "Halakan sesi yang direkodkan atau diperbaharui oleh instans ini daripada memorinya sendiri; imbangkan selebihnya. Disyorkan di belakang beberapa instans.",
+        "Reject503": "Jawab permintaan yang membawa kunci dipelajari dengan 503 dan Retry-After: 1; permintaan tanpa kunci diimbangkan. Hanya untuk asalan yang dirugikan oleh permintaan yang tersalah hala."
+      },
+      "learnedOnOriginUnavailable": "Apabila asalan yang dipelajari tidak tersedia",
+      "learnedOnOriginUnavailableTip": "Apa yang berlaku kepada entri dipelajari apabila asalannya pada instans ini tidak sihat, dikeluarkan, atau melepasi tempoh tahan penyaliran. Lalai Forget.",
+      "originUnavailable": {
+        "Forget": "Lupakan entri",
+        "Keep": "Simpan entri"
+      },
+      "originUnavailableTips": {
+        "Forget": "Buang entri daripada stor dan pilih asalan lain. Lalai.",
+        "Keep": "Pilih asalan lain untuk permintaan ini tetapi simpan entri, supaya sesi kembali apabila instans ini melihat asalannya semula. Pandangan kesihatan berbeza seketika antara instans."
+      },
+      "learnedRefreshIntervalSeconds": "Selang pembaharuan hayat (saat)",
+      "learnedRefreshIntervalSecondsHint": "0 memperbaharui pada setiap permintaan.",
+      "learnedRefreshIntervalSecondsTip": "Masa terpendek antara dua tulisan instans ini ke stor untuk memulakan semula hayat entri dipelajari. 0 (lalai) menulis pada setiap permintaan yang menggunakannya. Mesti kurang daripada separuh hayat entri dipelajari. Julat 0 hingga 302,400."
     },
     "auth": {
       "help": "Pengesahan terbina dalam dijalankan sebelum panggil balik pengesahan. Kegagalan mengembalikan 401.",
@@ -3027,7 +3052,12 @@
       "sharedStateRedisKeyPrefix": "Awalan kunci Redis",
       "sharedStateRedisKeyPrefixTip": "Awalan setiap kunci. Instans yang berkongsi had dan afiniti mesti menggunakan awalan yang sama. Lalai switchboard-state:.",
       "sharedStateRedisTimeoutMs": "Tamat masa Redis (ms)",
-      "sharedStateRedisTimeoutMsTip": "Tamat masa untuk menyambung dan setiap arahan, 50 hingga 60000. Lalai 500. Arahan yang tamat masa ialah kegagalan stor."
+      "sharedStateRedisTimeoutMsTip": "Tamat masa untuk menyambung dan setiap arahan, 50 hingga 60000. Lalai 500. Arahan yang tamat masa ialah kegagalan stor.",
+      "sharedStateHostStore": "Instans ini menggunakan stor keadaan dikongsi yang dibekalkan oleh aplikasi hos: {{name}}.",
+      "sharedStateHostStoreTip": "Aplikasi yang membenamkan Switchboard memberikan stornya sendiri (SwitchboardHostOptions.SharedStateStore). Medan di atas disimpan tetapi tidak terpakai pada instans ini.",
+      "sharedStateHostAffinityStore": "Afiniti dipelajari pada instans ini menggunakan stor yang dibekalkan oleh aplikasi hos: {{name}}.",
+      "sharedStateHostAffinityStoreTip": "Aplikasi yang membenamkan Switchboard memberikan stor untuk afiniti dipelajari (SwitchboardHostOptions.LearnedAffinityStore). Had kadar dikongsi masih menggunakan stor yang ditetapkan di atas.",
+      "sharedStateHostNoteTip": "Dilaporkan oleh pelayan: tetapan tersimpan yang berkuat kuasa pada instans ini."
     },
     "credential": {
       "apiKeyEndpoints": "Endpoint kunci API",
@@ -3110,7 +3140,8 @@
       "learnHeader": "Pengepala respons untuk dipelajari '{{value}}' bukan nama pengepala yang sah.",
       "acmeHostNamesMax": "TLS automatik: satu pesanan sijil mengambil paling banyak {{max}} nama hos, dan {{count}} disenaraikan. Buang {{over}} daripadanya.",
       "analyticsInstanceId": "ID instans analitik \"{{value}}\" mestilah 1 hingga 64 huruf, digit, '.', '-', '_' atau ':'.",
-      "analyticsExcludePathsMax": "Analitik menyimpan paling banyak {{max}} laluan dikecualikan; {{count}} disenaraikan."
+      "analyticsExcludePathsMax": "Analitik menyimpan paling banyak {{max}} laluan dikecualikan; {{count}} disenaraikan.",
+      "learnedRefreshInterval": "Selang pembaharuan hayat ({{value}}) mesti kurang daripada separuh hayat entri dipelajari ({{ttl}})."
     },
     "showTip": "Dedahkan rahsia sebagai teks biasa supaya anda dapat menyemaknya. Pastikan tiada sesiapa dapat melihat skrin anda.",
     "hideTip": "Topengkan rahsia semula.",

@@ -471,6 +471,8 @@ namespace Switchboard.Core.Services
                         : (ep.OriginServers ?? new List<string>());
                     foreach (string error in PolicyValidator.ValidateEndpoint(ep, bound))
                         problems.Add("endpoint '" + ep.Identifier + "': " + error);
+                    foreach (string error in PolicyValidator.ValidateLearnedRefreshInterval(ep.Affinity))
+                        problems.Add("endpoint '" + ep.Identifier + "': " + PolicyValidator.InvalidLearnedRefreshIntervalCode + ": " + error + " The time-to-live is restarted on every request meanwhile.");
                 }
             }
             if (origins != null)

@@ -2534,7 +2534,32 @@
       "learnedTtlSeconds": "Durata delle voci apprese (secondi)",
       "learnedTtlSecondsTip": "Quanto dura una voce appresa dopo la registrazione o l’ultimo utilizzo. Predefinito 300. Intervallo da 1 a 604.800.",
       "drainTimeoutMs": "Mantenimento delle sessioni vincolate durante il drenaggio (ms)",
-      "drainTimeoutMsTip": "Quando un'origine viene drenata, le richieste già vincolate a essa da una voce appresa o da un cookie di affinità continuano a raggiungerla per questo tempo dall'inizio del drenaggio; le nuove sessioni vanno subito altrove. 0 le sposta subito. Predefinito 30.000. Intervallo da 0 a 3.600.000."
+      "drainTimeoutMsTip": "Quando un'origine viene drenata, le richieste già vincolate a essa da una voce appresa o da un cookie di affinità continuano a raggiungerla per questo tempo dall'inizio del drenaggio; le nuove sessioni vanno subito altrove. 0 le sposta subito. Predefinito 30.000. Intervallo da 0 a 3.600.000.",
+      "learnedOnStoreFailure": "Quando l’archivio appreso non risponde",
+      "learnedOnStoreFailureTip": "Cosa fa l’affinità appresa quando l’archivio di stato condiviso non può essere letto (un errore, un timeout o l’archivio che si dichiara non disponibile). L’affinità è un’ottimizzazione dell’instradamento, non un controllo di accesso, quindi si consiglia di fallire in modo aperto. Predefinito Balance.",
+      "storeFailure": {
+        "Balance": "Bilanciare normalmente",
+        "LocalFallback": "Usare la memoria di questa istanza",
+        "Reject503": "Rifiutare con 503"
+      },
+      "storeFailureTips": {
+        "Balance": "Scegliere un’origine come se nulla fosse registrato. Il predefinito.",
+        "LocalFallback": "Instradare le sessioni che questa istanza ha registrato o rinnovato dalla propria memoria; bilanciare il resto. Consigliato dietro più istanze.",
+        "Reject503": "Rispondere 503 con Retry-After: 1 alle richieste che portano una chiave appresa; le richieste senza chiave sono bilanciate. Solo per origini in cui una richiesta instradata male è dannosa."
+      },
+      "learnedOnOriginUnavailable": "Quando l’origine appresa non è disponibile",
+      "learnedOnOriginUnavailableTip": "Cosa succede a una voce appresa quando la sua origine non è sana, è espulsa o ha superato l’attesa di drenaggio su questa istanza. Predefinito Forget.",
+      "originUnavailable": {
+        "Forget": "Dimenticare la voce",
+        "Keep": "Conservare la voce"
+      },
+      "originUnavailableTips": {
+        "Forget": "Rimuovere la voce dall’archivio e scegliere un’altra origine. Il predefinito.",
+        "Keep": "Scegliere un’altra origine per questa richiesta ma conservare la voce, così la sessione torna quando questa istanza rivede la sua origine. Le viste di salute differiscono brevemente tra le istanze."
+      },
+      "learnedRefreshIntervalSeconds": "Intervallo di rinnovo della durata (secondi)",
+      "learnedRefreshIntervalSecondsHint": "0 rinnova a ogni richiesta.",
+      "learnedRefreshIntervalSecondsTip": "Tempo minimo tra due scritture di questa istanza nell’archivio per far ripartire la durata di una voce appresa. 0 (predefinito) scrive a ogni richiesta che la usa. Deve essere inferiore alla metà della durata delle voci apprese. Intervallo da 0 a 302.400."
     },
     "auth": {
       "help": "L'autenticazione integrata viene eseguita prima del callback di autenticazione. Gli errori restituiscono 401.",
@@ -3033,7 +3058,12 @@
       "sharedStateRedisKeyPrefix": "Prefisso chiavi Redis",
       "sharedStateRedisKeyPrefixTip": "Prefisso di ogni chiave. Le istanze che condividono limiti e affinità devono usare lo stesso prefisso. Predefinito switchboard-state:.",
       "sharedStateRedisTimeoutMs": "Timeout Redis (ms)",
-      "sharedStateRedisTimeoutMsTip": "Timeout di connessione e di ogni comando, da 50 a 60000. Predefinito 500. Un comando in timeout è un errore dell’archivio."
+      "sharedStateRedisTimeoutMsTip": "Timeout di connessione e di ogni comando, da 50 a 60000. Predefinito 500. Un comando in timeout è un errore dell’archivio.",
+      "sharedStateHostStore": "Questa istanza usa l’archivio di stato condiviso fornito dall’applicazione ospite: {{name}}.",
+      "sharedStateHostStoreTip": "L’applicazione che incorpora Switchboard ha fornito un proprio archivio (SwitchboardHostOptions.SharedStateStore). I campi sopra vengono salvati ma non si applicano a questa istanza.",
+      "sharedStateHostAffinityStore": "L’affinità appresa di questa istanza usa l’archivio fornito dall’applicazione ospite: {{name}}.",
+      "sharedStateHostAffinityStoreTip": "L’applicazione che incorpora Switchboard ha fornito un archivio per l’affinità appresa (SwitchboardHostOptions.LearnedAffinityStore). I limiti di frequenza condivisi usano ancora l’archivio impostato sopra.",
+      "sharedStateHostNoteTip": "Segnalato dal server: quali impostazioni salvate si applicano a questa istanza."
     },
     "credential": {
       "apiKeyEndpoints": "Endpoint chiave API",
@@ -3116,7 +3146,8 @@
       "learnHeader": "L'intestazione di risposta da apprendere '{{value}}' non è un nome di intestazione valido.",
       "acmeHostNamesMax": "TLS automatico: un ordine di certificato accetta al massimo {{max}} nomi host, e ne sono elencati {{count}}. Rimuovine {{over}}.",
       "analyticsInstanceId": "L'ID istanza di analisi \"{{value}}\" deve avere da 1 a 64 lettere, cifre, '.', '-', '_' o ':'.",
-      "analyticsExcludePathsMax": "Le analisi conservano al massimo {{max}} percorsi esclusi; ne sono indicati {{count}}."
+      "analyticsExcludePathsMax": "Le analisi conservano al massimo {{max}} percorsi esclusi; ne sono indicati {{count}}.",
+      "learnedRefreshInterval": "L’intervallo di rinnovo della durata ({{value}}) deve essere inferiore alla metà della durata delle voci apprese ({{ttl}})."
     },
     "showTip": "Mostra il secret in chiaro per poterlo controllare. Assicurati che nessuno possa vedere il tuo schermo.",
     "hideTip": "Maschera di nuovo il secret.",

@@ -76,6 +76,33 @@ namespace Switchboard.Core.Policies
             set => _DrainTimeoutMs = Math.Clamp(value, 0, 3600000);
         }
 
+        /// <summary>
+        /// What learned affinity does when the store cannot be read (7.2.0): the operation threw, timed out, or the
+        /// store reports itself unavailable. Default is <see cref="LearnedStoreFailureEnum.Balance"/> (the 7.1.0
+        /// behavior). Cancellation by the client is never a store failure.
+        /// </summary>
+        public LearnedStoreFailureEnum LearnedOnStoreFailure { get; set; } = LearnedStoreFailureEnum.Balance;
+
+        /// <summary>
+        /// What happens to a learned entry when the origin it names is not available to this instance (7.2.0). Default is
+        /// <see cref="LearnedUnavailableEnum.Forget"/> (the 7.1.0 behavior).
+        /// </summary>
+        public LearnedUnavailableEnum LearnedOnOriginUnavailable { get; set; } = LearnedUnavailableEnum.Forget;
+
+        /// <summary>
+        /// Shortest time, in seconds, between two writes this instance makes to restart one learned entry's time-to-live
+        /// (7.2.0). 0 (the default) restarts it on every request that uses it, as in 7.1.0. A positive value must be less
+        /// than half of <see cref="LearnedTtlSeconds"/> (validation error <c>InvalidLearnedRefreshInterval</c> otherwise;
+        /// an instance running with such a value restarts the time-to-live on every request, as with 0). An entry then
+        /// lives between <see cref="LearnedTtlSeconds"/> minus the interval and <see cref="LearnedTtlSeconds"/> after its
+        /// last use. Minimum is 0. Maximum is 302400. Values are clamped.
+        /// </summary>
+        public int LearnedRefreshIntervalSeconds
+        {
+            get => _LearnedRefreshIntervalSeconds;
+            set => _LearnedRefreshIntervalSeconds = Math.Clamp(value, 0, 302400);
+        }
+
         #endregion
 
         #region Private-Members
@@ -84,6 +111,7 @@ namespace Switchboard.Core.Policies
         private string? _LearnFromResponseHeader = null;
         private int _LearnedTtlSeconds = 300;
         private int _DrainTimeoutMs = 30000;
+        private int _LearnedRefreshIntervalSeconds = 0;
 
         #endregion
 

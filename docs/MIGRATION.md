@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.1.x to v7.2.0](#upgrading-from-v71x-to-v720)
 - [Upgrading from v7.0.x to v7.1.0](#upgrading-from-v70x-to-v710)
 - [Upgrading from v7.0.0 to v7.0.1](#upgrading-from-v700-to-v701)
 - [Upgrading from v6 to v7](#upgrading-from-v6-to-v7)
@@ -24,6 +25,30 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.1.x to v7.2.0
+
+No action is required. Settings files, the management API, and the dashboard from v7.1.x keep working. Everything
+new in v7.2.0 is off until you configure it.
+
+Learned affinity and shared state (plan item SB-1):
+
+- `Affinity` has three new members, `LearnedOnStoreFailure` (default `Balance`), `LearnedOnOriginUnavailable`
+  (default `Forget`), and `LearnedRefreshIntervalSeconds` (default `0`). The defaults are the v7.1.x behavior. A
+  positive `LearnedRefreshIntervalSeconds` that is not less than half of `LearnedTtlSeconds` is the validation error
+  `InvalidLearnedRefreshInterval`. See [POLICIES.md](POLICIES.md#learned-affinity).
+- An embedding application can supply the shared state store in `SwitchboardHostOptions.SharedStateStore` or
+  `LearnedAffinityStore` (see [EMBEDDING.md](EMBEDDING.md#shared-state-from-the-host)). Without one, nothing changes.
+- The `SharedStateNotShared` warning now describes any store that is not shared (its text changed); its code and
+  when it appears for the built-in stores did not. Match on the code, not the text.
+- `GET /settings` may carry three new read-only fields, `sharedStateStoreInUse`, `learnedAffinityStoreInUse`, and
+  `restartRequiredNote`, only on an instance that uses a host store. They are ignored when sent back in
+  `PUT /settings`.
+- New telemetry values: rejection policy `affinity_store_unavailable` and learned affinity outcome `local_fallback`.
+
+The [change log](../CHANGELOG.md) lists every addition.
 
 ---
 

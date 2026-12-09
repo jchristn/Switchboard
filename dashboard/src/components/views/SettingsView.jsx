@@ -42,7 +42,15 @@ import { useFormatters } from '../../hooks/useFormatters';
 
 // Metadata arrays the server returns alongside the config tree. They describe the
 // tree but are not part of it, so they must be stripped before PUTting settings back.
-const META_KEYS = ['restartRequiredSettings', 'runtimeEditableSettings'];
+// Since 7.2.0 the server may add the host-supplied store names and a note when the host application supplies the
+// shared state store; they describe the instance, not the configuration.
+const META_KEYS = [
+  'restartRequiredSettings',
+  'runtimeEditableSettings',
+  'sharedStateStoreInUse',
+  'learnedAffinityStoreInUse',
+  'restartRequiredNote',
+];
 
 // Literal the server uses to mask stored secrets. Left untouched, it tells the
 // server to keep the currently stored value.
@@ -739,6 +747,7 @@ function SettingsView() {
               ))}
             </div>
             {section.key === 'shutdown' && <StopGraceHint shutdown={draft.shutdown} t={t} />}
+            {section.key === 'sharedState' && <HostStoreNote settings={original} t={t} />}
           </SettingsSection>
         ))}
 
@@ -936,6 +945,34 @@ function StopGraceHint({ shutdown, t }) {
 
 StopGraceHint.propTypes = {
   shutdown: PropTypes.object,
+  t: PropTypes.func.isRequired,
+};
+
+// 7.2.0: when the host application supplies the shared state store (or the learned affinity store), the server
+// reports it as host:<Name>; the SharedState fields above are stored but do not apply to this instance.
+function HostStoreNote({ settings, t }) {
+  const store = settings?.sharedStateStoreInUse;
+  const affinity = settings?.learnedAffinityStoreInUse;
+  if (!store && !affinity) return null;
+  return (
+    <div className="form-hint" role="note" data-testid="host-store-note">
+      {store && (
+        <p title={t('policies.settings.sharedStateHostStoreTip')}>
+          {t('policies.settings.sharedStateHostStore', { name: store })}
+        </p>
+      )}
+      {affinity && affinity !== store && (
+        <p title={t('policies.settings.sharedStateHostAffinityStoreTip')}>
+          {t('policies.settings.sharedStateHostAffinityStore', { name: affinity })}
+        </p>
+      )}
+      {settings?.restartRequiredNote && <p title={t('policies.settings.sharedStateHostNoteTip')}>{settings.restartRequiredNote}</p>}
+    </div>
+  );
+}
+
+HostStoreNote.propTypes = {
+  settings: PropTypes.object,
   t: PropTypes.func.isRequired,
 };
 

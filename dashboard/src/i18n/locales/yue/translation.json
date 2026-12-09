@@ -2528,7 +2528,32 @@
       "learnedTtlSeconds": "學習條目有效期 (秒)",
       "learnedTtlSecondsTip": "學習條目由記錄或者最後一次使用起計有效幾耐。預設 300。範圍 1 至 604,800。",
       "drainTimeoutMs": "排空期間保留已固定嘅會話 (毫秒)",
-      "drainTimeoutMsTip": "源站排空嗰陣，已經透過學習條目或者親和 Cookie 固定到佢嘅請求，喺排空開始之後呢段時間內仲會送去呢個源站；新會話會即刻轉去其他源站。0 即係即刻轉移。預設 30,000。範圍 0 至 3,600,000。"
+      "drainTimeoutMsTip": "源站排空嗰陣，已經透過學習條目或者親和 Cookie 固定到佢嘅請求，喺排空開始之後呢段時間內仲會送去呢個源站；新會話會即刻轉去其他源站。0 即係即刻轉移。預設 30,000。範圍 0 至 3,600,000。",
+      "learnedOnStoreFailure": "學習儲存出錯嗰陣",
+      "learnedOnStoreFailureTip": "共享狀態儲存讀唔到嗰陣 (出錯、逾時或者儲存自己報唔可用)，學習親和性點做。親和性係路由優化，唔係存取控制，所以建議出錯時放行。預設 Balance。",
+      "storeFailure": {
+        "Balance": "正常分流",
+        "LocalFallback": "用本實例嘅記憶體",
+        "Reject503": "用 503 拒絕"
+      },
+      "storeFailureTips": {
+        "Balance": "當冇記錄任何嘢咁揀源站。預設。",
+        "LocalFallback": "本實例記錄或者更新過嘅工作階段用自己嘅記憶體路由，其餘正常分流。多實例部署時建議用。",
+        "Reject503": "帶學習鍵嘅請求回 503 同 Retry-After: 1；冇鍵嘅請求正常分流。只用喺錯誤路由會造成損害嘅源站。"
+      },
+      "learnedOnOriginUnavailable": "學習到嘅源站唔可用嗰陣",
+      "learnedOnOriginUnavailableTip": "學習條目指向嘅源站喺本實例唔健康、被剔走或者超過排空保留時間嗰陣，條目點處理。預設 Forget。",
+      "originUnavailable": {
+        "Forget": "刪除條目",
+        "Keep": "保留條目"
+      },
+      "originUnavailableTips": {
+        "Forget": "由儲存刪除條目，再揀第二個源站。預設。",
+        "Keep": "今次請求揀第二個源站，但保留條目，等本實例再見到個源站可用時工作階段就會返去。各實例嘅健康判斷會短暫唔同。"
+      },
+      "learnedRefreshIntervalSeconds": "有效期更新間隔 (秒)",
+      "learnedRefreshIntervalSecondsHint": "0 即係每個請求都更新。",
+      "learnedRefreshIntervalSecondsTip": "本實例為咗重新開始學習條目有效期而寫入儲存嘅最短間隔。0 (預設) 即係每個用到佢嘅請求都寫。一定要細過學習條目有效期嘅一半。範圍 0 至 302,400。"
     },
     "auth": {
       "help": "內置驗證會喺驗證回呼之前執行。失敗會回傳 401。",
@@ -3027,7 +3052,12 @@
       "sharedStateRedisKeyPrefix": "Redis 鍵前綴",
       "sharedStateRedisKeyPrefixTip": "每個鍵嘅前綴。共用限制同親和性嘅實例一定要用同一個前綴。預設 switchboard-state:。",
       "sharedStateRedisTimeoutMs": "Redis 逾時 (毫秒)",
-      "sharedStateRedisTimeoutMsTip": "連線同每個指令嘅逾時，50 至 60000。預設 500。逾時嘅指令當係儲存故障。"
+      "sharedStateRedisTimeoutMsTip": "連線同每個指令嘅逾時，50 至 60000。預設 500。逾時嘅指令當係儲存故障。",
+      "sharedStateHostStore": "本實例用緊宿主應用提供嘅共享狀態儲存: {{name}}。",
+      "sharedStateHostStoreTip": "嵌入 Switchboard 嘅應用傳入咗自己嘅儲存 (SwitchboardHostOptions.SharedStateStore)。上面嘅欄位會儲存，但唔適用於本實例。",
+      "sharedStateHostAffinityStore": "本實例嘅學習親和性用緊宿主應用提供嘅儲存: {{name}}。",
+      "sharedStateHostAffinityStoreTip": "嵌入 Switchboard 嘅應用傳入咗學習親和性用嘅儲存 (SwitchboardHostOptions.LearnedAffinityStore)。共享限流照用上面設定嘅儲存。",
+      "sharedStateHostNoteTip": "由伺服器報告: 邊啲已儲存嘅設定喺本實例生效。"
     },
     "credential": {
       "apiKeyEndpoints": "API 金鑰端點",
@@ -3110,7 +3140,8 @@
       "learnHeader": "用嚟學習嘅回應標頭 '{{value}}' 唔係有效嘅標頭名稱。",
       "acmeHostNamesMax": "自動 TLS：每張證書訂單最多 {{max}} 個主機名稱，而家列咗 {{count}} 個。請移除 {{over}} 個。",
       "analyticsInstanceId": "分析實例 ID「{{value}}」必須係 1 至 64 個字母、數字、'.'、'-'、'_' 或 ':'。",
-      "analyticsExcludePathsMax": "分析最多保留 {{max}} 個排除路徑；而家列咗 {{count}} 個。"
+      "analyticsExcludePathsMax": "分析最多保留 {{max}} 個排除路徑；而家列咗 {{count}} 個。",
+      "learnedRefreshInterval": "有效期更新間隔 ({{value}}) 一定要細過學習條目有效期 ({{ttl}}) 嘅一半。"
     },
     "showTip": "以純文字顯示密鑰，方便你核對。請確保冇人睇到你嘅螢幕。",
     "hideTip": "再次遮蔽密鑰。",

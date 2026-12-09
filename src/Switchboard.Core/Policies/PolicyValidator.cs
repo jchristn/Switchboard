@@ -16,6 +16,12 @@ namespace Switchboard.Core.Policies
         #region Public-Members
 
         /// <summary>
+        /// Error code for an <c>Affinity.LearnedRefreshIntervalSeconds</c> that is positive but not less than half of
+        /// <c>Affinity.LearnedTtlSeconds</c> (7.2.0).
+        /// </summary>
+        public const string InvalidLearnedRefreshIntervalCode = "InvalidLearnedRefreshInterval";
+
+        /// <summary>
         /// Maximum entries in an endpoint's <c>Hosts</c>.
         /// </summary>
         public const int MaxHosts = 64;
@@ -267,6 +273,37 @@ namespace Switchboard.Core.Policies
             ValidateHooks(errors, policies.Hooks);
 
             return errors;
+        }
+
+        /// <summary>
+        /// Validate <see cref="AffinityPolicy.LearnedRefreshIntervalSeconds"/> against
+        /// <see cref="AffinityPolicy.LearnedTtlSeconds"/> (7.2.0): a positive interval must be less than half of the
+        /// time-to-live, or an entry could expire between two refreshes while it is in use. Reported with the code
+        /// <see cref="InvalidLearnedRefreshIntervalCode"/>, not as part of <see cref="ValidateEndpoint"/>.
+        /// </summary>
+        /// <param name="affinity">Affinity policy; null returns no errors.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        public static List<string> ValidateLearnedRefreshInterval(AffinityPolicy? affinity)
+        {
+            List<string> errors = new List<string>();
+            if (affinity == null || IsLearnedRefreshIntervalUsable(affinity)) return errors;
+            errors.Add("Affinity.LearnedRefreshIntervalSeconds (" + affinity.LearnedRefreshIntervalSeconds
+                + ") must be less than half of Affinity.LearnedTtlSeconds (" + affinity.LearnedTtlSeconds
+                + "), or an entry could expire between two refreshes while it is in use. Use 0 to refresh on every request.");
+            return errors;
+        }
+
+        /// <summary>
+        /// Whether <see cref="AffinityPolicy.LearnedRefreshIntervalSeconds"/> is 0 or less than half of
+        /// <see cref="AffinityPolicy.LearnedTtlSeconds"/>.
+        /// </summary>
+        /// <param name="affinity">Affinity policy; null returns true.</param>
+        /// <returns>True when the interval can be used as configured.</returns>
+        public static bool IsLearnedRefreshIntervalUsable(AffinityPolicy? affinity)
+        {
+            if (affinity == null) return true;
+            int interval = affinity.LearnedRefreshIntervalSeconds;
+            return interval == 0 || (long)interval * 2 < affinity.LearnedTtlSeconds;
         }
 
         /// <summary>

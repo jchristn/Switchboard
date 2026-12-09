@@ -31,6 +31,10 @@ namespace Switchboard.Core.Services
         /// listener checks and treats the shared state store as Memory.</param>
         /// <param name="callbacks">The callbacks the running process has assigned, against which hook keys are resolved
         /// (<c>HookHandlerNotRegistered</c>); null reports every named hook key as unresolved.</param>
+        /// <param name="storeIsShared">Whether the effective shared state store (rate limits) is shared with other
+        /// instances (7.2.0: a host store's <c>IsShared</c>); null derives it from <c>SharedState.Store</c>.</param>
+        /// <param name="affinityStoreIsShared">Whether the effective learned affinity store is shared with other
+        /// instances; null uses <paramref name="storeIsShared"/>.</param>
         /// <returns>Errors and warnings. Never null.</returns>
         internal static List<ConfigurationIssue> Validate(
             List<ApiEndpointConfig> endpoints,
@@ -39,7 +43,9 @@ namespace Switchboard.Core.Services
             List<EndpointOriginMapping> mappings,
             List<TcpEndpointConfig> tcpEndpoints,
             SwitchboardSettings? settings,
-            SwitchboardCallbacks? callbacks)
+            SwitchboardCallbacks? callbacks,
+            bool? storeIsShared = null,
+            bool? affinityStoreIsShared = null)
         {
             List<ConfigurationIssue> issues = new List<ConfigurationIssue>();
 
@@ -116,6 +122,17 @@ namespace Switchboard.Core.Services
                         endpoint = endpoint.Identifier
                     }));
                 }
+
+                foreach (string problem in PolicyValidator.ValidateLearnedRefreshInterval(endpoint.Affinity))
+                {
+                    string message = "Endpoint '" + endpoint.Identifier + "': " + problem;
+                    issues.Add(new ConfigurationIssue(PolicyValidator.InvalidLearnedRefreshIntervalCode, message, false, endpoint.Identifier, null, null, new
+                    {
+                        code = PolicyValidator.InvalidLearnedRefreshIntervalCode,
+                        message,
+                        endpoint = endpoint.Identifier
+                    }));
+                }
             }
 
             foreach (OriginServerConfig origin in origins)
@@ -181,11 +198,14 @@ namespace Switchboard.Core.Services
                 }
             }
 
-            // Learned affinity and shared rate limits share nothing between instances with the Memory store (D22).
+            // Learned affinity and shared rate limits share nothing between instances with the Memory store (D22), or with
+            // a host store (7.2.0) whose IsShared is false.
             SharedStateStoreEnum sharedStore = settings?.SharedState.Store ?? SharedStateStoreEnum.Memory;
+            bool rateLimitShared = storeIsShared ?? (sharedStore != SharedStateStoreEnum.Memory);
+            bool affinityShared = affinityStoreIsShared ?? rateLimitShared;
             foreach (ApiEndpointConfig endpoint in endpoints)
             {
-                foreach (string warning in Switchboard.Core.SharedState.SharedStateValidator.Warnings(sharedStore, endpoint))
+                foreach (string warning in Switchboard.Core.SharedState.SharedStateValidator.Warnings(rateLimitShared, affinityShared, endpoint))
                 {
                     string message = "Endpoint '" + endpoint.Identifier + "': " + warning;
                     issues.Add(new ConfigurationIssue(Switchboard.Core.SharedState.SharedStateValidator.WarningCode, message, true, endpoint.Identifier, null, null, new

@@ -373,6 +373,14 @@ Where state shared between Switchboard instances is kept: counters for [RateLimi
 `Scope: Shared`, and [learned affinity](#learned-affinity) entries. Read at startup: a change through
 `PUT /settings` is saved and takes effect after a restart.
 
+An application that embeds Switchboard can supply the store itself (7.2.0, `SwitchboardHostOptions.SharedStateStore`,
+or `LearnedAffinityStore` for learned affinity only; see
+[EMBEDDING.md, Shared state from the host](EMBEDDING.md#shared-state-from-the-host)). A host store overrides this
+section: `Store` and its sub-settings are ignored (one informational log line names the host store), `GET /settings`
+reports the store as `host:<Name>` in `sharedStateStoreInUse` (and `learnedAffinityStoreInUse`), and a change to
+`SharedState` through `PUT /settings` is accepted and saved but takes effect only on an instance without a host
+store (`restartRequiredNote` says so). `SharedStateNotShared` then follows the host store's `IsShared`.
+
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
 | `Store` | string | `Memory` | `Memory`, `PepperX`, `Redis` | `Memory`: in-process, per instance, lost on restart; correct for a single instance only. `PepperX`: the RESP port of a [PepperX](https://github.com/jchristn/PepperX) node. `Redis`: a Redis server. Both are shared by every instance that points at them |
@@ -663,6 +671,9 @@ Session affinity for an endpoint. Works with `StickySessionEnabled` (hash-based)
 | `LearnFromResponseHeader` | string | `null` | Origin response header whose value is learned as an affinity key, for example `Mcp-Session-Id`. See [Learned affinity](#learned-affinity). `null` or blank disables learning |
 | `LearnedTtlSeconds` | int | `300` | How long a learned entry lives after it was recorded or last used. 1-604,800 |
 | `DrainTimeoutMs` | int | `30000` | How long, from the start of an origin's drain, requests already pinned to it by a learned entry or the affinity cookie still go to it. See [Affinity while an origin drains](#affinity-while-an-origin-drains). 0-3,600,000 |
+| `LearnedOnStoreFailure` | `Balance` \| `LocalFallback` \| `Reject503` | `Balance` | What learned affinity does when the store cannot be read (7.2.0). See [Learned affinity](#learned-affinity) |
+| `LearnedOnOriginUnavailable` | `Forget` \| `Keep` | `Forget` | What happens to a learned entry when the origin it names is not available to this instance (7.2.0) |
+| `LearnedRefreshIntervalSeconds` | int | `0` | Shortest time between two writes this instance makes to restart one learned entry's lifetime (7.2.0). `0` writes on every request that uses it. A positive value must be less than half of `LearnedTtlSeconds` (error `InvalidLearnedRefreshInterval`). 0-302,400 |
 
 `Affinity.Cookie`:
 
@@ -711,19 +722,59 @@ back to them, for example an MCP server's `Mcp-Session-Id`. With `LearnFromRespo
   `LearnFromResponseHeader`. There is no client IP fallback. Each request that uses the entry starts its
   lifetime again.
 - When the recorded origin is not available (unhealthy, ejected, draining for longer than `DrainTimeoutMs`, or no
-  longer mapped), the entry is removed and normal selection applies; the origin that serves the request and
-  returns the header is learned.
+  longer mapped), normal selection applies and, with `LearnedOnOriginUnavailable` `Forget` (the default), the
+  entry is removed; the origin that serves the request and returns the header is learned. With `Keep` the entry
+  stays (until its lifetime ends), so the session returns to its origin once this instance sees it available
+  again. Health views differ briefly between instances, so `Keep` stops one instance's transient failed check from
+  removing the entry for all of them. If the origin that serves the request returns the header with the same
+  value, the entry is overwritten (the session moved); a different value is learned separately. Either way the
+  request counts as outcome `origin_unavailable`.
 - A `DELETE` carrying the value removes the entry once it has been proxied (MCP ends a session with
   `DELETE`).
 - Learned affinity is consulted after pinning rules and before the canary header, priority tiers, the affinity
   cookie, and sticky hashing. It works without `StickySessionEnabled`.
 
-Values are stored only as SHA-256 digests and never logged. A store failure never fails a request: a lookup
-that fails is a miss, and a write that fails is skipped. With the `Memory` store each instance learns on its
-own, so `/config/validate` warns (`SharedStateNotShared`); behind more than one instance use Redis or PepperX.
+Values are stored only as SHA-256 digests and never logged. With the `Memory` store each instance learns on
+its own, so `/config/validate` warns (`SharedStateNotShared`); behind more than one instance use Redis, PepperX,
+or a shared store supplied by the host application
+([EMBEDDING.md](EMBEDDING.md#shared-state-from-the-host)).
+
+**Refresh cost (7.2.0).** Each request that uses an entry restarts its lifetime, which with a remote store is one
+write per proxied request of every session. `LearnedRefreshIntervalSeconds` limits that to one write per entry per
+interval on each instance (tracked in the instance's memory; when it tracks `MaxTrackedSessions` already, other
+entries are written on every use). An entry then lives between `LearnedTtlSeconds` minus the interval and
+`LearnedTtlSeconds` after its last use, which is why the interval must stay under half the lifetime: a positive
+value that is not is the validation error `InvalidLearnedRefreshInterval` (`POST /config/validate`,
+`ApplyConfigurationAsync`, and the endpoint routes, which answer `400`); an instance that still runs with one, from
+a settings file, logs it and writes on every use.
+
+**Store failures (7.2.0).** A store that throws, times out, or reports itself unavailable is a store failure.
+Cancellation by the client is not. `LearnedOnStoreFailure` decides:
+
+| Value | Requests carrying a learned key | Requests without a key |
+|---|---|---|
+| `Balance` (default) | Normal selection, as if nothing were recorded (the 7.1.0 behavior). A write that fails is skipped | Unaffected |
+| `LocalFallback` | Routed by this instance's own memory of entries it recorded or refreshed within their lifetime (reason `Learned`, outcome `local_fallback`); otherwise normal selection. Writes that fail are skipped, but the instance still remembers what it learned, so it keeps routing its own sessions through the outage | Unaffected |
+| `Reject503` | `503` with `Retry-After: 1` before origin selection, counted as rejection policy `affinity_store_unavailable` | Unaffected |
+
+A warning is logged at most once a minute. **Recommendation: fail open.** Affinity is a routing optimization, not
+access control: whoever enforces who may use a session must do so in authentication or the decision hook, never by
+where the request lands. When the store is down, failing open sends some requests of stateful sessions to the wrong
+origin, which answers "unknown session", and the client starts a new one; stateless traffic is unaffected. Failing
+closed turns a store outage into an outage of every stateful session on every instance, including sessions the
+instance could have routed from memory. Use `Balance` for one instance and `LocalFallback` behind several: it keeps
+sessions working on the instance that last served them, which with a sticky edge or connection reuse covers most
+traffic. Choose `Reject503` only for origins where a misrouted request is harmful, for example one that silently
+creates a new session for an unknown identifier and loses the client's state.
 
 ```json
-"Affinity": { "LearnFromResponseHeader": "Mcp-Session-Id", "LearnedTtlSeconds": 300 }
+"Affinity": {
+  "LearnFromResponseHeader": "Mcp-Session-Id",
+  "LearnedTtlSeconds": 300,
+  "LearnedOnStoreFailure": "LocalFallback",
+  "LearnedOnOriginUnavailable": "Keep",
+  "LearnedRefreshIntervalSeconds": 60
+}
 ```
 
 #### Affinity while an origin drains
@@ -738,8 +789,8 @@ restart:
   restarted as usual.
 - No new pin ever names a draining origin: requests without a pin go elsewhere, no `Set-Cookie` names it, and
   a value it returns in `LearnFromResponseHeader` is not recorded.
-- After `DrainTimeoutMs`, the remaining pins move: a learned entry is removed and a new cookie names the new
-  origin. `0` moves pins as soon as the drain starts.
+- After `DrainTimeoutMs`, the remaining pins move: a learned entry is removed (or, with
+  `LearnedOnOriginUnavailable` `Keep`, bypassed) and a new cookie names the new origin. `0` moves pins as soon as the drain starts.
 - Sticky hashing keeps no record of earlier sessions, so it cannot tell a pinned client from a new one; its
   keys move off a draining origin at once. Pinning rules are configuration, not affinity: a draining origin is
   unavailable to them (`Pool` falls back, `Reject` answers `503`).
@@ -1784,7 +1835,7 @@ Added in v7.0.0:
 | `switchboard_shared_state_up` (gauge) | store | 1 while the shared state store is connected (Memory: always), else 0 |
 | `switchboard_rate_limit_store_failures_total` | endpoint, action (`local_fallback`, `fail_open`) | `Shared` rate limit requests decided by [`OnStoreFailure`](#shared-scope) |
 | `switchboard_affinity_learned_total` | endpoint | Values recorded by [learned affinity](#learned-affinity) |
-| `switchboard_affinity_learned_hits_total` | endpoint, outcome (`hit`, `miss`, `origin_unavailable`) | Requests carrying a learned affinity value, by result |
+| `switchboard_affinity_learned_hits_total` | endpoint, outcome (`hit`, `miss`, `origin_unavailable`, `local_fallback`) | Requests carrying a learned affinity value, by result. `local_fallback` (7.2.0): the store failed and this instance's memory routed the request |
 
 Shared state operations are traced as spans named `{store} sharedstate.{operation}`, for example
 `redis sharedstate.incr`.
@@ -1807,6 +1858,11 @@ status is set to Ok or Error. A `Respond` answer with a status of 400 or more is
 interceptor is registered); a response a transform could not buffer under `Fail502` counts with
 `response_unbufferable`. A `Respond` answer below 400 is not a rejection: it is counted as a completed request,
 with response source `Hook` in analytics.
+
+Added in v7.2.0: `switchboard_gateway_rejections_total` policy `affinity_store_unavailable` counts requests carrying a
+learned key that were answered `503` because the store failed and the endpoint's
+[`LearnedOnStoreFailure`](#learned-affinity) is `Reject503`, and `switchboard_affinity_learned_hits_total` has the
+outcome `local_fallback`.
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 
