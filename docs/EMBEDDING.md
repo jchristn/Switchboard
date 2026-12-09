@@ -1291,3 +1291,20 @@ sb.Callbacks.RequestCompleted = summary =>
 
 `meter.Add` should be cheap (an in-memory counter flushed on a timer, for example). Rejected and failed requests
 still arrive, with an `ErrorCategory`, for an audit log that wants them.
+
+## Performance
+
+Measured on the maintainer's machine (Apple M5 Max, .NET 10.0.14) in four rounds plus a same-session comparison
+with v7.0.1. Each hook was assigned and did nothing, so the numbers are what Switchboard spends calling it; your own
+hook's work comes on top. The method and every number are in [`BENCHMARKING.md`](BENCHMARKING.md#hook-overhead-710)
+and [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md#hook-overhead-710).
+
+| Hook | Cost |
+|---|---|
+| None assigned | Nothing measurable against v7.0.1: HTTP closed loop at 64 workers 35,908 and 36,625 req/s against 34,924 and 37,003; TCP relay -1.0% connections per second and +1.2% round trips per second in the same session |
+| Decision hook returning `Continue()` | About 2 to 3 microseconds at p50 |
+| 4 KiB request body buffered for the hook, plus a `Buffered` response transform at 4 KiB | About 6 to 7 microseconds at p50; 3.3% fewer requests per second at 64 workers |
+| WebSocket interceptor forwarding every message | Nothing measurable (1 KiB messages, 1 and 16 connections) |
+| TCP session handler that dials and calls `TcpRelay.PumpAsync` | Nothing measurable: within 0.3% of the byte relay in throughput and connections per second |
+| `RequestCompleted` and `TcpSessionCompleted` returning at once | Nothing measurable |
+| Inbound PROXY v2 on a TCP listener | About 0.035 ms per new connection and 5.4% of the new-connection rate; nothing on open connections |

@@ -1,7 +1,8 @@
 # Switchboard Benchmarking Plan
 
 Status: **round 0 recorded 2026-12-08** for HTTP. TCP scenarios are implemented and in the CI gate; the TCP
-measurement round is not recorded yet.
+measurement round is not recorded yet. The 7.1.0 hook overhead arms and their four rounds are recorded
+([Hook overhead](#hook-overhead-710)).
 This plan follows `~/Code/Agents/requirements/BENCHMARKING.md` and is item B1 of [`V7_PLAN.md`](../archive/V7_PLAN.md).
 How to run the suite is in [`benchmarks/README.md`](../benchmarks/README.md); the curated numbers are in
 [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md); the changes they point to are in
@@ -364,6 +365,30 @@ When a hypothesis about a regression fails (E-H1, E-H2, E-H6), the cause is foun
 (`dotnet-counters` `alloc-rate` divided by the operation rate) and CPU samples before anything changes, and the
 fix is measured again with the same pairs.
 
+### Outcomes
+
+Four rounds of `run-hook-overhead.sh` (`e12-r0` to `e12-r3`, alternating the arm order) at `8f1f977` on the round 0
+machine, then an A/B of the TCP relay against a v7.0.1 build in the same session (`e12-ab1` to `e12-ab4`). Values
+are medians of the four rounds; the reports and the machine load before and after each round are in
+[`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md#hook-overhead-710).
+
+| # | Outcome |
+|---|---|
+| E-H1 | Confirmed. HTTP closed 64 with `--hooks off`: 35,908 and 36,625 req/s in the two rounds nothing disturbed, against 34,924 and 37,003 for v7.0.1 (mean 35,964). Two rounds were disturbed by another process (7,783 and 30,938, with closed 1 at 932 req/s in the same run), so the four-round median (33,423) is not the measure. Open 10,000/s p50 0.223 ms against 0.221 and 0.244 ms |
+| E-H2 | Confirmed within noise. TCP closed 64: `none` 56,197 against `off` 56,162 round trips/s. HTTP closed 64: the three host arms with nothing on the measured path (`none` 34,894, `decision` 35,504, `completion` 36,358) bracket `off`'s undisturbed rounds (35,908 and 36,625); arm-to-arm spread on HTTP is 3 to 4%, more than the 2% the hypothesis asked to resolve |
+| E-H3 | Confirmed. `decision` against `none`, p50: closed 1 +0.002 ms (0.1245 against 0.1224), open 1,000/s +0.000 ms, open 10,000/s +0.003 ms. Closed 64 35,504 against 34,894 req/s |
+| E-H4 | Confirmed. POST 4 KiB, `body-transform` against `none`: p50 closed 1 +0.006 ms (0.1446 against 0.1386), open 1,000/s +0.007 ms; closed 64 21,834 against 22,588 req/s (-3.3%) |
+| E-H5 | Confirmed. `tcp-handler` against `none`: closed 64 56,104 against 56,197 round trips/s (-0.2%); new connections 8,174 against 8,196 per second (-0.3%); first round trip p50 0.255 against 0.257 ms |
+| E-H6 | Confirmed by the same-session A/B, after the comparison with the committed baseline looked refuted. Against `baselines/v7.0.1` (one sample from another session), `connect --protocol tcp` gave 8,428 against 8,832 connections per second (-4.6%) and first round trip p50 0.258 against 0.229 ms. Alternating the v7.0.1 server build (`a14299b`) with this commit four times each in one session: 8,044 against 8,125 connections per second (-1.0%), first round trip p50 0.247 against 0.245 ms, closed 64 57,018 against 56,325 round trips/s (+1.2%). The difference to the baseline is the session, not E8 |
+| E-H7 | Confirmed. `completion` against `none`: HTTP closed 64 36,358 against 34,894 req/s; TCP new connections 8,225 against 8,196 per second |
+| E-H8 | Confirmed. `websocket` against `none` (byte tunnel), 1 KiB messages: closed 1 10,578 against 10,533 round trips/s, p50 0.0905 against 0.0910 ms; closed 16 52,672 against 52,189. The interceptor's cost is below this measurement's noise |
+| E-H9 | Partly refuted. `--inbound-proxy-v2 true` against `off`: first round trip p50 +0.035 ms (0.294 against 0.258, within 0.05 ms); new connections 7,975 against 8,428 per second (-5.4%, just over 5%); closed 64 56,696 against 56,162 (nothing on held connections). The connection rate includes the harness writing the header as its own segment, which a load balancer does too |
+
+No product change was needed. One observation for later: `TcpSocketStream.ReadAsync` and `WriteAsync` (E8) are
+`async ValueTask` overrides, so a read or write that completes asynchronously allocates its state machine; the
+v7.0.1 pump awaited the socket directly. The throughput rows above show no cost from it, so it is recorded rather
+than changed.
+
 ## Analytics overhead budget
 
 Traffic analytics ([`ANALYTICS.md`](ANALYTICS.md)) records every request and TCP connection, so its cost is on the
@@ -469,6 +494,9 @@ HTTP:
 - [x] Sleep guard: idle-sleep assertion while the harness runs; runs spanning a sleep or freeze reported incomplete
 - [x] Failure evidence: per-second timeline (client, gateway, stubs, harness) and the server's data and logs kept for any HTTP load level with errors (`--diagnostics`); `repeat-until-failure.sh` and `.bat`
 - [ ] Open 10,000/s failure of round 2 reproduced and attributed ([Open 10,000/s failure](#open-10000s-failure-round-2))
+- [x] Hook overhead arms (`--hooks`, `--inbound-proxy-v2`, `load --method POST`, `load --protocol websocket`), the
+      benchmark host, `run-hook-overhead.sh` and `.bat`, four rounds and a v7.0.1 A/B recorded (7.1.0, E12)
+- [x] No-hook arm in the CI gate (`gate --no-hook-arm`, on by default)
 
 TCP (`--protocol tcp` on `routing`, `load`, `connect`, and `failover`, plus the `drain` command):
 
@@ -509,4 +537,5 @@ Departures from `BENCHMARKING.md` (the requirements) and from `V7_PLAN.md` B1, w
 | Load mix | Request size, status, and latency mix from realistic stubs | 1 KiB responses, all 200, no added stub latency | Round 0 measures the proxy's own cost; mixed sizes and slow origins are Phase 4 |
 | TCP drain timeout | Measure what ships | TCP endpoints get `DrainTimeoutMs` 5000 (`--tcp-drain-timeout`; shipped default 30000) | Keeps the `drain` run short; the measured quantity is how closely the deadline is kept, not its length |
 | TCP failover retries | Retries on and off, like HTTP | `connect` and `persistent` scenarios instead | TCP endpoints have no `MaxRetries`: they fail over at connect time. What differs for a client is whether it opens new connections or holds one |
+| Black box for hook arms | The harness never references product assemblies | The hook arms run `Switchboard.BenchmarkHost`, a separate program that references `Switchboard.Core` and embeds the daemon; the harness still only writes `sb.json` and talks to listeners | Hooks are code, so some process must assign them. Keeping it out of the harness keeps the harness black box and the server in its own process, as in every other arm |
 | CI | Three operating systems where the stack runs | `ubuntu-latest` only | Matches the existing test job; the gate uses no OS-specific code paths in the product |

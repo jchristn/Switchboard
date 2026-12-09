@@ -200,6 +200,13 @@ in v7.0.1.
   change on the wire for an existing configuration fails it. It runs with the full suite on SQLite and PostgreSQL.
 - Baselines of v7.0.1 in `benchmarks/baselines/v7.0.1/`: full test suite results on both database providers and the
   `run-baseline` benchmark rounds for HTTP and TCP.
+- Hook overhead benchmarks: the harness's `--hooks` option runs a new benchmark host (`src/Test.BenchmarkHost`) that
+  embeds the daemon and assigns one hook arm in code (decision, buffered body and response transform, WebSocket
+  interceptor, TCP session handler, completion callbacks), `--inbound-proxy-v2` measures inbound PROXY v2, and
+  `load` gained `--method POST` and `--protocol websocket`. `benchmarks/run-hook-overhead.sh` runs the matrix; the
+  measured costs are in `benchmarks/RESULTS.md` (no hook assigned: nothing measurable against v7.0.1). `ci-gate` now
+  also runs the routing and integrity probes through the benchmark host with no hook assigned. The harness's
+  `--environment-note` option, refused as unknown before, works.
 - The `V7Int_Embedding` first-start case also checks that nothing at all is written to standard output when console
   logging is off.
 - Fixed a flaky `V7Int_Drain` case ("A drained origin gets no new requests..."). The gateway counted the request
