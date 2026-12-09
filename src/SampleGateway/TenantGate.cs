@@ -1,6 +1,7 @@
 namespace SampleGateway
 {
     using System;
+    using System.Collections.Generic;
     using System.Collections.Specialized;
     using System.Text;
     using System.Text.Json.Nodes;
@@ -108,6 +109,11 @@ namespace SampleGateway
                 decision.RewritePath = "/projects/" + internalName + "/events";
                 decision.ResponseMode = GatewayResponseModeEnum.EventStream;
             }
+            else if (ctx.Path.EndsWith("/feed", StringComparison.Ordinal))
+            {
+                decision.RewritePath = "/projects/" + internalName + "/feed";
+                ChooseByContentType(decision);
+            }
             else
             {
                 decision.RewritePath = "/projects/" + internalName;
@@ -117,6 +123,23 @@ namespace SampleGateway
             return decision;
         }
         // guide:end decision-rewrite
+
+        // guide:begin decision-by-content-type
+        private static void ChooseByContentType(GatewayDecision decision)
+        {
+            // The feed answers JSON or newline-delimited JSON; the origin's Content-Type picks the transform.
+            decision.ResponseMode = GatewayResponseModeEnum.ByContentType;
+            decision.ResponseModeRules = new List<GatewayResponseModeRule>
+            {
+                new GatewayResponseModeRule("application/x-ndjson", GatewayResponseModeEnum.Stream),
+                new GatewayResponseModeRule("application/json", GatewayResponseModeEnum.Buffered),
+                new GatewayResponseModeRule("text/event-stream", GatewayResponseModeEnum.EventStream)
+            };
+            decision.ChunkFraming = GatewayChunkFramingEnum.Lines;                // one NDJSON record per chunk transform call
+            decision.StreamItemLimitBytes = 64 * 1024;                            // a longer record fails the stream
+            decision.OnUnbufferableResponse = UnbufferableResponseEnum.Fail502;   // a JSON body too large to buffer is refused
+        }
+        // guide:end decision-by-content-type
 
         // guide:begin decision-body
         private static GatewayDecision DecideSearch(GatewayDecisionContext ctx, Tenant tenant)

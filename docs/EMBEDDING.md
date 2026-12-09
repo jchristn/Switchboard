@@ -300,7 +300,7 @@ private SwitchboardConfiguration BuildConfiguration()
         {
             ParameterizedUrls = new Dictionary<string, List<string>>
             {
-                { "GET", new List<string> { "/v1/projects/{project}", "/v1/projects/{project}/events", "/v1/projects/{project}/socket" } },
+                { "GET", new List<string> { "/v1/projects/{project}", "/v1/projects/{project}/events", "/v1/projects/{project}/feed", "/v1/projects/{project}/socket" } },
                 { "POST", new List<string> { "/v1/search" } }
             }
         }
@@ -397,6 +397,7 @@ private SwitchboardCallbacks BuildCallbacks()
     callbacks.DecisionHandlers[TenantGate.HandlerKey] = _Gate.DecideAsync;
     callbacks.ResponseTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformResponseAsync;
     callbacks.EventTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformEventAsync;
+    callbacks.ChunkTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformChunkAsync;
     callbacks.DecideRequest = _Admin.HandleAsync;   // no key: requests that match no endpoint...
     callbacks.DecideUnmatchedRequests = true;       // ...are handed to it, and AdminRoutes answers /admin/...
     callbacks.WebSocketInterceptors[ProjectSocketInterceptorFactory.Key] = new ProjectSocketInterceptorFactory();
@@ -626,6 +627,11 @@ private static GatewayDecision DecideProject(GatewayDecisionContext ctx, Tenant 
         decision.RewritePath = "/projects/" + internalName + "/events";
         decision.ResponseMode = GatewayResponseModeEnum.EventStream;
     }
+    else if (ctx.Path.EndsWith("/feed", StringComparison.Ordinal))
+    {
+        decision.RewritePath = "/projects/" + internalName + "/feed";
+        ChooseByContentType(decision);
+    }
     else
     {
         decision.RewritePath = "/projects/" + internalName;
@@ -752,17 +758,68 @@ The decision hook chooses per request, on a `Continue` decision:
 
 | Member | Default | Meaning |
 |---|---|---|
-| `ResponseMode` | `None` | `None` runs no transform. `HeadersOnly`, `Buffered`, and `EventStream` are described below |
-| `ResponseBufferLimitBytes` | 1 MiB | Largest body (`Buffered`) or single event (`EventStream`) held in memory, from 1 KiB to 64 MiB; clamped |
-| `OnUnbufferableResponse` | `PassThrough` | What happens to a response `Buffered` cannot hold: `PassThrough` relays it untouched with `HeadersOnly` semantics; `Fail502` answers `502` `BadGateway` |
+| `ResponseMode` | `None` | `None` runs no transform. `HeadersOnly`, `Buffered`, `EventStream`, `Stream`, and `ByContentType` are described below |
+| `ResponseBufferLimitBytes` | 1 MiB | Largest body (`Buffered`) or single event or line (`EventStream`, `Stream`) held in memory, from 1 KiB to 64 MiB; clamped |
+| `OnUnbufferableResponse` | `PassThrough` | What happens to a response `Buffered` cannot hold, or a stream that cannot be parsed: `PassThrough` relays it untouched with `HeadersOnly` semantics; `Fail502` answers `502` `BadGateway`; `Stream` (7.2.0) sends it through the event or chunk transform instead |
+| `ResponseModeRules` | `null` | Rules for `ByContentType`, first match wins; `null` uses the endpoint's `Hooks.ResponseModeRules`, or the defaults (7.2.0) |
+| `StreamItemLimitBytes` | `null` | Largest single event or line, and largest item a transform may emit, from 1 KiB to 64 MiB; `null` uses `ResponseBufferLimitBytes` (7.2.0) |
+| `ChunkFraming` | `Raw` | How `Stream` cuts the body: `Raw` (each read, up to 16 KiB) or `Lines` (one line, LF included) (7.2.0) |
+| `NotifyStreamEnd` | `false` | Call the event or chunk transform once more when the body ends, so it can add trailing data (7.2.0) |
+| `BufferUnknownLength` | `false` | Read a `Buffered` body without `Content-Length` into memory when it ends within the limit (7.2.0) |
 
 The matching delegate must be registered: an entry under the endpoint's key in `ResponseTransforms`, or else
 `TransformResponse`, for `HeadersOnly` and `Buffered`; an entry in `EventTransforms`, or else `TransformEvent`, for
-`EventStream`. Both are read once, when the decision is accepted. The decision's `State` reaches every transform
+`EventStream`; an entry in `ChunkTransforms`, or else `TransformChunk`, for `Stream`. For `ByContentType`, every
+mode a rule names needs its delegate. They are read once, when the decision is accepted, and a decision whose
+delegate is missing is answered `500` (hook error reason `invalid_decision`). The decision's `State` reaches every transform
 of the request. A transform gets `Callbacks.HookTimeoutMs` per response or per event; `Hooks.DecisionTimeoutMs`
 applies to the decision hook only.
 The sample asks for `Buffered` with `Fail502` on its JSON routes, because a body it could not rename must never
 reach a tenant.
+
+### Choosing the mode by content type
+
+Some routes answer JSON on one request and a stream on the next: a model API that streams only when asked, or a
+feed that switches to server-sent events for a long poll. With `ResponseMode = ByContentType` the mode is chosen
+when the origin's headers arrive, by the first rule whose content type matches the origin's `Content-Type`:
+
+| Rule `ContentType` | Matches |
+|---|---|
+| `application/json` | That media type exactly; parameters such as `charset` and letter case are ignored |
+| `text/*` | Any subtype of the type |
+| `*/*` | Every response, including one without `Content-Type` (which matches nothing else) |
+
+A rule's `Mode` is `HeadersOnly`, `Buffered`, `EventStream`, or `Stream`. The rules come from the decision's
+`ResponseModeRules`; when it has none, from the endpoint's `Hooks.ResponseModeRules` (editable in the dashboard's
+endpoint policy editor, Hooks section); when that is empty too, from `GatewayResponseModeRule.Defaults()`:
+`text/event-stream` to `EventStream`, `application/x-ndjson` to `Stream`, and `*/*` to `Buffered`. At most 32
+rules; a rule naming `None` or `ByContentType`, a content type with parameters, or a malformed one makes the
+decision invalid (`500`), and the configuration validator reports the endpoint's rules as `InvalidResponseModeRule`.
+A response no rule matches, and a response without a body, gets `HeadersOnly` semantics. The transform sees what
+the decision asked for in `RequestedMode` (`ByContentType`) and what it got in `Mode`.
+
+The sample's feed route answers newline-delimited JSON or, with `?format=json`, one JSON document:
+
+<!-- example: decision-by-content-type -->
+```csharp
+private static void ChooseByContentType(GatewayDecision decision)
+{
+    // The feed answers JSON or newline-delimited JSON; the origin's Content-Type picks the transform.
+    decision.ResponseMode = GatewayResponseModeEnum.ByContentType;
+    decision.ResponseModeRules = new List<GatewayResponseModeRule>
+    {
+        new GatewayResponseModeRule("application/x-ndjson", GatewayResponseModeEnum.Stream),
+        new GatewayResponseModeRule("application/json", GatewayResponseModeEnum.Buffered),
+        new GatewayResponseModeRule("text/event-stream", GatewayResponseModeEnum.EventStream)
+    };
+    decision.ChunkFraming = GatewayChunkFramingEnum.Lines;                // one NDJSON record per chunk transform call
+    decision.StreamItemLimitBytes = 64 * 1024;                            // a longer record fails the stream
+    decision.OnUnbufferableResponse = UnbufferableResponseEnum.Fail502;   // a JSON body too large to buffer is refused
+}
+```
+
+Every resolution is counted in `switchboard_response_mode_resolved_total` with the requested and resolved mode
+(`resolved` is `Unbufferable` when the response was refused with `502`).
 
 ### Transforming a response
 
@@ -825,8 +882,8 @@ network reads arrives whole, and CR LF, LF, and CR line endings are all recogniz
 assigned, first sees the head of the response as in `HeadersOnly`. A response that is not an event stream gets
 `HeadersOnly` semantics.
 
-`GatewayEventStreamContext` carries the request members above, `State`, a `Sequence` number from 0, and `Event`,
-a `GatewayServerSentEvent`:
+`GatewayEventStreamContext` carries the request members above, `State`, the response's `StatusCode` and
+`ContentType`, a `Sequence` number from 0, and `Event`, a `GatewayServerSentEvent`:
 
 | Member | Meaning |
 |---|---|
@@ -862,8 +919,55 @@ public static Task TransformEventAsync(GatewayEventStreamContext ctx, Cancellati
 An event the transform leaves unchanged is sent byte for byte. In a changed event, unchanged lines keep their
 bytes and changed lines are written as `name: value`. Blank lines between events and a leading byte order mark
 pass through untouched. An unfinished event at the end of the stream is dropped, as a browser would drop it. An
-event larger than `ResponseBufferLimitBytes` fails the stream. Field names cannot contain `:` or line breaks and
-values cannot contain line breaks; an invalid event fails the stream.
+event larger than `StreamItemLimitBytes` (or `ResponseBufferLimitBytes` when that is not set) fails the stream.
+Field names cannot contain `:` or line breaks and values cannot contain line breaks; an invalid event fails the
+stream.
+
+A transform can add events around the one it was given: `ctx.EmitBefore(evt)` and `ctx.EmitAfter(evt)` queue events
+sent before and after it, in call order, whether the event itself is forwarded, changed, or dropped. Emitted events
+are checked like changed ones, and one larger than the item limit fails the stream. With `NotifyStreamEnd = true`,
+the transform is called once more when the origin's body ends normally, with `IsEndOfStream` true and an empty
+`Event`; events it emits then (`EmitBefore` first, then `EmitAfter`) are the last of the stream, for a summary or a
+`[DONE]` marker. That call is not made when the client left, the origin failed, or the stream failed.
+`Drop()` is ignored at the end of the stream.
+
+### Transforming a streamed body
+
+With `ResponseMode = Stream`, the body is relayed as it arrives, and `TransformChunk` (or the `ChunkTransforms`
+entry for the endpoint's key) sees it piece by piece. `ChunkFraming = Raw` hands over each read from the origin, up
+to 16 KiB; the boundaries carry no meaning and differ between requests. `ChunkFraming = Lines` hands over one line
+at a time, LF (and a CR before it) included, carried across reads; a last line without LF is handed over when the
+body ends, and a line longer than the item limit fails the stream. `TransformResponse`, if assigned, first sees the
+head as in `HeadersOnly`. The response goes out chunked, without `Content-Length`.
+
+`GatewayResponseChunkContext` carries the request members, `State`, `StatusCode`, `ContentType`, a `Sequence` number
+from 0, and `Data`, valid only during the call (copy it to keep it). The transform leaves the chunk as it is
+(`Forward()`, the default), replaces it (`Replace(bytes)`), drops it (`Drop()`), and may add bytes before and after
+it (`EmitBefore`, `EmitAfter`); `NotifyStreamEnd` and `IsEndOfStream` work as for events. The sample renames the
+project in each NDJSON record:
+
+<!-- example: transform-chunk -->
+```csharp
+public static Task TransformChunkAsync(GatewayResponseChunkContext ctx, CancellationToken token)
+{
+    if (ctx.IsEndOfStream || ctx.State is not Tenant tenant) return Task.CompletedTask;
+
+    JsonNode? record = JsonNames.TryParse(Encoding.UTF8.GetString(ctx.Data.Span));
+    if (record != null && JsonNames.RenameValues(record, tenant.ToPublic) > 0)
+        ctx.Replace(Encoding.UTF8.GetBytes(record.ToJsonString() + "\n"));
+    return Task.CompletedTask;
+}
+```
+
+The relay is strictly serial: one read from the origin, one transform call, one write to the client, then the
+next read. There is no queue in between, so a client that reads slowly slows the origin down by the usual TCP
+flow control, and memory per stream stays at one read buffer plus one pending line. Every chunk is counted in
+`switchboard_hook_invocations_total` with hook `chunk` and outcome `forward`, `drop`, or `transform`.
+
+`BufferUnknownLength = true` lets `Buffered` read a body without `Content-Length` (chunked, or ended by closing the
+connection) when it ends within `ResponseBufferLimitBytes`. A longer body follows `OnUnbufferableResponse`: the
+bytes already read are sent first, byte for byte, then the rest as it arrives, untouched under `PassThrough` or
+through the chunk transform under `Stream`. An event stream is never read this way.
 
 ### What is never transformed
 
@@ -872,6 +976,10 @@ values cannot contain line breaks; an invalid event fails the stream.
 - gRPC calls, which ignore `ResponseMode`, and WebSocket upgrades (use an [interceptor](#websocket-interception)).
 - `Respond` answers, cache hits, and responses Switchboard generates itself (errors, rejections).
 - Background stale-while-revalidate refreshes, which only store an origin response in the cache.
+- A body compressed in a coding Switchboard cannot decode, for `Buffered`, `EventStream`, and `Stream`: it follows
+  `OnUnbufferableResponse`, and `Stream` there answers `502`, because a compressed stream cannot be cut into events
+  or lines.
+- Under `ByContentType`, a response no rule matches: the response transform sees its head only (`HeadersOnly`).
 
 ### Transform failures
 
@@ -882,14 +990,15 @@ Transforms fail closed, so a broken transform never sends the origin's untransfo
 | A transform threw, before any byte was sent | `500` `InternalError` | `exception` |
 | The response or event failed validation, before any byte was sent | `500` `InternalError` | `invalid_response` |
 | A transform ran past `HookTimeoutMs`, before any byte was sent | `504` `GatewayTimeout` | `timeout` |
-| An event was over `ResponseBufferLimitBytes`, before any byte was sent | `502` `BadGateway` | `event_too_large` |
-| Any of these after an event stream started | The client connection is closed | as above |
+| An event (read or emitted) was over the item limit, before any byte was sent | `502` `BadGateway` | `event_too_large` |
+| A line or emitted chunk in `Stream` mode was over the item limit, before any byte was sent | `502` `BadGateway` | `item_too_large` |
+| Any of these after an event stream or a streamed body started | The client connection is closed | as above |
 | The client went away | Nothing reaches the client | `cancelled` |
-| `Fail502` and a response that cannot be buffered | `502` `BadGateway` | none; outcome `unbufferable` |
+| `Fail502` and a response that cannot be buffered, or `Stream` fallback without the needed delegate or for a compressed body | `502` `BadGateway` | none; outcome `unbufferable` |
 
 A stream closed early ends without the final chunk, so the client sees an error, never a clean end. Closing an
 event stream that has started is supported on HTTP/1.1; over HTTP/2 and HTTP/3 the stream ends at the last
-complete event. The log line names the request ID and the exception type, never the body, headers, event, or
+complete event. Hook errors in `Stream` mode are recorded with hook `chunk`. The log line names the request ID and the exception type, never the body, headers, event, or
 state. The origin is not counted as failed for passive health checks, because it answered. A stream closed after
 it started is recorded with the origin's status and an error message in request history.
 

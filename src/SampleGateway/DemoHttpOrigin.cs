@@ -3,6 +3,7 @@ namespace SampleGateway
     using System;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
+    using System.Text;
     using System.Text.Json.Nodes;
     using System.Threading;
     using System.Threading.Tasks;
@@ -13,7 +14,8 @@ namespace SampleGateway
     /// <summary>
     /// The sample's built-in HTTP origin: a stand-in for an internal service that only knows internal project names.
     /// It answers <c>GET /health</c>, <c>GET /projects/{id}</c> (JSON), <c>GET /projects/{id}/events</c> (server-sent
-    /// events, with <c>ping</c> events between updates), <c>POST /search</c> (JSON), and a WebSocket at
+    /// events, with <c>ping</c> events between updates), <c>GET /projects/{id}/feed</c> (newline-delimited JSON, or
+    /// JSON with <c>?format=json</c>), <c>POST /search</c> (JSON), and a WebSocket at
     /// <c>/socket?project={id}</c> that greets the client and echoes every JSON message back. Every request it receives
     /// is recorded (and written to <see cref="Output"/>), so the rewrites Switchboard made are visible. Thread safe.
     /// </summary>
@@ -172,6 +174,34 @@ namespace SampleGateway
                 }
 
                 await ctx.Response.SendEvent(new ServerSentEvent { Event = "done", Data = "{\"project\":\"" + parts[1] + "\"}" }, true).ConfigureAwait(false);
+                return;
+            }
+
+            if (method == "GET" && parts.Length == 3 && parts[0] == "projects" && parts[2] == "feed")
+            {
+                // ?format=json answers one JSON document; otherwise newline-delimited JSON, written in pieces that
+                // split records, so the gateway's line framing has work to do.
+                bool json = ctx.Request.Query.Elements.Get("format") == "json";
+                Record("GET " + path + " for " + tenant + (json ? " (JSON feed)" : " (NDJSON feed)"));
+                if (json)
+                {
+                    JsonArray items = new JsonArray();
+                    for (int i = 1; i <= 3; i++) items.Add(new JsonObject { ["project"] = parts[1], ["seq"] = i });
+                    await ctx.Response.Send(new JsonObject { ["items"] = items }.ToJsonString()).ConfigureAwait(false);
+                    return;
+                }
+
+                StringBuilder feed = new StringBuilder();
+                for (int i = 1; i <= 3; i++) feed.Append("{\"project\":\"").Append(parts[1]).Append("\",\"seq\":").Append(i).Append("}\n");
+                byte[] bytes = Encoding.UTF8.GetBytes(feed.ToString());
+                ctx.Response.ContentType = "application/x-ndjson";
+                ctx.Response.ChunkedTransfer = true;
+                for (int offset = 0; offset < bytes.Length; offset += 7)
+                {
+                    byte[] piece = bytes.AsSpan(offset, Math.Min(7, bytes.Length - offset)).ToArray();
+                    await ctx.Response.SendChunk(piece, false).ConfigureAwait(false);
+                }
+                await ctx.Response.SendChunk(Array.Empty<byte>(), true).ConfigureAwait(false);
                 return;
             }
 

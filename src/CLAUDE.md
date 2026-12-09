@@ -873,6 +873,16 @@ gateway-only (the management API rejects them); credential/user changes through 
     `HookTelemetry` hooks `response`/`event`, spans `hook response`/`hook event`. HEAD: the transform gets HeadersOnly
     and the send uses the HEAD branch (origin `Content-Length`, no body) between the compressed and buffered sends. The completion
     summary's status is the transformed one and `BytesOut` the body sent (for `EventStream`, `EventRelayProgress.BytesSent`)
+    7.2.0 (SB-2): `Stream` (`TransformChunk`/`ChunkTransforms`, `RelayTransformedChunksAsync`, `Raw` reads or `Lines`
+    via `StreamLineFramer`) and `ByContentType` (`GatewayResponseModeRule`; decision rules, else endpoint
+    `Hooks.ResponseModeRules`, else `Defaults()`; every rule's delegate checked at decision time). `ProxyRequest` calls
+    `ResponseTransformPlan.Resolve(hasBody, contentType)` when headers arrive (sets `EffectiveMode`; no match → HeadersOnly).
+    Events and chunks may `EmitBefore`/`EmitAfter`; `NotifyStreamEnd` adds an `IsEndOfStream` call; emitted items over
+    `ItemLimitBytes` (`StreamItemLimitBytes` ?? `ResponseBufferLimitBytes`) fail with `event_too_large`/`item_too_large`.
+    `BufferUnknownLength` reads a length-less body through `UnknownLengthBody` (the one place it is allocated; up to
+    limit+1, `Replay()` prefixes the read bytes). Relays are strictly serial (read, transform, write), no queue.
+    `OnUnbufferableResponse.Stream` falls back to EventStream/Stream. Counter `switchboard_response_mode_resolved_total`,
+    hook `chunk`, span `hook chunk`.
 16. **Response Handling**: hop-by-hop headers stripped, `x-sb-origin-id` and `x-sb-request-id` added, CORS
     applied (replacing upstream CORS headers only when the policy is enabled), `RateLimit-*` headers, affinity
     `Set-Cookie`, then response `HeaderRules`, then `Compression` (`ResponseCompressor.Decide`; chunked bodies

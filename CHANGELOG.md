@@ -21,11 +21,33 @@ v7.1.0
   resolved when `DecisionHandlers` has it or `DecideRequest` is assigned; transforms are not part of that warning.
   `src/SampleGateway` registers its tenant policy by key and keeps `DecideRequest` for its admin routes. See
   [docs/EMBEDDING.md](docs/EMBEDDING.md#callbacks-and-handler-keys).
+- **Response mode chosen by content type, with streaming transforms** (plan item SB-2). `ResponseMode =
+  ByContentType` picks the transform when the origin's headers arrive, by the first `GatewayResponseModeRule`
+  (`ContentType` `type/subtype`, `type/*`, or `*/*`, and a `Mode`) matching the origin's `Content-Type`: the
+  decision's `ResponseModeRules`, else the endpoint's new `Hooks.ResponseModeRules` (at most 32, editable in the
+  dashboard's endpoint policy editor), else `GatewayResponseModeRule.Defaults()` (`text/event-stream` to
+  `EventStream`, `application/x-ndjson` to `Stream`, everything else to `Buffered`). The new `Stream` mode relays
+  the body through `TransformChunk` (or the keyed `ChunkTransforms` registry) one read (`ChunkFraming` `Raw`) or
+  one line (`Lines`) at a time, strictly serially with no queue, so a slow client slows the origin. Event and
+  chunk transforms can `EmitBefore` and `EmitAfter`, and with `NotifyStreamEnd` are called once more at the end
+  of the stream (`IsEndOfStream`). `StreamItemLimitBytes` bounds each event, line, and emitted item.
+  `BufferUnknownLength` lets `Buffered` read a body without `Content-Length` that ends within the limit, and
+  replays a longer one byte for byte. `OnUnbufferableResponse = Stream` falls back to the streaming transforms.
+  New: `GatewayResponseChunkContext`, `GatewayChunkFramingEnum`, `GatewayEventStreamContext.StatusCode`,
+  `ContentType`, `IsEndOfStream`, `EmitBefore`, `EmitAfter`, `GatewayResponseContext.StreamMode`, the
+  `InvalidResponseModeRule` validation code, the counter `switchboard_response_mode_resolved_total`, hook `chunk`
+  (span `hook chunk`), and error reason `item_too_large`. `src/SampleGateway` adds a feed route that uses
+  `ByContentType`. See [docs/EMBEDDING.md](docs/EMBEDDING.md#choosing-the-mode-by-content-type).
 
 #### Behavior changes and notes
 
 - Empty registries change nothing. The `HookHandlerNotRegistered` message and the log lines for a missing decision
   handler or transform now name the registries as well as the single delegates.
+- `GatewayResponseModeEnum.Stream` and `ByContentType` and `UnbufferableResponseEnum.Stream` are appended values;
+  a `switch` over these enums needs a default branch (plan item SB-2). Decisions that leave the new members at
+  their defaults behave as in v7.1.0. An invalid rule in a decision answers `500` (`invalid_decision`); an invalid
+  endpoint rule is rejected with `400` by the management API. Hook errors in a stream carry the hook (`event` or
+  `chunk`) and the reason `event_too_large` or `item_too_large`; both answer `502` before the first byte.
 
 ### Changes in v7.1.0
 

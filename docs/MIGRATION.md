@@ -45,6 +45,18 @@ For code that embeds Switchboard:
   [EMBEDDING.md, Callbacks and handler keys](EMBEDDING.md#callbacks-and-handler-keys).
 - `HookHandlerNotRegistered` counts a decision handler key as resolved when `DecisionHandlers` has a delegate under
   it, as well as when `DecideRequest` is assigned.
+- **Response mode by content type, streaming transforms.** `GatewayResponseModeEnum` gains `Stream` and
+  `ByContentType`, and `UnbufferableResponseEnum` gains `Stream`. The values are appended, so stored numbers and
+  names keep their meaning, but a `switch` over either enum without a default branch no longer covers every value:
+  add one. Decisions that do not use the new members behave as in v7.1.x: `StreamItemLimitBytes` defaults to
+  `ResponseBufferLimitBytes`, `NotifyStreamEnd` and `BufferUnknownLength` are off, and an event transform that does
+  not call `EmitBefore` or `EmitAfter` sends what it sent before. `ChunkTransforms` and `TransformChunk` are needed
+  only for `Stream`. See [EMBEDDING.md, Response transforms](EMBEDDING.md#response-transforms).
+- `EndpointHooksPolicy` gains `ResponseModeRules` (empty by default), stored with the rest of the `Hooks` policy and
+  returned by the management API as `"ResponseModeRules": []`. A v7.1.x server reading a policy that sets it ignores
+  the member. `POST /config/validate` reports invalid rules with the new code `InvalidResponseModeRule`.
+- New metrics: `switchboard_response_mode_resolved_total`, hook `chunk` on the hook counters and histogram, and
+  error reason `item_too_large`. Dashboards that list hook names or reasons explicitly may need the new values.
 
 The [change log](../CHANGELOG.md) lists every addition.
 

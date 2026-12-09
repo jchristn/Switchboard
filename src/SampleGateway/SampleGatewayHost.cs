@@ -196,7 +196,7 @@ namespace SampleGateway
                 {
                     ParameterizedUrls = new Dictionary<string, List<string>>
                     {
-                        { "GET", new List<string> { "/v1/projects/{project}", "/v1/projects/{project}/events", "/v1/projects/{project}/socket" } },
+                        { "GET", new List<string> { "/v1/projects/{project}", "/v1/projects/{project}/events", "/v1/projects/{project}/feed", "/v1/projects/{project}/socket" } },
                         { "POST", new List<string> { "/v1/search" } }
                     }
                 }
@@ -238,6 +238,7 @@ namespace SampleGateway
             callbacks.DecisionHandlers[TenantGate.HandlerKey] = _Gate.DecideAsync;
             callbacks.ResponseTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformResponseAsync;
             callbacks.EventTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformEventAsync;
+            callbacks.ChunkTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformChunkAsync;
             callbacks.DecideRequest = _Admin.HandleAsync;   // no key: requests that match no endpoint...
             callbacks.DecideUnmatchedRequests = true;       // ...are handed to it, and AdminRoutes answers /admin/...
             callbacks.WebSocketInterceptors[ProjectSocketInterceptorFactory.Key] = new ProjectSocketInterceptorFactory();
