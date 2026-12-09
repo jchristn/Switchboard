@@ -34,6 +34,10 @@ old `new SwitchboardDaemon(settings)` the listeners would be accepting before th
 sample calls `StopAsync` for a graceful drain, then disposes the daemon. [docs/EMBEDDING.md](../../docs/EMBEDDING.md)
 explains each option.
 
+This sample stays minimal on purpose. For the hooks (a decision hook, request and response rewrites, a WebSocket
+interceptor, a TCP session handler, completion callbacks, and drain from code), see
+[SampleGateway](../SampleGateway/README.md), the sample that docs/EMBEDDING.md quotes.
+
 ## Routes
 
 | Method & path | Eligible origins | Response body |

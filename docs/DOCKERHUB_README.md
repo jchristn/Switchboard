@@ -33,7 +33,7 @@ New in v7.0.0:
   the listeners they serve.
 - A TCP proxy: TCP listeners (`Listeners.Tcp`) and TCP endpoints that relay raw connections to a pool of TCP
   origins, with round-robin, random, or least-connections selection, health checks, draining, idle and lifetime
-  timeouts, IP filtering, and PROXY protocol v2 sent to origins and accepted from a load balancer in front.
+  timeouts, IP filtering, and PROXY protocol v2 sent to origins.
 - The management API, dashboard connection, OpenAPI document, and Swagger UI on a port of their own
   (`Management.Port`, 9000 by default).
 - Origin draining through the API and the dashboard, health and drain state shared between related origins
@@ -44,6 +44,10 @@ New in v7.0.0:
   dashboard's Analytics page or the management API with no Prometheus or Grafana needed, plus TCP session
   history and management API history.
 - A readiness probe (`/_sb/ready`) and graceful shutdown, and keep-alive on by default for HTTP listeners.
+
+Coming in v7.1.0: TCP listeners can accept the PROXY protocol v2 header from a Layer 4 load balancer in front
+(`AcceptProxyProtocol`, with the balancer's addresses in `TrustedProxies`), so IP filtering, TCP session history,
+and analytics see the real client instead of the balancer.
 
 Carried over from v6:
 

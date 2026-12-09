@@ -177,6 +177,20 @@ in v7.0.1.
     up to `Shutdown.DrainTimeoutMs`.
   - With neither callback assigned nothing is built or queued.
   - A "Completion callbacks" row on the "33 Policies and security" Grafana dashboard (drops, calls, errors).
+- **Sample gateway** (plan item E11). `src/SampleGateway` is a runnable multi-tenant gateway that uses every hook:
+  a static token table, a decision hook that answers 401, 403, and 404 and rewrites paths, a JSON request body
+  rewrite, JSON response and server-sent event transforms that map internal names back, a WebSocket interceptor
+  that renames a field both ways, a TCP session handler that asks for a password line and then relays with
+  `TcpRelay.PumpAsync`, per-tenant usage counters from the completion callbacks, and admin routes (served from the
+  hook for unmatched requests) that drain origins through `daemon.Origins` and close a tenant's WebSocket
+  connections. It brings its own HTTP, SSE, WebSocket, and TCP echo origins, so `dotnet run` is all it takes, and
+  prints a command to try each feature. It runs with an in-memory database, no settings file, no default
+  administrator, and the management API off. `src/SampleApplication` stays the minimal example.
+- **Embedding guide rewritten.** [docs/EMBEDDING.md](docs/EMBEDDING.md) is now one guide with a table of contents:
+  lifecycle, host options, configuration in code, the request pipeline with every hook point, each hook's contract
+  and failure behavior, request bodies, response transforms, caching and compression, WebSockets, TCP handlers,
+  completion callbacks, origins and drain, several instances, telemetry, and a security checklist. Every C# example
+  is quoted from the sample gateway.
 
 ### Fixes
 
@@ -194,6 +208,11 @@ in v7.0.1.
 
 ### For contributors
 
+- `scripts/check-embedding-guide.py` checks every C# block in `docs/EMBEDDING.md` against the region of
+  `src/SampleGateway` it quotes (`// guide:begin <name>` to `// guide:end <name>`, named in an
+  `<!-- example: <name> -->` comment before the block), and fails on an unused region or an unmatched marker. The
+  CI `api-docs` job runs it. `Test.Shared` references the sample, and the `V71Unit_EmbeddingGuide` and
+  `V71Int_EmbeddingGuide` suites run it end to end.
 - New `Compat` test suite: a v7.0.1 configuration, with no new hook or setting, driven through every endpoint
   policy area, a WebSocket upgrade, server-sent events, gRPC, and two TCP endpoints. It compares the request a
   recording origin receives and the response a raw-socket client receives with goldens recorded from v7.0.1, so any

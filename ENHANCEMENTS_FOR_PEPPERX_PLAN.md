@@ -100,7 +100,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | E8 | TCP session handlers | protocol-aware TCP gateways | E0 | Done (branch `feature/v7.1-tcp`) |
 | E9 | Inbound PROXY protocol v2 on TCP listeners | layered deployments, anyone behind an L4 balancer | E0 | Done (branch `feature/v7.1-tcp`) |
 | E10 | Programmatic origin status and drain | embedders without the management API | E1 | Done |
-| E11 | Sample application and embedding guide | every embedder | E1 to E10 | Not started |
+| E11 | Sample application and embedding guide | every embedder | E1 to E10 | Done (branch `feature/v7.1-sample`) |
 | E12 | Benchmarks for hook overhead | all | E3 to E9 | Not started |
 | E13 | Release | all | E0 to E12 | Not started |
 
@@ -1265,23 +1265,78 @@ Log:
 
 ### E11. Sample application and embedding guide
 
-Status: Not started · Depends on: E1 to E10
+Status: Done · Depends on: E1 to E10
 
-- [ ] E11.1 Extend `src/SampleApplication` (or add `src/SampleGateway`) with a small multi-tenant gateway: a static
+- [x] E11.1 Extend `src/SampleApplication` (or add `src/SampleGateway`) with a small multi-tenant gateway: a static
       token table, a decision hook that answers 401 and 403, a path rewrite, a JSON response transform, a WebSocket
-      interceptor that renames a field, and a TCP handler that requires a password line.
-- [ ] E11.2 Write `docs/EMBEDDING.md`: lifecycle, hook order, every hook's contract and failure behavior, body and
+      interceptor that renames a field, and a TCP handler that requires a password line. (claude, 2026-12-08)
+- [x] E11.2 Write `docs/EMBEDDING.md`: lifecycle, hook order, every hook's contract and failure behavior, body and
       response limits, cache and compression interplay, multiple instances (D9), and the security checklist for
       embedding hosts (disable management or set a real token, no default admin, history redaction, `State` never
-      logged).
-- [ ] E11.3 Update `README.md` (an "Embedding" section linking the guide), `docs/POLICIES.md` (pipeline order),
+      logged). (claude, 2026-12-08)
+- [x] E11.3 Update `README.md` (an "Embedding" section linking the guide), `docs/POLICIES.md` (pipeline order),
       `docs/HIGH_AVAILABILITY.md` (inbound PROXY, D9), `docs/DOCKERHUB_README.md` (inbound PROXY only),
       `src/CLAUDE.md`, `src/SampleApplication/README.md`, and the Postman collection for the new management fields.
+      (claude, 2026-12-08)
+
+Product surface: sample project; docs; CI; Postman; changelog; tests.
+
+- [x] Library, management API, database, settings file, telemetry, analytics, OpenAPI: N/A (no product code
+      changed).
+- [x] Sample: `src/SampleGateway` (new project in `Switchboard.sln`), with `README.md`.
+- [x] Dashboard: N/A (untouched).
+- [x] Postman: `Hooks` policy added to "Create endpoint with policies"; TCP endpoint `Handler`, listener
+      `AcceptProxyProtocol`/`TrustedProxies`/`ProxyHeaderTimeoutMs`, and the history `tags` filter were already
+      present. `check-api-docs.py` passes.
+- [x] CI: `scripts/check-embedding-guide.py` in the `api-docs` job.
+- [x] Tests: `V71Unit_EmbeddingGuide` (5), `V71Int_EmbeddingGuide` (8), SQLite and PostgreSQL.
+- [x] Docs: `docs/EMBEDDING.md` (rewritten), `README.md` ("Embedding"), `docs/HIGH_AVAILABILITY.md` (D9 row),
+      `docs/DOCKERHUB_README.md` (inbound PROXY), `docs/POLICIES.md` (order verified, unchanged), `src/CLAUDE.md`,
+      `src/SampleApplication/README.md`.
+- [x] Changelog: entries under `## [Unreleased]`.
 
 Acceptance criteria: a developer can build the sample from the guide alone, and every guide example compiles in a
 test.
 
 Log:
+
+2026-12-08 (claude): E11 implemented on `feature/v7.1-sample`.
+- A new project, `src/SampleGateway`, instead of extending `src/SampleApplication`, which stays the minimal
+  example (a daemon from a settings object). The gateway has three tenants in a static token table, one HTTP origin
+  (JSON, SSE, WebSocket echo on Watson) and one TCP echo origin of its own, so `dotnet run` is the whole setup. It
+  runs `AutoStart = false`, `SeedDefaultAdmin = false`, `SettingsFilePath = null`, in-memory SQLite, management,
+  history, and analytics off, and configures itself with `ApplyConfigurationAsync`.
+- Guide examples compile by construction: `docs/EMBEDDING.md` quotes regions of the sample between
+  `// guide:begin <name>` and `// guide:end <name>`, each block preceded by `<!-- example: <name> -->`.
+  `scripts/check-embedding-guide.py` requires every block to equal its region(s) after dedent, every region to be
+  used, and markers to pair up (18 regions, 16 blocks). The sample is built by the solution and referenced by
+  `Test.Shared`, and `V71Int_EmbeddingGuide` runs it end to end, so the quoted code is compiled and exercised. The
+  old guide's interface and signature listings became prose and tables, since they were not compiled.
+- Decisions made while building it: a WebSocket upgrade may carry the token as `?access_token=` (browsers and
+  Node's `WebSocket` cannot set headers), and `RewriteQuery` replaces the query so the token never reaches the
+  origin. Every tenant refusal sets `State`, so a tenant's 403 and 404 count against the tenant in the completion
+  callback; only requests without a usable token count as anonymous. The admin disconnect route bounds its wait for
+  `CloseAsync` to 2 seconds because a client that never reads does not finish the close handshake and the route
+  runs inside the decision hook's timeout. The admin routes are served from the hook for unmatched requests
+  (`DecideUnmatchedRequests`), standing in for the management API it turns off.
+- `docs/POLICIES.md` evaluation order checked against `GatewayService.DefaultRoute`: it matches; no change.
+  `docs/HIGH_AVAILABILITY.md` D9 row now names TCP session handlers. `docs/DOCKERHUB_README.md` listed inbound
+  PROXY under "New in v7.0.0"; it is now a "Coming in v7.1.0" line.
+- Acceptance (sample on base port 18100, real clients: curl, Node 24 `WebSocket`, nc): no token 401 with
+  `WWW-Authenticate: Bearer`; suspended tenant 403; unknown project 404; `GET /v1/projects/images` reached the
+  origin as `GET /projects/p-7f3a91` and came back with `images`; initech's `images` went to `p-1b9e55`; search body
+  arrived as `{"project":"p-7f3a91","query":"cats"}` and the answer was mapped back; a JSON array 400, a 70 KB body
+  413; SSE delivered three `update` events and `done` with `images`, pings dropped; WebSocket welcome and echo
+  arrived with `project`, the origin saw `projectId` `p-7f3a91`, an unknown project got the interceptor's reply,
+  and an upgrade without a token failed (1006); TCP `AUTH acme-token` got `+OK` and an echo, a wrong token
+  `-ERR invalid token`; admin without a token 401, an unmatched path 400, origins listed healthy, drain answered
+  draining and tenant traffic got 502 (single origin), undrain restored 200, disconnect closed the open socket with
+  4001 (`closed: 1`); SIGTERM stopped the gateway (exit 0) and printed per-tenant counters (acme 10 requests, 4
+  refused, 1 TCP session; globex 1 refused; initech 1).
+- Tests. SQLite: `--unit` 2013/2013; `V71Int_EmbeddingGuide`, `Compat`, and `V71Int_` Embedding, Configuration,
+  Origins, DecisionHook, DecisionBody, ResponseTransform, WebSocketInterception, TcpHandlers, Completion, and
+  EmbeddedHooks 183/183. PostgreSQL: `V71Unit_EmbeddingGuide`, `V71Int_EmbeddingGuide`, `Compat`, `V71Int_Origins`,
+  `V71Int_Completion` 72/72. Build 0 warnings, 0 errors; `check-api-docs.py` 118 routes, 0 gaps.
 
 ### E12. Benchmarks for hook overhead
 
@@ -1344,6 +1399,12 @@ Not in scope, recorded so they are not lost:
 ## Where the implementation departs from this plan
 
 Record each departure here with the item ID, the date, and the reason.
+
+- 2026-12-08, E11.1: the gateway is a new project, `src/SampleGateway`, rather than an extension of
+  `src/SampleApplication`, so the minimal example stays minimal. E11.2: "every guide example compiles in a test" is
+  met by quoting compiled regions of the sample (checked by `scripts/check-embedding-guide.py` in CI) rather than
+  by compiling the guide's blocks separately; listings that were not compilable (interface signatures) became
+  prose and tables.
 
 - 2026-12-08, E1.3 and E1.4: shipped early in v7.0.1 instead of 7.1.0, because the banner exposed secrets and the
   ignored assignment was a defect.
