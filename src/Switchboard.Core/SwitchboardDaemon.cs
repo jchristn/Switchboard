@@ -485,6 +485,20 @@
             return ManagementService.DescribeListeners(_Settings, _Listeners.ToList(), _Drainables, _ListenerAliases);
         }
 
+        /// <summary>
+        /// The open WebSocket connections on endpoints with a <c>Hooks.WebSocketInterceptor</c>, oldest first, so the
+        /// application can close one (<see cref="IWebSocketConnectionHandle.CloseAsync"/>), for example when a session is
+        /// revoked. Byte-relayed tunnels on endpoints without an interceptor are not listed. Thread-safe; the list is a
+        /// snapshot.
+        /// </summary>
+        /// <param name="endpointIdentifier">Only this endpoint's connections; null lists every endpoint's.</param>
+        /// <returns>Handles. Never null; empty before the gateway starts and after disposal.</returns>
+        public List<IWebSocketConnectionHandle> GetWebSocketConnections(string endpointIdentifier = null)
+        {
+            GatewayService gateway = _GatewayService;
+            return gateway == null ? new List<IWebSocketConnectionHandle>() : gateway.GetWebSocketConnections(endpointIdentifier);
+        }
+
         #endregion
 
         #region Private-Methods
@@ -498,6 +512,8 @@
                 if (endpoint == null) continue;
                 string key = HookHandlerValidator.UnresolvedDecisionHandler(callbacks, endpoint);
                 if (key != null) _Logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.DecisionMessage(endpoint.Identifier, key));
+                string interceptor = HookHandlerValidator.UnresolvedWebSocketInterceptor(callbacks, endpoint);
+                if (interceptor != null) _Logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.WebSocketMessage(endpoint.Identifier, interceptor));
             }
         }
 
@@ -1217,6 +1233,11 @@
                     _Logging?.Warn(_Header + drainable.Name + " did not stop accepting cleanly: " + e.Message);
                 }
             }
+
+            // Intercepted WebSocket connections are told the server is going away (1001), so their clients reconnect
+            // elsewhere instead of holding the drain open; their requests then end and the listeners go idle.
+            int closing = _GatewayService?.CloseInterceptedWebSockets(1001, "Server shutting down") ?? 0;
+            if (closing > 0) _Logging?.Info(_Header + "closing " + closing + " intercepted WebSocket connection(s) with 1001");
 
             if (_ManagementWebserver != null)
             {

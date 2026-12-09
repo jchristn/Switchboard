@@ -1773,6 +1773,15 @@
                 return;
             }
 
+            // E7: an endpoint with a WebSocket interceptor relays messages through it; a key with no factory answers 503.
+            string interceptorKey = endpoint.Hooks.WebSocketInterceptor;
+            IWebSocketInterceptorFactory interceptorFactory = null;
+            if (interceptorKey != null)
+            {
+                interceptorFactory = await ResolveWebSocketInterceptorAsync(ctx, facts, endpoint, interceptorKey, captureContext).ConfigureAwait(false);
+                if (interceptorFactory == null) return;
+            }
+
             if (captureContext != null) captureContext.ResponseBody = "[websocket upgrade]";
 
             HashSet<string> triedOrigins = new HashSet<string>(StringComparer.Ordinal);
@@ -1819,6 +1828,8 @@
                 headers.Remove("Upgrade");
                 headers.Remove("Connection");
                 headers.Remove("Content-Length");
+                // Q3: an intercepted connection offers no extensions, so no compressed frames arrive.
+                if (interceptorFactory != null) headers.Remove("Sec-WebSocket-Extensions");
                 NameValueCollection head = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                 head.Add("Host", hostOverride ?? OriginTls.HostHeader(origin) ?? origin.Hostname + ":" + origin.Port.ToString(CultureInfo.InvariantCulture));
                 head.Add("Upgrade", "websocket");
@@ -1854,6 +1865,8 @@
                     AdditionalResponseHeaders = extra,
                     OnBytesRelayed = onBytes
                 };
+                if (interceptorFactory != null)
+                    options.MessageRelay = BuildWebSocketMessageRelay(ctx, facts, endpoint, interceptorKey, interceptorFactory, origin, requestGuid, onBytes);
 
                 // The connection outcome is recorded as soon as the origin's response head is relayed, so an
                 // upgraded tunnel is counted (and shown as active) while it runs, not when it closes.
@@ -1940,6 +1953,7 @@
                     {
                         captureContext.StatusCode = result.StatusCode;
                         if (result.IdleClosed) captureContext.ErrorMessage = "WebSocket closed after idle timeout";
+                        else if (interceptorFactory != null && result.Error != null) captureContext.ErrorMessage = result.Error;
                     }
 
                     _Logging.Debug(_Header + "websocket request " + requestGuid.ToString() + " ended (" + result.StatusCode + ", " + result.BytesFromClient + " bytes up, " + result.BytesFromOrigin + " bytes down)");

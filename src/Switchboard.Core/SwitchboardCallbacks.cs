@@ -1,6 +1,7 @@
 ﻿namespace Switchboard.Core
 {
     using System;
+    using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Linq;
     using System.Text;
@@ -67,6 +68,16 @@
             get => _HookTimeoutMs;
             set => _HookTimeoutMs = Math.Clamp(value, 100, 60000);
         }
+
+        /// <summary>
+        /// WebSocket interceptor factories, by the key an endpoint names in <c>Hooks.WebSocketInterceptor</c> (keys
+        /// compare ordinally, case-sensitive). On such an endpoint every WebSocket connection is relayed message by
+        /// message and its interceptor, created by the factory once per connection, decides what happens to each text and
+        /// binary message; see <see cref="IWebSocketInterceptor"/>. An endpoint whose key has no factory here answers its
+        /// upgrades with 503. Each upgrade reads the factory once, so adding or removing one applies to the next upgrade.
+        /// Thread-safe (a concurrent dictionary). Empty by default; never null.
+        /// </summary>
+        public IDictionary<string, IWebSocketInterceptorFactory> WebSocketInterceptors { get; } = new ConcurrentDictionary<string, IWebSocketInterceptorFactory>(StringComparer.Ordinal);
 
 #nullable restore
 

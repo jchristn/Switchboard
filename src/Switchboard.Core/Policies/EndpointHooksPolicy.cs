@@ -99,9 +99,13 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
-        /// Key of the WebSocket interceptor factory for this endpoint's WebSocket upgrades. Null (the default) relays
-        /// WebSocket bytes unchanged. Same key rules as <see cref="DecisionHandler"/>. Validated and stored since 7.1.0;
-        /// message interception is plan item E7.
+        /// Key of the WebSocket interceptor factory for this endpoint's WebSocket upgrades, registered in
+        /// <see cref="SwitchboardCallbacks.WebSocketInterceptors"/>. When set, each upgraded connection is relayed message by
+        /// message: the factory creates an <see cref="IWebSocketInterceptor"/> per connection, which sees every complete
+        /// text and binary message and forwards, replaces, drops, answers, or closes. The upgrade request goes to the origin
+        /// without <c>Sec-WebSocket-Extensions</c>, so no compressed frames arrive. When set and no factory is registered
+        /// under the key, upgrades are answered with 503 before anything reaches the origin (fail closed). Null (the
+        /// default) relays WebSocket bytes unchanged. Same key rules as <see cref="DecisionHandler"/>.
         /// </summary>
         public string? WebSocketInterceptor
         {
@@ -110,9 +114,9 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
-        /// Largest WebSocket message, in bytes, an interceptor is handed; a larger message closes the connection with
-        /// 1009. Default is 1 MiB. Minimum is 1 KiB. Maximum is 64 MiB. Values are clamped. Validated and stored since
-        /// 7.1.0; used from plan item E7.
+        /// Largest WebSocket message, in bytes, an interceptor is handed, after its fragments are reassembled; a larger
+        /// message closes both sides of the connection with 1009. Used only with <see cref="WebSocketInterceptor"/>.
+        /// Default is 1 MiB. Minimum is 1 KiB. Maximum is 64 MiB. Values are clamped.
         /// </summary>
         public int WebSocketMaxMessageBytes
         {

@@ -4,6 +4,9 @@ namespace Switchboard.Core.Policies
 {
     using System;
     using System.Collections.Specialized;
+    using System.IO;
+    using System.Threading;
+    using System.Threading.Tasks;
 
     /// <summary>
     /// Options for an upgrade tunnel to an origin.
@@ -80,6 +83,16 @@ namespace Switchboard.Core.Policies
         /// (101 when the upgrade was accepted). Must not throw. May be null.
         /// </summary>
         public Action<int>? OnResponseStarted { get; set; } = null;
+
+        /// <summary>
+        /// Message relay for an intercepted WebSocket connection (<c>Hooks.WebSocketInterceptor</c>). When set and the
+        /// origin answers 101, the tunnel relays the response head to the client and hands the connection to this delegate
+        /// instead of pumping bytes: the client stream, the origin stream, the bytes already read past the origin's
+        /// response head (for the origin side, never written to the client), the response head, and the result to fill in
+        /// (byte counts, idle close). The tunnel closes the origin connection when the task completes. Null (the default)
+        /// relays bytes.
+        /// </summary>
+        internal Func<Stream, Stream, byte[], string, TunnelResult, CancellationToken, Task>? MessageRelay { get; set; } = null;
 
         #endregion
 

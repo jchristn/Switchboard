@@ -26,6 +26,8 @@ namespace Switchboard.Core.Telemetry
         {
             /// <summary>The decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/>).</summary>
             public const string Decision = "decision";
+            /// <summary>A WebSocket interceptor (<see cref="SwitchboardCallbacks.WebSocketInterceptors"/>), once per message.</summary>
+            public const string WebSocket = "websocket";
         }
 
         /// <summary>
@@ -37,6 +39,16 @@ namespace Switchboard.Core.Telemetry
             public const string Continue = "continue";
             /// <summary>The decision answered the request (<c>GatewayDecision.Respond</c>).</summary>
             public const string Respond = "respond";
+            /// <summary>A WebSocket interceptor forwarded the message unchanged.</summary>
+            public const string Forward = "forward";
+            /// <summary>A WebSocket interceptor forwarded a replacement payload.</summary>
+            public const string Replace = "replace";
+            /// <summary>A WebSocket interceptor dropped the message.</summary>
+            public const string Drop = "drop";
+            /// <summary>A WebSocket interceptor answered the side the message came from.</summary>
+            public const string Reply = "reply";
+            /// <summary>A WebSocket interceptor closed the connection.</summary>
+            public const string Close = "close";
             /// <summary>The hook threw, returned nothing, or returned an invalid decision.</summary>
             public const string Error = "error";
             /// <summary>The hook did not finish within its timeout.</summary>
@@ -58,6 +70,8 @@ namespace Switchboard.Core.Telemetry
             public const string InvalidDecision = "invalid_decision";
             /// <summary>The endpoint names a key the process has no handler for.</summary>
             public const string NotRegistered = "not_registered";
+            /// <summary>A WebSocket interceptor factory returned null, or an interceptor returned a null verdict.</summary>
+            public const string InvalidVerdict = "invalid_verdict";
             /// <summary>The client went away while the hook ran.</summary>
             public const string Cancelled = "cancelled";
         }
@@ -67,11 +81,11 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _InvocationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision) and outcome (continue, respond, error, timeout, not_registered).");
+            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, websocket) and outcome (continue, respond, forward, replace, drop, reply, close, error, timeout, not_registered).");
         private static readonly Histogram<double> _DurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
             "switchboard_hook_duration_seconds", "s", "Time spent in a hook in seconds, by hook.");
         private static readonly Counter<long> _ErrorsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request, by hook and reason (exception, timeout, invalid_decision, not_registered, cancelled).");
+            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request or a WebSocket connection, by hook and reason (exception, timeout, invalid_decision, invalid_verdict, not_registered, cancelled).");
 
         #endregion
 

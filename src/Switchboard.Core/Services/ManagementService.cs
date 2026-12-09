@@ -2919,6 +2919,20 @@ namespace Switchboard.Core.Services
                     });
                 }
 
+                foreach (ApiEndpointConfig endpoint in endpoints)
+                {
+                    string? unresolved = Switchboard.Core.Policies.HookHandlerValidator.UnresolvedWebSocketInterceptor(callbacks, endpoint);
+                    if (unresolved == null) continue;
+                    warnings.Add(new
+                    {
+                        code = Switchboard.Core.Policies.HookHandlerValidator.WarningCode,
+                        message = Switchboard.Core.Policies.HookHandlerValidator.WebSocketMessage(endpoint.Identifier, unresolved),
+                        endpoint = endpoint.Identifier,
+                        handler = unresolved,
+                        hook = Switchboard.Core.Policies.HookHandlerValidator.WebSocketHook
+                    });
+                }
+
                 // No two origins may share hostname+port with different identifiers.
                 foreach (IGrouping<string, OriginServerConfig> group in origins.GroupBy(
                     o => o.Hostname.ToLowerInvariant() + ":" + o.Port))
