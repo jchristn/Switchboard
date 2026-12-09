@@ -96,7 +96,7 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 5 | [Maintenance](#maintenance) | `503` (or the configured status) |
 | 6 | `BlockHttp10` | `505` `UnsupportedHttpVersion` |
 | 7 | [Authentication](#authentication), on routes in the endpoint's `Authenticated` group only | `401` `AuthenticationFailed` or `TokenExpired`; `403` `Forbidden` with `LegacyDenialStatus` `DistinguishForbidden` |
-| 7a | [Decision hook](#hooks), on every route of an endpoint whose `Hooks.DecisionHandler` names a key (v7.1.0) | The hook's own answer (`Respond`), `500` `InternalError`, `503` `ServiceUnavailable`, or `504` `GatewayTimeout` |
+| 7a | [Decision hook](#hooks), on every route of an endpoint whose `Hooks.DecisionHandler` names a key (v7.1.0). With `Hooks.DecisionBodyLimitBytes`, the request body is read first, and decoded when `Compression.DecompressRequests` applies ([Request bodies in the hook](#request-bodies-in-the-hook)) | The hook's own answer (`Respond`), `500` `InternalError`, `503` `ServiceUnavailable`, or `504` `GatewayTimeout`; for a body read for the hook, `400` `BadRequest` or `413` `TooLarge` from decoding |
 | 8 | [RateLimit](#ratelimit) | `429` `SlowDown` |
 | 9 | `MaxRequestBodySize` | `413` `TooLarge` |
 | 10 | Read and verify the [affinity cookie](#affinity) | |
@@ -119,6 +119,9 @@ Consequences worth knowing:
 - The decision hook runs after authentication and before rate limiting, so an `Identity` it returns is the key
   for `AuthIdentity` rate limits, sticky affinity, and pinning rules. A request the hook answers never counts
   against the rate limit.
+- A body read for the decision hook is read before rate limiting, and a compressed one is decoded there too, so
+  decoding errors (`400`, `413`) come before step 8 on those requests. The `MaxRequestBodySize` check stays at
+  step 9, but the hook never reads a body whose declared length is over it.
 - Every response Switchboard generates (steps 3 to 15) carries `x-sb-request-id`, the CORS headers of the
   effective policy, and the endpoint's response-phase header rules, and its body can be replaced by an
   [ErrorResponses](#errorresponses) template.
@@ -1031,6 +1034,8 @@ cannot read compressed request bodies. It does not depend on `Enabled`, which co
 - **gRPC** calls are never decoded: gRPC compresses each message itself (`grpc-encoding`).
 - Request history captures the decoded body. Each decoded request counts once in
   `switchboard_decompressed_requests_total` (by endpoint and encoding).
+- A body read for the [decision hook](#request-bodies-in-the-hook) is decoded before the hook, so the hook sees
+  the decoded bytes.
 
 ### Cache
 
@@ -1190,8 +1195,8 @@ accept it like any other policy.
 |---|---|---|---|---|
 | `DecisionHandler` | string | `null` | 1-128 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, `Callbacks.DecideRequest` runs for every route of the endpoint and receives the key |
 | `DecisionTimeoutMs` | int | `null` | 100-60,000 | Time the hook gets per request; `null` uses `Callbacks.HookTimeoutMs` (default 5000) |
-| `DecisionBodyLimitBytes` | long | `0` | 0-16 MiB | Largest request body read into memory for the hook. Stored and validated since 7.1.0; buffering arrives with plan item E4 |
-| `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are buffered; empty means every route. Used from plan item E4 |
+| `DecisionBodyLimitBytes` | long | `0` | 0-16 MiB | Largest request body read into memory so the hook can see and replace it. `0` reads nothing for the hook. See [Request bodies in the hook](#request-bodies-in-the-hook) |
+| `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are read for the hook; empty means every route. Methods match without regard to case |
 | `WebSocketInterceptor` | string | `null` | as `DecisionHandler` | Key of a WebSocket interceptor. Used from plan item E7 |
 | `WebSocketMaxMessageBytes` | int | `1048576` | 1 KiB-64 MiB | Largest WebSocket message an interceptor is handed. Used from plan item E7 |
 
@@ -1199,7 +1204,12 @@ Numbers outside their range are clamped. A malformed key, an invalid method, or 
 rejected with `400` like other policy errors.
 
 ```json
-"Hooks": { "DecisionHandler": "tenant-gate", "DecisionTimeoutMs": 1500 }
+"Hooks": {
+  "DecisionHandler": "tenant-gate",
+  "DecisionTimeoutMs": 1500,
+  "DecisionBodyLimitBytes": 65536,
+  "DecisionBodyRoutes": { "POST": [ "/rpc", "/v1/{tenant}/batch" ] }
+}
 ```
 
 #### The decision hook
@@ -1233,6 +1243,36 @@ example.
 
 `ResponseMode`, `ResponseBufferLimitBytes`, and `OnUnbufferableResponse` are accepted and validated on a decision
 today and take effect with the response transform hook (plan item E5).
+
+#### Request bodies in the hook
+
+Request bodies stream past the hook by default. An endpoint lets the hook see them by setting
+`DecisionBodyLimitBytes`, and can narrow that to some routes with `DecisionBodyRoutes`. The hook's context then
+reports one of four `BodyState` values:
+
+| `BodyState` | When | What happens to the body |
+|---|---|---|
+| `None` | The request has no body | |
+| `Buffered` | The route is covered, the request is not gRPC or chunked, and its `Content-Length` is within both `DecisionBodyLimitBytes` and `MaxRequestBodySize` | Read into memory before the hook and handed over in `Body`. It is sent to the origin from memory and can be retried |
+| `TooLarge` | As `Buffered`, but the length is over `DecisionBodyLimitBytes` or `MaxRequestBodySize`, or the decoded body is over `DecisionBodyLimitBytes` | Nothing more is read. It streams to the origin as usual, or is answered `413` at step 9 when over `MaxRequestBodySize` |
+| `Streamed` | `DecisionBodyLimitBytes` is `0`, the route is outside `DecisionBodyRoutes`, a chunked upload, or any gRPC call | Nothing is read. It streams to the origin as usual |
+
+Notes:
+
+- HTTP/2 and HTTP/3 bodies up to 1 MiB are already in memory when routing starts. The hook gets them without a
+  second read. A larger one that declares its length is read once, here, when within the limit.
+- With `Compression.DecompressRequests` and a `Content-Encoding` the gateway decodes, the body is decoded before
+  the hook, and the hook sees the decoded bytes. A body that cannot be decoded gets `400`; one that decodes past
+  the limit of [Request bodies](#request-bodies) gets `413`. Neither reaches the hook.
+- `ReplaceBody(body, contentType)` sends a new body on every attempt, with its own `Content-Length`. Only a
+  `Buffered` body can be replaced; replacing any other fails the request with `500`. A decoded body's replacement
+  is sent without the client's `Content-Encoding`. Without decoding, the client's `Content-Encoding` is kept, so a
+  hook that replaces an encoded body with plain bytes also removes that header with `RemoveHeaders`.
+- A buffered body is retried under the usual [RetryPolicy](#retrypolicy) rules, including bodies over 1 MiB that
+  would otherwise stream and not be retried.
+- Request history captures a buffered body as received (decoded when decoded), not the replacement, under the
+  endpoint's capture settings. `CaptureBodies = false` on the decision keeps it out.
+- Reading the body takes as long as the client takes to send it, before the hook's timeout starts.
 
 ---
 
@@ -1655,9 +1695,10 @@ Added in v7.1.0:
 | `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `timeout`, `not_registered`, `cancelled`) | Requests the hook failed closed |
 
 Labels never carry an endpoint, identity, tenant, or handler key. Each call is traced as a child span named
-`hook decision` whose status is set to Ok or Error. A `Respond` answer is also counted in
-`switchboard_gateway_rejections_total` with policy `hook_respond`, and hook failures with `hook_error`,
-`hook_timeout`, or `hook_not_registered`.
+`hook decision` whose status is set to Ok or Error. A `Respond` answer with a status of 400 or more is also
+counted in `switchboard_gateway_rejections_total` with policy `hook_respond`, and hook failures with
+`hook_error`, `hook_timeout`, or `hook_not_registered`. A `Respond` answer below 400 is not a rejection: it is
+counted as a completed request, with response source `Hook` in analytics.
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 

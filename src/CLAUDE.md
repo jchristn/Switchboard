@@ -260,7 +260,8 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
 - Large bodies (v6.0.1): `Constants.BufferedBodyLimit` (1 MiB). `GatewayService.IsStreamedRequestBody` is true for
   gRPC, chunked uploads, and a declared `Content-Length` over the limit, unless the body was already read
   (`IsRequestBodyBuffered` inspects Watson's private `_DataAsBytes`, since reading `DataAsBytes` would read the
-  body). Never touch `ctx.Request.DataAsBytes` on a streamed body. `ProxyRequest` streams such bodies
+  body). Never touch `ctx.Request.DataAsBytes` on a streamed body. A body the decision hook buffered (E4, up to
+  16 MiB) counts as read, so it is not streamed. `ProxyRequest` streams such bodies
   (`DeclaredLengthReader`/`WithIdleTimeout`), and a request whose streamed body `Started` is never retried
   (`DefaultRoute`) or deferred for a retry. Responses with a `Content-Length` over the limit (or over
   `Cache.MaxEntryBytes` when cacheable) are `largeResponse`: not read, retried unread on a retryable status,
@@ -700,7 +701,17 @@ gateway-only (the management API rejects them); credential/user changes through 
    on every attempt; `State` rides along for later hooks) and applies `Identity`/`Claims` to `facts.Identity` and a
    new `AuthContext`. Fail closed: no `DecideRequest` → 503, exception, null, or invalid decision → 500, timeout →
    504; logs carry the request ID and exception type only. `HistoryTags` and `CaptureBodies` go to the
-   `RequestCaptureContext`. Telemetry: `HookTelemetry` (`switchboard_hook_*`, span `hook decision`)
+   `RequestCaptureContext`. Telemetry: `HookTelemetry` (`switchboard_hook_*`, span `hook decision`). A `Respond`
+   below 400 sets analytics source `Hook` only; 400 and up also go through `RecordGatewayResponse` (`hook_respond`).
+   E4 body access: before the context is built, `PrepareDecisionBodyAsync` (only with `DecideRequest` assigned and an
+   endpoint) decides `BodyState`: `Streamed` (limit 0, route outside `Hooks.DecisionBodyRoutes` via
+   `RouteMatcher.MatchesAny`, chunked, gRPC), `TooLarge` (length over `DecisionBodyLimitBytes` or
+   `MaxRequestBodySize`, or decoded length over the limit), else `Buffered`: reads with `ctx.Request.ReadBodyAsync`
+   unless `IsRequestBodyBuffered` (HTTP/2 and HTTP/3 pre-buffered), which marks it buffered for the rest of the
+   pipeline (sent from memory, retryable), then `TryDecodeRequestBodyAsync` (the shared `DecompressRequests` step;
+   the later Request-Decompression region skips when `state.RequestCodings` is set). `ProxyAttemptState` is created
+   before the hook for this. `ProxyRequest` sends `facts.Decision.ReplacementBody` (and `ReplacementContentType`) as
+   `ByteArrayContent` on every attempt
 8. **Rate Limit** → 429 `SlowDown`
 9. **Body size** → 413
 10. **Affinity cookie** decoded and verified (`AffinityCookieCodec`)

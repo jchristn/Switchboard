@@ -655,8 +655,9 @@ sb.Callbacks.DecideRequest = (ctx, token) =>
 };
 ```
 
-[docs/EMBEDDING.md](docs/EMBEDDING.md) covers the callback in full, including timeouts and how failures are
-answered.
+An endpoint can also let the hook read small request bodies, such as JSON-RPC calls, and rewrite them, with
+`Hooks.DecisionBodyLimitBytes`; larger bodies keep streaming. [docs/EMBEDDING.md](docs/EMBEDDING.md) covers the
+callback in full, including request bodies, timeouts, and how failures are answered.
 
 ### Standalone Server
 

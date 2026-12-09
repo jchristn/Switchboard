@@ -17,6 +17,14 @@ Work toward v7.1.0. A configuration without hooks behaves as it did in v7.0.1.
   exception or an invalid decision, 504 on a timeout (`Callbacks.HookTimeoutMs`, default 5000 ms, or
   `Hooks.DecisionTimeoutMs`), and 503 when an endpoint names a handler that no hook serves. See
   [docs/EMBEDDING.md](docs/EMBEDDING.md) and [docs/POLICIES.md](docs/POLICIES.md#hooks).
+- **Request bodies in the decision hook** (plan item E4). An endpoint that sets `Hooks.DecisionBodyLimitBytes`
+  (up to 16 MiB), optionally narrowed to some routes with `Hooks.DecisionBodyRoutes`, has request bodies within
+  that limit and within `MaxRequestBodySize` read before the hook and handed over in
+  `GatewayDecisionContext.Body` (`BodyState` `Buffered`). Larger bodies report `TooLarge`, and chunked uploads,
+  gRPC calls, and other routes report `Streamed`; none of them is read, so large uploads keep streaming. With
+  `Compression.DecompressRequests` the hook sees the decoded body. `GatewayDecision.ReplaceBody` sends a new body
+  with its own `Content-Length` on every attempt (without the client's `Content-Encoding` when the body was
+  decoded), and a buffered body can be retried. See [docs/POLICIES.md](docs/POLICIES.md#request-bodies-in-the-hook).
 - **`Callbacks.DecideUnmatchedRequests`** hands requests that match no endpoint to the hook, so an application
   can serve routes of its own. `Continue()` falls through to the usual 400.
 - **`Callbacks.LegacyDenialStatus`.** With `DistinguishForbidden`, a result from `AuthenticateAndAuthorize`
@@ -30,7 +38,8 @@ Work toward v7.1.0. A configuration without hooks behaves as it did in v7.0.1.
 - **`HookHandlerNotRegistered`** warning from `POST /config/validate`, at startup, and when `Callbacks` is
   assigned, for an endpoint whose handler key the running process cannot resolve. The dashboard shows it on the
   overview.
-- **Analytics response source `Hook`** for answers produced by the hook.
+- **Analytics response source `Hook`** for answers produced by the hook. Only answers with a status of 400 or more
+  also count in `switchboard_gateway_rejections_total` (policy `hook_respond`).
 - **Telemetry:** `switchboard_hook_invocations_total{hook,outcome}`, `switchboard_hook_duration_seconds{hook}`,
   `switchboard_hook_errors_total{hook,reason}`, a `hook decision` span per call, and three panels on the
   "33 Policies and security" Grafana dashboard.

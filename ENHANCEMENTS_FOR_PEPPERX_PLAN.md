@@ -92,7 +92,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | E1 | Embedded host lifecycle | every embedder | E0 | In progress (E1.4 and part of E1.3 shipped) |
 | E2 | Configuration without a database server | embedders that keep their own config | E1 | Not started |
 | E3 | Request decision hook | custom auth, policy engines, multi-tenant gateways | E0 | Done (HTTP/3 not covered by tests) |
-| E4 | Bounded request body access in the decision hook | JSON and RPC APIs whose body decides the action | E3 | Not started |
+| E4 | Bounded request body access in the decision hook | JSON and RPC APIs whose body decides the action | E3 | Done (HTTP/3 not covered by tests) |
 | E5 | Response transform hook | facades, redaction, name mapping | E3 | Not started |
 | E6 | Request and session completion callbacks | metering, billing, audit | E3 | Not started |
 | E7 | WebSocket message interception | per-message authorization | E3 | Not started |
@@ -486,41 +486,80 @@ Log:
   that replaces the body fails validation. All context and decision types serialize to JSON (Q5); `State` is
   `[JsonIgnore]`. Acceptance: `V71Int_DecisionHook` cases `AcceptanceForbidAndRewrite` (HTTP/1.1) and
   `AcceptanceOverHttp2` (h2c), 29 V71 cases pass on SQLite and PostgreSQL.
+- 2026-12-08 (claude, during E4): resolved the `hook_respond` deviation. A `Respond` answer below 400 is no longer
+  recorded through the rejection path: it sets analytics source `Hook` and is counted as a completed request; only
+  400 and up count in `switchboard_gateway_rejections_total` (policy `hook_respond`). Test:
+  `V71Int_DecisionHook` `RespondSuccessIsNotRejection`. Docs: `docs/POLICIES.md` Metrics, `docs/EMBEDDING.md`.
 
 ### E4. Bounded request body access in the decision hook
 
-Status: Not started · Serves: JSON, RPC, and command APIs whose body decides the action · Depends on: E3
+Status: Done (claude, 2026-12-08) · Serves: JSON, RPC, and command APIs whose body decides the action · Depends on: E3
 
 JSON-RPC calls, GraphQL operations, batch and command endpoints, and search queries are small, and their body
 decides what the request does. File uploads are not small.
 
-- [ ] E4.1 `Hooks.DecisionBodyLimitBytes` (default 0, maximum 16 MiB). When greater than 0 and the request has a
+- [x] E4.1 `Hooks.DecisionBodyLimitBytes` (default 0, maximum 16 MiB). When greater than 0 and the request has a
       `Content-Length` no larger than the limit, the body is read fully before the hook and exposed as
       `GatewayDecisionContext.Body` with `BodyState = Buffered`. A body read this way is marked buffered for the
       rest of the pipeline (`IsRequestBodyBuffered`), so it is sent from memory and never streamed twice. HTTP/2
       and HTTP/3 bodies that pre-routing already buffered (`BufferRequestBodyAsync`, up to
-      `Constants.BufferedBodyLimit`) are exposed without a second read.
-- [ ] E4.2 Larger or chunked bodies report `BodyState = TooLarge` or `Streamed` with no body, and gRPC is always
+      `Constants.BufferedBodyLimit`) are exposed without a second read. (claude, 2026-12-08)
+- [x] E4.2 Larger or chunked bodies report `BodyState = TooLarge` or `Streamed` with no body, and gRPC is always
       `Streamed` (D5). The hook decides: `Continue()` streams as today; `Respond(413, ...)` rejects. Nothing is read
       from the stream before the hook returns, and `ctx.Request.DataAsBytes` is never touched on a streamed body.
-- [ ] E4.3 `Hooks.DecisionBodyRoutes` (method and path patterns, same syntax as endpoint routes) so only matching
-      routes are buffered. Uploads on other routes keep streaming.
-- [ ] E4.4 `GatewayDecision.ReplaceBody(byte[] body, string? contentType)` replaces a buffered body and rewrites
+      (claude, 2026-12-08)
+- [x] E4.3 `Hooks.DecisionBodyRoutes` (method and path patterns, same syntax as endpoint routes) so only matching
+      routes are buffered. Uploads on other routes keep streaming. (claude, 2026-12-08)
+- [x] E4.4 `GatewayDecision.ReplaceBody(byte[] body, string? contentType)` replaces a buffered body and rewrites
       `Content-Length`. Replacing a streamed body fails closed (D4). With `Compression.DecompressRequests`, the hook
-      sees the decoded body and a replaced body is sent without the client's `Content-Encoding`.
-- [ ] E4.5 A buffered body makes the request eligible for retries under the existing `RetryPolicy` rules for
-      buffered bodies.
-- [ ] E4.6 Tests: limit boundaries (limit minus one, limit, limit plus one); chunked request reports `Streamed`;
+      sees the decoded body and a replaced body is sent without the client's `Content-Encoding`. (claude, 2026-12-08)
+- [x] E4.5 A buffered body makes the request eligible for retries under the existing `RetryPolicy` rules for
+      buffered bodies. (claude, 2026-12-08)
+- [x] E4.6 Tests: limit boundaries (limit minus one, limit, limit plus one); chunked request reports `Streamed`;
       gRPC reports `Streamed`; replaced body arrives byte-exact with the right `Content-Length`; compressed request
-      body; a 1 GiB upload on a non-buffered route still streams with flat memory.
+      body; a 1 GiB upload on a non-buffered route still streams with flat memory. (claude, 2026-12-08)
 
 Product surface: library; management API and OpenAPI (`Hooks` fields); dashboard (read-only fields, 14 locales);
 docs (`docs/POLICIES.md`, `docs/EMBEDDING.md`); changelog; tests.
+Done 2026-12-08: library (`GatewayService.DecisionHook.cs`, `GatewayService.cs`, `RouteMatcher.MatchesAny`, XML
+docs on `EndpointHooksPolicy`, `GatewayBodyStateEnum`, `GatewayDecisionContext`, `GatewayDecision`); management
+API and OpenAPI: no change needed (fields, validation, and schema came with E3; the schema descriptions come from
+the updated XML docs; `scripts/check-api-docs.py` passes); dashboard: no change needed (the read-only fields and
+their hints already describe the behavior as active and never mentioned E4, so no locale text changed); docs
+(`docs/POLICIES.md` order table, Hooks table, new "Request bodies in the hook", Request bodies, metrics text;
+`docs/EMBEDDING.md` new "Request bodies"; `README.md`; `src/CLAUDE.md`); changelog; tests (`V71Unit_DecisionBody`,
+`V71Int_DecisionBody`, plus `RespondSuccessIsNotRejection` in `V71Int_DecisionHook`). N/A: server wiring (no new
+setting or warning), database and settings file (the fields are in `policies_json` since E3), Postman (no new
+route or field), telemetry (no new metric; the `hook_respond` rejection count changed, see Log), analytics (no new
+value), Grafana (panels unchanged), Docker (no demo needs it), Compat suite (does not exist in this worktree yet).
 
 Acceptance criteria: a test host reads a JSON body, rewrites an identifier inside it, and the origin receives the
 rewritten body. A concurrent 1 GiB upload on the same endpoint keeps memory flat.
 
 Log:
+
+- 2026-12-08 (claude): E4 done. `RunDecisionHookAsync` now takes the request's `ProxyAttemptState` (created before
+  the hook in `DefaultRoute`; null for unmatched requests) and, once `DecideRequest` is known to be assigned, calls
+  `PrepareDecisionBodyAsync`, which sets `BodyState`: `Streamed` (limit 0, route outside `DecisionBodyRoutes`,
+  chunked, gRPC), `TooLarge` (length over the limit or over `MaxRequestBodySize`, or decoded length over the
+  limit), else `Buffered`, read once with Watson's `ReadBodyAsync` (skipped when HTTP/2 or HTTP/3 pre-routing
+  already read it), which sets `_DataAsBytes` so `IsRequestBodyBuffered` and every later step treat it as buffered:
+  sent from memory and retryable (E4.5 needed no retry change). The body is read before the hook timeout starts.
+  `DecisionBodyRoutes` matching is the new public `RouteMatcher.MatchesAny` (endpoint route syntax, methods without
+  regard to case). The `DecompressRequests` step is now `GatewayService.TryDecodeRequestBodyAsync`, called before the
+  hook for a buffered body and skipped later when `state.RequestCodings` is set. `ProxyRequest` sends
+  `ReplacementBody` as `ByteArrayContent` (Content-Length from the bytes) on every attempt, with
+  `ReplacementContentType` when set; the existing `RequestCodings` rule drops `Content-Encoding` for a decoded body.
+  `LogRequestBody` logs only the size of a replaced body (D8). History captures the body as received (decoded), not
+  the replacement, and honors `CaptureBodies`. Acceptance: `V71Int_DecisionBody`
+  `AcceptanceJsonRewriteWithConcurrentGiB` (JSON rewrite on `POST /echo/rpc` about 20,000 times while a 1 GiB
+  upload streams on the same endpoint; managed heap peak growth measured at 17 MiB against a 256 MiB bound). 14
+  cases in `V71Unit_DecisionBody`/`V71Int_DecisionBody` pass on SQLite and PostgreSQL. `LargeBodyOrigin` gained an
+  `/echo` route for byte-exact checks.
+- 2026-12-08 (claude): the 413 check stays at step 9 (after the hook and rate limiting) so 7.0 ordering is
+  unchanged, but buffering never reads a body whose declared length is over `MaxRequestBodySize`: the hook sees
+  `TooLarge` and the 413 follows as before (case `MaxRequestBodySizeStillApplies`).
+- 2026-12-08 (claude): HTTP/3 is not covered by tests (as in E3); HTTP/1.1 and h2c are.
 
 ### E5. Response transform hook
 
@@ -822,10 +861,11 @@ Record each departure here with the item ID, the date, and the reason.
 
 - 2026-12-08, E1.3 and E1.4: shipped early in v7.0.1 instead of 7.1.0, because the banner exposed secrets and the
   ignored assignment was a defect.
-- 2026-12-08, E3: a `Respond` answer goes through the gateway's rejection recording, so it is also counted in
-  `switchboard_gateway_rejections_total` with policy `hook_respond` (hook failures with `hook_error`,
-  `hook_timeout`, `hook_not_registered`), even for a 2xx. Analytics classifies it as source `Hook`. Hook failures (500, 503) are analytics source `NoOrigin` and
-  a hook timeout is `Timeout`, reusing the existing sources rather than adding three.
+- 2026-12-08, E3 (amended by E4): a `Respond` answer of 400 or more goes through the gateway's rejection recording
+  and is counted in `switchboard_gateway_rejections_total` with policy `hook_respond` (hook failures with
+  `hook_error`, `hook_timeout`, `hook_not_registered`); a 2xx or 3xx answer is not (until E4 it was). Analytics
+  classifies every `Respond` as source `Hook`. Hook failures (500, 503) are analytics source `NoOrigin` and a hook
+  timeout is `Timeout`, reusing the existing sources rather than adding three.
 - 2026-12-08, E3: only the dashboard treats `Hooks` as read-only. The management API and settings file accept and
   validate it like any other policy, so a configuration written for an embedded host can be managed remotely.
 - 2026-12-08, E3: `HookHandlerNotRegistered` is logged at construction and again whenever `Callbacks` is assigned,
@@ -836,3 +876,13 @@ Record each departure here with the item ID, the date, and the reason.
   foreign key instead of extra statements in each cleanup path.
 - 2026-12-08, E3: tests cover HTTP/1.1 and HTTP/2 (h2c). HTTP/3 needs QUIC with TLS, which the integration harness
   does not set up, so it is not covered.
+- 2026-12-08, E4: `TooLarge` also covers a body whose declared length is over `MaxRequestBodySize` (even when under
+  `DecisionBodyLimitBytes`) and a body whose decoded length is over the limit, so the hook never reads a body the
+  413 step will refuse.
+- 2026-12-08, E4: for a body read for the hook, `Compression.DecompressRequests` decoding moves before the hook (and
+  so before rate limiting), and its `400` and `413` answers come before the hook runs. Other requests decode where
+  they did. `docs/POLICIES.md` documents the order.
+- 2026-12-08, E4: when the body was not decoded, a replacement keeps the client's `Content-Encoding`; the hook removes
+  it with `RemoveHeaders` if it sends plain bytes. Request history keeps the body as received, not the replacement.
+- 2026-12-08, E4: tests cover HTTP/1.1 and HTTP/2 (h2c), not HTTP/3, for the same reason as E3. The Compat suite
+  (E0) does not exist in this worktree, so it was not extended or run.

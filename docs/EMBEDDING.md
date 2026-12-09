@@ -108,7 +108,7 @@ it either.
 | `Scheme`, `Host`, `HttpVersion` | Client-facing scheme and host, and the client's HTTP version |
 | `ContentLength` | Declared body length, or -1 |
 | `IsWebSocketUpgrade`, `IsGrpc` | Request kind |
-| `BodyState`, `Body` | Always `None` or `Streamed` with an empty `Body` in this release; buffering arrives with plan item E4 |
+| `BodyState`, `Body` | `None`, `Buffered`, `Streamed`, or `TooLarge`; `Body` holds the bytes only when `Buffered`. See [Request bodies](#request-bodies) |
 | `LegacyAuth` | The allowed authentication result on `Authenticated` routes, otherwise null |
 
 The cancellation token is the request's, linked to the timeout. Pass it to any I/O the hook does.
@@ -130,6 +130,7 @@ response source `Hook`. For a WebSocket upgrade request, `Respond` refuses the u
 |---|---|
 | `RewritePath` | Path sent to the origin, applied after `RewriteUrls` and on every retry. Absolute, without `?`, `#`, control characters, or `.` and `..` segments (checked after decoding) |
 | `RewriteQuery` | Query sent to the origin, with or without a leading `?`; an empty string removes it. A stripped API key query parameter stays stripped |
+| `ReplaceBody(body, contentType)` | A new request body for the origin, sent on every attempt with its own `Content-Length`. Only a `Buffered` body can be replaced; see [Request bodies](#request-bodies) |
 | `SetHeaders`, `RemoveHeaders` (`SetHeader`, `RemoveHeader`) | Request headers for the origin. Removes run first, then sets, after the endpoint's request header rules. `Host` and the framing and hop-by-hop headers cannot be set; a header on the blocked headers list is never sent |
 | `Identity`, `Claims` | Replace the authenticated identity for `AuthIdentity` rate limits, sticky affinity, pinning, the `{identity}` template variable, and the auth context header. Up to 1,024 characters. The request counts as authenticated in history |
 | `State` | Any object. Never serialized or logged; later hooks for the same request receive it |
@@ -143,7 +144,67 @@ Both kinds can carry the following:
 - `CaptureBodies = false`, which keeps this request's bodies out of history even when the endpoint captures
   them. Use it for requests that carry personal data.
 
-`ReplaceBody` exists for plan item E4. Until then, a decision that replaces the body fails validation.
+### Request bodies
+
+Bodies stream past the hook unless the endpoint asks for them. JSON-RPC calls, GraphQL operations, and batch
+commands are small, and their body decides what the request does; uploads are not small. So an endpoint opts in
+with a byte limit, and can name the routes it applies to:
+
+```json
+"Hooks": {
+  "DecisionHandler": "rpc-gate",
+  "DecisionBodyLimitBytes": 65536,
+  "DecisionBodyRoutes": { "POST": [ "/rpc", "/v1/{tenant}/batch" ] }
+}
+```
+
+`DecisionBodyLimitBytes` goes up to 16 MiB. `DecisionBodyRoutes` uses the endpoint route syntax; leave it empty
+to cover every route. The hook then sees one of these:
+
+| `BodyState` | Meaning |
+|---|---|
+| `None` | No body |
+| `Buffered` | The body is in `Body`. Its `Content-Length` was within the limit and within `MaxRequestBodySize` |
+| `TooLarge` | The body is over the limit, or over `MaxRequestBodySize`. Nothing more was read; the request streams on, or gets `413` when over `MaxRequestBodySize` |
+| `Streamed` | No limit set, a route outside `DecisionBodyRoutes`, a chunked upload, or gRPC (never buffered). Nothing was read |
+
+The hook decides what a `TooLarge` or `Streamed` body means: `Continue()` streams it as usual, and
+`Respond(413, ...)` refuses it. Switchboard never reads such a body before the hook returns, so a 1 GiB upload on
+an endpoint with a 64 KiB limit streams exactly as it would without a hook.
+
+Things to know about a `Buffered` body:
+
+- The body is read before the hook's timeout starts, so a slow client does not use up the hook's time.
+- HTTP/2 and HTTP/3 bodies up to 1 MiB are already in memory when routing starts and are handed over without a
+  second read.
+- With the endpoint's `Compression.DecompressRequests` and a `Content-Encoding` Switchboard decodes, `Body` holds
+  the decoded bytes. Without it, `Body` holds the bytes as sent, and `Headers` shows the `Content-Encoding`.
+- `Body` shares memory with what is sent to the origin. Read it; do not change it. Use `ReplaceBody` instead.
+- A replaced body goes to the origin with a new `Content-Length`, on every retry. A decoded body's replacement is
+  sent without the client's `Content-Encoding`. When the body was not decoded the client's `Content-Encoding` is
+  kept, so remove it with `RemoveHeader("Content-Encoding")` when the replacement is plain bytes.
+- `ReplaceBody` on any other `BodyState` fails the request with `500`.
+- A buffered request is retried under the endpoint's retry rules, even a body over 1 MiB, which would otherwise
+  stream and never be retried.
+- History records the body as received, not the replacement, when the endpoint captures request bodies, and
+  `CaptureBodies = false` keeps it out. `Body` is never logged.
+
+A hook that maps a tenant's names in a JSON-RPC call:
+
+```csharp
+sb.Callbacks.DecideRequest = (GatewayDecisionContext ctx, CancellationToken token) =>
+{
+    if (ctx.BodyState == GatewayBodyStateEnum.TooLarge)
+        return Task.FromResult(GatewayDecision.Respond(413, "application/json", "{\"error\":\"request too large\"}"));
+    if (ctx.BodyState != GatewayBodyStateEnum.Buffered)
+        return Task.FromResult(GatewayDecision.Continue());
+
+    JsonNode? call = JsonNode.Parse(ctx.Body.Span);
+    string? project = call?["params"]?["project"]?.GetValue<string>();
+    if (project == "images") call!["params"]!["project"] = "p-0abc123def456";
+    return Task.FromResult(GatewayDecision.Continue().ReplaceBody(Encoding.UTF8.GetBytes(call!.ToJsonString()), "application/json"));
+};
+```
 
 ### Failures
 
@@ -189,6 +250,7 @@ stays 401.
 | `switchboard_hook_errors_total{hook,reason}` | Reasons as in [Failures](#failures) |
 | Span `hook decision` | Child of the request span, status Ok or Error |
 | Analytics source `Hook` | Requests the hook answered |
+| `switchboard_gateway_rejections_total{policy="hook_respond"}` | `Respond` answers with a status of 400 or more; a 2xx or 3xx answer is a completed request, not a rejection |
 | History tags | Whatever the hook chose to record |
 
 Labels never carry the endpoint, identity, tenant, or handler key. The "33 Policies and security" Grafana
