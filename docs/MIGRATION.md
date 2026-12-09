@@ -45,6 +45,20 @@ For code that embeds Switchboard:
   [EMBEDDING.md, Callbacks and handler keys](EMBEDDING.md#callbacks-and-handler-keys).
 - `HookHandlerNotRegistered` counts a decision handler key as resolved when `DecisionHandlers` has a delegate under
   it, as well as when `DecideRequest` is assigned.
+Learned affinity and shared state (plan item SB-1):
+
+- `Affinity` has three new members, `LearnedOnStoreFailure` (default `Balance`), `LearnedOnOriginUnavailable`
+  (default `Forget`), and `LearnedRefreshIntervalSeconds` (default `0`). The defaults are the v7.1.x behavior. A
+  positive `LearnedRefreshIntervalSeconds` that is not less than half of `LearnedTtlSeconds` is the validation error
+  `InvalidLearnedRefreshInterval`. See [POLICIES.md](POLICIES.md#learned-affinity).
+- An embedding application can supply the shared state store in `SwitchboardHostOptions.SharedStateStore` or
+  `LearnedAffinityStore` (see [EMBEDDING.md](EMBEDDING.md#shared-state-from-the-host)). Without one, nothing changes.
+- The `SharedStateNotShared` warning now describes any store that is not shared (its text changed); its code and
+  when it appears for the built-in stores did not. Match on the code, not the text.
+- `GET /settings` may carry three new read-only fields, `sharedStateStoreInUse`, `learnedAffinityStoreInUse`, and
+  `restartRequiredNote`, only on an instance that uses a host store. They are ignored when sent back in
+  `PUT /settings`.
+- New telemetry values: rejection policy `affinity_store_unavailable` and learned affinity outcome `local_fallback`.
 
 The [change log](../CHANGELOG.md) lists every addition.
 

@@ -96,7 +96,8 @@ namespace SampleGateway
             {
                 AutoStart = false,          // build now, listen at StartAsync
                 SeedDefaultAdmin = false,   // no admin/password user, no sbadmin token
-                SettingsFilePath = null     // never read or write sb.json
+                SettingsFilePath = null,    // never read or write sb.json
+                SharedStateStore = Options.SharedStateStore   // null: the store named by SharedState.Store
             };
 
             SwitchboardDaemon daemon = new SwitchboardDaemon(BuildSettings(), hostOptions);

@@ -39,6 +39,9 @@ export const CACHE_STORES = ['Memory', 'PepperX', 'Redis'];
 // Shared rate limits (RateLimitPolicy.Scope, OnStoreFailure) and the shared state store (SharedStateSettings).
 export const RATE_LIMIT_SCOPES = ['Instance', 'Shared'];
 export const RATE_LIMIT_STORE_FAILURE = ['LocalFallback', 'FailOpen'];
+// Learned affinity (7.2.0): AffinityPolicy.LearnedOnStoreFailure and LearnedOnOriginUnavailable.
+export const LEARNED_STORE_FAILURE = ['Balance', 'LocalFallback', 'Reject503'];
+export const LEARNED_ORIGIN_UNAVAILABLE = ['Forget', 'Keep'];
 export const SHARED_STATE_STORES = ['Memory', 'PepperX', 'Redis'];
 export const SAME_SITE_VALUES = ['Lax', 'Strict', 'None'];
 export const HTTP_METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
@@ -118,6 +121,9 @@ export const defaultAffinity = () => ({
   learnFromResponseHeader: null,
   learnedTtlSeconds: 300,
   drainTimeoutMs: 30000,
+  learnedOnStoreFailure: 'Balance',
+  learnedOnOriginUnavailable: 'Forget',
+  learnedRefreshIntervalSeconds: 0,
 });
 
 export const defaultStaticKey = () => ({ name: 'api-key', key: null, keySha256: null, active: true });
@@ -317,6 +323,7 @@ export const RANGES = {
   'affinity.cookie.ttlSeconds': [0, 31536000],
   'affinity.learnedTtlSeconds': [1, 604800],
   'affinity.drainTimeoutMs': [0, 3600000],
+  'affinity.learnedRefreshIntervalSeconds': [0, 302400],
   'authentication.jwt.clockSkewSeconds': [0, 3600],
   'authentication.jwt.jwksRefreshSeconds': [30, 86400],
   'maintenance.statusCode': [200, 599],
@@ -354,6 +361,7 @@ const NUMBER_DEFAULTS = {
   'affinity.cookie.ttlSeconds': 0,
   'affinity.learnedTtlSeconds': 300,
   'affinity.drainTimeoutMs': 30000,
+  'affinity.learnedRefreshIntervalSeconds': 0,
   'authentication.jwt.clockSkewSeconds': 60,
   'authentication.jwt.jwksRefreshSeconds': 3600,
   'maintenance.statusCode': 503,
@@ -950,6 +958,13 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
   if (af.learnFromResponseHeader && !isToken(af.learnFromResponseHeader)) errors.push(t('policies.v.learnHeader', { value: af.learnFromResponseHeader }));
   checkRange(errors, t, t('policies.affinity.learnedTtlSeconds'), af.learnedTtlSeconds, 'affinity.learnedTtlSeconds');
   checkRange(errors, t, t('policies.affinity.drainTimeoutMs'), af.drainTimeoutMs, 'affinity.drainTimeoutMs');
+  checkRange(errors, t, t('policies.affinity.learnedRefreshIntervalSeconds'), af.learnedRefreshIntervalSeconds, 'affinity.learnedRefreshIntervalSeconds');
+  // InvalidLearnedRefreshInterval: a positive interval must be under half the learned entry lifetime.
+  const refresh = Number(af.learnedRefreshIntervalSeconds);
+  const ttl = Number(af.learnedTtlSeconds);
+  if (Number.isFinite(refresh) && Number.isFinite(ttl) && refresh > 0 && refresh * 2 >= ttl) {
+    errors.push(t('policies.v.learnedRefreshInterval', { value: refresh, ttl }));
+  }
 
   const ak = p.authentication.apiKey;
   if (ak.enabled) {

@@ -175,6 +175,12 @@ When the source yields no value, the client IP is used. The client IP is only me
 when those proxies are listed in `Forwarding.TrustedProxies`; otherwise every client behind one load
 balancer shares the load balancer's address.
 
+Sticky hashing needs no shared state. [Learned affinity](POLICIES.md#learned-affinity) does: an origin-issued
+session (for example `Mcp-Session-Id`) is routed by an entry in the shared state store, so behind several
+Switchboard instances that store must be shared (Redis, PepperX, or, in an embedding application, a store the host
+supplies; see [EMBEDDING.md](EMBEDDING.md#shared-state-from-the-host)). `Affinity.LearnedOnStoreFailure` decides
+what happens while the store fails (7.2.0).
+
 ### Affinity cookies
 
 `Affinity.Cookie` makes Switchboard issue its own cookie (default name `sb-affinity`) naming the origin that

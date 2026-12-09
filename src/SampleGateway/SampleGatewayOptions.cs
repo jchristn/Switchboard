@@ -1,6 +1,7 @@
 namespace SampleGateway
 {
     using System;
+    using Switchboard.Core.SharedState;
 
     /// <summary>
     /// Ports and output for <see cref="SampleGatewayHost"/>. Not thread safe; set before starting.
@@ -59,6 +60,13 @@ namespace SampleGateway
         /// Receives the host's own messages (configuration warnings); null writes nothing. Default null.
         /// </summary>
         public Action<string>? Output { get; set; } = null;
+
+        /// <summary>
+        /// A shared state store from the hosting application (7.2.0), for running the sample as several replicas that
+        /// share learned affinity and shared rate limits (for example a <see cref="KeyValueSharedStateStore"/>). Null (the
+        /// default) uses the store named by the settings (Memory). Never disposed by the sample.
+        /// </summary>
+        public ISharedStateStore? SharedStateStore { get; set; } = null;
 
         #endregion
 

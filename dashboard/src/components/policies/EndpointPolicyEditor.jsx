@@ -23,6 +23,8 @@ import {
   MAX_CACHE_VARY_HEADERS,
   RATE_LIMIT_SCOPES,
   RATE_LIMIT_STORE_FAILURE,
+  LEARNED_STORE_FAILURE,
+  LEARNED_ORIGIN_UNAVAILABLE,
   negotiateEncoding,
   defaultCors,
   defaultHistory,
@@ -516,6 +518,31 @@ function AffinitySection({ p, set, readOnly, t }) {
           tip={t('policies.affinity.drainTimeoutMsTip')}
           readOnly={readOnly || (!a.learnFromResponseHeader && !a.cookie.enabled)}
           onChange={(v) => set('affinity.drainTimeoutMs', v)}
+        />
+        <SelectField
+          label={t('policies.affinity.learnedOnStoreFailure')}
+          tip={t('policies.affinity.learnedOnStoreFailureTip')}
+          value={a.learnedOnStoreFailure ?? 'Balance'}
+          options={LEARNED_STORE_FAILURE.map((v) => ({ value: v, label: t(`policies.affinity.storeFailure.${v}`), tip: t(`policies.affinity.storeFailureTips.${v}`) }))}
+          readOnly={readOnly || !a.learnFromResponseHeader}
+          onChange={(v) => set('affinity.learnedOnStoreFailure', v)}
+        />
+        <SelectField
+          label={t('policies.affinity.learnedOnOriginUnavailable')}
+          tip={t('policies.affinity.learnedOnOriginUnavailableTip')}
+          value={a.learnedOnOriginUnavailable ?? 'Forget'}
+          options={LEARNED_ORIGIN_UNAVAILABLE.map((v) => ({ value: v, label: t(`policies.affinity.originUnavailable.${v}`), tip: t(`policies.affinity.originUnavailableTips.${v}`) }))}
+          readOnly={readOnly || !a.learnFromResponseHeader}
+          onChange={(v) => set('affinity.learnedOnOriginUnavailable', v)}
+        />
+        <NumberField
+          label={t('policies.affinity.learnedRefreshIntervalSeconds')}
+          value={a.learnedRefreshIntervalSeconds ?? 0}
+          range={RANGES['affinity.learnedRefreshIntervalSeconds']}
+          hint={t('policies.affinity.learnedRefreshIntervalSecondsHint')}
+          tip={t('policies.affinity.learnedRefreshIntervalSecondsTip')}
+          readOnly={readOnly || !a.learnFromResponseHeader}
+          onChange={(v) => set('affinity.learnedRefreshIntervalSeconds', v)}
         />
       </div>
       <fieldset className="pol-fieldset">

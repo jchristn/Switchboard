@@ -342,6 +342,7 @@
         private Switchboard.Core.Analytics.AnalyticsQueryService _AnalyticsQuery = null;
         private ResponseCacheService _ResponseCache = null;
         private Switchboard.Core.SharedState.ISharedStateStore _SharedState = null;
+        private Switchboard.Core.SharedState.ISharedStateStore _LearnedAffinityStore = null;
         private AcmeCertificateService _AcmeService = null;
         private AcmeChallengeListener _AcmeListener = null;
         private ConfigurationReloadService _ConfigurationReloadService = null;
@@ -406,7 +407,10 @@
                 AutoStart = options.AutoStart,
                 SeedDefaultAdmin = options.SeedDefaultAdmin,
                 PersistGeneratedSecrets = options.PersistGeneratedSecrets,
-                SettingsFilePath = options.SettingsFilePath
+                SettingsFilePath = options.SettingsFilePath,
+                SharedStateStore = options.SharedStateStore,
+                LearnedAffinityStore = options.LearnedAffinityStore,
+                SharedStateStoreTimeoutMs = options.SharedStateStoreTimeoutMs
             };
             _HistoryCleanupPacer.PressureSource = HistoryWriterQueueFill;
 
@@ -481,6 +485,10 @@
                     _GatewayService?.Dispose();
                     _ResponseCache?.Dispose();
                     _ResponseCache = null;
+                    // Host-supplied stores (SwitchboardHostOptions) are wrapped; stopping the wrapper never disposes them.
+                    if (!ReferenceEquals(_LearnedAffinityStore, _SharedState))
+                        Switchboard.Core.SharedState.SharedStateBootstrap.Stop(_LearnedAffinityStore);
+                    _LearnedAffinityStore = null;
                     Switchboard.Core.SharedState.SharedStateBootstrap.Stop(_SharedState);
                     _SharedState = null;
                     _GatewayService = null;
@@ -692,7 +700,8 @@
 
             ConfigurationReplacement rows = ConfigurationProjection.ToRows(configuration, DateTime.UtcNow);
             List<ConfigurationIssue> issues = ConfigurationProjection.CheckIdentifiers(configuration);
-            issues.AddRange(ConfigurationValidator.Validate(rows.Endpoints, rows.Origins, rows.Routes, rows.Mappings, rows.TcpEndpoints, _Settings, _Callbacks));
+            (bool storeShared, bool affinityShared) = EffectiveSharedStateSharing();
+            issues.AddRange(ConfigurationValidator.Validate(rows.Endpoints, rows.Origins, rows.Routes, rows.Mappings, rows.TcpEndpoints, _Settings, _Callbacks, storeShared, affinityShared));
             if (issues.Any(i => !i.IsWarning))
             {
                 _Logging?.Warn(_Header + "configuration not applied: " + issues.Count(i => !i.IsWarning) + " error(s)");
@@ -1230,7 +1239,14 @@
             _ResponseCache = new ResponseCacheService(_Settings.ResponseCache, _Logging);
             _GatewayService.ResponseCache = _ResponseCache;
             _Logging.Info(_Header + "response cache store: " + _ResponseCache.Store.Name);
-            _SharedState = Switchboard.Core.SharedState.SharedStateBootstrap.Start(_Settings, _GatewayService, _Logging);
+            _SharedState = Switchboard.Core.SharedState.SharedStateBootstrap.Start(
+                _Settings,
+                _GatewayService,
+                _Logging,
+                _Options.SharedStateStore,
+                _Options.LearnedAffinityStore,
+                _Options.SharedStateStoreTimeoutMs);
+            _LearnedAffinityStore = _GatewayService.LearnedAffinity?.Store ?? _SharedState;
 
             if (_Client != null)
             {
@@ -1279,6 +1295,9 @@
                     // applying changes that a restart would silently drop.
                     _ManagementService.SettingsFileDisabled = _Options.SettingsFilePath == null;
                     _ManagementService.ResponseCache = _ResponseCache;
+                    _ManagementService.HostSharedStateStoreName = Switchboard.Core.SharedState.HostSharedStateStore.DisplayName(_Options.SharedStateStore);
+                    _ManagementService.HostLearnedAffinityStoreName = Switchboard.Core.SharedState.HostSharedStateStore.DisplayName(_Options.LearnedAffinityStore ?? _Options.SharedStateStore);
+                    _ManagementService.SharedStateSharing = EffectiveSharedStateSharing;
                     _ManagementService.AnalyticsRecorder = _AnalyticsRecorder;
                     _ManagementService.AnalyticsReader = _AnalyticsReader;
 
@@ -1444,6 +1463,30 @@
             // Every listener is up: readiness answers 200 from now on (unless drained).
             Volatile.Write(ref _Started, 1);
             _Readiness.MarkStarted();
+        }
+
+        // Whether the effective stores of shared rate limits and of learned affinity are shared with other instances: a
+        // host store's IsShared (7.2.0), otherwise SharedState.Store other than Memory. Read from the options, so it is
+        // right before StartAsync too.
+        private (bool StoreShared, bool AffinityStoreShared) EffectiveSharedStateSharing()
+        {
+            bool storeShared = _Options.SharedStateStore != null
+                ? IsSharedQuietly(_Options.SharedStateStore)
+                : _Settings.SharedState.Store != SharedStateStoreEnum.Memory;
+            bool affinityShared = _Options.LearnedAffinityStore != null ? IsSharedQuietly(_Options.LearnedAffinityStore) : storeShared;
+            return (storeShared, affinityShared);
+        }
+
+        private static bool IsSharedQuietly(Switchboard.Core.SharedState.ISharedStateStore store)
+        {
+            try
+            {
+                return store.IsShared;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
         }
 
         private void CheckPortsNotInUse()

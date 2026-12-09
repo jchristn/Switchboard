@@ -3,6 +3,7 @@
 namespace Switchboard.Core
 {
     using System;
+    using Switchboard.Core.SharedState;
 
     /// <summary>
     /// How an application hosts a <see cref="SwitchboardDaemon"/> (7.1.0). The defaults reproduce the behavior of the
@@ -57,11 +58,41 @@ namespace Switchboard.Core
             set => _SettingsFilePath = String.IsNullOrWhiteSpace(value) ? null : value;
         }
 
+        /// <summary>
+        /// A shared state store supplied by the host (7.2.0), used instead of the store named by
+        /// <c>SharedState.Store</c> for shared rate limits and learned affinity. Null (the default) builds the store from
+        /// the settings, as before. The daemon wraps it for telemetry and for <see cref="SharedStateStoreTimeoutMs"/>, and
+        /// never disposes it: the host owns its lifetime and must keep it usable until <c>StopAsync</c> or <c>Dispose</c>
+        /// returns. With a host store, <c>SharedState.Store</c> and its sub-settings are ignored (one informational log
+        /// line names the host store), and the management API reports the store as <c>host:&lt;Name&gt;</c>.
+        /// </summary>
+        public ISharedStateStore? SharedStateStore { get; set; } = null;
+
+        /// <summary>
+        /// A store used only for learned affinity (7.2.0). Null (the default) uses <see cref="SharedStateStore"/> when set,
+        /// otherwise the store named by the settings. Lets a host keep rate limit counters in one place and session routes
+        /// in another. Never disposed by the daemon.
+        /// </summary>
+        public ISharedStateStore? LearnedAffinityStore { get; set; } = null;
+
+        /// <summary>
+        /// Longest time, in milliseconds, one operation on a host-supplied store may take before it counts as a store
+        /// failure. Applies only to <see cref="SharedStateStore"/> and <see cref="LearnedAffinityStore"/>; the built-in
+        /// remote stores keep their own <c>TimeoutMs</c>. Default is 500. Minimum is 50. Maximum is 60000. Values are
+        /// clamped.
+        /// </summary>
+        public int SharedStateStoreTimeoutMs
+        {
+            get => _SharedStateStoreTimeoutMs;
+            set => _SharedStateStoreTimeoutMs = Math.Clamp(value, HostSharedStateStore.MinimumTimeoutMs, HostSharedStateStore.MaximumTimeoutMs);
+        }
+
         #endregion
 
         #region Private-Members
 
         private string? _SettingsFilePath = Constants.SettingsFile;
+        private int _SharedStateStoreTimeoutMs = HostSharedStateStore.DefaultTimeoutMs;
 
         #endregion
 
@@ -69,7 +100,8 @@ namespace Switchboard.Core
 
         /// <summary>
         /// Instantiate with the defaults, which match a standalone server: start at once, seed the default administrator,
-        /// save a generated key, and use <see cref="Constants.SettingsFile"/>.
+        /// save a generated key, use <see cref="Constants.SettingsFile"/>, and build the shared state store from the
+        /// settings.
         /// </summary>
         public SwitchboardHostOptions()
         {

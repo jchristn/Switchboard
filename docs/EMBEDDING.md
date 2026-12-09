@@ -22,6 +22,7 @@ the guide shows every part of the sample that touches Switchboard.
   - [Assigning callbacks](#assigning-callbacks)
 - [Host options](#host-options)
   - [Default administrator and secrets](#default-administrator-and-secrets)
+  - [Shared state from the host](#shared-state-from-the-host)
 - [Configuration in code](#configuration-in-code)
   - [Settings and an in-memory store](#settings-and-an-in-memory-store)
   - [Applying a configuration](#applying-a-configuration)
@@ -109,7 +110,8 @@ SwitchboardHostOptions hostOptions = new SwitchboardHostOptions
 {
     AutoStart = false,          // build now, listen at StartAsync
     SeedDefaultAdmin = false,   // no admin/password user, no sbadmin token
-    SettingsFilePath = null     // never read or write sb.json
+    SettingsFilePath = null,    // never read or write sb.json
+    SharedStateStore = Options.SharedStateStore   // null: the store named by SharedState.Store
 };
 
 SwitchboardDaemon daemon = new SwitchboardDaemon(BuildSettings(), hostOptions);
@@ -188,7 +190,7 @@ check runs before your code had a chance to register anything, so expect the war
 
 ## Host options
 
-`SwitchboardHostOptions` holds four settings. The defaults reproduce a standalone server exactly, so a host
+`SwitchboardHostOptions` holds seven settings. The defaults reproduce a standalone server exactly, so a host
 changes only what it needs. The daemon copies the options when it is constructed; changing the instance afterwards
 has no effect.
 
@@ -198,6 +200,9 @@ has no effect.
 | `SeedDefaultAdmin` | `true` | `false` creates no user, no credential, and no bearer token, even in an empty database |
 | `PersistGeneratedSecrets` | `true` | `false` keeps a generated `Management.SecretEncryptionKey` in memory instead of writing it into the settings file |
 | `SettingsFilePath` | `Constants.SettingsFile` (`./sb.json`) | The one settings file the daemon may read or write; `null` turns every settings-file read and write off |
+| `SharedStateStore` | `null` | 7.2.0: an `ISharedStateStore` the host supplies for shared rate limits and learned affinity, instead of the store named by `SharedState.Store`; see [Shared state from the host](#shared-state-from-the-host) |
+| `LearnedAffinityStore` | `null` | 7.2.0: a store for learned affinity only; `null` uses `SharedStateStore` when set, else the store named by the settings |
+| `SharedStateStoreTimeoutMs` | `500` | 7.2.0: longest time one operation on a host store may take before it counts as a store failure. 50-60,000, clamped |
 
 `SettingsFilePath = null` is the right choice for a host that builds `SwitchboardSettings` in code. Nothing is
 read from or written to a settings file, including a `sb.json` that happens to sit in the working directory. The
@@ -233,6 +238,162 @@ still be revealed after a restart. With `PersistGeneratedSecrets = false` or `Se
 only in memory and a warning says so; tokens stored under it cannot be revealed after the process exits. A host
 that needs them to survive should generate a key once, keep it in its own secret store, and set
 `Management.SecretEncryptionKey` before constructing the daemon.
+
+### Shared state from the host
+
+Shared rate limits (`RateLimit.Scope: Shared`) and [learned affinity](POLICIES.md#learned-affinity) keep their state
+in the shared state store. A standalone server builds it from `SharedState.Store` (`Memory`, `Redis`, or
+`PepperX`). An application that already runs a shared store of its own (another keyspace selection, a SQL
+database, a connection pool it monitors, a cloud key-value service) can hand Switchboard that store instead, by
+implementing `ISharedStateStore` and setting `SwitchboardHostOptions.SharedStateStore`. Without it, every replica
+of a multi-replica deployment learns on its own, and a stateful session (an MCP `Mcp-Session-Id`, for example) that
+lands on another replica reaches the wrong origin. With it, a session opened through one replica is routed to its
+origin by every replica. The sample passes `SampleGatewayOptions.SharedStateStore` through in the
+[lifecycle](#starting-and-stopping) example above; `SharedStateStoreTimeoutMs` (default 500) bounds each operation.
+
+`LearnedAffinityStore` takes a store for learned affinity only, so a host can keep rate limit counters in one place
+and session routes in another. With a host store, `SharedState.Store` and its sub-settings are ignored (one `Info`
+log line names the host store), the management API's `GET /settings` reports the store as `host:<Name>`
+(`sharedStateStoreInUse`, `learnedAffinityStoreInUse`), and `PUT /settings` still accepts and saves `SharedState`
+changes, which take effect only on an instance without a host store (`restartRequiredNote` says so). The dashboard's
+settings page shows the same. Startup, `POST /config/validate`, and `ApplyConfigurationAsync` warn
+`SharedStateNotShared` by the host store's `IsShared`.
+
+The contract a host store must keep:
+
+| Rule | Detail |
+|---|---|
+| Atomic operations | Every operation is atomic on its own. No transactions span operations |
+| Expiry | A value expires after the time-to-live it was written with. `SetAsync` replaces the value and its time-to-live |
+| `SetIfAbsentAsync` | Writes only when the key is absent or expired; returns whether it wrote |
+| `IncrementAsync` | A missing counter starts at zero and gets the time-to-live; later increments keep the expiry set when it was created (it is not extended). A value that is not an integer is a failure |
+| `DeleteAsync` | Returns whether a value was deleted |
+| Thread safety | Called concurrently from many requests and from background writes |
+| Eviction | The store may evict any entry at any time; an evicted entry is a miss, never an error |
+| Keys and values | Keys are at most 200 characters and contain only digests and identifiers (`rl\|...`, `aff\|...`; client values only as SHA-256 digests). Affinity values are at most 512 characters (an origin identifier, possibly `origin@address`). The daemon adds no key prefix to a host store: a host that shares one keyspace between deployments prefixes keys itself |
+| Failures | Throw. The daemon turns any exception into `SharedStateStoreException` and applies the endpoint's fallback (`RateLimit.OnStoreFailure`, `Affinity.LearnedOnStoreFailure`) |
+| `Name` | A telemetry label and the `host:<Name>` the management API reports. Sanitized to `[a-z0-9_-]`, at most 32 characters (longer names are cut); empty or other characters become `host` |
+| `IsShared` | `true` when other instances see the same state. `false` keeps the `SharedStateNotShared` warning |
+| `IsAvailable` | A health signal (`switchboard_shared_state_up`). A store that reports `false` counts as failed for learned affinity with `LocalFallback` or `Reject503` without being asked, and is pinged in the background at most once a second |
+| `PingAsync` | Checks the store answers; called at startup and to reconnect |
+
+Timeouts and disposal:
+
+- The daemon wraps a host store for telemetry (spans `{Name} sharedstate.{operation}`, the
+  `switchboard_shared_state_*` metrics) and for `SharedStateStoreTimeoutMs`: each operation gets a token linked to
+  the caller's that is cancelled after the timeout, and is also awaited with that timeout, so a store that ignores
+  its token is still bounded. A timeout or any exception other than the caller's cancellation becomes
+  `SharedStateStoreException`, whose message names the store and the operation only: the host's exception and its
+  message are not kept, since they could contain a key. A cancelled client is never a store failure. A timed-out
+  operation the host store completes later still takes effect (an increment may over-count, as with the built-in
+  remote stores). The built-in stores keep their own `TimeoutMs`.
+- The daemon never disposes a host store: not on `StopAsync`, `Dispose`, or a failed construction. The host owns its
+  lifetime and must keep it usable until `StopAsync` or `Dispose` returns. Two daemons in one process may share one
+  host store instance.
+
+A sample implementation over a generic key-value client, from the sample gateway (`IKeyValueClient` stands for
+whatever client the host already has; map its calls onto the operations):
+
+<!-- example: host-store-client, host-store -->
+```csharp
+/// <summary>
+/// Stands for the key-value client a host application already runs (a cache cluster, a database, a cloud key-value
+/// service). <see cref="KeyValueSharedStateStore"/> maps Switchboard's shared state operations onto it.
+/// </summary>
+public interface IKeyValueClient
+{
+    /// <summary>Read a value; null when absent or expired.</summary>
+    Task<string?> GetAsync(string key, CancellationToken token);
+
+    /// <summary>Write a value with a time-to-live, replacing any value and expiry.</summary>
+    Task SetAsync(string key, string value, TimeSpan ttl, CancellationToken token);
+
+    /// <summary>Write a value with a time-to-live only when the key is absent; true when written.</summary>
+    Task<bool> SetIfNotExistsAsync(string key, string value, TimeSpan ttl, CancellationToken token);
+
+    /// <summary>Add to an integer value, creating it at 0 when absent; returns the new value.</summary>
+    Task<long> IncrementAsync(string key, long amount, CancellationToken token);
+
+    /// <summary>Set an expiry on a key that has none; true when set.</summary>
+    Task<bool> ExpireIfNoExpiryAsync(string key, TimeSpan ttl, CancellationToken token);
+
+    /// <summary>Delete a value; true when one was deleted.</summary>
+    Task<bool> DeleteAsync(string key, CancellationToken token);
+
+    /// <summary>Check the server answers; throws when it does not.</summary>
+    Task PingAsync(CancellationToken token);
+
+    /// <summary>True while the client holds a working connection.</summary>
+    bool IsConnected { get; }
+}
+
+/// <summary>
+/// Switchboard's shared state (shared rate limits, learned affinity) kept in the host's own key-value store. Pass it
+/// as <c>SwitchboardHostOptions.SharedStateStore</c>: every replica that uses the same store routes a learned
+/// session to the origin that holds it.
+/// </summary>
+public sealed class KeyValueSharedStateStore : ISharedStateStore
+{
+    private const string Prefix = "gateway-prod:";   // the daemon adds no prefix to a host store
+    private readonly IKeyValueClient _Client;
+
+    /// <summary>Instantiate over the host's client.</summary>
+    public KeyValueSharedStateStore(IKeyValueClient client) => _Client = client ?? throw new ArgumentNullException(nameof(client));
+
+    /// <inheritdoc />
+    public string Name => "kv";
+
+    /// <inheritdoc />
+    public bool IsShared => true;
+
+    /// <inheritdoc />
+    public bool IsAvailable => _Client.IsConnected;
+
+    /// <inheritdoc />
+    public async Task<bool> PingAsync(CancellationToken token = default)
+    {
+        try { await _Client.PingAsync(token).ConfigureAwait(false); return true; }
+        catch (Exception) when (!token.IsCancellationRequested) { return false; }
+    }
+
+    /// <inheritdoc />
+    public Task<string?> GetAsync(string key, CancellationToken token = default)
+        => _Client.GetAsync(Prefix + key, token);
+
+    /// <inheritdoc />
+    public Task SetAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default)
+        => _Client.SetAsync(Prefix + key, value, timeToLive, token);
+
+    /// <inheritdoc />
+    public Task<bool> SetIfAbsentAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default)
+        => _Client.SetIfNotExistsAsync(Prefix + key, value, timeToLive, token);
+
+    /// <inheritdoc />
+    public async Task<long> IncrementAsync(string key, long amount, TimeSpan timeToLive, CancellationToken token = default)
+    {
+        long value = await _Client.IncrementAsync(Prefix + key, amount, token).ConfigureAwait(false);
+        // The expiry is set once, when the counter is created, and never extended. If the client offers an atomic
+        // increment with expiry (a script or a transaction), use that instead of two calls.
+        await _Client.ExpireIfNoExpiryAsync(Prefix + key, timeToLive, token).ConfigureAwait(false);
+        return value;
+    }
+
+    /// <inheritdoc />
+    public Task<bool> DeleteAsync(string key, CancellationToken token = default)
+        => _Client.DeleteAsync(Prefix + key, token);
+
+    /// <summary>Never called by the daemon; the host disposes its client when it shuts down.</summary>
+    public void Dispose()
+    {
+    }
+}
+```
+
+On each endpoint that learns sessions, set `Affinity.LearnedOnStoreFailure` to `LocalFallback` when the gateway runs
+as several replicas: if the store goes down, each replica keeps routing the sessions it served itself. See
+[POLICIES.md, Learned affinity](POLICIES.md#learned-affinity) for the three store failure behaviors (and why failing
+open is recommended), `LearnedOnOriginUnavailable`, and `LearnedRefreshIntervalSeconds`, which limits the store
+writes that restart an entry's lifetime.
 
 ## Configuration in code
 
@@ -1281,7 +1442,7 @@ the client address for the application's own records; Switchboard never logs it 
 `maintenance`, `http10_blocked`, `auth`, `rate_limit`, `origin_capacity`, `body_too_large`,
 `bad_content_encoding`, `pinned_unavailable`, `timeout`, `no_origin`, `relay_failed`, `upgrade_unsupported`,
 `hook_error`, `hook_timeout`, `hook_not_registered`, `response_unbufferable`, `cors_preflight_rejected`,
-`not_cached`, and `exception`. A client that went away is `client_disconnected`
+`not_cached`, `affinity_store_unavailable` (7.2.0), and `exception`. A client that went away is `client_disconnected`
 (`GatewayRequestSummary.ClientDisconnectedCategory`). A decision's `Respond` is not an error and has no category,
 and neither does a status an origin sent: an origin's 500 is `StatusCode` 500 with source `Origin` and no category.
 A CORS preflight Switchboard answered is reported with source `Cors`, allowed or not; only a refused one has the
@@ -1389,6 +1550,11 @@ log, shows which instance is missing what. Everything a hook keeps in memory (th
 example) is also per process; aggregate it in your own store if the numbers must add up across instances.
 [HIGH_AVAILABILITY.md](HIGH_AVAILABILITY.md#what-stays-per-instance) lists the hook registry with the other
 per-instance state.
+
+Learned affinity and shared rate limits need a store every instance sees: `SharedState.Store` `Redis` or `PepperX`,
+or a store the application supplies ([Shared state from the host](#shared-state-from-the-host)). With the `Memory`
+store each instance learns sessions on its own, and a session that lands on another instance reaches the wrong
+origin.
 
 A TCP handler behind a Layer 4 load balancer gets the real client in `ClientEndPoint` when the listener reads the
 balancer's PROXY v2 header (`AcceptProxyProtocol`, `TrustedProxies`); see

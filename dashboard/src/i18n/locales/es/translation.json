@@ -2534,7 +2534,32 @@
       "learnedTtlSeconds": "Vida de las entradas aprendidas (segundos)",
       "learnedTtlSecondsTip": "Cuánto dura una entrada aprendida desde que se registró o se usó por última vez. Predeterminado 300. Rango de 1 a 604.800.",
       "drainTimeoutMs": "Retención de sesiones fijadas al drenar (ms)",
-      "drainTimeoutMsTip": "Cuando un origen se drena, las solicitudes ya fijadas a él por una entrada aprendida o una cookie de afinidad lo siguen alcanzando durante este tiempo desde el inicio del drenaje; las sesiones nuevas van a otro origen de inmediato. 0 las mueve de inmediato. Predeterminado 30.000. Rango 0 a 3.600.000."
+      "drainTimeoutMsTip": "Cuando un origen se drena, las solicitudes ya fijadas a él por una entrada aprendida o una cookie de afinidad lo siguen alcanzando durante este tiempo desde el inicio del drenaje; las sesiones nuevas van a otro origen de inmediato. 0 las mueve de inmediato. Predeterminado 30.000. Rango 0 a 3.600.000.",
+      "learnedOnStoreFailure": "Cuando falla el almacén aprendido",
+      "learnedOnStoreFailureTip": "Qué hace la afinidad aprendida cuando no se puede leer el almacén de estado compartido (un error, un tiempo agotado o el almacén se declara no disponible). La afinidad es una optimización de enrutamiento, no un control de acceso, por lo que se recomienda fallar en abierto. Predeterminado Balance.",
+      "storeFailure": {
+        "Balance": "Balancear normalmente",
+        "LocalFallback": "Usar la memoria de esta instancia",
+        "Reject503": "Rechazar con 503"
+      },
+      "storeFailureTips": {
+        "Balance": "Elegir un origen como si no hubiera nada registrado. El predeterminado.",
+        "LocalFallback": "Enrutar las sesiones que esta instancia registró o renovó desde su propia memoria; balancear el resto. Recomendado detrás de varias instancias.",
+        "Reject503": "Responder con 503 y Retry-After: 1 a las solicitudes que llevan una clave aprendida; las que no la llevan se balancean. Solo para orígenes en los que una solicitud mal enrutada causa daño."
+      },
+      "learnedOnOriginUnavailable": "Cuando el origen aprendido no está disponible",
+      "learnedOnOriginUnavailableTip": "Qué ocurre con una entrada aprendida cuando su origen no está sano, está expulsado o superó su espera de drenaje en esta instancia. Predeterminado Forget.",
+      "originUnavailable": {
+        "Forget": "Olvidar la entrada",
+        "Keep": "Conservar la entrada"
+      },
+      "originUnavailableTips": {
+        "Forget": "Quitar la entrada del almacén y elegir otro origen. El predeterminado.",
+        "Keep": "Elegir otro origen para esta solicitud pero conservar la entrada, para que la sesión vuelva cuando esta instancia vea de nuevo su origen. Las vistas de salud difieren brevemente entre instancias."
+      },
+      "learnedRefreshIntervalSeconds": "Intervalo de renovación de la vida (segundos)",
+      "learnedRefreshIntervalSecondsHint": "0 renueva en cada solicitud.",
+      "learnedRefreshIntervalSecondsTip": "Tiempo mínimo entre dos escrituras de esta instancia en el almacén para reiniciar la vida de una entrada aprendida. 0 (predeterminado) escribe en cada solicitud que la usa. Debe ser menor que la mitad de la vida de las entradas aprendidas. Rango de 0 a 302.400."
     },
     "auth": {
       "help": "La autenticación integrada se ejecuta antes del callback de autenticación. Los fallos devuelven 401.",
@@ -3033,7 +3058,12 @@
       "sharedStateRedisKeyPrefix": "Prefijo de claves de Redis",
       "sharedStateRedisKeyPrefixTip": "Prefijo de cada clave. Las instancias que comparten límites y afinidad deben usar el mismo prefijo. Predeterminado switchboard-state:.",
       "sharedStateRedisTimeoutMs": "Tiempo de espera de Redis (ms)",
-      "sharedStateRedisTimeoutMsTip": "Tiempo de espera para conectar y para cada comando, de 50 a 60000. Predeterminado 500. Un comando que agota el tiempo es un fallo del almacén."
+      "sharedStateRedisTimeoutMsTip": "Tiempo de espera para conectar y para cada comando, de 50 a 60000. Predeterminado 500. Un comando que agota el tiempo es un fallo del almacén.",
+      "sharedStateHostStore": "Esta instancia usa el almacén de estado compartido que proporciona la aplicación anfitriona: {{name}}.",
+      "sharedStateHostStoreTip": "La aplicación que incrusta Switchboard pasó su propio almacén (SwitchboardHostOptions.SharedStateStore). Los campos de arriba se guardan pero no se aplican a esta instancia.",
+      "sharedStateHostAffinityStore": "La afinidad aprendida de esta instancia usa el almacén que proporciona la aplicación anfitriona: {{name}}.",
+      "sharedStateHostAffinityStoreTip": "La aplicación que incrusta Switchboard pasó un almacén para la afinidad aprendida (SwitchboardHostOptions.LearnedAffinityStore). Los límites de tasa compartidos siguen usando el almacén configurado arriba.",
+      "sharedStateHostNoteTip": "Informado por el servidor: qué ajustes guardados se aplican en esta instancia."
     },
     "credential": {
       "apiKeyEndpoints": "Endpoints de clave de API",
@@ -3116,7 +3146,8 @@
       "learnHeader": "El encabezado de respuesta para aprender '{{value}}' no es un nombre de encabezado válido.",
       "acmeHostNamesMax": "TLS automático: un pedido de certificado admite como máximo {{max}} nombres de host y hay {{count}}. Quite {{over}}.",
       "analyticsInstanceId": "El ID de instancia de analíticas \"{{value}}\" debe tener de 1 a 64 letras, dígitos, '.', '-', '_' o ':'.",
-      "analyticsExcludePathsMax": "Las analíticas guardan como máximo {{max}} rutas excluidas; hay {{count}}."
+      "analyticsExcludePathsMax": "Las analíticas guardan como máximo {{max}} rutas excluidas; hay {{count}}.",
+      "learnedRefreshInterval": "El intervalo de renovación de la vida ({{value}}) debe ser menor que la mitad de la vida de las entradas aprendidas ({{ttl}})."
     },
     "showTip": "Muestra el secreto como texto sin formato para que pueda verificarlo. Asegúrese de que nadie pueda ver su pantalla.",
     "hideTip": "Vuelve a enmascarar el secreto.",

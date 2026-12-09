@@ -68,6 +68,9 @@ namespace Switchboard.Core.Telemetry
             /// <summary>A response or server-sent event that a response transform needed in memory had no length or was
             /// over <c>ResponseBufferLimitBytes</c> (502).</summary>
             public const string ResponseUnbufferable = "response_unbufferable";
+            /// <summary>The learned affinity store could not be read and the endpoint's
+            /// <c>Affinity.LearnedOnStoreFailure</c> is <c>Reject503</c>, for a request carrying a learned key (503, 7.2.0).</summary>
+            public const string AffinityStoreUnavailable = "affinity_store_unavailable";
         }
 
         #endregion

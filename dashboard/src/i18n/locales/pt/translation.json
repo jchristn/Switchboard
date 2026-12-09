@@ -2534,7 +2534,32 @@
       "learnedTtlSeconds": "Duração das entradas aprendidas (segundos)",
       "learnedTtlSecondsTip": "Quanto tempo uma entrada aprendida dura após ser registrada ou usada pela última vez. Padrão 300. Intervalo de 1 a 604.800.",
       "drainTimeoutMs": "Retenção de sessões fixadas durante a drenagem (ms)",
-      "drainTimeoutMsTip": "Quando uma origem é drenada, as solicitações já fixadas a ela por uma entrada aprendida ou um cookie de afinidade continuam a alcançá-la por este tempo após o início da drenagem; novas sessões vão para outro lugar imediatamente. 0 as move imediatamente. Padrão 30.000. Intervalo de 0 a 3.600.000."
+      "drainTimeoutMsTip": "Quando uma origem é drenada, as solicitações já fixadas a ela por uma entrada aprendida ou um cookie de afinidade continuam a alcançá-la por este tempo após o início da drenagem; novas sessões vão para outro lugar imediatamente. 0 as move imediatamente. Padrão 30.000. Intervalo de 0 a 3.600.000.",
+      "learnedOnStoreFailure": "Quando o armazenamento aprendido falha",
+      "learnedOnStoreFailureTip": "O que a afinidade aprendida faz quando o armazenamento de estado compartilhado não pode ser lido (um erro, um tempo esgotado ou o armazenamento se declarando indisponível). A afinidade é uma otimização de roteamento, não um controle de acesso, por isso é recomendado falhar de forma aberta. Padrão Balance.",
+      "storeFailure": {
+        "Balance": "Balancear normalmente",
+        "LocalFallback": "Usar a memória desta instância",
+        "Reject503": "Rejeitar com 503"
+      },
+      "storeFailureTips": {
+        "Balance": "Escolher uma origem como se nada estivesse registrado. O padrão.",
+        "LocalFallback": "Rotear as sessões que esta instância registrou ou renovou a partir da própria memória; balancear o resto. Recomendado atrás de várias instâncias.",
+        "Reject503": "Responder 503 com Retry-After: 1 às solicitações que trazem uma chave aprendida; as solicitações sem chave são balanceadas. Somente para origens em que uma solicitação mal roteada causa dano."
+      },
+      "learnedOnOriginUnavailable": "Quando a origem aprendida está indisponível",
+      "learnedOnOriginUnavailableTip": "O que acontece com uma entrada aprendida quando sua origem não está saudável, foi ejetada ou passou da espera de drenagem nesta instância. Padrão Forget.",
+      "originUnavailable": {
+        "Forget": "Esquecer a entrada",
+        "Keep": "Manter a entrada"
+      },
+      "originUnavailableTips": {
+        "Forget": "Remover a entrada do armazenamento e escolher outra origem. O padrão.",
+        "Keep": "Escolher outra origem para esta solicitação, mas manter a entrada, para que a sessão volte quando esta instância vir sua origem novamente. As visões de saúde diferem brevemente entre instâncias."
+      },
+      "learnedRefreshIntervalSeconds": "Intervalo de renovação da duração (segundos)",
+      "learnedRefreshIntervalSecondsHint": "0 renova a cada solicitação.",
+      "learnedRefreshIntervalSecondsTip": "Tempo mínimo entre duas gravações desta instância no armazenamento para reiniciar a duração de uma entrada aprendida. 0 (padrão) grava a cada solicitação que a usa. Deve ser menor que metade da duração das entradas aprendidas. Intervalo de 0 a 302.400."
     },
     "auth": {
       "help": "A autenticação integrada é executada antes do callback de autenticação. As falhas devolvem 401.",
@@ -3033,7 +3058,12 @@
       "sharedStateRedisKeyPrefix": "Prefixo de chaves do Redis",
       "sharedStateRedisKeyPrefixTip": "Prefixo de cada chave. Instâncias que compartilham limites e afinidade devem usar o mesmo prefixo. Padrão switchboard-state:.",
       "sharedStateRedisTimeoutMs": "Tempo limite do Redis (ms)",
-      "sharedStateRedisTimeoutMsTip": "Tempo limite para conectar e para cada comando, de 50 a 60000. Padrão 500. Um comando que expira é uma falha do armazenamento."
+      "sharedStateRedisTimeoutMsTip": "Tempo limite para conectar e para cada comando, de 50 a 60000. Padrão 500. Um comando que expira é uma falha do armazenamento.",
+      "sharedStateHostStore": "Esta instância usa o armazenamento de estado compartilhado fornecido pela aplicação hospedeira: {{name}}.",
+      "sharedStateHostStoreTip": "A aplicação que incorpora o Switchboard forneceu o próprio armazenamento (SwitchboardHostOptions.SharedStateStore). Os campos acima são salvos, mas não se aplicam a esta instância.",
+      "sharedStateHostAffinityStore": "A afinidade aprendida desta instância usa o armazenamento fornecido pela aplicação hospedeira: {{name}}.",
+      "sharedStateHostAffinityStoreTip": "A aplicação que incorpora o Switchboard forneceu um armazenamento para a afinidade aprendida (SwitchboardHostOptions.LearnedAffinityStore). Os limites de taxa compartilhados continuam usando o armazenamento definido acima.",
+      "sharedStateHostNoteTip": "Informado pelo servidor: quais configurações salvas se aplicam a esta instância."
     },
     "credential": {
       "apiKeyEndpoints": "Endpoints de chave de API",
@@ -3116,7 +3146,8 @@
       "learnHeader": "O cabeçalho de resposta para aprender '{{value}}' não é um nome de cabeçalho válido.",
       "acmeHostNamesMax": "TLS automático: uma encomenda de certificado aceita no máximo {{max}} nomes de anfitrião, e há {{count}}. Remova {{over}}.",
       "analyticsInstanceId": "O ID da instância de análise \"{{value}}\" deve ter de 1 a 64 letras, dígitos, '.', '-', '_' ou ':'.",
-      "analyticsExcludePathsMax": "As análises guardam no máximo {{max}} caminhos excluídos; estão indicados {{count}}."
+      "analyticsExcludePathsMax": "As análises guardam no máximo {{max}} caminhos excluídos; estão indicados {{count}}.",
+      "learnedRefreshInterval": "O intervalo de renovação da duração ({{value}}) deve ser menor que metade da duração das entradas aprendidas ({{ttl}})."
     },
     "showTip": "Revela o segredo em texto simples para que o possa verificar. Certifique-se de que ninguém consegue ver o seu ecrã.",
     "hideTip": "Volta a ocultar o segredo.",

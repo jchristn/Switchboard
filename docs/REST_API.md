@@ -1662,6 +1662,16 @@ The metadata arrays are:
 - `restartRequiredSettings`: dotted paths that only take effect after a restart
 - `runtimeEditableSettings`: dotted paths that apply immediately
 
+On an instance embedded with a shared state store supplied by the host application (v7.2.0, see
+[EMBEDDING.md](EMBEDDING.md#shared-state-from-the-host)), the response also carries read-only fields, absent
+otherwise and ignored when sent back in `PUT /settings`:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `sharedStateStoreInUse` | string | `host:<Name>` of the store used for shared rate limits and learned affinity; `SharedState.Store` and its settings are ignored |
+| `learnedAffinityStoreInUse` | string | `host:<Name>` of the store used for learned affinity (the same as above, or the host's separate learned affinity store) |
+| `restartRequiredNote` | string | Says that a change to `SharedState` is saved and takes effect after a restart only on an instance without a host store |
+
 The `Telemetry` block configures OpenTelemetry export (see the [Observability](../README.md#observability)
 section of the README). All of its
 fields require a restart except `Telemetry.Traces.PropagateToOrigin` and `Telemetry.GrafanaUrl`, which apply immediately:
@@ -2095,7 +2105,8 @@ rest by count); `originCount` is the full count.
 | `InvalidHealthFrom` | error | An origin's `HealthFrom` is invalid (see [above](#origin-type-healthfrom-and-labels-errors)); with `origin` |
 | `InvalidOriginLabels` | error | An origin's `Labels` are invalid; one entry per problem, with `origin` |
 | `DuplicateOriginAddress` | warning | Two origin identifiers share the same hostname and port |
-| `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while `SharedState.Store` is `Memory`, so each instance keeps its own state; with `endpoint` |
+| `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while the store it uses is not shared (`SharedState.Store` `Memory`, or a host store whose `IsShared` is false), so each instance keeps its own state; with `endpoint` |
+| `InvalidLearnedRefreshInterval` | error | An endpoint's `Affinity.LearnedRefreshIntervalSeconds` is positive and not less than half of `LearnedTtlSeconds` (v7.2.0); with `endpoint`. The endpoint routes answer `400` for it |
 | `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no delegate under the key in `Callbacks.DecisionHandlers` and no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`, or its `Hooks.WebSocketInterceptor` names a key with no factory in `Callbacks.WebSocketInterceptors`, so its WebSocket upgrades are answered with `503`; with `endpoint`, `handler`, and `hook` (`Decision` or `WebSocket`). One warning per unresolved key. Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
 | `InvalidEndpointListeners` | error | An endpoint's `Listeners` is invalid (an ID that is not letters, digits, `-`, `_`; a duplicate; more than 64) |
 | `ListenerIdRequired` | error | A listener has no `Id`; with `listener` and `field` |
@@ -2441,7 +2452,10 @@ The policy objects are summarized below with their defaults. Every field, range,
     "Cookie": { "Enabled": false, "Name": "sb-affinity", "TtlSeconds": 0, "Path": "/", "Secure": false, "HttpOnly": true, "SameSite": "Lax" },
     "LearnFromResponseHeader": null,
     "LearnedTtlSeconds": 300,
-    "DrainTimeoutMs": 30000
+    "DrainTimeoutMs": 30000,
+    "LearnedOnStoreFailure": "Balance",
+    "LearnedOnOriginUnavailable": "Forget",
+    "LearnedRefreshIntervalSeconds": 0
   },
   "Authentication": {
     "ApiKey": { "Enabled": false, "HeaderName": "x-api-key", "QueryParameter": null, "Keys": [], "UseCredentialStore": true, "StripFromRequest": true },
@@ -2474,6 +2488,7 @@ The policy objects are summarized below with their defaults. Every field, range,
 | `KeySource` (rate limit, affinity, pinning) | `ClientIp`, `Header`, `Cookie`, `Query`, `RouteParameter`, `AuthIdentity`, `Global` (rate limit only) |
 | `IpFilter.Mode` | `Allow`, `Deny` |
 | `PinningRules[].Fallback` | `Pool`, `Reject` |
+| `Affinity.LearnedOnStoreFailure` / `.LearnedOnOriginUnavailable` | `Balance`, `LocalFallback`, `Reject503` / `Forget`, `Keep` (v7.2.0; see [POLICIES.md](POLICIES.md#learned-affinity)) |
 | `Cors` fields | `Enabled`, `AllowedOrigins`, `AllowedMethods`, `AllowedHeaders`, `ExposedHeaders`, `AllowCredentials`, `MaxAgeSeconds` |
 
 **Example:**

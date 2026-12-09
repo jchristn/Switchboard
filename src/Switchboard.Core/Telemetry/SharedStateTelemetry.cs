@@ -40,8 +40,12 @@ namespace Switchboard.Core.Telemetry
             public const string Hit = "hit";
             /// <summary>The request carried a key value that was not recorded (or the store could not be read).</summary>
             public const string Miss = "miss";
-            /// <summary>The recorded origin was not available; the entry was removed and another origin selected.</summary>
+            /// <summary>The recorded origin was not available; another origin was selected, and the entry was removed (or kept,
+            /// with <c>Affinity.LearnedOnOriginUnavailable</c> <c>Keep</c>).</summary>
             public const string OriginUnavailable = "origin_unavailable";
+            /// <summary>The store could not be read and the origin came from this instance's own memory
+            /// (<c>Affinity.LearnedOnStoreFailure</c> <c>LocalFallback</c>, 7.2.0).</summary>
+            public const string LocalFallback = "local_fallback";
         }
 
         /// <summary>
@@ -68,7 +72,7 @@ namespace Switchboard.Core.Telemetry
         private static readonly Counter<long> _AffinityLearnedTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
             "switchboard_affinity_learned_total", "{entry}", "Affinity entries learned from an origin response header, by endpoint.");
         private static readonly Counter<long> _AffinityLearnedHitsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_affinity_learned_hits_total", "requests", "Requests carrying a learned affinity key, by endpoint and outcome (hit, miss, origin_unavailable).");
+            "switchboard_affinity_learned_hits_total", "requests", "Requests carrying a learned affinity key, by endpoint and outcome (hit, miss, origin_unavailable, local_fallback).");
 
         private static ISharedStateStore? _Store = null;
 

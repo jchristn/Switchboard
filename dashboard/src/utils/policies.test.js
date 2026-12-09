@@ -110,6 +110,9 @@ describe('normalizeEndpointPolicies', () => {
       learnFromResponseHeader: null,
       learnedTtlSeconds: 300,
       drainTimeoutMs: 30000,
+      learnedOnStoreFailure: 'Balance',
+      learnedOnOriginUnavailable: 'Forget',
+      learnedRefreshIntervalSeconds: 0,
     });
     expect(p.authentication.apiKey).toEqual({
       enabled: false,
@@ -457,6 +460,18 @@ describe('validateEndpointPolicies', () => {
     expect(validateEndpointPolicies({ affinity: { learnFromResponseHeader: 'Mcp-Session-Id' } }, t)).toEqual([]);
     expect(keysOf(validateEndpointPolicies({ affinity: { drainTimeoutMs: 3600001 } }, t))).toEqual(['policies.v.range']);
     expect(validateEndpointPolicies({ affinity: { drainTimeoutMs: 0 } }, t)).toEqual([]);
+  });
+
+  it('affinity: learned refresh interval must stay under half the learned entry lifetime (7.2.0)', () => {
+    const ok = { learnFromResponseHeader: 'Mcp-Session-Id', learnedTtlSeconds: 300 };
+    expect(validateEndpointPolicies({ affinity: { ...ok, learnedRefreshIntervalSeconds: 149 } }, t)).toEqual([]);
+    expect(validateEndpointPolicies({ affinity: { ...ok, learnedRefreshIntervalSeconds: 0 } }, t)).toEqual([]);
+    expect(keysOf(validateEndpointPolicies({ affinity: { ...ok, learnedRefreshIntervalSeconds: 150 } }, t))).toEqual(['policies.v.learnedRefreshInterval']);
+    expect(keysOf(validateEndpointPolicies({ affinity: { ...ok, learnedRefreshIntervalSeconds: 302401 } }, t))).toEqual([
+      'policies.v.range',
+      'policies.v.learnedRefreshInterval',
+    ]);
+    expect(validateEndpointPolicies({ affinity: { learnedOnStoreFailure: 'Reject503', learnedOnOriginUnavailable: 'Keep' } }, t)).toEqual([]);
   });
 
   it('API key authentication rules', () => {

@@ -15,11 +15,14 @@ namespace Switchboard.Core.SharedState
     /// Affinity learned from an origin response header (<see cref="AffinityPolicy.LearnFromResponseHeader"/>). When an
     /// origin's response carries the header, the value is recorded against that origin in the shared state store, per
     /// endpoint, for <see cref="AffinityPolicy.LearnedTtlSeconds"/>. A later request carrying the value goes to that
-    /// origin while it is available, and each such request starts the time-to-live again. When the origin is not
-    /// available, the entry is removed and normal selection applies. A <c>DELETE</c> carrying the value removes the entry
-    /// once it has been proxied. Values are stored only as digests (<see cref="SharedStateKeys"/>) and never logged. Store
-    /// failures never fail a request: a lookup that fails is a miss and a write that fails is skipped (warned at most once
-    /// a minute). Thread-safe.
+    /// origin while it is available, and each such request starts the time-to-live again (at most once per
+    /// <see cref="AffinityPolicy.LearnedRefreshIntervalSeconds"/> per instance when that is set). When the origin is not
+    /// available, normal selection applies and the entry is removed, or kept with
+    /// <see cref="AffinityPolicy.LearnedOnOriginUnavailable"/> <see cref="LearnedUnavailableEnum.Keep"/>. A <c>DELETE</c>
+    /// carrying the value removes the entry once it has been proxied. Values are stored only as digests
+    /// (<see cref="SharedStateKeys"/>) and never logged. A lookup that fails is a miss unless
+    /// <see cref="AffinityPolicy.LearnedOnStoreFailure"/> says otherwise (this instance's own memory, or a 503 for keyed
+    /// requests); a write that fails is skipped (warned at most once a minute). Thread-safe.
     /// </summary>
     public sealed class LearnedAffinityService
     {
@@ -49,6 +52,7 @@ namespace Switchboard.Core.SharedState
         private readonly ISharedStateStore _Store;
         private readonly LoggingModule? _Logging;
         private long _LastWarningTicks = 0;
+        private long _LastReconnectTicks = 0;
         private readonly Func<DateTime> _Clock;
         private readonly ConcurrentDictionary<string, LearnedSessionEntry> _Sessions = new ConcurrentDictionary<string, LearnedSessionEntry>(StringComparer.Ordinal);
         private int _MaxTrackedSessions = 100000;
@@ -125,9 +129,63 @@ namespace Switchboard.Core.SharedState
         }
 
         /// <summary>
+        /// Look up the origin recorded for a request's key, applying <see cref="AffinityPolicy.LearnedOnStoreFailure"/>
+        /// when the store cannot be read (7.2.0). With <see cref="LearnedStoreFailureEnum.Balance"/> this is
+        /// <see cref="LookupAsync(string, string, CancellationToken)"/>. With the other values a store that reports itself
+        /// unavailable counts as failed without being asked (a reconnect is attempted in the background at most once a
+        /// second).
+        /// </summary>
+        /// <param name="endpoint">Endpoint. Cannot be null.</param>
+        /// <param name="key">Learned key; null or empty returns <see cref="LearnedLookup.None"/>.</param>
+        /// <param name="token">Cancellation token: the client's. Its cancellation is never a store failure.</param>
+        /// <returns>The lookup result. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when endpoint is null.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is cancelled.</exception>
+        internal async Task<LearnedLookup> LookupForRequestAsync(ApiEndpoint endpoint, string? key, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(endpoint);
+            if (String.IsNullOrEmpty(key)) return LearnedLookup.None;
+
+            LearnedStoreFailureEnum mode = endpoint.Affinity.LearnedOnStoreFailure;
+            string storeKey = SharedStateKeys.Affinity(endpoint.Identifier, key);
+            if (mode != LearnedStoreFailureEnum.Balance && !IsStoreAvailable())
+            {
+                Warn("lookup", new SharedStateStoreException(_Store.Name, "get", "the " + _Store.Name + " store reports itself unavailable"), mode);
+                TryReconnect();
+            }
+            else
+            {
+                try
+                {
+                    string? origin = await _Store.GetAsync(storeKey, token).ConfigureAwait(false);
+                    return new LearnedLookup(String.IsNullOrEmpty(origin) ? null : origin, false, false, false);
+                }
+                catch (SharedStateStoreException e) when (!token.IsCancellationRequested)
+                {
+                    Warn("lookup", e, mode);
+                }
+            }
+
+            switch (mode)
+            {
+                case LearnedStoreFailureEnum.LocalFallback:
+                    if (_Sessions.TryGetValue(storeKey, out LearnedSessionEntry? local) && local.ExpiresTicks > _Clock().Ticks)
+                        return new LearnedLookup(local.OriginId, true, true, false);
+                    return new LearnedLookup(null, true, false, false);
+                case LearnedStoreFailureEnum.Reject503:
+                    return new LearnedLookup(null, true, false, true);
+                default:
+                    return new LearnedLookup(null, true, false, false);
+            }
+        }
+
+        /// <summary>
         /// Act on the origin selection for a request that carried a learned key, on its first attempt: record the
         /// outcome in <c>switchboard_affinity_learned_hits_total</c>, start the entry's time-to-live again on a hit (not
-        /// for <c>DELETE</c>, whose entry is about to be removed), and remove the entry when its origin was unavailable.
+        /// for <c>DELETE</c>, whose entry is about to be removed; at most once per
+        /// <see cref="AffinityPolicy.LearnedRefreshIntervalSeconds"/>), and remove the entry when its origin was
+        /// unavailable (unless <see cref="AffinityPolicy.LearnedOnOriginUnavailable"/> is
+        /// <see cref="LearnedUnavailableEnum.Keep"/>).
         /// </summary>
         /// <param name="endpoint">Endpoint. Cannot be null.</param>
         /// <param name="key">Learned key; null or empty does nothing.</param>
@@ -137,12 +195,33 @@ namespace Switchboard.Core.SharedState
         /// <param name="token">Cancellation token.</param>
         /// <returns>True when the request was routed by its learned entry (a hit).</returns>
         /// <exception cref="ArgumentNullException">Thrown when endpoint or selection is null.</exception>
-        public async Task<bool> OnSelectedAsync(ApiEndpoint endpoint, string? key, string? recordedOrigin, OriginSelection selection, bool isDelete, CancellationToken token = default)
+        public Task<bool> OnSelectedAsync(ApiEndpoint endpoint, string? key, string? recordedOrigin, OriginSelection selection, bool isDelete, CancellationToken token = default)
+        {
+            return OnSelectedForRequestAsync(endpoint, key, new LearnedLookup(recordedOrigin, false, false, false), selection, isDelete, token);
+        }
+
+        /// <summary>
+        /// Act on the origin selection for a request that carried a learned key, on its first attempt (7.2.0): the
+        /// outcome is <c>local_fallback</c> instead of <c>hit</c> when the origin came from this instance's memory, the
+        /// time-to-live is restarted at most once per <see cref="AffinityPolicy.LearnedRefreshIntervalSeconds"/>, and an
+        /// unavailable origin's entry is kept with <see cref="LearnedUnavailableEnum.Keep"/>.
+        /// </summary>
+        /// <param name="endpoint">Endpoint. Cannot be null.</param>
+        /// <param name="key">Learned key; null or empty does nothing.</param>
+        /// <param name="lookup">The lookup result. Cannot be null.</param>
+        /// <param name="selection">The selection made. Cannot be null.</param>
+        /// <param name="isDelete">True when the request method is <c>DELETE</c>.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>True when the request was routed by its learned entry (a hit).</returns>
+        /// <exception cref="ArgumentNullException">Thrown when endpoint, lookup, or selection is null.</exception>
+        internal async Task<bool> OnSelectedForRequestAsync(ApiEndpoint endpoint, string? key, LearnedLookup lookup, OriginSelection selection, bool isDelete, CancellationToken token = default)
         {
             ArgumentNullException.ThrowIfNull(endpoint);
+            ArgumentNullException.ThrowIfNull(lookup);
             ArgumentNullException.ThrowIfNull(selection);
             if (String.IsNullOrEmpty(key)) return false;
 
+            string? recordedOrigin = lookup.Origin;
             if (recordedOrigin == null)
             {
                 SharedStateTelemetry.RecordAffinityLearnedHit(endpoint.Identifier, SharedStateTelemetry.LearnedOutcome.Miss);
@@ -151,20 +230,25 @@ namespace Switchboard.Core.SharedState
 
             if (selection.Reason == SelectionReasonEnum.Learned)
             {
-                SharedStateTelemetry.RecordAffinityLearnedHit(endpoint.Identifier, SharedStateTelemetry.LearnedOutcome.Hit);
-                if (!isDelete)
-                {
-                    Track(SharedStateKeys.Affinity(endpoint.Identifier, key), recordedOrigin, endpoint.Affinity.LearnedTtlSeconds);
-                    _ = RefreshAsync(endpoint.Identifier, key, recordedOrigin, endpoint.Affinity.LearnedTtlSeconds);
-                }
+                SharedStateTelemetry.RecordAffinityLearnedHit(
+                    endpoint.Identifier,
+                    lookup.FromLocalMemory ? SharedStateTelemetry.LearnedOutcome.LocalFallback : SharedStateTelemetry.LearnedOutcome.Hit);
+                if (!isDelete) RefreshOnHit(endpoint, key, recordedOrigin);
                 return true;
             }
 
             if (selection.LearnedOriginUnavailable)
             {
                 SharedStateTelemetry.RecordAffinityLearnedHit(endpoint.Identifier, SharedStateTelemetry.LearnedOutcome.OriginUnavailable);
-                _Logging?.Debug(_Header + "recorded origin " + recordedOrigin + " for endpoint " + endpoint.Identifier + " is unavailable; entry removed");
-                await ForgetAsync(endpoint.Identifier, key, token).ConfigureAwait(false);
+                if (endpoint.Affinity.LearnedOnOriginUnavailable == LearnedUnavailableEnum.Keep)
+                {
+                    _Logging?.Debug(_Header + "recorded origin " + recordedOrigin + " for endpoint " + endpoint.Identifier + " is unavailable; entry kept");
+                }
+                else
+                {
+                    _Logging?.Debug(_Header + "recorded origin " + recordedOrigin + " for endpoint " + endpoint.Identifier + " is unavailable; entry removed");
+                    await ForgetAsync(endpoint.Identifier, key, token).ConfigureAwait(false);
+                }
             }
 
             return false;
@@ -173,7 +257,9 @@ namespace Switchboard.Core.SharedState
         /// <summary>
         /// Learn from an origin response: when the response carries the endpoint's
         /// <see cref="AffinityPolicy.LearnFromResponseHeader"/>, record value to origin, unless the request was already
-        /// routed to that origin by the same value (its time-to-live was started again then).
+        /// routed to that origin by the same value (its time-to-live was started again then). When the write fails and
+        /// <see cref="AffinityPolicy.LearnedOnStoreFailure"/> is <see cref="LearnedStoreFailureEnum.LocalFallback"/>, the
+        /// entry is still kept in this instance's memory.
         /// </summary>
         /// <param name="endpoint">Endpoint. Cannot be null.</param>
         /// <param name="originId">Origin that sent the response. Cannot be null.</param>
@@ -203,13 +289,16 @@ namespace Switchboard.Core.SharedState
                     originId,
                     TimeSpan.FromSeconds(endpoint.Affinity.LearnedTtlSeconds),
                     token).ConfigureAwait(false);
-                Track(storeKey, originId, endpoint.Affinity.LearnedTtlSeconds);
+                Track(storeKey, originId, endpoint.Affinity.LearnedTtlSeconds, _Clock().Ticks);
                 SharedStateTelemetry.RecordAffinityLearned(endpoint.Identifier);
                 return true;
             }
             catch (SharedStateStoreException e) when (!token.IsCancellationRequested)
             {
-                Warn("record", e);
+                Warn("record", e, endpoint.Affinity.LearnedOnStoreFailure);
+                // With LocalFallback this instance keeps routing the sessions it saw through the outage.
+                if (endpoint.Affinity.LearnedOnStoreFailure == LearnedStoreFailureEnum.LocalFallback)
+                    Track(storeKey, originId, endpoint.Affinity.LearnedTtlSeconds, 0);
                 return false;
             }
         }
@@ -265,33 +354,107 @@ namespace Switchboard.Core.SharedState
 
         #region Private-Methods
 
-        private void Track(string storeKey, string originId, int ttlSeconds)
+        private void Track(string storeKey, string originId, int ttlSeconds, long lastRefreshTicks)
         {
-            LearnedSessionEntry entry = new LearnedSessionEntry(originId, _Clock().Ticks + TimeSpan.TicksPerSecond * Math.Max(1, ttlSeconds));
+            LearnedSessionEntry entry = new LearnedSessionEntry(originId, _Clock().Ticks + TimeSpan.TicksPerSecond * Math.Max(1, ttlSeconds), lastRefreshTicks);
             if (_Sessions.ContainsKey(storeKey) || _Sessions.Count < _MaxTrackedSessions) _Sessions[storeKey] = entry;
         }
 
-        private async Task RefreshAsync(string endpointId, string key, string originId, int ttlSeconds)
+        // A hit restarts the entry's time-to-live in the store, unless this instance wrote it within
+        // LearnedRefreshIntervalSeconds. Untracked keys (the map is full) are written on every hit. An interval that is
+        // not under half the time-to-live (InvalidLearnedRefreshInterval) is not used.
+        private void RefreshOnHit(ApiEndpoint endpoint, string key, string originId)
+        {
+            string storeKey = SharedStateKeys.Affinity(endpoint.Identifier, key);
+            int ttlSeconds = endpoint.Affinity.LearnedTtlSeconds;
+            int interval = PolicyValidator.IsLearnedRefreshIntervalUsable(endpoint.Affinity) ? endpoint.Affinity.LearnedRefreshIntervalSeconds : 0;
+            long now = _Clock().Ticks;
+            if (interval > 0
+                && _Sessions.TryGetValue(storeKey, out LearnedSessionEntry? tracked)
+                && tracked.LastRefreshTicks > 0
+                && String.Equals(tracked.OriginId, originId, StringComparison.Ordinal)
+                && now - tracked.LastRefreshTicks < TimeSpan.TicksPerSecond * interval)
+            {
+                Track(storeKey, originId, ttlSeconds, tracked.LastRefreshTicks);
+                return;
+            }
+
+            Track(storeKey, originId, ttlSeconds, now);
+            _ = RefreshAsync(endpoint, storeKey, originId, ttlSeconds, now);
+        }
+
+        private async Task RefreshAsync(ApiEndpoint endpoint, string storeKey, string originId, int ttlSeconds, long writeTicks)
         {
             try
             {
-                await _Store.SetAsync(SharedStateKeys.Affinity(endpointId, key), originId, TimeSpan.FromSeconds(ttlSeconds), CancellationToken.None).ConfigureAwait(false);
+                await _Store.SetAsync(storeKey, originId, TimeSpan.FromSeconds(ttlSeconds), CancellationToken.None).ConfigureAwait(false);
             }
             catch (SharedStateStoreException e)
             {
-                Warn("refresh", e);
+                Warn("refresh", e, endpoint.Affinity.LearnedOnStoreFailure);
+                // Not written: let the next hit try again.
+                if (_Sessions.TryGetValue(storeKey, out LearnedSessionEntry? tracked) && tracked.LastRefreshTicks == writeTicks)
+                    _Sessions.TryUpdate(storeKey, new LearnedSessionEntry(tracked.OriginId, tracked.ExpiresTicks, 0), tracked);
             }
         }
 
-        private void Warn(string what, SharedStateStoreException e)
+        private bool IsStoreAvailable()
+        {
+            try
+            {
+                return _Store.IsAvailable;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        // A store that reports itself unavailable is not asked for lookups (LocalFallback, Reject503), so ask it to
+        // reconnect in the background, at most once a second.
+        private void TryReconnect()
+        {
+            long now = DateTime.UtcNow.Ticks;
+            long last = Interlocked.Read(ref _LastReconnectTicks);
+            if (now - last < TimeSpan.TicksPerSecond) return;
+            if (Interlocked.CompareExchange(ref _LastReconnectTicks, now, last) != last) return;
+            _ = PingQuietlyAsync();
+        }
+
+        private async Task PingQuietlyAsync()
+        {
+            try
+            {
+                await _Store.PingAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // Still unavailable; the next lookup tries again.
+            }
+        }
+
+        private void Warn(string what, SharedStateStoreException e, LearnedStoreFailureEnum mode = LearnedStoreFailureEnum.Balance)
         {
             if (_Logging == null) return;
             long now = DateTime.UtcNow.Ticks;
             long last = Interlocked.Read(ref _LastWarningTicks);
             if (now - last < TimeSpan.TicksPerMinute) return;
             if (Interlocked.CompareExchange(ref _LastWarningTicks, now, last) != last) return;
+            string meanwhile;
+            switch (mode)
+            {
+                case LearnedStoreFailureEnum.LocalFallback:
+                    meanwhile = "requests use this instance's own learned entries, else normal origin selection, meanwhile";
+                    break;
+                case LearnedStoreFailureEnum.Reject503:
+                    meanwhile = "requests carrying a learned key are answered 503 meanwhile";
+                    break;
+                default:
+                    meanwhile = "requests use normal origin selection meanwhile";
+                    break;
+            }
             // The exception names the store and operation only, never the key or value.
-            _Logging.Warn(_Header + "learned affinity " + what + " failed (" + e.Message + "); requests use normal origin selection meanwhile");
+            _Logging.Warn(_Header + "learned affinity " + what + " failed (" + e.Message + "); " + meanwhile);
         }
 
         #endregion

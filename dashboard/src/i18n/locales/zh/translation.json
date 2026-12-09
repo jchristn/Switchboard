@@ -2528,7 +2528,32 @@
       "learnedTtlSeconds": "学习条目有效期 (秒)",
       "learnedTtlSecondsTip": "学习条目在记录或最后一次使用后的有效时间。默认 300。范围 1 到 604,800。",
       "drainTimeoutMs": "排空期间保留已固定会话 (毫秒)",
-      "drainTimeoutMsTip": "源站排空时，已通过学习条目或亲和 Cookie 固定到该源站的请求，在排空开始后的这段时间内仍会发送到该源站；新会话会立即转到其他源站。0 表示立即转移。默认 30,000。范围 0 到 3,600,000。"
+      "drainTimeoutMsTip": "源站排空时，已通过学习条目或亲和 Cookie 固定到该源站的请求，在排空开始后的这段时间内仍会发送到该源站；新会话会立即转到其他源站。0 表示立即转移。默认 30,000。范围 0 到 3,600,000。",
+      "learnedOnStoreFailure": "学习存储故障时",
+      "learnedOnStoreFailureTip": "当共享状态存储无法读取时 (出错、超时或存储自报不可用) 学习亲和性的行为。亲和性是路由优化而非访问控制，因此建议失败时放行。默认 Balance。",
+      "storeFailure": {
+        "Balance": "正常均衡",
+        "LocalFallback": "使用本实例的内存",
+        "Reject503": "以 503 拒绝"
+      },
+      "storeFailureTips": {
+        "Balance": "按未记录任何内容的方式选择源站。默认值。",
+        "LocalFallback": "本实例记录或刷新过的会话按其自身内存路由，其余正常均衡。多实例部署时推荐。",
+        "Reject503": "对携带学习键的请求返回 503 和 Retry-After: 1；不带键的请求正常均衡。仅用于错误路由会造成损害的源站。"
+      },
+      "learnedOnOriginUnavailable": "学习到的源站不可用时",
+      "learnedOnOriginUnavailableTip": "当学习条目指向的源站在本实例上不健康、被剔除或已超过排空保持时间时，该条目如何处理。默认 Forget。",
+      "originUnavailable": {
+        "Forget": "删除条目",
+        "Keep": "保留条目"
+      },
+      "originUnavailableTips": {
+        "Forget": "从存储中删除条目并选择其他源站。默认值。",
+        "Keep": "本次请求选择其他源站，但保留条目，待本实例再次看到该源站可用时会话即返回。各实例的健康视图会短暂不同。"
+      },
+      "learnedRefreshIntervalSeconds": "有效期刷新间隔 (秒)",
+      "learnedRefreshIntervalSecondsHint": "0 表示每个请求都刷新。",
+      "learnedRefreshIntervalSecondsTip": "本实例为重新开始学习条目有效期而写入存储的最短间隔。0 (默认) 表示每个使用它的请求都写入。必须小于学习条目有效期的一半。范围 0 到 302,400。"
     },
     "auth": {
       "help": "内置身份验证在身份验证回调之前运行。失败时返回 401。",
@@ -3027,7 +3052,12 @@
       "sharedStateRedisKeyPrefix": "Redis 键前缀",
       "sharedStateRedisKeyPrefixTip": "每个键的前缀。共享限制和亲和性的实例必须使用相同前缀。默认 switchboard-state:。",
       "sharedStateRedisTimeoutMs": "Redis 超时 (毫秒)",
-      "sharedStateRedisTimeoutMsTip": "连接和每个命令的超时，50 到 60000。默认 500。超时的命令视为存储故障。"
+      "sharedStateRedisTimeoutMsTip": "连接和每个命令的超时，50 到 60000。默认 500。超时的命令视为存储故障。",
+      "sharedStateHostStore": "本实例使用宿主应用提供的共享状态存储: {{name}}。",
+      "sharedStateHostStoreTip": "嵌入 Switchboard 的应用传入了自己的存储 (SwitchboardHostOptions.SharedStateStore)。上方字段会被保存，但不适用于本实例。",
+      "sharedStateHostAffinityStore": "本实例的学习亲和性使用宿主应用提供的存储: {{name}}。",
+      "sharedStateHostAffinityStoreTip": "嵌入 Switchboard 的应用传入了用于学习亲和性的存储 (SwitchboardHostOptions.LearnedAffinityStore)。共享限流仍使用上方设置的存储。",
+      "sharedStateHostNoteTip": "由服务器报告: 哪些已保存的设置在本实例上生效。"
     },
     "credential": {
       "apiKeyEndpoints": "API 密钥端点",
@@ -3110,7 +3140,8 @@
       "learnHeader": "用于学习的响应头 '{{value}}' 不是有效的头名称。",
       "acmeHostNamesMax": "自动 TLS：每个证书订单最多 {{max}} 个主机名，当前列出 {{count}} 个。请删除 {{over}} 个。",
       "analyticsInstanceId": "分析实例 ID“{{value}}”必须为 1 到 64 个字母、数字、'.'、'-'、'_' 或 ':'。",
-      "analyticsExcludePathsMax": "分析最多保留 {{max}} 个排除路径；当前列出了 {{count}} 个。"
+      "analyticsExcludePathsMax": "分析最多保留 {{max}} 个排除路径；当前列出了 {{count}} 个。",
+      "learnedRefreshInterval": "有效期刷新间隔 ({{value}}) 必须小于学习条目有效期 ({{ttl}}) 的一半。"
     },
     "showTip": "以明文显示密钥，以便检查。请确保没有人能看到您的屏幕。",
     "hideTip": "再次掩码密钥。",

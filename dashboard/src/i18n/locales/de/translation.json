@@ -2531,7 +2531,32 @@
       "learnedTtlSeconds": "Lebensdauer gelernter Einträge (Sekunden)",
       "learnedTtlSecondsTip": "Wie lange ein gelernter Eintrag nach dem Speichern oder der letzten Nutzung gilt. Standard 300. Bereich 1 bis 604.800.",
       "drainTimeoutMs": "Halten gebundener Sitzungen beim Leeren (ms)",
-      "drainTimeoutMsTip": "Wenn ein Origin geleert wird, erreichen Anfragen, die durch einen gelernten Eintrag oder ein Affinitäts-Cookie an ihn gebunden sind, ihn noch so lange nach Beginn des Leerens; neue Sitzungen gehen sofort woandershin. 0 verschiebt sie sofort. Standard 30.000. Bereich 0 bis 3.600.000."
+      "drainTimeoutMsTip": "Wenn ein Origin geleert wird, erreichen Anfragen, die durch einen gelernten Eintrag oder ein Affinitäts-Cookie an ihn gebunden sind, ihn noch so lange nach Beginn des Leerens; neue Sitzungen gehen sofort woandershin. 0 verschiebt sie sofort. Standard 30.000. Bereich 0 bis 3.600.000.",
+      "learnedOnStoreFailure": "Wenn der Lernspeicher ausfällt",
+      "learnedOnStoreFailureTip": "Was gelernte Affinität tut, wenn der gemeinsame Zustandsspeicher nicht gelesen werden kann (Fehler, Zeitüberschreitung oder der Speicher meldet sich als nicht verfügbar). Affinität ist eine Routing-Optimierung, keine Zugriffskontrolle; empfohlen ist daher, offen zu scheitern. Standard Balance.",
+      "storeFailure": {
+        "Balance": "Normal verteilen",
+        "LocalFallback": "Speicher dieser Instanz nutzen",
+        "Reject503": "Mit 503 ablehnen"
+      },
+      "storeFailureTips": {
+        "Balance": "Einen Ursprung wählen, als wäre nichts gespeichert. Der Standard.",
+        "LocalFallback": "Sitzungen, die diese Instanz gespeichert oder aufgefrischt hat, aus ihrem eigenen Speicher leiten; den Rest verteilen. Empfohlen hinter mehreren Instanzen.",
+        "Reject503": "Anfragen mit gelerntem Schlüssel mit 503 und Retry-After: 1 beantworten; Anfragen ohne Schlüssel werden verteilt. Nur für Ursprünge, bei denen eine falsch geleitete Anfrage schadet."
+      },
+      "learnedOnOriginUnavailable": "Wenn der gelernte Ursprung nicht verfügbar ist",
+      "learnedOnOriginUnavailableTip": "Was mit einem gelernten Eintrag geschieht, wenn sein Ursprung auf dieser Instanz ungesund, ausgeschlossen oder über die Drain-Haltezeit hinaus ist. Standard Forget.",
+      "originUnavailable": {
+        "Forget": "Eintrag vergessen",
+        "Keep": "Eintrag behalten"
+      },
+      "originUnavailableTips": {
+        "Forget": "Den Eintrag aus dem Speicher entfernen und einen anderen Ursprung wählen. Der Standard.",
+        "Keep": "Für diese Anfrage einen anderen Ursprung wählen, den Eintrag aber behalten, damit die Sitzung zurückkehrt, sobald diese Instanz ihren Ursprung wieder sieht. Gesundheitsansichten der Instanzen weichen kurz voneinander ab."
+      },
+      "learnedRefreshIntervalSeconds": "Auffrischintervall der Lebensdauer (Sekunden)",
+      "learnedRefreshIntervalSecondsHint": "0 frischt bei jeder Anfrage auf.",
+      "learnedRefreshIntervalSecondsTip": "Kürzeste Zeit zwischen zwei Speicherschreibvorgängen dieser Instanz, die die Lebensdauer eines gelernten Eintrags neu starten. 0 (Standard) schreibt bei jeder Anfrage, die ihn nutzt. Muss kleiner als die Hälfte der Lebensdauer gelernter Einträge sein. Bereich 0 bis 302.400."
     },
     "auth": {
       "help": "Die integrierte Authentifizierung läuft vor dem Authentifizierungs-Callback. Fehlschläge liefern 401.",
@@ -3030,7 +3055,12 @@
       "sharedStateRedisKeyPrefix": "Redis-Schlüsselpräfix",
       "sharedStateRedisKeyPrefixTip": "Präfix jedes Schlüssels. Instanzen, die Limits und Affinität teilen, brauchen dasselbe Präfix. Standard switchboard-state:.",
       "sharedStateRedisTimeoutMs": "Redis-Timeout (ms)",
-      "sharedStateRedisTimeoutMsTip": "Timeout für den Verbindungsaufbau und jeden Befehl, 50 bis 60000. Standard 500. Ein Befehl mit Timeout ist ein Speicherfehler."
+      "sharedStateRedisTimeoutMsTip": "Timeout für den Verbindungsaufbau und jeden Befehl, 50 bis 60000. Standard 500. Ein Befehl mit Timeout ist ein Speicherfehler.",
+      "sharedStateHostStore": "Diese Instanz nutzt den von der Host-Anwendung bereitgestellten gemeinsamen Zustandsspeicher: {{name}}.",
+      "sharedStateHostStoreTip": "Die einbettende Anwendung hat einen eigenen Speicher übergeben (SwitchboardHostOptions.SharedStateStore). Die Felder oben werden gespeichert, gelten aber nicht für diese Instanz.",
+      "sharedStateHostAffinityStore": "Gelernte Affinität nutzt auf dieser Instanz den von der Host-Anwendung bereitgestellten Speicher: {{name}}.",
+      "sharedStateHostAffinityStoreTip": "Die einbettende Anwendung hat einen Speicher für gelernte Affinität übergeben (SwitchboardHostOptions.LearnedAffinityStore). Gemeinsame Ratenlimits nutzen weiterhin den oben eingestellten Speicher.",
+      "sharedStateHostNoteTip": "Vom Server gemeldet: welche gespeicherten Einstellungen auf dieser Instanz gelten."
     },
     "credential": {
       "apiKeyEndpoints": "API-Schlüssel-Endpunkte",
@@ -3113,7 +3143,8 @@
       "learnHeader": "Der Antwort-Header '{{value}}' zum Lernen ist kein gültiger Header-Name.",
       "acmeHostNamesMax": "Automatisches TLS: Eine Zertifikatsbestellung nimmt höchstens {{max}} Hostnamen auf, angegeben sind {{count}}. Entfernen Sie {{over}} davon.",
       "analyticsInstanceId": "Die Analyse-Instanz-ID \"{{value}}\" muss aus 1 bis 64 Buchstaben, Ziffern, '.', '-', '_' oder ':' bestehen.",
-      "analyticsExcludePathsMax": "Analysen behalten höchstens {{max}} ausgeschlossene Pfade; {{count}} sind angegeben."
+      "analyticsExcludePathsMax": "Analysen behalten höchstens {{max}} ausgeschlossene Pfade; {{count}} sind angegeben.",
+      "learnedRefreshInterval": "Das Auffrischintervall der Lebensdauer ({{value}}) muss kleiner als die Hälfte der Lebensdauer gelernter Einträge ({{ttl}}) sein."
     },
     "showTip": "Zeigt das Geheimnis als Klartext an, damit Sie es überprüfen können. Stellen Sie sicher, dass niemand Ihren Bildschirm sehen kann.",
     "hideTip": "Maskiert das Geheimnis wieder.",

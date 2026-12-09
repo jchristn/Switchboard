@@ -522,6 +522,7 @@ once at startup, so a change needs a restart.
 | `Memory` (default) | No | Correct for one instance. `/config/validate` warns when a shared rate limit or learned affinity uses it |
 | `Redis` | Yes | Any Redis server |
 | `PepperX` | Yes | A PepperX node's RESP port (Memory or Durable mode) |
+| Host store (7.2.0) | As the store reports (`IsShared`) | An `ISharedStateStore` an embedding application passes in `SwitchboardHostOptions.SharedStateStore` (or `LearnedAffinityStore` for learned affinity only). Overrides `SharedState.Store`; reported as `host:<Name>`. See [EMBEDDING.md](EMBEDDING.md#shared-state-from-the-host) |
 
 How the two stores relate:
 
@@ -532,7 +533,7 @@ How the two stores relate:
 | Stores | `Memory`, `PepperX` (REST), `Redis` | `Memory`, `PepperX` (RESP), `Redis` |
 | Default `KeyPrefix` | `switchboard-cache:` (Redis) | `switchboard-state:` |
 | Default `TimeoutMs` | 2000 | 500 |
-| When unreachable | Lookups miss, writes are skipped | `OnStoreFailure` for rate limits; normal selection for affinity |
+| When unreachable | Lookups miss, writes are skipped | `OnStoreFailure` for rate limits; `Affinity.LearnedOnStoreFailure` for learned affinity (default: normal selection) |
 | Applies after | Restart | Restart |
 
 Neither store depends on the other: an instance can share its cache and keep shared state in memory, or the

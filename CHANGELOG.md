@@ -21,11 +21,29 @@ v7.1.0
   resolved when `DecisionHandlers` has it or `DecideRequest` is assigned; transforms are not part of that warning.
   `src/SampleGateway` registers its tenant policy by key and keeps `DecideRequest` for its admin routes. See
   [docs/EMBEDDING.md](docs/EMBEDDING.md#callbacks-and-handler-keys).
+- Host-supplied shared state store and learned affinity across replicas (plan item SB-1).
+  `SwitchboardHostOptions.SharedStateStore` lets an embedding application pass its own `ISharedStateStore` for shared
+  rate limits and learned affinity, `LearnedAffinityStore` one for learned affinity only, and
+  `SharedStateStoreTimeoutMs` (default 500, 50-60,000) bounds each operation on it. A host store is wrapped for
+  telemetry and timeouts, never disposed by the daemon, overrides `SharedState.Store`, and is reported as
+  `host:<Name>` by `GET /settings` and the dashboard. New `SharedStateBootstrap.Start` and
+  `SharedStateValidator.Warnings(bool, ...)` overloads. `Affinity` gains `LearnedOnStoreFailure` (`Balance`,
+  `LocalFallback`, `Reject503`), `LearnedOnOriginUnavailable` (`Forget`, `Keep`), and
+  `LearnedRefreshIntervalSeconds` (0-302,400; validation code `InvalidLearnedRefreshInterval`), editable in the
+  dashboard's endpoint policy editor. New telemetry values: rejection policy `affinity_store_unavailable` (a `503`
+  with `Retry-After: 1` under `Reject503`) and learned affinity outcome `local_fallback`. See
+  [EMBEDDING.md](docs/EMBEDDING.md#shared-state-from-the-host) and
+  [POLICIES.md](docs/POLICIES.md#learned-affinity).
 
 #### Behavior changes and notes
 
 - Empty registries change nothing. The `HookHandlerNotRegistered` message and the log lines for a missing decision
   handler or transform now name the registries as well as the single delegates.
+- The `SharedStateNotShared` warning's text now describes any store that is not shared, including a host store whose
+  `IsShared` is false (plan item SB-1). The code is unchanged.
+- `GET /settings` carries `sharedStateStoreInUse`, `learnedAffinityStoreInUse`, and `restartRequiredNote` only on an
+  instance that uses a host store; otherwise the response is unchanged (plan item SB-1).
+- A client that disconnects during a learned affinity lookup is no longer counted as a store failure (plan item SB-1).
 
 ### Changes in v7.1.0
 

@@ -242,6 +242,9 @@ describe('affinity', () => {
       learnFromResponseHeader: null,
       learnedTtlSeconds: 300,
       drainTimeoutMs: 30000,
+      learnedOnStoreFailure: 'Balance',
+      learnedOnOriginUnavailable: 'Forget',
+      learnedRefreshIntervalSeconds: 0,
     });
     fireEvent.change(within(p).getByLabelText('Key source'), { target: { value: '' } });
     expect(state.current.affinity.keySource).toBeNull();
@@ -257,6 +260,39 @@ describe('affinity', () => {
     expect(state.current.affinity).toMatchObject({ learnFromResponseHeader: 'Mcp-Session-Id', learnedTtlSeconds: 600 });
     type(within(p).getByLabelText('Learn from response header'), '  ');
     expect(buildEndpointPayload(state.current).affinity.learnFromResponseHeader).toBeNull();
+  });
+
+  it('edits the learned affinity store failure, unavailable origin, and refresh interval options (7.2.0)', () => {
+    const { state } = setup();
+    openSection('Affinity');
+    const p = panel();
+    const storeFailure = within(p).getByLabelText('When the learned store fails');
+    const unavailable = within(p).getByLabelText('When the learned origin is unavailable');
+    const refresh = within(p).getByLabelText('Lifetime refresh interval (seconds)');
+    expect(storeFailure).toBeDisabled();
+    expect(unavailable).toBeDisabled();
+    expect(refresh).toBeDisabled();
+    expect(storeFailure).toHaveValue('Balance');
+    expect(unavailable).toHaveValue('Forget');
+    expect(refresh).toHaveValue(0);
+
+    type(within(p).getByLabelText('Learn from response header'), 'Mcp-Session-Id');
+    expect(within(storeFailure).getAllByRole('option').map((o) => o.value)).toEqual(['Balance', 'LocalFallback', 'Reject503']);
+    expect(within(unavailable).getAllByRole('option').map((o) => o.value)).toEqual(['Forget', 'Keep']);
+    fireEvent.change(storeFailure, { target: { value: 'LocalFallback' } });
+    fireEvent.change(unavailable, { target: { value: 'Keep' } });
+    type(refresh, '60');
+    expect(state.current.affinity).toMatchObject({
+      learnFromResponseHeader: 'Mcp-Session-Id',
+      learnedOnStoreFailure: 'LocalFallback',
+      learnedOnOriginUnavailable: 'Keep',
+      learnedRefreshIntervalSeconds: 60,
+    });
+    expect(buildEndpointPayload(state.current).affinity).toMatchObject({
+      learnedOnStoreFailure: 'LocalFallback',
+      learnedOnOriginUnavailable: 'Keep',
+      learnedRefreshIntervalSeconds: 60,
+    });
   });
 
   it('enables the drain hold only with learned or cookie affinity', () => {
