@@ -53,8 +53,9 @@ namespace Switchboard.Core.Policies
         /// (authenticated and unauthenticated groups alike) and receives this key in
         /// <see cref="GatewayDecisionContext.HandlerKey"/>, so one delegate can serve several endpoints. When set and no
         /// <c>DecideRequest</c> is assigned, the endpoint's requests are answered with 503 (fail closed). Null (the
-        /// default) runs no decision hook. Keys are 1 to 128 characters of letters, digits, <c>_</c>, <c>-</c>, <c>.</c>,
-        /// and <c>:</c>; <see cref="PolicyValidator"/> rejects others. Leading and trailing white space is removed, and
+        /// default) runs no decision hook. Keys follow <see cref="HookKeyRules"/> (1 to 64 characters of letters, digits,
+        /// <c>_</c>, <c>-</c>, <c>.</c>, and <c>:</c>, the same rule as TCP session handler keys);
+        /// <see cref="PolicyValidator"/> rejects others. Leading and trailing white space is removed, and
         /// an empty value is stored as null.
         /// </summary>
         public string? DecisionHandler
@@ -157,21 +158,14 @@ namespace Switchboard.Core.Policies
         #region Public-Methods
 
         /// <summary>
-        /// Check whether a hook key is well formed: 1 to 128 characters of ASCII letters, digits, <c>_</c>, <c>-</c>,
-        /// <c>.</c>, and <c>:</c>.
+        /// Check whether a hook key is well formed (<see cref="HookKeyRules.IsValid"/>): 1 to 64 characters of ASCII
+        /// letters, digits, <c>_</c>, <c>-</c>, <c>.</c>, and <c>:</c>.
         /// </summary>
         /// <param name="key">Key; may be null.</param>
         /// <returns>True when the key is well formed.</returns>
         public static bool IsValidKey(string? key)
         {
-            if (String.IsNullOrEmpty(key) || key.Length > 128) return false;
-            foreach (char c in key)
-            {
-                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
-                    || c == '_' || c == '-' || c == '.' || c == ':';
-                if (!ok) return false;
-            }
-            return true;
+            return HookKeyRules.IsValid(key);
         }
 
         #endregion

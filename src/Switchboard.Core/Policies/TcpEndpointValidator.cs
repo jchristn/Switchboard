@@ -55,8 +55,9 @@ namespace Switchboard.Core.Policies
         /// <summary>An origin cannot be deleted, or changed to another type, while a TCP endpoint names it (409 or 400).</summary>
         public const string CodeOriginInUse = "OriginInUseByTcpEndpoint";
 
-        /// <summary>The <c>Handler</c> key is longer than <see cref="TcpEndpoint.MaxHandlerLength"/> characters or contains
-        /// white space or control characters (v7.1, E8).</summary>
+        /// <summary>The <c>Handler</c> key breaks <see cref="HookKeyRules"/>: it is longer than
+        /// <see cref="TcpEndpoint.MaxHandlerLength"/> characters or has a character other than letters, digits, <c>_</c>,
+        /// <c>-</c>, <c>.</c>, and <c>:</c> (v7.1, E8).</summary>
         public const string CodeHandlerInvalid = "TcpEndpointHandlerInvalid";
 
         /// <summary>
@@ -182,27 +183,21 @@ namespace Switchboard.Core.Policies
 
             if (endpoint.Handler != null && !IsValidHandlerKey(endpoint.Handler))
             {
-                issues.Add(Issue(CodeHandlerInvalid, label + " has a Handler key that is longer than " + TcpEndpoint.MaxHandlerLength
-                    + " characters or contains white space or control characters.", null, "Handler", id));
+                issues.Add(Issue(CodeHandlerInvalid, label + " has a Handler key '" + endpoint.Handler + "' that is not valid; " + HookKeyRules.Description + ".", null, "Handler", id));
             }
 
             return issues;
         }
 
         /// <summary>
-        /// True when a <c>Handler</c> key is 1 to <see cref="TcpEndpoint.MaxHandlerLength"/> characters with no white space
-        /// or control characters.
+        /// True when a <c>Handler</c> key follows <see cref="HookKeyRules"/>: 1 to <see cref="TcpEndpoint.MaxHandlerLength"/>
+        /// characters of letters, digits, <c>_</c>, <c>-</c>, <c>.</c>, and <c>:</c>, as HTTP hook keys.
         /// </summary>
         /// <param name="key">Key; null returns false.</param>
         /// <returns>True when valid.</returns>
         public static bool IsValidHandlerKey(string? key)
         {
-            if (String.IsNullOrEmpty(key) || key.Length > TcpEndpoint.MaxHandlerLength) return false;
-            foreach (char c in key)
-            {
-                if (Char.IsWhiteSpace(c) || Char.IsControl(c)) return false;
-            }
-            return true;
+            return HookKeyRules.IsValid(key);
         }
 
         #endregion
