@@ -3113,7 +3113,10 @@
       "learnHeader": "Der Antwort-Header '{{value}}' zum Lernen ist kein gültiger Header-Name.",
       "acmeHostNamesMax": "Automatisches TLS: Eine Zertifikatsbestellung nimmt höchstens {{max}} Hostnamen auf, angegeben sind {{count}}. Entfernen Sie {{over}} davon.",
       "analyticsInstanceId": "Die Analyse-Instanz-ID \"{{value}}\" muss aus 1 bis 64 Buchstaben, Ziffern, '.', '-', '_' oder ':' bestehen.",
-      "analyticsExcludePathsMax": "Analysen behalten höchstens {{max}} ausgeschlossene Pfade; {{count}} sind angegeben."
+      "analyticsExcludePathsMax": "Analysen behalten höchstens {{max}} ausgeschlossene Pfade; {{count}} sind angegeben.",
+      "responseModeRuleType": "Regel {{n}} für den Antwortmodus: '{{value}}' ist nicht type/subtype, type/* oder */* (ohne Parameter).",
+      "responseModeRuleMode": "Regel {{n}} für den Antwortmodus: Wählen Sie HeadersOnly, Buffered, EventStream oder Stream.",
+      "responseModeRulesTooMany": "Höchstens {{max}} Regeln für den Antwortmodus sind erlaubt."
     },
     "showTip": "Zeigt das Geheimnis als Klartext an, damit Sie es überprüfen können. Stellen Sie sicher, dass niemand Ihren Bildschirm sehen kann.",
     "hideTip": "Maskiert das Geheimnis wieder.",
@@ -3347,7 +3350,7 @@
     "hooks": {
       "help": "Von der Anwendung festgelegt, in die Switchboard eingebettet ist; Hooks laufen nur im Prozess dieser Anwendung.",
       "readOnly": "Nur lesbar",
-      "readOnlyTip": "Hooks werden im Code der einbettenden Anwendung, in ihrer Einstellungsdatei oder über die Management-API festgelegt. Das Dashboard kann sie nicht ändern, und beim Speichern dieses Endpunkts bleiben sie unverändert.",
+      "readOnlyTip": "Hooks werden im Code der einbettenden Anwendung, in ihrer Einstellungsdatei oder über die Management-API festgelegt. Das Dashboard kann sie nicht ändern, und beim Speichern dieses Endpunkts bleiben sie unverändert. Nur die Regeln für den Antwortmodus unten lassen sich hier bearbeiten.",
       "none": "Keine Hooks",
       "noneTip": "Kein Entscheidungs-Hook, kein Anfragetext für einen Hook und kein WebSocket-Interceptor. Anfragen durchlaufen nur die eingebauten Richtlinien.",
       "notSet": "Nicht gesetzt",
@@ -3371,7 +3374,25 @@
       "webSocketInterceptor": "WebSocket-Interceptor",
       "webSocketInterceptorTip": "Schlüssel des im Code registrierten WebSocket-Interceptors. Er sieht die Nachrichten der WebSocket-Verbindungen dieses Endpunkts.",
       "webSocketMaxMessage": "WebSocket-Nachrichtenlimit",
-      "webSocketMaxMessageTip": "Größte WebSocket-Nachricht, die an den Interceptor übergeben wird; eine größere schließt die Verbindung mit Code 1009. Standard 1 MiB, höchstens 64 MiB."
+      "webSocketMaxMessageTip": "Größte WebSocket-Nachricht, die an den Interceptor übergeben wird; eine größere schließt die Verbindung mit Code 1009. Standard 1 MiB, höchstens 64 MiB.",
+      "responseModeRules": "Regeln für den Antwortmodus",
+      "responseModeRulesTip": "Regeln für Entscheidungen auf diesem Endpunkt, die den Antwortmodus ByContentType ohne eigene Regeln anfordern. Die erste Regel, deren Inhaltstyp zum Content-Type des Ursprungs passt, bestimmt, wie die Antwort durch die Transformationen der Anwendung läuft.",
+      "responseModeRulesHelp": "Die erste Übereinstimmung gilt. Ohne Regeln gelten die Standardwerte: text/event-stream zu EventStream, application/x-ndjson zu Stream, alles andere zu Buffered. Höchstens {{max}} Regeln.",
+      "ruleContentType": "Inhaltstyp",
+      "ruleContentTypeTip": "Zu vergleichender Medientyp ohne Parameter: ein genauer Typ wie application/json, ein Platzhalter wie text/* oder */*. Groß- und Kleinschreibung wird ignoriert; eine Antwort ohne Content-Type passt nur zu */*.",
+      "ruleMode": "Modus",
+      "ruleModeTip": "Wie eine passende Antwort durch die Transformationen der Anwendung läuft.",
+      "modeTips": {
+        "HeadersOnly": "Die Antworttransformation sieht die Header und darf sie ändern; der Body bleibt unverändert.",
+        "Buffered": "Der gesamte Body wird in den Speicher gelesen, und die Antworttransformation darf ihn ändern.",
+        "EventStream": "Jedes Server-Sent Event durchläuft die Ereignistransformation.",
+        "Stream": "Der Body durchläuft die Chunk-Transformation Stück für Stück, sobald er eintrifft."
+      },
+      "rule": "Regel {{n}}",
+      "addRule": "Regel hinzufügen",
+      "addRuleTip": "Eine Regel am Ende der Liste hinzufügen. Sie passt zu jedem Inhaltstyp, bis Sie sie ändern.",
+      "removeRuleTip": "Diese Regel entfernen.",
+      "rulesMax": "Die Höchstzahl von {{max}} Regeln ist erreicht."
     }
   },
   "copy": {

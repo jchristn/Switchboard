@@ -3116,7 +3116,10 @@
       "learnHeader": "O cabeçalho de resposta para aprender '{{value}}' não é um nome de cabeçalho válido.",
       "acmeHostNamesMax": "TLS automático: uma encomenda de certificado aceita no máximo {{max}} nomes de anfitrião, e há {{count}}. Remova {{over}}.",
       "analyticsInstanceId": "O ID da instância de análise \"{{value}}\" deve ter de 1 a 64 letras, dígitos, '.', '-', '_' ou ':'.",
-      "analyticsExcludePathsMax": "As análises guardam no máximo {{max}} caminhos excluídos; estão indicados {{count}}."
+      "analyticsExcludePathsMax": "As análises guardam no máximo {{max}} caminhos excluídos; estão indicados {{count}}.",
+      "responseModeRuleType": "Regra de modo de resposta {{n}}: '{{value}}' não é type/subtype, type/* nem */* (sem parâmetros).",
+      "responseModeRuleMode": "Regra de modo de resposta {{n}}: escolha HeadersOnly, Buffered, EventStream ou Stream.",
+      "responseModeRulesTooMany": "São permitidas no máximo {{max}} regras de modo de resposta."
     },
     "showTip": "Revela o segredo em texto simples para que o possa verificar. Certifique-se de que ninguém consegue ver o seu ecrã.",
     "hideTip": "Volta a ocultar o segredo.",
@@ -3350,7 +3353,7 @@
     "hooks": {
       "help": "Definido pela aplicação que incorpora o Switchboard; os hooks são executados apenas no processo dessa aplicação.",
       "readOnly": "Somente leitura",
-      "readOnlyTip": "Os hooks são definidos no código da aplicação incorporadora, no arquivo de configuração dela ou pela API de gerenciamento. O painel não pode alterá-los, e salvar este endpoint os mantém como estão.",
+      "readOnlyTip": "Os hooks são definidos no código da aplicação incorporadora, no arquivo de configuração dela ou pela API de gerenciamento. O painel não pode alterá-los, e salvar este endpoint os mantém como estão. Aqui só podem ser editadas as regras de modo de resposta abaixo.",
       "none": "Sem hooks",
       "noneTip": "Sem hook de decisão, sem corpo de requisição para um hook e sem interceptador de WebSocket. As requisições passam apenas pelas políticas integradas.",
       "notSet": "Não definido",
@@ -3374,7 +3377,25 @@
       "webSocketInterceptor": "Interceptador de WebSocket",
       "webSocketInterceptorTip": "Chave do interceptador de WebSocket registrado no código. Ele vê as mensagens das conexões WebSocket deste endpoint.",
       "webSocketMaxMessage": "Limite de mensagem WebSocket",
-      "webSocketMaxMessageTip": "Maior mensagem WebSocket entregue ao interceptador; uma maior fecha a conexão com o código 1009. Padrão de 1 MiB, até 64 MiB."
+      "webSocketMaxMessageTip": "Maior mensagem WebSocket entregue ao interceptador; uma maior fecha a conexão com o código 1009. Padrão de 1 MiB, até 64 MiB.",
+      "responseModeRules": "Regras de modo de resposta",
+      "responseModeRulesTip": "Regras para as decisões deste endpoint que pedem o modo de resposta ByContentType sem regras próprias. A primeira regra cujo tipo de conteúdo corresponde ao Content-Type da origem escolhe como a resposta passa pelas transformações da aplicação.",
+      "responseModeRulesHelp": "Vale a primeira correspondência. Sem regras aplicam-se os padrões: text/event-stream para EventStream, application/x-ndjson para Stream e todo o resto para Buffered. No máximo {{max}} regras.",
+      "ruleContentType": "Tipo de conteúdo",
+      "ruleContentTypeTip": "Tipo de mídia a comparar, sem parâmetros: um tipo exato como application/json, um curinga de tipo como text/* ou */*. Maiúsculas e minúsculas são ignoradas; uma resposta sem Content-Type só corresponde a */*.",
+      "ruleMode": "Modo",
+      "ruleModeTip": "Como uma resposta correspondente passa pelas transformações da aplicação.",
+      "modeTips": {
+        "HeadersOnly": "A transformação de resposta vê os cabeçalhos e pode alterá-los; o corpo passa intacto.",
+        "Buffered": "O corpo inteiro é lido para a memória e a transformação de resposta pode alterá-lo.",
+        "EventStream": "Cada evento enviado pelo servidor passa pela transformação de eventos.",
+        "Stream": "O corpo passa pela transformação de blocos, parte por parte, à medida que chega."
+      },
+      "rule": "Regra {{n}}",
+      "addRule": "Adicionar regra",
+      "addRuleTip": "Adiciona uma regra no fim da lista. Ela corresponde a qualquer tipo de conteúdo até que você a altere.",
+      "removeRuleTip": "Remover esta regra.",
+      "rulesMax": "O máximo de {{max}} regras foi atingido."
     }
   },
   "copy": {

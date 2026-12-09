@@ -3110,7 +3110,10 @@
       "learnHeader": "用于学习的响应头 '{{value}}' 不是有效的头名称。",
       "acmeHostNamesMax": "自动 TLS：每个证书订单最多 {{max}} 个主机名，当前列出 {{count}} 个。请删除 {{over}} 个。",
       "analyticsInstanceId": "分析实例 ID“{{value}}”必须为 1 到 64 个字母、数字、'.'、'-'、'_' 或 ':'。",
-      "analyticsExcludePathsMax": "分析最多保留 {{max}} 个排除路径；当前列出了 {{count}} 个。"
+      "analyticsExcludePathsMax": "分析最多保留 {{max}} 个排除路径；当前列出了 {{count}} 个。",
+      "responseModeRuleType": "响应模式规则 {{n}}：'{{value}}' 不是 type/subtype、type/* 或 */*（不带参数）。",
+      "responseModeRuleMode": "响应模式规则 {{n}}：请选择 HeadersOnly、Buffered、EventStream 或 Stream。",
+      "responseModeRulesTooMany": "响应模式规则最多 {{max}} 条。"
     },
     "showTip": "以明文显示密钥，以便检查。请确保没有人能看到您的屏幕。",
     "hideTip": "再次掩码密钥。",
@@ -3344,7 +3347,7 @@
     "hooks": {
       "help": "由嵌入 Switchboard 的应用程序设置；钩子只在该应用程序的进程中运行。",
       "readOnly": "只读",
-      "readOnlyTip": "钩子在嵌入应用程序的代码、其设置文件或管理 API 中设置。仪表板无法更改它们，保存此端点时会原样保留。",
+      "readOnlyTip": "钩子在嵌入应用程序的代码、其设置文件或管理 API 中设置。仪表板无法更改它们，保存此端点时会原样保留。 此处只能编辑下面的响应模式规则。",
       "none": "无钩子",
       "noneTip": "没有决策钩子，没有供钩子读取的请求正文，也没有 WebSocket 拦截器。请求只经过内置策略。",
       "notSet": "未设置",
@@ -3368,7 +3371,25 @@
       "webSocketInterceptor": "WebSocket 拦截器",
       "webSocketInterceptorTip": "在代码中注册的 WebSocket 拦截器的键。它可以看到此端点 WebSocket 连接中的消息。",
       "webSocketMaxMessage": "WebSocket 消息上限",
-      "webSocketMaxMessageTip": "交给拦截器的最大 WebSocket 消息；更大的消息会以代码 1009 关闭连接。默认 1 MiB，最多 64 MiB。"
+      "webSocketMaxMessageTip": "交给拦截器的最大 WebSocket 消息；更大的消息会以代码 1009 关闭连接。默认 1 MiB，最多 64 MiB。",
+      "responseModeRules": "响应模式规则",
+      "responseModeRulesTip": "用于此端点上请求 ByContentType 响应模式但没有自带规则的决策。第一条内容类型与源站 Content-Type 匹配的规则决定响应如何经过应用程序的转换。",
+      "responseModeRulesHelp": "第一条匹配的规则生效。没有规则时使用默认值：text/event-stream 对应 EventStream，application/x-ndjson 对应 Stream，其他一律对应 Buffered。最多 {{max}} 条规则。",
+      "ruleContentType": "内容类型",
+      "ruleContentTypeTip": "要匹配的媒体类型，不带参数：精确类型如 application/json，类型通配符如 text/*，或 */*。不区分大小写；没有 Content-Type 的响应只匹配 */*。",
+      "ruleMode": "模式",
+      "ruleModeTip": "匹配的响应如何经过应用程序的转换。",
+      "modeTips": {
+        "HeadersOnly": "响应转换可以查看并修改标头；正文原样通过。",
+        "Buffered": "整个正文读入内存，响应转换可以修改它。",
+        "EventStream": "每个服务器发送事件都经过事件转换。",
+        "Stream": "正文在到达时逐块经过分块转换。"
+      },
+      "rule": "规则 {{n}}",
+      "addRule": "添加规则",
+      "addRuleTip": "在列表末尾添加一条规则。在您修改之前，它匹配所有内容类型。",
+      "removeRuleTip": "删除此规则。",
+      "rulesMax": "已达到 {{max}} 条规则的上限。"
     }
   },
   "copy": {

@@ -713,7 +713,12 @@ describe('Hooks (read-only, set by the embedding application)', () => {
     expect(within(list).getByText('Decision handler')).toHaveAttribute('title', expect.stringMatching(/503/));
     expect(within(list).getByText('WebSocket interceptor').closest('.pol-hooks__row')).toHaveTextContent('Not set');
     expect(within(list).getByText('Decision timeout').closest('.pol-hooks__row')).toHaveTextContent(/2\.5/);
-    expect(panel().querySelectorAll('input, select, textarea, button')).toHaveLength(0);
+    // The handler keys and limits have no inputs; the only control is the response mode rules editor (7.2.0).
+    expect(list.querySelectorAll('input, select, textarea, button')).toHaveLength(0);
+    const rules = within(panel()).getByTestId('response-mode-rules');
+    expect(rules.querySelectorAll('input, select, textarea')).toHaveLength(0);
+    expect(panel().querySelectorAll('input, select, textarea, button')).toHaveLength(rules.querySelectorAll('button').length);
+    expect(within(rules).getAllByRole('button')).toHaveLength(1);
     expect(screen.getByRole('tab', { name: /^Hooks/ })).toHaveTextContent('Enabled');
   });
 
@@ -732,6 +737,76 @@ describe('Hooks (read-only, set by the embedding application)', () => {
     openSection('Rate limit');
     fireEvent.click(screen.getByLabelText('Enforce rate limit'));
     expect(buildEndpointPayload(state.current).hooks).toBeUndefined();
+  });
+
+  it('adds, edits, reorders, and removes response mode rules, keeping the other hook members as loaded', () => {
+    const { state } = setup({ identifier: 'ep', hooks: structuredClone(hooks) }, { initialSection: 'hooks' });
+    const rules = () => within(panel()).getByTestId('response-mode-rules');
+    expect(rules()).toHaveTextContent('Response mode rules');
+    expect(rules()).toHaveTextContent('text/event-stream to EventStream, application/x-ndjson to Stream, everything else to Buffered');
+    fireEvent.click(within(rules()).getByRole('button', { name: 'Add rule' }));
+    expect(state.current.hooks.responseModeRules).toEqual([{ contentType: '*/*', mode: 'Buffered' }]);
+    const row0 = () => within(screen.getByTestId('response-mode-rule-0'));
+    type(row0().getByLabelText('Content type'), 'text/event-stream');
+    const mode = row0().getByLabelText('Mode');
+    expect([...mode.querySelectorAll('option')].map((o) => o.value)).toEqual(['HeadersOnly', 'Buffered', 'EventStream', 'Stream']);
+    expect(mode.querySelector('option[value="Stream"]')).toHaveAttribute('title', expect.stringMatching(/chunk transform/));
+    fireEvent.change(mode, { target: { value: 'EventStream' } });
+    fireEvent.click(within(rules()).getByRole('button', { name: 'Add rule' }));
+    expect(state.current.hooks.responseModeRules).toEqual([
+      { contentType: 'text/event-stream', mode: 'EventStream' },
+      { contentType: '*/*', mode: 'Buffered' },
+    ]);
+    fireEvent.click(within(screen.getByTestId('response-mode-rule-1')).getByRole('button', { name: 'Move up' }));
+    expect(state.current.hooks.responseModeRules.map((r) => r.mode)).toEqual(['Buffered', 'EventStream']);
+    fireEvent.click(within(screen.getByTestId('response-mode-rule-0')).getByRole('button', { name: /Remove/ }));
+    const payload = buildEndpointPayload(state.current);
+    expect(payload.hooks).toEqual({ ...hooks, responseModeRules: [{ contentType: 'text/event-stream', mode: 'EventStream' }] });
+  });
+
+  it('shows response mode rules read-only for a viewer and an unknown mode as it was loaded', () => {
+    setup(
+      { identifier: 'ep', hooks: { responseModeRules: [{ contentType: 'application/json', mode: 'Buffered' }, { contentType: '*/*', mode: 'Future' }] } },
+      { initialSection: 'hooks', readOnly: true }
+    );
+    const rules = within(panel()).getByTestId('response-mode-rules');
+    expect(within(rules).queryByRole('button')).toBeNull();
+    expect(within(screen.getByTestId('response-mode-rule-0')).getByLabelText('Content type')).toHaveValue('application/json');
+    const unknown = within(screen.getByTestId('response-mode-rule-1')).getByLabelText('Mode');
+    expect(unknown).toHaveValue('Future');
+    expect(unknown).toBeDisabled();
+    expect(screen.getByRole('tab', { name: /^Hooks/ })).toBeInTheDocument();
+  });
+
+  it('stops adding at 32 rules', () => {
+    const many = Array.from({ length: 32 }, (_, i) => ({ contentType: `application/x-t${i}`, mode: 'Stream' }));
+    setup({ identifier: 'ep', hooks: { responseModeRules: many } }, { initialSection: 'hooks' });
+    const rules = within(panel()).getByTestId('response-mode-rules');
+    expect(within(rules).getByRole('button', { name: 'Add rule' })).toBeDisabled();
+    expect(rules).toHaveTextContent('The maximum of 32 rules is reached.');
+  });
+
+  it('validates response mode rules as the server does (InvalidResponseModeRule)', () => {
+    const t = (key, vars) => `${key}${vars ? JSON.stringify(vars) : ''}`;
+    const errs = (rules) => validateEndpointPolicies({ identifier: 'ep', hooks: { responseModeRules: rules } }, t);
+    expect(errs([{ contentType: 'text/*', mode: 'EventStream' }, { contentType: '*/*', mode: 'HeadersOnly' }, { contentType: 'Application/X-NDJSON', mode: 'Stream' }])).toEqual([]);
+    for (const bad of ['text/event-stream; charset=utf-8', '*/json', 'json', '', 'a/b/c', 'te xt/plain', 'text/pl*n']) {
+      expect(errs([{ contentType: bad, mode: 'Buffered' }])).toEqual([`policies.v.responseModeRuleType{"n":1,"value":"${bad}"}`]);
+    }
+    for (const bad of ['None', 'ByContentType', 'stream', undefined]) {
+      expect(errs([{ contentType: '*/*', mode: bad }])).toEqual(['policies.v.responseModeRuleMode{"n":1}']);
+    }
+    expect(errs([null])).toEqual(['policies.v.responseModeRuleType{"n":1,"value":""}', 'policies.v.responseModeRuleMode{"n":1}']);
+    const many = Array.from({ length: 33 }, () => ({ contentType: '*/*', mode: 'Buffered' }));
+    expect(errs(many)).toEqual(['policies.v.responseModeRulesTooMany{"max":32}']);
+  });
+
+  it('counts response mode rules as configured hooks without adding a badge', () => {
+    const endpoint = { identifier: 'ep', hooks: { responseModeRules: [{ contentType: '*/*', mode: 'Buffered' }] } };
+    expect(activePolicyBadges(endpoint).map((b) => b.key)).not.toContain('hooks');
+    setup(endpoint, { initialSection: 'hooks' });
+    expect(within(panel()).queryByTestId('hooks-none')).toBeNull();
+    expect(within(panel()).getByTestId('hooks-list')).toBeInTheDocument();
   });
 
   it('adds a Hooks badge only when a decision handler or WebSocket interceptor is named', () => {

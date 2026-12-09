@@ -35,6 +35,9 @@ export const MAX_COMPRESSION_CONTENT_TYPES = 64;
 
 // Response caching (CachePolicy) and the global store (ResponseCacheSettings).
 export const MAX_CACHE_VARY_HEADERS = 16;
+// Hooks.ResponseModeRules (GatewayResponseModeRule, 7.2.0): modes a rule may name, and the most rules in one list.
+export const RESPONSE_MODES = ['HeadersOnly', 'Buffered', 'EventStream', 'Stream'];
+export const MAX_RESPONSE_MODE_RULES = 32;
 export const CACHE_STORES = ['Memory', 'PepperX', 'Redis'];
 // Shared rate limits (RateLimitPolicy.Scope, OnStoreFailure) and the shared state store (SharedStateSettings).
 export const RATE_LIMIT_SCOPES = ['Instance', 'Shared'];
@@ -261,8 +264,8 @@ export const defaultForwarding = () => ({
 export const defaultErrorTemplate = () => ({ statusCode: 500, contentType: 'application/json', body: '' });
 
 // Endpoint hooks (EndpointHooksPolicy). Set by the application that embeds Switchboard (in code, its settings
-// file, or the management API) and only shown in the dashboard: the editor never changes them, and a save sends
-// the loaded object back unchanged.
+// file, or the management API) and only shown in the dashboard: the editor never changes the keys and limits, and a
+// save sends them back unchanged. The response mode rules (7.2.0) are the one member the dashboard edits.
 export const DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES = 1048576;
 
 export const defaultHooks = () => ({
@@ -272,7 +275,23 @@ export const defaultHooks = () => ({
   decisionBodyRoutes: {},
   webSocketInterceptor: null,
   webSocketMaxMessageBytes: DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES,
+  responseModeRules: [],
 });
+
+export const defaultResponseModeRule = () => ({ contentType: '*/*', mode: 'Buffered' });
+
+// A response mode rule's content type: type/subtype, type/*, or */*, without parameters (GatewayResponseModeRule).
+export function isResponseModeContentType(value) {
+  const v = String(value ?? '').trim();
+  if (v === '*/*') return true;
+  const slash = v.indexOf('/');
+  if (slash <= 0 || slash === v.length - 1 || v.indexOf('/', slash + 1) >= 0) return false;
+  const type = v.slice(0, slash);
+  const sub = v.slice(slash + 1);
+  if (!isToken(type) || type.includes('*')) return false;
+  if (sub === '*') return true;
+  return isToken(sub) && !sub.includes('*');
+}
 
 // The hooks of an endpoint for display: the loaded values over the defaults (a missing or null policy is all defaults).
 export function endpointHooks(endpoint) {
@@ -285,6 +304,7 @@ export function endpointHooks(endpoint) {
     decisionBodyRoutes: isPlainObject(h.decisionBodyRoutes) ? h.decisionBodyRoutes : {},
     webSocketInterceptor: h.webSocketInterceptor || null,
     webSocketMaxMessageBytes: h.webSocketMaxMessageBytes ?? d.webSocketMaxMessageBytes,
+    responseModeRules: Array.isArray(h.responseModeRules) ? h.responseModeRules : [],
   };
 }
 
@@ -303,7 +323,8 @@ export function hooksAtDefaults(endpoint) {
     h.decisionBodyLimitBytes === 0 &&
     Object.keys(h.decisionBodyRoutes).length === 0 &&
     !h.webSocketInterceptor &&
-    Number(h.webSocketMaxMessageBytes) === DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES
+    Number(h.webSocketMaxMessageBytes) === DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES &&
+    h.responseModeRules.length === 0
   );
 }
 
@@ -1061,6 +1082,16 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
 
   if (p.history && p.history.sampleRate !== '' && parseSampleRate(p.history.sampleRate) == null)
     errors.push(t('policies.v.sampleRate', { field: t('policies.history.sampleRate') }));
+
+  // Hooks.ResponseModeRules, as GatewayResponseModeRule.Validate checks them (InvalidResponseModeRule).
+  const modeRules = endpointHooks(form).responseModeRules;
+  if (modeRules.length > MAX_RESPONSE_MODE_RULES) errors.push(t('policies.v.responseModeRulesTooMany', { max: MAX_RESPONSE_MODE_RULES }));
+  modeRules.forEach((r, i) => {
+    const n = i + 1;
+    const rule = isPlainObject(r) ? r : {};
+    if (!isResponseModeContentType(rule.contentType)) errors.push(t('policies.v.responseModeRuleType', { n, value: String(rule.contentType ?? '') }));
+    if (!RESPONSE_MODES.includes(rule.mode)) errors.push(t('policies.v.responseModeRuleMode', { n }));
+  });
 
   return errors;
 }

@@ -3110,7 +3110,10 @@
       "learnHeader": "学習する応答ヘッダー '{{value}}' は有効なヘッダー名ではありません。",
       "acmeHostNamesMax": "自動 TLS: 1 回の証明書オーダーに含められるホスト名は最大 {{max}} 個ですが、{{count}} 個指定されています。{{over}} 個削除してください。",
       "analyticsInstanceId": "アナリティクスのインスタンス ID「{{value}}」は、英数字、'.'、'-'、'_'、':' の 1～64 文字にしてください。",
-      "analyticsExcludePathsMax": "アナリティクスの除外パスは最大 {{max}} 件です。{{count}} 件指定されています。"
+      "analyticsExcludePathsMax": "アナリティクスの除外パスは最大 {{max}} 件です。{{count}} 件指定されています。",
+      "responseModeRuleType": "応答モードのルール {{n}}: '{{value}}' は type/subtype、type/*、*/* のいずれでもありません (パラメーターは付けられません)。",
+      "responseModeRuleMode": "応答モードのルール {{n}}: HeadersOnly、Buffered、EventStream、Stream のいずれかを選んでください。",
+      "responseModeRulesTooMany": "応答モードのルールは最大 {{max}} 個です。"
     },
     "showTip": "シークレットを平文で表示し、確認できるようにします。画面が他の人に見られていないことを確認してください。",
     "hideTip": "シークレットを再びマスクします。",
@@ -3344,7 +3347,7 @@
     "hooks": {
       "help": "Switchboard を組み込んだアプリケーションが設定します。フックはそのアプリケーションのプロセス内でのみ動作します。",
       "readOnly": "読み取り専用",
-      "readOnlyTip": "フックは組み込み先アプリケーションのコード、その設定ファイル、または管理 API で設定します。ダッシュボードからは変更できず、このエンドポイントを保存してもそのまま保持されます。",
+      "readOnlyTip": "フックは組み込み先アプリケーションのコード、その設定ファイル、または管理 API で設定します。ダッシュボードからは変更できず、このエンドポイントを保存してもそのまま保持されます。 ここで編集できるのは下の応答モードのルールだけです。",
       "none": "フックなし",
       "noneTip": "判定フック、フック用のリクエスト本文、WebSocket インターセプターのいずれもありません。リクエストは組み込みポリシーだけを通ります。",
       "notSet": "未設定",
@@ -3368,7 +3371,25 @@
       "webSocketInterceptor": "WebSocket インターセプター",
       "webSocketInterceptorTip": "コードで登録された WebSocket インターセプターのキー。このエンドポイントの WebSocket 接続のメッセージを参照します。",
       "webSocketMaxMessage": "WebSocket メッセージ上限",
-      "webSocketMaxMessageTip": "インターセプターに渡す WebSocket メッセージの最大サイズ。これを超えるとコード 1009 で接続が閉じられます。既定は 1 MiB、最大 64 MiB です。"
+      "webSocketMaxMessageTip": "インターセプターに渡す WebSocket メッセージの最大サイズ。これを超えるとコード 1009 で接続が閉じられます。既定は 1 MiB、最大 64 MiB です。",
+      "responseModeRules": "応答モードのルール",
+      "responseModeRulesTip": "このエンドポイントで、独自のルールなしに応答モード ByContentType を求める判定に使うルールです。オリジンの Content-Type に一致する最初のルールが、応答をアプリケーションの変換にどう通すかを決めます。",
+      "responseModeRulesHelp": "最初に一致したルールが使われます。ルールがない場合は既定値が適用されます: text/event-stream は EventStream、application/x-ndjson は Stream、それ以外は Buffered。ルールは最大 {{max}} 個です。",
+      "ruleContentType": "コンテンツタイプ",
+      "ruleContentTypeTip": "照合するメディアタイプ (パラメーターなし): application/json のような正確なタイプ、text/* のようなタイプのワイルドカード、または */*。大文字と小文字は区別しません。Content-Type のない応答は */* にだけ一致します。",
+      "ruleMode": "モード",
+      "ruleModeTip": "一致した応答をアプリケーションの変換にどう通すか。",
+      "modeTips": {
+        "HeadersOnly": "応答変換はヘッダーを見て変更できます。本文はそのまま通ります。",
+        "Buffered": "本文全体をメモリーに読み込み、応答変換が変更できます。",
+        "EventStream": "サーバー送信イベントを 1 つずつイベント変換に通します。",
+        "Stream": "本文を届いた順にチャンク変換へ少しずつ通します。"
+      },
+      "rule": "ルール {{n}}",
+      "addRule": "ルールを追加",
+      "addRuleTip": "リストの末尾にルールを追加します。変更するまで、すべてのコンテンツタイプに一致します。",
+      "removeRuleTip": "このルールを削除します。",
+      "rulesMax": "ルールの上限 {{max}} 個に達しました。"
     }
   },
   "copy": {

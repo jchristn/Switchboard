@@ -3116,7 +3116,10 @@
       "learnHeader": "L'intestazione di risposta da apprendere '{{value}}' non è un nome di intestazione valido.",
       "acmeHostNamesMax": "TLS automatico: un ordine di certificato accetta al massimo {{max}} nomi host, e ne sono elencati {{count}}. Rimuovine {{over}}.",
       "analyticsInstanceId": "L'ID istanza di analisi \"{{value}}\" deve avere da 1 a 64 lettere, cifre, '.', '-', '_' o ':'.",
-      "analyticsExcludePathsMax": "Le analisi conservano al massimo {{max}} percorsi esclusi; ne sono indicati {{count}}."
+      "analyticsExcludePathsMax": "Le analisi conservano al massimo {{max}} percorsi esclusi; ne sono indicati {{count}}.",
+      "responseModeRuleType": "Regola della modalità di risposta {{n}}: '{{value}}' non è type/subtype, type/* o */* (senza parametri).",
+      "responseModeRuleMode": "Regola della modalità di risposta {{n}}: scegli HeadersOnly, Buffered, EventStream o Stream.",
+      "responseModeRulesTooMany": "Sono consentite al massimo {{max}} regole della modalità di risposta."
     },
     "showTip": "Mostra il secret in chiaro per poterlo controllare. Assicurati che nessuno possa vedere il tuo schermo.",
     "hideTip": "Maschera di nuovo il secret.",
@@ -3350,7 +3353,7 @@
     "hooks": {
       "help": "Impostato dall'applicazione che incorpora Switchboard; gli hook vengono eseguiti solo nel processo di quell'applicazione.",
       "readOnly": "Sola lettura",
-      "readOnlyTip": "Gli hook si impostano nel codice dell'applicazione ospitante, nel suo file di impostazioni o tramite l'API di gestione. La dashboard non può modificarli e il salvataggio di questo endpoint li mantiene invariati.",
+      "readOnlyTip": "Gli hook si impostano nel codice dell'applicazione ospitante, nel suo file di impostazioni o tramite l'API di gestione. La dashboard non può modificarli e il salvataggio di questo endpoint li mantiene invariati. Qui si possono modificare solo le regole della modalità di risposta qui sotto.",
       "none": "Nessun hook",
       "noneTip": "Nessun hook di decisione, nessun corpo della richiesta per un hook e nessun intercettore WebSocket. Le richieste passano solo per le policy integrate.",
       "notSet": "Non impostato",
@@ -3374,7 +3377,25 @@
       "webSocketInterceptor": "Intercettore WebSocket",
       "webSocketInterceptorTip": "Chiave dell'intercettore WebSocket registrato nel codice. Vede i messaggi delle connessioni WebSocket di questo endpoint.",
       "webSocketMaxMessage": "Limite messaggio WebSocket",
-      "webSocketMaxMessageTip": "Messaggio WebSocket più grande passato all'intercettore; uno più grande chiude la connessione con il codice 1009. Predefinito 1 MiB, fino a 64 MiB."
+      "webSocketMaxMessageTip": "Messaggio WebSocket più grande passato all'intercettore; uno più grande chiude la connessione con il codice 1009. Predefinito 1 MiB, fino a 64 MiB.",
+      "responseModeRules": "Regole della modalità di risposta",
+      "responseModeRulesTip": "Regole per le decisioni di questo endpoint che chiedono la modalità di risposta ByContentType senza regole proprie. La prima regola il cui tipo di contenuto corrisponde al Content-Type dell'origine sceglie come la risposta passa per le trasformazioni dell'applicazione.",
+      "responseModeRulesHelp": "Vince la prima corrispondenza. Senza regole valgono i predefiniti: text/event-stream a EventStream, application/x-ndjson a Stream, tutto il resto a Buffered. Al massimo {{max}} regole.",
+      "ruleContentType": "Tipo di contenuto",
+      "ruleContentTypeTip": "Tipo di media da confrontare, senza parametri: un tipo esatto come application/json, un carattere jolly di tipo come text/*, oppure */*. Le maiuscole non contano; una risposta senza Content-Type corrisponde solo a */*.",
+      "ruleMode": "Modalità",
+      "ruleModeTip": "Come una risposta corrispondente passa per le trasformazioni dell'applicazione.",
+      "modeTips": {
+        "HeadersOnly": "La trasformazione della risposta vede le intestazioni e può modificarle; il corpo passa invariato.",
+        "Buffered": "L'intero corpo viene letto in memoria e la trasformazione della risposta può modificarlo.",
+        "EventStream": "Ogni evento inviato dal server passa per la trasformazione degli eventi.",
+        "Stream": "Il corpo passa per la trasformazione dei blocchi, pezzo per pezzo, man mano che arriva."
+      },
+      "rule": "Regola {{n}}",
+      "addRule": "Aggiungi regola",
+      "addRuleTip": "Aggiunge una regola in fondo all'elenco. Corrisponde a ogni tipo di contenuto finché non la modifichi.",
+      "removeRuleTip": "Rimuovi questa regola.",
+      "rulesMax": "È stato raggiunto il massimo di {{max}} regole."
     }
   },
   "copy": {

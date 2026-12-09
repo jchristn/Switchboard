@@ -445,6 +445,13 @@ describe('key conversion for v6 policy payloads', () => {
     expect(keysToPascalCase(camel)).toEqual(server);
   });
 
+  it('round-trips Hooks.ResponseModeRules with the spelling the server deserializes (SB-2)', () => {
+    const server = { Hooks: { ResponseModeRules: [{ ContentType: 'text/event-stream', Mode: 'EventStream' }, { ContentType: '*/*', Mode: 'Buffered' }] } };
+    const camel = keysToCamelCase(server);
+    expect(camel.hooks.responseModeRules).toEqual([{ contentType: 'text/event-stream', mode: 'EventStream' }, { contentType: '*/*', mode: 'Buffered' }]);
+    expect(keysToPascalCase(camel)).toEqual(server);
+  });
+
   it('keeps request history tag keys untouched in records and in the enumeration filter (E3)', () => {
     const page = { Objects: [{ RequestId: 'r1', Tags: { Tenant: 'acme', 'plan.tier': 'pro', ID: 'x' } }] };
     expect(keysToCamelCase(page).objects[0].tags).toEqual({ Tenant: 'acme', 'plan.tier': 'pro', ID: 'x' });
