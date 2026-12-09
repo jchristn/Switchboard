@@ -7,8 +7,12 @@ namespace Test.Shared
     /// (<see cref="Harness.CompatWire"/>). A body golden is the exact body text. Change a golden only for a change of behavior
     /// approved for 7.0.1 configurations, and say why in the commit.
     /// <para>
-    /// Known 7.0.1 behavior recorded here as is: HTTP/2 responses from a gateway listener (<see cref="GrpcClient"/>) carry
-    /// the web server's default <c>access-control-*</c> headers, which HTTP/1.1 responses on the same listener do not.
+    /// The <c>access-control-*</c> headers in <see cref="GrpcClient"/> are the gRPC origin's own (a Watson server with its
+    /// stock default headers), relayed like any origin header because no CORS policy is enabled; the gateway adds none over
+    /// HTTP/2 (<c>V71Int_Fixes</c>, <c>GrpcNoCorsFromGateway</c> and <c>GrpcOriginCorsRelayed</c>).
+    /// </para>
+    /// <para>
+    /// Changed in 7.1.0: <see cref="HeadClient"/> (a proxied HEAD relays the origin's <c>Content-Length</c>).
     /// </para>
     /// </summary>
     public static class CompatGoldens
@@ -215,12 +219,14 @@ namespace Test.Shared
             + "x-sb-request-id: <masked>";
 
         /// <summary>
-        /// Golden: head client.
+        /// Golden: head client. Changed in 7.1.0 (fix, <c>V71Int_Fixes</c>): 7.0.1 answered <c>Content-Length: 0</c>; the
+        /// gateway now relays the origin's <c>Content-Length</c> on HEAD (RFC 9110 section 9.3.2), here the length of the
+        /// origin's body for this request.
         /// </summary>
         public const string HeadClient =
             "HTTP/1.1 200 OK\n"
             + "Content-Type: application/json; charset=utf-8\n"
-            + "Content-Length: 0\n"
+            + "Content-Length: 77\n"
             + "Date: <masked>\n"
             + "X-Origin-Name: compat-a\n"
             + "x-sb-origin-id: compat-a\n"
@@ -981,7 +987,8 @@ namespace Test.Shared
             + "Connection: close";
 
         /// <summary>
-        /// Golden: grpc client.
+        /// Golden: grpc client. The <c>access-control-*</c> headers come from the gRPC origin, not the gateway (see the
+        /// class remarks).
         /// </summary>
         public const string GrpcClient =
             "HTTP/2 200\n"

@@ -3976,6 +3976,18 @@
                             RelayTrailers(resp, ctx);
                             await ctx.Response.Send(compressed).ConfigureAwait(false);
                         }
+                        else if (isHead
+                            && statusCode >= 200 && statusCode != 204 && statusCode != 304
+                            && resp.Content?.Headers.ContentLength is long headLength
+                            && headLength > 0)
+                        {
+                            // RFC 9110 section 9.3.2: a HEAD response carries the Content-Length the GET would. The web
+                            // server sends no body for HEAD; the length goes through the stream overload because its
+                            // HTTP/2 and HTTP/3 Send(long) reset it to 0. The stream is never read. HEAD is never
+                            // compressed, so this is the origin's identity length.
+                            using KnownLengthRelayStream noBody = new KnownLengthRelayStream(Stream.Null, headLength, null, 0, clientToken);
+                            await ctx.Response.Send(headLength, noBody, clientToken).ConfigureAwait(false);
+                        }
                         else
                         {
                             RelayTrailers(resp, ctx);
