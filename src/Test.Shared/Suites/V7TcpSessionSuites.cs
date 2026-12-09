@@ -220,9 +220,12 @@ namespace Test.Shared
                         [TcpCloseReasonEnum.RejectedFilter] = TcpOutcomeEnum.Rejected,
                         [TcpCloseReasonEnum.NoEndpoint] = TcpOutcomeEnum.Rejected,
                         [TcpCloseReasonEnum.Drained] = TcpOutcomeEnum.Drained,
-                        [TcpCloseReasonEnum.ShutDown] = TcpOutcomeEnum.Drained
+                        [TcpCloseReasonEnum.ShutDown] = TcpOutcomeEnum.Drained,
+                        [TcpCloseReasonEnum.ProxyProtocolRejected] = TcpOutcomeEnum.Rejected,
+                        [TcpCloseReasonEnum.HandlerClosed] = TcpOutcomeEnum.Clean,
+                        [TcpCloseReasonEnum.HandlerError] = TcpOutcomeEnum.ResetOrTimeout
                     };
-                    Check.Equal(15, Enum.GetValues<TcpCloseReasonEnum>().Length, "15 reasons");
+                    Check.Equal(expected.Count, Enum.GetValues<TcpCloseReasonEnum>().Length, "every reason mapped");
                     HashSet<string> labels = new HashSet<string>();
                     foreach (TcpCloseReasonEnum reason in Enum.GetValues<TcpCloseReasonEnum>())
                     {

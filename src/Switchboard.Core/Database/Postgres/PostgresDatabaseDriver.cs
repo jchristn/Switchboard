@@ -304,6 +304,7 @@ namespace Switchboard.Core.Database.Postgres
                     history_enabled BOOLEAN,
                     history_sample_rate DOUBLE PRECISION,
                     history_always_record_errors BOOLEAN,
+                    handler VARCHAR(64),
                     settings_file BOOLEAN NOT NULL DEFAULT FALSE,
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP
@@ -375,7 +376,9 @@ namespace Switchboard.Core.Database.Postgres
                     close_reason VARCHAR(32) NOT NULL,
                     outcome VARCHAR(32) NOT NULL,
                     proxy_protocol BOOLEAN NOT NULL DEFAULT FALSE,
-                    sni_hostname VARCHAR(255)
+                    sni_hostname VARCHAR(255),
+                    peer_address VARCHAR(45),
+                    proxy_protocol_received BOOLEAN NOT NULL DEFAULT FALSE
                 );
 
                 -- Indexes
@@ -477,6 +480,11 @@ namespace Switchboard.Core.Database.Postgres
             await AddColumnIfNotExistsAsync("api_endpoints", "settings_file", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("tcp_endpoints", "settings_file", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("blocked_headers", "settings_file", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
+            // Schema migrations (v7.1.0, E9): the load balancer's address and whether an inbound PROXY header was read.
+            await AddColumnIfNotExistsAsync("tcp_session_history", "peer_address", "VARCHAR(45)", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("tcp_session_history", "proxy_protocol_received", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
+            // Schema migration (v7.1.0, E8): the key of the TCP endpoint's session handler (NULL relays bytes).
+            await AddColumnIfNotExistsAsync("tcp_endpoints", "handler", "VARCHAR(64)", token).ConfigureAwait(false);
 
             // v7.0.0 (F10): management API history. IF NOT EXISTS, so it runs on new and existing databases alike.
             using (NpgsqlCommand managementCmd = _DataSource!.CreateCommand())
@@ -1365,6 +1373,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["history_enabled"] = t.History?.Enabled;
                     values["history_sample_rate"] = t.History?.SampleRate;
                     values["history_always_record_errors"] = t.History?.AlwaysRecordErrors;
+                    values["handler"] = t.Handler;
                     values["created_utc"] = NormalizeUtc(t.CreatedUtc);
                     values["modified_utc"] = NormalizeUtc(t.ModifiedUtc);
                     break;
@@ -1436,6 +1445,8 @@ namespace Switchboard.Core.Database.Postgres
                     values["outcome"] = ts.Outcome.ToString();
                     values["proxy_protocol"] = ts.ProxyProtocol;
                     values["sni_hostname"] = ts.SniHostname;
+                    values["peer_address"] = ts.PeerAddress;
+                    values["proxy_protocol_received"] = ts.ProxyProtocolReceived;
                     break;
 
                 case SchemaVersion sv:
@@ -1722,6 +1733,7 @@ namespace Switchboard.Core.Database.Postgres
                     MaxConnectionLifetimeMs = reader.GetInt64(reader.GetOrdinal("max_connection_lifetime_ms")),
                     DrainTimeoutMs = reader.GetInt32(reader.GetOrdinal("drain_timeout_ms")),
                     ProxyProtocol = ParseProxyProtocol(reader.GetString(reader.GetOrdinal("proxy_protocol"))),
+                    Handler = ReadNullableString(reader, "handler"),
                     CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 t.IpFilter.Enabled = reader.GetBoolean(reader.GetOrdinal("ip_filter_enabled"));
@@ -1781,7 +1793,9 @@ namespace Switchboard.Core.Database.Postgres
                     CloseReason = ParseCloseReason(reader.GetString(reader.GetOrdinal("close_reason"))),
                     Outcome = ParseOutcome(reader.GetString(reader.GetOrdinal("outcome"))),
                     ProxyProtocol = reader.GetBoolean(reader.GetOrdinal("proxy_protocol")),
-                    SniHostname = ReadNullableString(reader, "sni_hostname")
+                    SniHostname = ReadNullableString(reader, "sni_hostname"),
+                    PeerAddress = ReadNullableString(reader, "peer_address"),
+                    ProxyProtocolReceived = reader.GetBoolean(reader.GetOrdinal("proxy_protocol_received"))
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("origin_connected_utc")))
                     ts.OriginConnectedUtc = ReadUtc(reader, "origin_connected_utc");

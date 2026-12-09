@@ -934,6 +934,17 @@
       "fieldMutualTlsTip": "I client devono presentare un certificato considerato attendibile dal server.",
       "fieldMaxConnections": "Connessioni massime",
       "fieldMaxConnectionsTip": "Numero massimo di connessioni aperte contemporaneamente su questo listener; 0 significa nessun limite (fino a 1000000).",
+      "fieldAcceptProxy": "Accetta protocollo PROXY",
+      "fieldAcceptProxyTip": "Legge un'intestazione del protocollo PROXY v2 da un bilanciatore di carico davanti a questo listener, così le sessioni registrano l'indirizzo reale del client (AcceptProxyProtocol). Obbligatorio: ogni connessione deve arrivare da un proxy attendibile e iniziare con un'intestazione, altrimenti viene chiusa. Facoltativo: un proxy attendibile può inviare un'intestazione e le connessioni senza vengono inoltrate con l'indirizzo del peer. Non viene mai letta un'intestazione da altri peer.",
+      "acceptProxyOptions": {
+        "None": "Nessuno",
+        "V2": "PROXY v2, obbligatorio",
+        "V2Optional": "PROXY v2, facoltativo"
+      },
+      "fieldTrustedProxies": "Proxy attendibili",
+      "fieldTrustedProxiesTip": "Indirizzi IP o intervalli CIDR dei bilanciatori di carico autorizzati a inviare l'intestazione PROXY, separati da virgole o a capo (al massimo 256). Ne serve almeno uno finché il protocollo PROXY è accettato.",
+      "fieldProxyHeaderTimeout": "Timeout intestazione PROXY (ms)",
+      "fieldProxyHeaderTimeoutTip": "Attesa massima dell'intestazione PROXY completa dopo l'accettazione di una connessione, da 100 a 30000 millisecondi (3000 per impostazione predefinita). Obbligatorio: un'intestazione non completa in tempo chiude la connessione. Facoltativo: una connessione che non invia nulla in tempo viene inoltrata senza.",
       "otherOptions": "Le altre opzioni del listener (HTTP/2 e HTTP/3, timeout, intestazioni, keepalive TCP) restano invariate. Modificale in sb.json; la vista JSON le mostra.",
       "otherOptionsTip": "Questo modulo modifica il socket di ogni listener; tutte le altre opzioni delle sue impostazioni vengono salvate invariate.",
       "summaryItem": "{{listener}}: {{message}}",
@@ -945,7 +956,10 @@
         "addressConflict": "{{address}}:{{port}} è già usato dal listener {{other}}.",
         "managementPortConflict": "La porta {{port}} è la porta di gestione; usa un'altra porta.",
         "httpRequired": "Ci sono endpoint configurati, quindi serve almeno un listener HTTP.",
-        "passwordUnknown": "Inserisci la password del certificato: nessun listener salvato con questo ID ne ha una da mantenere."
+        "passwordUnknown": "Inserisci la password del certificato: nessun listener salvato con questo ID ne ha una da mantenere.",
+        "trustedProxiesRequired": "Inserisci almeno un proxy attendibile: l'intestazione PROXY viene letta solo da questi indirizzi.",
+        "trustedProxyInvalid": "{{entry}} non è un indirizzo IP né un intervallo CIDR valido.",
+        "trustedProxiesTooMany": "Sono elencati {{count}} proxy attendibili; ne sono consentiti al massimo {{max}}."
       }
     }
   },
@@ -3461,6 +3475,14 @@
     "tlsNoTip": "Questo listener non usa TLS.",
     "keepAlive": "Keep-alive",
     "keepAliveTip": "Listener HTTP: se le connessioni dei client restano aperte tra una richiesta e l'altra (IO.EnableKeepAlive). Listener TCP: se sulle connessioni dei client vengono inviate sonde keepalive TCP (KeepAlive).",
+    "acceptProxy": "Protocollo PROXY",
+    "acceptProxyTip": "Listener TCP: indica se legge un'intestazione del protocollo PROXY v2 dai suoi proxy attendibili per conoscere l'indirizzo reale del client (AcceptProxyProtocol).",
+    "acceptProxyModes": {
+      "None": "Nessuno",
+      "V2": "PROXY v2, obbligatorio",
+      "V2Optional": "PROXY v2, facoltativo"
+    },
+    "acceptProxyBadgeTip": "Legge un'intestazione PROXY in ingresso dai suoi proxy attendibili: {{mode}}.",
     "colBound": "Stato",
     "colBoundTip": "Indica se il listener sta accettando connessioni in questo momento.",
     "bound": "In ascolto",
@@ -3572,6 +3594,10 @@
     "colLoadBalancingTip": "Come le nuove connessioni vengono distribuite sulle origini.",
     "proxyProtocol": "Protocollo PROXY",
     "proxyProtocolTip": "Indica se all'inizio di ogni connessione viene inviato all'origine un header del protocollo PROXY con l'indirizzo del client.",
+    "handler": "Gestore",
+    "handlerTip": "La chiave del gestore di sessioni TCP: se impostata, il gestore dell'applicazione ospitante con questa chiave gestisce ogni connessione al posto del semplice inoltro. Si imposta nel file di impostazioni o tramite API e si registra nel codice.",
+    "handlerNone": "Nessuno (inoltro semplice)",
+    "handlerHint": "Impostato dall'applicazione ospitante. Qui è di sola lettura.",
     "colProxyProtocolTip": "Header del protocollo PROXY inviato all'origine.",
     "proxyNone": "Nessuno",
     "proxyNoneTip": "Nessun header del protocollo PROXY: l'origine vede il proxy come client.",
@@ -5166,12 +5192,17 @@
     "originTip": "Origine che ha servito la connessione; nessuna se non è stata raggiunta alcuna origine.",
     "client": "Client",
     "clientTip": "Indirizzo e porta del client.",
+    "peerAddress": "Indirizzo del peer",
+    "peerAddressTip": "Indirizzo del bilanciatore di carico che si è connesso, quando è stata letta un'intestazione PROXY in ingresso. L'indirizzo del client è allora il client reale indicato dall'intestazione.",
+    "peerAddressNoneTip": "Non è stata letta alcuna intestazione PROXY: l'indirizzo del client è il peer che si è connesso.",
     "originAddress": "Indirizzo dell'origine",
     "originAddressTip": "Indirizzo e porta dell'origine a cui Switchboard si è connesso.",
     "sni": "Nome host SNI",
     "sniTip": "Nome server TLS dal ClientHello del client, quando il listener lo acquisisce.",
-    "proxyProtocol": "Protocollo PROXY",
-    "proxyProtocolTip": "Indica se è stata inviata un'intestazione PROXY v2 all'origine.",
+    "proxyProtocol": "Intestazione PROXY all'origine",
+    "proxyProtocolTip": "Indica se è stata inviata all'origine un'intestazione PROXY v2 con l'indirizzo del client.",
+    "proxyProtocolReceived": "Intestazione PROXY dal bilanciatore",
+    "proxyProtocolReceivedTip": "Indica se all'accettazione della connessione è stata letta un'intestazione PROXY v2 valida da un bilanciatore di carico attendibile. In tal caso l'indirizzo del client è quello indicato dall'intestazione.",
     "connected": "Connessa",
     "connectedTip": "Quando la connessione è stata accettata.",
     "originConnected": "Origine connessa",
@@ -5214,7 +5245,10 @@
       "RejectedFilter": "Filtro IP",
       "NoEndpoint": "Nessun endpoint",
       "Drained": "Drenata",
-      "ShutDown": "Arresto"
+      "ShutDown": "Arresto",
+      "ProxyProtocolRejected": "Intestazione PROXY rifiutata",
+      "HandlerClosed": "Chiusa dal gestore",
+      "HandlerError": "Errore del gestore"
     },
     "closeReasonTips": {
       "ClientFin": "Il client ha chiuso per primo, in modo regolare.",
@@ -5231,7 +5265,10 @@
       "RejectedFilter": "Chiusa all'accettazione: il filtro IP dell'endpoint TCP ha rifiutato il client.",
       "NoEndpoint": "Chiusa all'accettazione: nessun endpoint TCP serve il listener.",
       "Drained": "Chiusa dopo il timeout di drenaggio perché l'endpoint, l'origine o il listener è stato drenato o modificato.",
-      "ShutDown": "Chiusa per l'arresto dell'istanza."
+      "ShutDown": "Chiusa per l'arresto dell'istanza.",
+      "ProxyProtocolRejected": "Chiusa all'accettazione dall'impostazione del protocollo PROXY del listener: un peer che non è un proxy attendibile mentre è richiesta un'intestazione, oppure un'intestazione PROXY mancante, malformata, troppo grande, troncata o in ritardo.",
+      "HandlerClosed": "Chiusa dal gestore di sessioni TCP al suo termine, per esempio dopo un accesso rifiutato o un QUIT del client.",
+      "HandlerError": "Il gestore di sessioni TCP non è riuscito: ha generato un'eccezione, la sua factory non è riuscita oppure nessun gestore è registrato con la chiave dell'endpoint. La connessione del client è stata reimpostata."
     }
   },
   "analyticsOps": {

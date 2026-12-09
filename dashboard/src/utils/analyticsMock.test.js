@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { analyticsMockResponse, isAnalyticsPath, MOCK_SCENARIOS } from './analyticsMock';
+import { analyticsMockResponse, isAnalyticsPath, MOCK_SCENARIOS, tcpOutcome, tcpStatusClass } from './analyticsMock';
 import { ANALYTICS_MOCK_KEY, ApiClient, ApiError, analyticsMockScenario, analyticsParams } from './api';
 
 const NOW = Date.UTC(2026, 11, 7, 12, 0, 0);
@@ -23,6 +23,13 @@ describe('analytics mock (ANALYTICS.md shapes)', () => {
     const gauge = get('/analytics/gauges', 'range=hour&metric=NoSuchGauge');
     expect(gauge.status).toBe(400);
     expect(gauge.body.Description).toMatch(/metric/);
+  });
+
+  it('maps the TCP session handler close reasons like TcpCloseReasons', () => {
+    expect(tcpOutcome('HandlerClosed')).toBe('Clean');
+    expect(tcpStatusClass('HandlerClosed')).toBe('Success');
+    expect(tcpOutcome('HandlerError')).toBe('ResetOrTimeout');
+    expect(tcpStatusClass('HandlerError')).toBe('ServerError');
   });
 
   it('marks gauge gaps with SampleCount 0 instead of zeros', () => {

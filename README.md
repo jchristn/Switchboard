@@ -1079,7 +1079,9 @@ Upgrading from v6? See [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
   an idle connection after `Protocols.IdleTimeoutMs` (120000 by default).
 - **`Listeners.Tcp`**: TCP listener settings (`Id`, `IpAddress`, `Port`, `Backlog` default 512, `MaxConnections`
   default 0 for no limit, `KeepAlive`, `KeepAliveTimeSeconds`, `KeepAliveIntervalSeconds`,
-  `KeepAliveRetryCount`, `NoDelay`). Each is served by at most one TCP endpoint; see [TCP Proxy](#tcp-proxy).
+  `KeepAliveRetryCount`, `NoDelay`, `CaptureSni`, and the inbound PROXY protocol settings `AcceptProxyProtocol`,
+  `TrustedProxies`, and `ProxyHeaderTimeoutMs`). Each is served by at most one TCP endpoint; see
+  [TCP Proxy](#tcp-proxy) and [Behind a load balancer](#behind-a-load-balancer-inbound-proxy-protocol).
 - **`Listeners.Http[].History`**: request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`) for
   endpoints served on this listener that have no `History` policy of their own. The endpoint's policy wins, then
   the listener's, then the built-in default (record everything).
@@ -1107,8 +1109,10 @@ Validation at startup and in `POST /config/validate` (each with its own code): `
 `ListenerIdInvalid` (letters, digits, `-`, `_`, up to 64), `ListenerIdDuplicate` (across HTTP and TCP, ignoring
 case), `ListenerPortInvalid`, `ListenerAddressConflict` (same port on overlapping addresses; `*`, `0.0.0.0`, and
 `::` overlap everything), `ManagementPortInvalid`, `ManagementPortConflict` (the management port may not equal
-any listener port), and `HttpListenersRequired` (endpoints exist but `Listeners.Http` is empty). Startup refuses
-to run on any of these. Warnings: `EndpointListenersNotFound`, `EndpointListenerNotFound`, and
+any listener port), `HttpListenersRequired` (endpoints exist but `Listeners.Http` is empty),
+`ProxyProtocolTrustedProxiesRequired` (a TCP listener accepts a PROXY header but lists no `TrustedProxies`), and
+`ProxyProtocolTrustedProxyInvalid` (a `TrustedProxies` entry is not an address or CIDR range, or there are more than
+256). Startup refuses to run on any of these. Warnings: `EndpointListenersNotFound`, `EndpointListenerNotFound`, and
 `ListenerWithoutEndpoints`. If a listener cannot bind, the listeners already started are stopped and the error
 names the listener. Before binding anything, startup also checks that no other process already accepts
 connections on each listener's port (HTTP, TCP, and management): it connects to the listener's address (127.0.0.1
@@ -1189,7 +1193,15 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
 - **PROXY protocol**: `ProxyProtocol` `V2` sends the binary PROXY protocol v2 header (`PROXY` command, `TCP4` or
   `TCP6`, client address and port, listener address and port) before the first relayed byte, followed by a TLV
   of type `0xE0` whose value is the listener `Id` in UTF-8, so an origin behind several listeners can tell them
-  apart. `None` (default) sends nothing.
+  apart. `None` (default) sends nothing. When the listener read a PROXY header from a load balancer, the header
+  sent on carries the client and destination from that header, so the client survives any number of hops.
+- **TCP session handlers** (v7.1.0, embedding only): `Handler` names a key the embedding application registers
+  in `Callbacks.TcpSessionHandlers`. Each connection to that endpoint then runs the handler instead of the plain
+  relay: it reads and writes the client stream, dials origins when it decides to (with the endpoint's load
+  balancing, failover, health, and PROXY header), can reconnect, and can finish with `TcpRelay.PumpAsync`. The
+  IP filter, connection limits, inbound PROXY header, SNI capture, idle and lifetime limits, draining, history,
+  and telemetry apply as for a relayed connection. A key with no registered handler closes each connection at
+  accept (fail closed). The dashboard shows the key read-only; see [EMBEDDING.md](docs/EMBEDDING.md#tcp-session-handlers).
 - **Storage and API**: TCP endpoints live in the `tcp_endpoints` table (SQLite and PostgreSQL) and reload
   without a restart. The admin-only API is `GET`/`POST /_sb/v1.0/tcp-endpoints`, `POST
   /tcp-endpoints/enumerate`, `GET`/`PUT`/`DELETE /tcp-endpoints/{id}`, and `GET /tcp-endpoints/status` for live
@@ -1197,15 +1209,24 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
 - **Validation** (startup, the API, and `POST /config/validate`): `TcpEndpointListenerNotFound`,
   `TcpEndpointListenerNotTcp`, `TcpEndpointListenerInUse` (one endpoint per listener),
   `TcpEndpointOriginNotFound`, `TcpEndpointRequiresTcpOrigin`, `TcpEndpointLoadBalancingUnsupported`,
-  `TcpEndpointIpFilterInvalid`, and the identifier and range checks. Deleting an origin a TCP endpoint uses
+  `TcpEndpointIpFilterInvalid`, `TcpEndpointHandlerInvalid`, and the identifier and range checks;
+  `/config/validate` also warns `HookHandlerNotRegistered` for a `Handler` key that is not registered. Deleting an origin a TCP endpoint uses
   returns `409 OriginInUseByTcpEndpoint`.
 - **Telemetry** (with `listener`, `endpoint`, and `origin` labels plus the ones listed, except where noted):
   - `switchboard_tcp_connections_total` (`outcome`): each accepted connection once, when its fate is decided:
-    `relayed` when an origin is reached, or `rejected_limit`, `rejected_filter`, `no_origin` (including dial
-    failures and a drain or shutdown while dialing), or `no_endpoint` for a connection that was never relayed.
+    `relayed` when an origin is reached, or `rejected_limit`, `rejected_filter`, `rejected_proxy_protocol`,
+    `no_origin` (including dial failures and a drain or shutdown while dialing), or `no_endpoint` for a connection
+    that was never relayed; `handled` when a TCP session handler took the connection, or
+    `handler_not_registered` when its key has no handler.
+  - `switchboard_tcp_handler_sessions_total` (`outcome` only): one per handler session when it ends: `closed`,
+    `error`, `reset`, `no_origin`, `stopped` (idle, lifetime, drain, or shutdown), or `not_registered`. Handler
+    failures also count in `switchboard_hook_invocations_total` and `switchboard_hook_errors_total`
+    (`hook="tcp_session"`), and each session has a `hook tcp_session` span.
+  - `switchboard_proxy_protocol_inbound_total` (`listener` and `result` only): one per connection on a listener
+    with `AcceptProxyProtocol`; see [Behind a load balancer](#behind-a-load-balancer-inbound-proxy-protocol).
   - `switchboard_tcp_active_connections` (gauge).
   - `switchboard_tcp_connection_duration_seconds` (`reason`): `client_fin`, `origin_fin`, `client_rst`,
-    `origin_rst`, `idle_timeout`, `lifetime`, `drained`, or `shut_down`, the close reasons of the TCP session
+    `origin_rst`, `idle_timeout`, `lifetime`, `drained`, `shut_down`, `handler_closed`, or `handler_error`, the close reasons of the TCP session
     history in snake case.
   - `switchboard_tcp_connect_duration_seconds` (`outcome`): accept to origin ready (PROXY header sent), as
     `connected`, or the time to give up as `connect_refused`, `connect_timeout`, `dns_error`, or
@@ -1231,9 +1252,11 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   default true, and `RetentionDays`, default 7): listener, endpoint, origin, addresses, times, connect latency and
   its phases, duration, bytes each way, close reason (`ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`,
   `IdleTimeout`, `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`,
-  `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`), outcome group (`Clean`,
-  `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained`), and the TLS server name when `Listeners.Tcp[].CaptureSni`
-  (default true) is on. The server name is read from a copy of the client's first bytes (at most 16389 bytes,
+  `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`, `ProxyProtocolRejected`,
+  `HandlerClosed`, `HandlerError`), outcome group
+  (`Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained`), the load balancer's address (`PeerAddress`) and
+  `ProxyProtocolReceived` when the listener read a PROXY header, and the TLS server name when
+  `Listeners.Tcp[].CaptureSni` (default true) is on. The server name is read from a copy of the client's first bytes (at most 16389 bytes,
   within 250 ms of accept); the relayed bytes are never changed or delayed. Routes: `/tcp-sessions` (list,
   `{id}`, `stats`, `timeseries`, `cleanup`) and `/tcp-sessions/active` for the connections open now; see
   [ANALYTICS.md](docs/ANALYTICS.md#tcp-sessions). The TCP Sessions tab of the dashboard's Analytics page shows both.
@@ -1245,6 +1268,61 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   endpoint's policy wins, then the listener's, then every connection is logged. Metrics and spans are not
   sampled. For example, `"History": { "Enabled": true, "SampleRate": 0.01 }` logs about one connection in a
   hundred, plus every connection that did not close cleanly.
+
+#### Behind a load balancer (inbound PROXY protocol)
+
+Put Switchboard behind an L4 balancer (AWS NLB, HAProxy, or another Switchboard) and every TCP connection arrives
+from the balancer's address. The IP filter then judges the balancer, session history records the balancer, and the
+PROXY header Switchboard sends to origins names the balancer too. A TCP listener that accepts the PROXY protocol v2
+header from the balancer fixes all of that: the header is read and removed before anything else, and the client it
+names becomes the connection's client address everywhere.
+
+```json
+"Listeners": {
+  "Tcp": [
+    {
+      "Id": "resp",
+      "IpAddress": "0.0.0.0",
+      "Port": 6379,
+      "AcceptProxyProtocol": "V2",
+      "TrustedProxies": [ "10.0.0.0/24" ],
+      "ProxyHeaderTimeoutMs": 3000
+    }
+  ]
+}
+```
+
+`AcceptProxyProtocol` is `None` by default, which reads nothing and relays every byte as 7.0 did. With `V2`, every
+connection must come from a peer in `TrustedProxies` and start with a valid binary PROXY v2 header; anything else
+is closed before an origin is dialed, with the close reason `ProxyProtocolRejected`: an untrusted peer, data that
+is not the header, a malformed header, one larger than 64 KiB, one cut off by the peer, or one not complete within
+`ProxyHeaderTimeoutMs` (default 3000, 100 to 30000). A `LOCAL` header, which balancers send on their own health
+probes, is accepted and uses the peer's address. The text form (PROXY protocol v1) is not accepted.
+
+`V2Optional` suits a migration, while some balancers send the header and some do not. A trusted peer may send a
+header and it is honored; a trusted connection that starts with anything else is relayed whole with the peer's
+address. A peer outside `TrustedProxies` is never read for a header at all, so a client that forges one only sends
+the forged bytes to the origin as data. One cost: a client of a server-first protocol (MySQL, SMTP) sends nothing
+until the server speaks, so its connection waits `ProxyHeaderTimeoutMs` before the origin is dialed.
+
+`TrustedProxies` takes addresses and CIDR ranges (IPv4 and IPv6) and is required whenever `AcceptProxyProtocol`
+is not `None`. Keep it to the balancers: a trusted peer can claim any client address. The settings are read at
+startup, like every listener setting, so a change saved through `PUT /settings` or the dashboard applies at the next
+restart.
+
+Once the header is read, the client it names is what the endpoint's `IpFilter` checks, what session history records
+as `ClientAddress` and `ClientPort` (with the balancer in `PeerAddress` and `ProxyProtocolReceived` true), what
+analytics and spans see, and what the outbound PROXY v2 header carries when the endpoint has `ProxyProtocol` `V2`.
+The header's TLVs are not passed on; the outbound header carries this listener's own `0xE0` TLV. Two Switchboard
+tiers chain this way: the edge sends `V2` to the inner tier, the inner tier accepts `V2` from the edge, and the
+origin behind the inner tier sees the original client's address and port.
+
+Each connection on such a listener counts once on `switchboard_proxy_protocol_inbound_total` with `result`
+`accepted`, `local`, `absent` (`V2Optional`, no header), `untrusted`, `invalid`, `too_large`, `truncated`, or
+`timeout`. The Grafana **TCP overview** dashboard charts it. A Switchboard health check against a listener with
+`V2` connects and sends nothing, so it is recorded as `ProxyProtocolRejected` (`truncated`); the check itself still
+passes, because it only needs the TCP connect. HTTP listeners do not read the PROXY protocol; they take the client
+address from `X-Forwarded-For` and `Forwarded` behind `Forwarding.TrustedProxies`.
 
 ---
 

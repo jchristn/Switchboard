@@ -934,6 +934,17 @@
       "fieldMutualTlsTip": "Clients must present a certificate the server trusts.",
       "fieldMaxConnections": "Max connections",
       "fieldMaxConnectionsTip": "Most connections open at once on this listener; 0 means no limit (up to 1000000).",
+      "fieldAcceptProxy": "Accept PROXY protocol",
+      "fieldAcceptProxyTip": "Read a PROXY protocol v2 header from a load balancer in front of this listener, so sessions record the real client address (AcceptProxyProtocol). Required: every connection must come from a trusted proxy and start with a header, or it is closed. Optional: a trusted proxy may send a header, and connections without one are relayed under the peer address. A header is never read from any other peer.",
+      "acceptProxyOptions": {
+        "None": "None",
+        "V2": "PROXY v2, required",
+        "V2Optional": "PROXY v2, optional"
+      },
+      "fieldTrustedProxies": "Trusted proxies",
+      "fieldTrustedProxiesTip": "IP addresses or CIDR ranges of the load balancers allowed to send the PROXY header, separated by commas or new lines (at most 256). At least one is required while PROXY protocol is accepted.",
+      "fieldProxyHeaderTimeout": "PROXY header timeout (ms)",
+      "fieldProxyHeaderTimeoutTip": "Longest wait for the whole PROXY header after a connection is accepted, from 100 to 30000 milliseconds (3000 by default). Required: a header not complete in time closes the connection. Optional: a connection that sends nothing in time is relayed without one.",
       "otherOptions": "Other listener options (HTTP/2 and HTTP/3, timeouts, headers, TCP keepalive) are kept as they are. Change them in sb.json; the JSON view shows them.",
       "otherOptionsTip": "This form edits each listener's socket; every other option in the listener's settings is saved unchanged.",
       "summaryItem": "{{listener}}: {{message}}",
@@ -945,7 +956,10 @@
         "addressConflict": "{{address}}:{{port}} is already used by listener {{other}}.",
         "managementPortConflict": "Port {{port}} is the management port; use another port.",
         "httpRequired": "Endpoints are configured, so at least one HTTP listener is needed.",
-        "passwordUnknown": "Enter the certificate password: no stored listener with this ID has one to keep."
+        "passwordUnknown": "Enter the certificate password: no stored listener with this ID has one to keep.",
+        "trustedProxiesRequired": "Enter at least one trusted proxy: the PROXY header is read only from these addresses.",
+        "trustedProxyInvalid": "{{entry}} is not a valid IP address or CIDR range.",
+        "trustedProxiesTooMany": "{{count}} trusted proxies are listed; at most {{max}} are allowed."
       }
     }
   },
@@ -3458,6 +3472,14 @@
     "tlsNoTip": "This listener does not use TLS.",
     "keepAlive": "Keep-alive",
     "keepAliveTip": "HTTP listener: whether client connections stay open between requests (IO.EnableKeepAlive). TCP listener: whether TCP keepalive probes are sent on client connections (KeepAlive).",
+    "acceptProxy": "PROXY protocol",
+    "acceptProxyTip": "TCP listener: whether it reads a PROXY protocol v2 header from its trusted proxies to learn the real client address (AcceptProxyProtocol).",
+    "acceptProxyModes": {
+      "None": "None",
+      "V2": "PROXY v2, required",
+      "V2Optional": "PROXY v2, optional"
+    },
+    "acceptProxyBadgeTip": "Reads an inbound PROXY header from its trusted proxies: {{mode}}.",
     "colBound": "Status",
     "colBoundTip": "Whether the listener is accepting connections right now.",
     "bound": "Listening",
@@ -3569,6 +3591,10 @@
     "colLoadBalancingTip": "How new connections are spread over the origins.",
     "proxyProtocol": "PROXY protocol",
     "proxyProtocolTip": "Whether a PROXY protocol header carrying the client address is sent to the origin at the start of each connection.",
+    "handler": "Handler",
+    "handlerTip": "The TCP session handler key: when set, the embedding application's handler with this key runs each connection instead of the plain relay. Set in the settings file or the API; registered in code.",
+    "handlerNone": "None (plain relay)",
+    "handlerHint": "Set by the embedding application. Read only here.",
     "colProxyProtocolTip": "PROXY protocol header sent to the origin.",
     "proxyNone": "None",
     "proxyNoneTip": "No PROXY protocol header: the origin sees the proxy as the client.",
@@ -5141,12 +5167,17 @@
     "originTip": "Origin that served the connection; none when no origin was reached.",
     "client": "Client",
     "clientTip": "Client address and port.",
+    "peerAddress": "Peer address",
+    "peerAddressTip": "Address of the load balancer that connected, when an inbound PROXY header was read. The client address is then the real client the header named.",
+    "peerAddressNoneTip": "No PROXY header was read: the client address is the peer that connected.",
     "originAddress": "Origin address",
     "originAddressTip": "Origin address and port Switchboard connected to.",
     "sni": "SNI host name",
     "sniTip": "TLS server name from the client's ClientHello, when the listener captures it.",
-    "proxyProtocol": "PROXY protocol",
-    "proxyProtocolTip": "Whether a PROXY v2 header was sent to the origin.",
+    "proxyProtocol": "PROXY header to origin",
+    "proxyProtocolTip": "Whether a PROXY v2 header carrying the client address was sent to the origin.",
+    "proxyProtocolReceived": "PROXY header from load balancer",
+    "proxyProtocolReceivedTip": "Whether a valid PROXY v2 header was read from a trusted load balancer when the connection was accepted. When it was, the client address is the one the header named.",
     "connected": "Connected",
     "connectedTip": "When the connection was accepted.",
     "originConnected": "Origin connected",
@@ -5189,7 +5220,10 @@
       "RejectedFilter": "IP filter",
       "NoEndpoint": "No endpoint",
       "Drained": "Drained",
-      "ShutDown": "Shut down"
+      "ShutDown": "Shut down",
+      "ProxyProtocolRejected": "PROXY header rejected",
+      "HandlerClosed": "Handler closed",
+      "HandlerError": "Handler error"
     },
     "closeReasonTips": {
       "ClientFin": "The client closed first, cleanly.",
@@ -5206,7 +5240,10 @@
       "RejectedFilter": "Closed at accept: the TCP endpoint's IP filter refused the client.",
       "NoEndpoint": "Closed at accept: no TCP endpoint serves the listener.",
       "Drained": "Closed after the drain timeout because the endpoint, origin, or listener was drained or changed.",
-      "ShutDown": "Closed by instance shutdown."
+      "ShutDown": "Closed by instance shutdown.",
+      "ProxyProtocolRejected": "Closed at accept by the listener's PROXY protocol setting: a peer that is not a trusted proxy while a header is required, or a missing, malformed, oversized, cut off, or late PROXY header.",
+      "HandlerClosed": "Closed by the TCP session handler when it returned, for example after a refused login or a client's QUIT.",
+      "HandlerError": "The TCP session handler failed: it threw, its factory failed, or no handler is registered under the endpoint's key. The client connection was reset."
     }
   },
   "analyticsOps": {

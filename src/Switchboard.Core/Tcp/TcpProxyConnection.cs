@@ -36,14 +36,36 @@ namespace Switchboard.Core.Tcp
         public string ListenerId { get; }
 
         /// <summary>
-        /// The client's address and port, or null when it could not be read.
+        /// The client's address and port, or null when it could not be read. On a listener with
+        /// <c>AcceptProxyProtocol</c> this is the source the load balancer's PROXY header named once the header was read
+        /// and honored (v7.1, E9), and the peer's address otherwise (<see cref="PeerEndPoint"/>). The IP filter, TCP
+        /// session history, analytics, spans, and the outbound PROXY v2 header use this value.
         /// </summary>
-        public IPEndPoint? ClientEndPoint { get; }
+        public IPEndPoint? ClientEndPoint { get; internal set; }
 
         /// <summary>
-        /// The address and port the client connected to, or null when it could not be read.
+        /// The address and port of the socket's peer (the load balancer when a PROXY header was honored), or null when it
+        /// could not be read. Never changes.
         /// </summary>
-        public IPEndPoint? LocalEndPoint { get; }
+        public IPEndPoint? PeerEndPoint { get; }
+
+        /// <summary>
+        /// The address and port the client connected to, or null when it could not be read: the destination a honored
+        /// PROXY header named, else the accepted socket's local end point.
+        /// </summary>
+        public IPEndPoint? LocalEndPoint { get; internal set; }
+
+        /// <summary>
+        /// True when a valid inbound PROXY protocol header (<c>PROXY</c> or <c>LOCAL</c>) was read from a trusted peer
+        /// and consumed before relaying (v7.1, E9).
+        /// </summary>
+        public bool ProxyProtocolReceived { get; internal set; }
+
+        /// <summary>
+        /// What happened to the inbound PROXY protocol header, or null when the listener does not accept one (or the
+        /// connection closed before it was looked at).
+        /// </summary>
+        public ProxyProtocolInboundResultEnum? ProxyProtocolResult { get; internal set; }
 
         /// <summary>
         /// The endpoint the connection is relayed for (a snapshot taken when it opened), or null before one is found.
@@ -188,6 +210,48 @@ namespace Switchboard.Core.Tcp
 
         internal string? LastTriedOrigin { get; set; }
 
+        // The listener's settings as its host was started with (PROXY protocol settings are read at startup), or null.
+        internal Settings.TcpListenerSettings? ListenerSettings { get; set; }
+
+        // Client bytes read while looking for an optional PROXY header that was not there; relayed before anything else.
+        internal byte[]? ClientPrefix { get; set; }
+
+        // The last read or write error of the client's stream and of an origin's stream (TcpSocketStream), so a session
+        // handler's exception can be told apart from a reset it only passed on.
+        internal System.IO.IOException? LastClientStreamError
+        {
+            get => Volatile.Read(ref _LastClientStreamError);
+            set => Volatile.Write(ref _LastClientStreamError, value);
+        }
+
+        internal System.IO.IOException? LastOriginStreamError
+        {
+            get => Volatile.Read(ref _LastOriginStreamError);
+            set => Volatile.Write(ref _LastOriginStreamError, value);
+        }
+
+        // True when a TCP session handler (E8) serves the connection instead of the byte relay.
+        internal bool IsHandlerSession { get; set; }
+
+        // The origin a session handler's open origin connection uses (the latest dial), or null when it has none open.
+        // The sweep drains the session when this origin drains or leaves the endpoint.
+        internal OriginServer? HandlerOrigin
+        {
+            get => Volatile.Read(ref _HandlerOrigin);
+            set => Volatile.Write(ref _HandlerOrigin, value);
+        }
+
+        // How a relay through TcpRelay.PumpAsync inside a session handler ended (ClientFin, OriginFin, ClientRst,
+        // OriginRst), or null. The first value kept.
+        internal TcpCloseReasonEnum? ObservedReason
+        {
+            get
+            {
+                int value = Volatile.Read(ref _ObservedReason);
+                return value < 0 ? null : (TcpCloseReasonEnum)value;
+            }
+        }
+
         #endregion
 
         #region Private-Members
@@ -201,6 +265,11 @@ namespace Switchboard.Core.Tcp
         private int _CloseReason = -1;
         private int _FirstFin = 0;
         private int _Disposed = 0;
+        private int _ObservedReason = -1;
+        private OriginServer? _HandlerOrigin = null;
+        private CancellationTokenSource? _DrainCts = null;
+        private System.IO.IOException? _LastClientStreamError = null;
+        private System.IO.IOException? _LastOriginStreamError = null;
 
         #endregion
 
@@ -223,7 +292,8 @@ namespace Switchboard.Core.Tcp
             AcceptedTimestamp = Stopwatch.GetTimestamp();
             _LastActivityTicks = AcceptedUtc.Ticks;
             _Cts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
-            try { ClientEndPoint = client.RemoteEndPoint as IPEndPoint; } catch (SocketException) { } catch (ObjectDisposedException) { }
+            try { PeerEndPoint = client.RemoteEndPoint as IPEndPoint; } catch (SocketException) { } catch (ObjectDisposedException) { }
+            ClientEndPoint = PeerEndPoint;
             try { LocalEndPoint = client.LocalEndPoint as IPEndPoint; } catch (SocketException) { } catch (ObjectDisposedException) { }
         }
 
@@ -256,6 +326,8 @@ namespace Switchboard.Core.Tcp
             CloseSocket(Client, false);
             if (OriginSocket != null) CloseSocket(OriginSocket, false);
             _Cts.Dispose();
+            CancellationTokenSource? drain = Interlocked.Exchange(ref _DrainCts, null);
+            drain?.Dispose();
         }
 
         #endregion
@@ -272,6 +344,33 @@ namespace Switchboard.Core.Tcp
         {
             Interlocked.Add(ref _BytesOriginToClient, bytes);
             Interlocked.Exchange(ref _LastActivityTicks, DateTime.UtcNow.Ticks);
+        }
+
+        // A byte moved that is not counted (a session handler's origin traffic); resets the idle clock only.
+        internal void NoteActivity()
+        {
+            Interlocked.Exchange(ref _LastActivityTicks, DateTime.UtcNow.Ticks);
+        }
+
+        // Keeps the first relay end a session handler's PumpAsync observed.
+        internal void NoteObserved(TcpCloseReasonEnum reason)
+        {
+            Interlocked.CompareExchange(ref _ObservedReason, (int)reason, -1);
+        }
+
+        // The token a session handler watches for a drain (E8): cancelled when the drain starts, before the deadline.
+        // Created once, only for handler sessions, so relayed connections allocate nothing for it.
+        internal CancellationToken CreateDrainToken()
+        {
+            CancellationTokenSource cts = new CancellationTokenSource();
+            CancellationTokenSource? existing = Interlocked.CompareExchange(ref _DrainCts, cts, null);
+            if (existing != null)
+            {
+                cts.Dispose();
+                cts = existing;
+            }
+            if (DrainDeadlineUtc.HasValue) CancelDrainToken(cts);
+            return cts.Token;
         }
 
         // Records the first side to end its stream (1 client, 2 origin), when its FIN is read and before it is passed on.
@@ -296,7 +395,26 @@ namespace Switchboard.Core.Tcp
         internal void BeginDrain(DateTime deadlineUtc, TcpCloseReasonEnum reason)
         {
             if (Interlocked.CompareExchange(ref _DrainDeadlineTicks, deadlineUtc.Ticks, 0) == 0)
+            {
                 Volatile.Write(ref _DrainReason, (int)reason);
+                CancellationTokenSource? drain = Volatile.Read(ref _DrainCts);
+                if (drain != null) CancelDrainToken(drain);
+            }
+        }
+
+        private static void CancelDrainToken(CancellationTokenSource cts)
+        {
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+            catch (AggregateException)
+            {
+                // A handler's drain callback threw; the drain goes on.
+            }
         }
 
         // Close gracefully: end the stream to the peer (FIN), then read and discard what the peer still sends until it

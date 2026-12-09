@@ -73,7 +73,8 @@ namespace Switchboard.Core.Models
                 DrainTimeoutMs = endpoint.DrainTimeoutMs,
                 IpFilter = CloneFilter(endpoint.IpFilter),
                 ProxyProtocol = endpoint.ProxyProtocol,
-                History = CloneHistory(endpoint.History)
+                History = CloneHistory(endpoint.History),
+                Handler = endpoint.Handler
             };
         }
 

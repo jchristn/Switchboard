@@ -12,7 +12,9 @@ vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
 
 import TcpSessionsView, { tcpSessionQueryFilters, activeSessionQueryFilters, tcpSessionStateFromSearch } from './TcpSessionsView';
-import TcpSessionDetailsModal from './TcpSessionDetailsModal';
+import TcpSessionDetailsModal, { CLOSE_REASONS, CLOSE_REASON_OUTCOME } from './TcpSessionDetailsModal';
+import { TCP_CLOSE_REASONS } from '../../utils/analytics';
+import { resources } from '../../i18n/resources';
 import { page, pagedFrom } from '../../test/enumeration';
 
 const t = (key, opts) => i18n.t(key, opts);
@@ -286,6 +288,68 @@ describe('TcpSessionDetailsModal', () => {
     expect(screen.getByText('sb-a:9000')).toBeInTheDocument();
     expect(screen.getByText(t('tcpSessions.outcomes.ResetOrTimeout'))).toHaveAttribute('title', t('tcpSessions.outcomeTip'));
     expect(screen.getByRole('button', { name: t('common.viewJson') })).toHaveAttribute('title', t('tcpSessions.viewJsonTip'));
+  });
+
+  it('tells the PROXY header to the origin apart from the one read from a load balancer, with the peer address', () => {
+    render(
+      <TcpSessionDetailsModal
+        open
+        record={{ ...sessionRecord, peerAddress: '10.1.2.3', proxyProtocolReceived: true, proxyProtocol: false }}
+        onClose={() => {}}
+        onViewJson={() => {}}
+      />
+    );
+    const peer = screen.getByText(t('tcpSessions.peerAddress'));
+    expect(peer).toHaveAttribute('title', t('tcpSessions.peerAddressTip'));
+    expect(peer.closest('.rd-idgrid__row')).toHaveTextContent('10.1.2.3');
+    const received = screen.getByText(t('tcpSessions.proxyProtocolReceived'));
+    expect(received).toHaveAttribute('title', t('tcpSessions.proxyProtocolReceivedTip'));
+    expect(received.closest('.rd-idgrid__row')).toHaveTextContent(t('common.yes'));
+    const sent = screen.getByText(t('tcpSessions.proxyProtocol'));
+    expect(sent).toHaveTextContent('PROXY header to origin');
+    expect(sent.closest('.rd-idgrid__row')).toHaveTextContent(t('common.no'));
+  });
+
+  it('labels a session closed for its PROXY header as Rejected', () => {
+    render(
+      <TcpSessionDetailsModal
+        open
+        record={{ ...sessionRecord, closeReason: 'ProxyProtocolRejected', outcome: 'Rejected', peerAddress: null }}
+        onClose={() => {}}
+        onViewJson={() => {}}
+      />
+    );
+    expect(CLOSE_REASON_OUTCOME.ProxyProtocolRejected).toBe('Rejected');
+    expect(screen.getByText('PROXY header rejected')).toHaveAttribute('title', t('tcpSessions.closeReasonTips.ProxyProtocolRejected'));
+    const nones = screen.getAllByText(t('common.none'));
+    expect(nones.map((el) => el.title)).toContain(t('tcpSessions.peerAddressNoneTip'));
+    expect(screen.getByText(t('tcpSessions.proxyProtocolReceived')).closest('.rd-idgrid__row')).toHaveTextContent(t('common.no'));
+  });
+
+  it('labels the TCP session handler close reasons', () => {
+    expect(CLOSE_REASON_OUTCOME.HandlerClosed).toBe('Clean');
+    expect(CLOSE_REASON_OUTCOME.HandlerError).toBe('ResetOrTimeout');
+    expect(CLOSE_REASONS.slice(-3)).toEqual(['ProxyProtocolRejected', 'HandlerClosed', 'HandlerError']);
+    render(
+      <TcpSessionDetailsModal
+        open
+        record={{ ...sessionRecord, closeReason: 'HandlerError', outcome: 'ResetOrTimeout' }}
+        onClose={() => {}}
+        onViewJson={() => {}}
+      />
+    );
+    expect(screen.getByText('Handler error')).toHaveAttribute('title', t('tcpSessions.closeReasonTips.HandlerError'));
+  });
+
+  it('has a translated label and tip for every close reason, in the order of the analytics list', () => {
+    expect(CLOSE_REASONS).toEqual(TCP_CLOSE_REASONS);
+    for (const locale of Object.keys(resources)) {
+      const block = resources[locale].translation.tcpSessions;
+      for (const reason of CLOSE_REASONS) {
+        expect([locale, reason, typeof block.closeReasons[reason]]).toEqual([locale, reason, 'string']);
+        expect([locale, reason, typeof block.closeReasonTips[reason]]).toEqual([locale, reason, 'string']);
+      }
+    }
   });
 
   it('reads None for what was not recorded', () => {

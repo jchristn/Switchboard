@@ -5,6 +5,8 @@
 // server checks again on save, and also reports what the browser cannot know (HttpListenersRequired needs the
 // endpoint count); issuesFromError turns those into the same shape.
 
+import { isValidCidr } from './policies';
+
 // The literal the server uses for a stored secret. Sent back unchanged, it keeps the stored value.
 export const SECRET_MASK = '********';
 
@@ -19,6 +21,8 @@ export const CODES = {
   MANAGEMENT_PORT_CONFLICT: 'ManagementPortConflict',
   HTTP_REQUIRED: 'HttpListenersRequired',
   PASSWORD_UNKNOWN: 'ListenerPasswordUnknown',
+  TRUSTED_PROXIES_REQUIRED: 'ProxyProtocolTrustedProxiesRequired',
+  TRUSTED_PROXY_INVALID: 'ProxyProtocolTrustedProxyInvalid',
 };
 
 // Translation key (under settings.listenerEditor.errors) per code.
@@ -31,7 +35,30 @@ const ERROR_KEYS = {
   [CODES.MANAGEMENT_PORT_CONFLICT]: 'managementPortConflict',
   [CODES.HTTP_REQUIRED]: 'httpRequired',
   [CODES.PASSWORD_UNKNOWN]: 'passwordUnknown',
+  [CODES.TRUSTED_PROXIES_REQUIRED]: 'trustedProxiesRequired',
+  [CODES.TRUSTED_PROXY_INVALID]: 'trustedProxyInvalid',
 };
+
+// A TCP listener's AcceptProxyProtocol values (TcpAcceptProxyProtocolEnum); None, the default, reads no header.
+export const ACCEPT_PROXY_PROTOCOLS = ['None', 'V2', 'V2Optional'];
+
+// TrustedProxies limit (PolicyValidator.MaxCidrs) and the ProxyHeaderTimeoutMs range and default the server clamps to.
+export const MAX_TRUSTED_PROXIES = 256;
+export const PROXY_HEADER_TIMEOUT = { min: 100, max: 30000, default: 3000 };
+
+/** A TCP listener's AcceptProxyProtocol, None when absent or unknown. */
+export function acceptProxyProtocolOf(listener) {
+  const v = listener?.acceptProxyProtocol;
+  return ACCEPT_PROXY_PROTOCOLS.includes(v) ? v : 'None';
+}
+
+/** Trusted proxy entries from text: comma- or newline-separated, trimmed, blanks dropped (as the server does). */
+export function parseTrustedProxies(text) {
+  return String(text ?? '')
+    .split(/[,\r\n]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 export function newHttpListener() {
   return {
@@ -185,6 +212,40 @@ export function validateListeners(listeners, management, original, originalIds) 
   visit('http', http, (l) => l?.hostname);
   visit('tcp', tcp, (l) => l?.ipAddress);
 
+  // E9: a TCP listener that reads a PROXY header needs at least one trusted proxy, and every entry must parse.
+  tcp.forEach((l, i) => {
+    const path = listenerPath('tcp', i);
+    const id = cleanId(l?.id) || null;
+    const entries = (Array.isArray(l?.trustedProxies) ? l.trustedProxies : [])
+      .map((e) => String(e ?? '').trim())
+      .filter(Boolean);
+    if (acceptProxyProtocolOf(l) !== 'None' && entries.length === 0) {
+      issues.push({
+        code: CODES.TRUSTED_PROXIES_REQUIRED,
+        field: `${path}.TrustedProxies`,
+        listener: id,
+        params: {},
+      });
+    }
+    if (entries.length > MAX_TRUSTED_PROXIES) {
+      issues.push({
+        code: CODES.TRUSTED_PROXY_INVALID,
+        field: `${path}.TrustedProxies`,
+        listener: id,
+        params: { kind: 'tooMany', count: entries.length, max: MAX_TRUSTED_PROXIES },
+      });
+    }
+    entries.forEach((entry, j) => {
+      if (isValidCidr(entry)) return;
+      issues.push({
+        code: CODES.TRUSTED_PROXY_INVALID,
+        field: `${path}.TrustedProxies[${j}]`,
+        listener: id,
+        params: { entry },
+      });
+    });
+  });
+
   for (let i = 0; i < sockets.length; i++) {
     for (let j = i + 1; j < sockets.length; j++) {
       if (
@@ -265,14 +326,22 @@ export function issuesFromError(err, listeners) {
         if (path) field = `${path}.Port`;
       }
       // The context names the listener but not the other details some translations need (the other listener, the
-      // port), so those keep the server's own message.
-      const serverText =
+      // port), so those keep the server's own message. An invalid trusted proxy is named from the draft by its
+      // indexed field; one reported for the whole list (too many entries) keeps the server's message.
+      const params = { id: c.listener || '' };
+      let serverText =
         c.code === CODES.ADDRESS_CONFLICT || c.code === CODES.MANAGEMENT_PORT_CONFLICT;
+      if (c.code === CODES.TRUSTED_PROXY_INVALID) {
+        const entry = /^Listeners\.Tcp\[(\d+)\]\.TrustedProxies\[(\d+)\]$/.exec(field || '');
+        const value = entry ? tcp[Number(entry[1])]?.trustedProxies?.[Number(entry[2])] : undefined;
+        if (value != null) params.entry = String(value);
+        else serverText = true;
+      }
       return {
         code: c.code,
         field,
         listener: c.listener || null,
-        params: { id: c.listener || '' },
+        params,
         message: c.message,
         serverText,
       };
@@ -296,6 +365,9 @@ export function issueMessage(issue, t) {
   if (!key || (issue.serverText && issue.message)) return issue.message || issue.code;
   const params = { ...(issue.params || {}) };
   if (params.other) params.other = listenerName(params.other, t);
+  if (issue.code === CODES.TRUSTED_PROXY_INVALID && params.kind === 'tooMany') {
+    return t('settings.listenerEditor.errors.trustedProxiesTooMany', params);
+  }
   return t(`settings.listenerEditor.errors.${key}`, params);
 }
 

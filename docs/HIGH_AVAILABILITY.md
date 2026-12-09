@@ -346,6 +346,40 @@ For a Compose deployment, pick one of these:
 - keepalived on the hosts: run keepalived on each Docker host, as in the previous section, with Switchboard
   in a container that publishes its ports on the host.
 
+## TCP listeners behind a Layer 4 balancer
+
+An L4 balancer in front of TCP listeners (AWS NLB, HAProxy in TCP mode, a second Switchboard tier) hides the
+client: every connection arrives from the balancer's address. Have the balancer send the PROXY protocol v2 header
+and set the listener to read it:
+
+```json
+{ "Id": "resp", "Port": 6379, "AcceptProxyProtocol": "V2", "TrustedProxies": [ "10.0.1.0/24" ] }
+```
+
+From then on the IP filter, TCP session history, analytics, and the PROXY v2 header Switchboard sends to origins
+all use the client the header named, and the balancer shows up in session history as `PeerAddress`. With `V2`, a
+connection from an address outside `TrustedProxies`, or one that does not start with a valid header within
+`ProxyHeaderTimeoutMs`, is closed and recorded as `ProxyProtocolRejected`, so turn it on at the balancer and at
+Switchboard together. `V2Optional` accepts both kinds of connection while you switch the balancer over; it costs
+server-first protocols a wait of `ProxyHeaderTimeoutMs` on connections without a header. The README section
+[Behind a load balancer](../README.md#behind-a-load-balancer-inbound-proxy-protocol) has the details.
+
+A few things to settle for a multi-instance deployment:
+
+- The listener settings live in each instance's settings file and need a restart, like every listener setting.
+  Give every instance behind the same balancer the same `AcceptProxyProtocol` and `TrustedProxies`, or the
+  instances will disagree about who the client is.
+- `TrustedProxies` lists the balancer's own source addresses. For an NLB with client IP preservation turned off
+  that is the subnet of its nodes; for HAProxy, the hosts it runs on. Anything in the list can claim any client
+  address, so keep it narrow.
+- Let the balancer's health checks send the header too where it can (HAProxy `check-send-proxy`). A plain TCP
+  check against a `V2` listener still succeeds, because the connect is all it needs, but each one is recorded as a
+  rejected session. Switchboard's own TCP health checks against another
+  Switchboard tier behave the same way.
+- For two Switchboard tiers, set the edge's TCP endpoint to `ProxyProtocol` `V2` and the inner tier's listener to
+  `AcceptProxyProtocol` `V2` with the edge instances in `TrustedProxies`. The origin behind the inner tier then sees
+  the original client's address and port.
+
 ## Kubernetes
 
 In Kubernetes, a Service in front of several replicas provides the shared address. Run Switchboard as a
@@ -445,6 +479,8 @@ Before calling a deployment highly available, check that:
 - origins and endpoints live in the database, or the settings files are identical (and each instance restarted
   after its file changed);
 - listener definitions match, and a listener renamed on one instance is renamed on every instance;
+- TCP listeners behind an L4 balancer read its PROXY v2 header (`AcceptProxyProtocol`), with only the balancer's
+  addresses in `TrustedProxies`, on every instance;
 - something in front of Switchboard owns the client-facing address, and it health-checks `/_sb/ready` (or
   `/_sb/health` if it cannot tell readiness from liveness);
 - restarts drain first: `Shutdown.ReadinessGraceMs` covers the front end's probe interval, or you take the

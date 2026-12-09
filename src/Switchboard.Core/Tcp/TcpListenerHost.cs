@@ -16,7 +16,8 @@ namespace Switchboard.Core.Tcp
     /// <summary>
     /// One socket for one <c>Listeners.Tcp</c> entry: binds with the configured backlog, accepts connections, applies
     /// keepalive and <c>NoDelay</c>, enforces <c>MaxConnections</c> (a connection over the limit is closed at once and
-    /// counted as <c>rejected_limit</c>), and hands the rest to <see cref="TcpProxyService"/>. Registered in
+    /// counted as <c>rejected_limit</c>), and hands the rest to <see cref="TcpProxyService"/> with the settings it was
+    /// started with, so a saved change to the listener (for example its <c>AcceptProxyProtocol</c>) waits for a restart. Registered in
     /// <c>SwitchboardDaemon.Drainables</c> as an <see cref="IListenerHost"/>, so graceful shutdown stops and waits for it
     /// and the listener API reports it. Start, stop, and dispose are thread-safe.
     /// </summary>
@@ -155,7 +156,10 @@ namespace Switchboard.Core.Tcp
             Volatile.Write(ref _Listening, 1);
             _AcceptTask = Task.Run(() => AcceptLoopAsync(socket, _Cts.Token));
             _Logging?.Info(_Header + "listening on " + Url + " (backlog " + Settings.Backlog
-                + ", max connections " + (Settings.MaxConnections == 0 ? "unlimited" : Settings.MaxConnections.ToString()) + ")");
+                + ", max connections " + (Settings.MaxConnections == 0 ? "unlimited" : Settings.MaxConnections.ToString())
+                + (Settings.AcceptProxyProtocol != TcpAcceptProxyProtocolEnum.None
+                    ? ", accepts PROXY protocol " + Settings.AcceptProxyProtocol + " from " + Settings.TrustedProxies.Count + " trusted proxy entries"
+                    : "") + ")");
         }
 
         /// <summary>
@@ -251,7 +255,7 @@ namespace Switchboard.Core.Tcp
                 }
 
                 ApplySocketOptions(client);
-                _Proxy.Accept(Id, client, Release);
+                _Proxy.Accept(Id, client, Release, Settings);
             }
         }
 

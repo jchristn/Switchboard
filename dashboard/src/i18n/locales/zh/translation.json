@@ -934,6 +934,17 @@
       "fieldMutualTlsTip": "客户端必须提供服务器信任的证书。",
       "fieldMaxConnections": "最大连接数",
       "fieldMaxConnectionsTip": "此监听器上同时打开的最大连接数；0 表示不限制 (最多 1000000)。",
+      "fieldAcceptProxy": "接受 PROXY 协议",
+      "fieldAcceptProxyTip": "从此监听器前面的负载均衡器读取 PROXY 协议 v2 头，使会话记录真实的客户端地址 (AcceptProxyProtocol)。必需：每个连接都必须来自受信任的代理并以头开始，否则会被关闭。可选：受信任的代理可以发送头，没有头的连接以对端地址转发。绝不会从其他对端读取头。",
+      "acceptProxyOptions": {
+        "None": "无",
+        "V2": "PROXY v2，必需",
+        "V2Optional": "PROXY v2，可选"
+      },
+      "fieldTrustedProxies": "受信任的代理",
+      "fieldTrustedProxiesTip": "允许发送 PROXY 头的负载均衡器的 IP 地址或 CIDR 范围，用逗号或换行分隔（最多 256 个）。接受 PROXY 协议时至少需要一个。",
+      "fieldProxyHeaderTimeout": "PROXY 头超时 (ms)",
+      "fieldProxyHeaderTimeoutTip": "接受连接后等待完整 PROXY 头的最长时间，100 到 30000 毫秒（默认 3000）。必需：未按时收齐的头会关闭连接。可选：未按时发送任何内容的连接不带头转发。",
       "otherOptions": "其他监听器选项 (HTTP/2 和 HTTP/3、超时、标头、TCP keepalive) 保持不变。请在 sb.json 中修改；JSON 视图会显示它们。",
       "otherOptionsTip": "此表单编辑每个监听器的套接字；监听器设置中的其他选项保存时保持不变。",
       "summaryItem": "{{listener}}：{{message}}",
@@ -945,7 +956,10 @@
         "addressConflict": "{{address}}:{{port}} 已被监听器 {{other}} 使用。",
         "managementPortConflict": "端口 {{port}} 是管理端口；请使用其他端口。",
         "httpRequired": "已配置端点，因此至少需要一个 HTTP 监听器。",
-        "passwordUnknown": "请输入证书密码：没有使用此 ID 的已保存监听器有可保留的密码。"
+        "passwordUnknown": "请输入证书密码：没有使用此 ID 的已保存监听器有可保留的密码。",
+        "trustedProxiesRequired": "请至少输入一个受信任的代理：只从这些地址读取 PROXY 头。",
+        "trustedProxyInvalid": "{{entry}} 不是有效的 IP 地址或 CIDR 范围。",
+        "trustedProxiesTooMany": "列出了 {{count}} 个受信任的代理；最多允许 {{max}} 个。"
       }
     }
   },
@@ -3455,6 +3469,14 @@
     "tlsNoTip": "此监听器不使用 TLS。",
     "keepAlive": "保持连接",
     "keepAliveTip": "HTTP 监听器：客户端连接在请求之间是否保持打开（IO.EnableKeepAlive）。TCP 监听器：是否在客户端连接上发送 TCP keepalive 探测（KeepAlive）。",
+    "acceptProxy": "PROXY 协议",
+    "acceptProxyTip": "TCP 监听器：是否从其受信任的代理读取 PROXY 协议 v2 头以获知真实的客户端地址 (AcceptProxyProtocol)。",
+    "acceptProxyModes": {
+      "None": "无",
+      "V2": "PROXY v2，必需",
+      "V2Optional": "PROXY v2，可选"
+    },
+    "acceptProxyBadgeTip": "从其受信任的代理读取入站 PROXY 头：{{mode}}。",
     "colBound": "状态",
     "colBoundTip": "监听器当前是否正在接受连接。",
     "bound": "监听中",
@@ -3566,6 +3588,10 @@
     "colLoadBalancingTip": "新连接如何分配到各个源服务器。",
     "proxyProtocol": "PROXY 协议",
     "proxyProtocolTip": "是否在每个连接开始时向源服务器发送携带客户端地址的 PROXY 协议头。",
+    "handler": "处理程序",
+    "handlerTip": "TCP 会话处理程序的键：设置后，由嵌入应用中使用此键的处理程序处理每个连接，而不是普通转发。在设置文件或 API 中设置，在代码中注册。",
+    "handlerNone": "无 (普通转发)",
+    "handlerHint": "由嵌入应用设置。此处只读。",
     "colProxyProtocolTip": "发送给源服务器的 PROXY 协议头。",
     "proxyNone": "无",
     "proxyNoneTip": "不发送 PROXY 协议头：源服务器会将代理视为客户端。",
@@ -5116,12 +5142,17 @@
     "originTip": "为该连接提供服务的源服务器；未连接到源服务器时为空。",
     "client": "客户端",
     "clientTip": "客户端地址和端口。",
+    "peerAddress": "对端地址",
+    "peerAddressTip": "读取到入站 PROXY 头时，发起连接的负载均衡器的地址。此时客户端地址是该头所指明的真实客户端。",
+    "peerAddressNoneTip": "未读取到 PROXY 头：客户端地址就是发起连接的对端。",
     "originAddress": "源服务器地址",
     "originAddressTip": "Switchboard 所连接的源服务器地址和端口。",
     "sni": "SNI 主机名",
     "sniTip": "来自客户端 ClientHello 的 TLS 服务器名称（当监听器捕获时）。",
-    "proxyProtocol": "PROXY 协议",
-    "proxyProtocolTip": "是否向源服务器发送了 PROXY v2 头。",
+    "proxyProtocol": "发往源服务器的 PROXY 头",
+    "proxyProtocolTip": "是否向源服务器发送了携带客户端地址的 PROXY v2 头。",
+    "proxyProtocolReceived": "来自负载均衡器的 PROXY 头",
+    "proxyProtocolReceivedTip": "接受连接时是否从受信任的负载均衡器读取到有效的 PROXY v2 头。如果是，客户端地址即为该头所指明的地址。",
     "connected": "连接时间",
     "connectedTip": "连接被接受的时间。",
     "originConnected": "源服务器连接时间",
@@ -5164,7 +5195,10 @@
       "RejectedFilter": "IP 过滤器",
       "NoEndpoint": "无端点",
       "Drained": "已排空",
-      "ShutDown": "实例关闭"
+      "ShutDown": "实例关闭",
+      "ProxyProtocolRejected": "PROXY 头被拒绝",
+      "HandlerClosed": "由处理程序关闭",
+      "HandlerError": "处理程序错误"
     },
     "closeReasonTips": {
       "ClientFin": "客户端先正常关闭了连接。",
@@ -5181,7 +5215,10 @@
       "RejectedFilter": "在接受时关闭：TCP 端点的 IP 过滤器拒绝了该客户端。",
       "NoEndpoint": "在接受时关闭：没有 TCP 端点为该监听器提供服务。",
       "Drained": "因端点、源服务器或监听器被排空或更改，在排空超时后关闭。",
-      "ShutDown": "因实例关闭而关闭。"
+      "ShutDown": "因实例关闭而关闭。",
+      "ProxyProtocolRejected": "在接受时因监听器的 PROXY 协议设置而关闭：要求提供头时对端不是受信任的代理，或者 PROXY 头缺失、格式错误、过大、被截断或到达过晚。",
+      "HandlerClosed": "由 TCP 会话处理程序在返回时关闭，例如登录被拒绝之后或客户端发送 QUIT 之后。",
+      "HandlerError": "TCP 会话处理程序失败：抛出了异常、其工厂失败，或者端点的键下没有注册处理程序。客户端连接已被重置。"
     }
   },
   "analyticsOps": {

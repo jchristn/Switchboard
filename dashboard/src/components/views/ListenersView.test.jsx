@@ -14,7 +14,7 @@ vi.mock('../analytics/panels/EntityAnalytics', () => ({
   default: ({ kind, identifier }) => <div data-testid="entity-analytics" data-kind={kind} data-identifier={identifier} />,
 }));
 
-import ListenersView, { listenerTypeLabel } from './ListenersView';
+import ListenersView, { listenerTypeLabel, acceptProxyLabel } from './ListenersView';
 import { pagedFrom } from '../../test/enumeration';
 
 function listener(overrides = {}) {
@@ -138,6 +138,26 @@ describe('ListenersView', () => {
     expect(within(dialog).getByText(en.listeners.keepAlive)).toHaveAttribute('title', en.listeners.keepAliveTip);
   });
 
+  it('badges a TCP listener that accepts an inbound PROXY header and shows the mode in its details', async () => {
+    mocks.auth.apiClient = client([
+      listener({ id: 'lb', type: 'Tcp', address: '0.0.0.0', port: 6380, tls: false, acceptProxyProtocol: 'V2' }),
+      listener({ id: 'plain', type: 'Tcp', address: '0.0.0.0', port: 6381, tls: false, acceptProxyProtocol: 'None' }),
+      listener({ id: 'web', acceptProxyProtocol: null }),
+    ]);
+    render(<ListenersView />);
+    const row = (await screen.findByText('lb')).closest('tr');
+    const badge = within(row).getByText(en.listeners.acceptProxyModes.V2);
+    expect(badge).toHaveAttribute('title', `Reads an inbound PROXY header from its trusted proxies: ${en.listeners.acceptProxyModes.V2}.`);
+    expect(within(screen.getByText('plain').closest('tr')).queryByText(/PROXY/)).not.toBeInTheDocument();
+    expect(within(screen.getByText('web').closest('tr')).queryByText(/PROXY/)).not.toBeInTheDocument();
+
+    fireEvent.click(within(row).getByText('lb'));
+    const dialog = await screen.findByRole('dialog');
+    const item = within(dialog).getByText(en.listeners.acceptProxy).closest('.rv-detail-item');
+    expect(item).toHaveTextContent(en.listeners.acceptProxyModes.V2);
+    expect(within(dialog).getByText(en.listeners.acceptProxy)).toHaveAttribute('title', en.listeners.acceptProxyTip);
+  });
+
   it('notes when only the first 100 endpoints are listed', async () => {
     const endpoints = Array.from({ length: 100 }, (_, i) => `ep-${i}`);
     mocks.auth.apiClient = client([listener({ endpointCount: 150, endpoints })]);
@@ -158,5 +178,13 @@ describe('ListenersView', () => {
     const t = (k) => k;
     expect(listenerTypeLabel(t, 'Http')).toBe('listeners.typeHttp');
     expect(listenerTypeLabel(t, 'Udp')).toBe('Udp');
+  });
+
+  it('labels a PROXY protocol mode only when a header is read', () => {
+    const t = (k) => k;
+    expect(acceptProxyLabel(t, 'V2Optional')).toBe('listeners.acceptProxyModes.V2Optional');
+    expect(acceptProxyLabel(t, 'None')).toBeNull();
+    expect(acceptProxyLabel(t, null)).toBeNull();
+    expect(acceptProxyLabel(t, 'V1')).toBeNull();
   });
 });

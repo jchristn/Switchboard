@@ -87,6 +87,25 @@ namespace Switchboard.Core.Models.Analytics
         /// Closed because Switchboard (or the connection's TCP listener) was stopping.
         /// </summary>
         [EnumMember(Value = "ShutDown")]
-        ShutDown
+        ShutDown,
+        /// <summary>
+        /// Closed at accept by the listener's <c>AcceptProxyProtocol</c> (v7.1, E9): the peer is not in
+        /// <c>TrustedProxies</c> while a header is required, or its PROXY protocol header was missing, malformed, larger
+        /// than 64 KiB, cut off, or not complete within <c>ProxyHeaderTimeoutMs</c>.
+        /// </summary>
+        [EnumMember(Value = "ProxyProtocolRejected")]
+        ProxyProtocolRejected,
+        /// <summary>
+        /// The TCP endpoint's session handler (<c>TcpEndpoint.Handler</c>, v7.1, E8) returned: the handler ended the
+        /// session. Both sockets close with a FIN.
+        /// </summary>
+        [EnumMember(Value = "HandlerClosed")]
+        HandlerClosed,
+        /// <summary>
+        /// The TCP endpoint's session handler (v7.1, E8) threw an exception, or the endpoint names a handler key with no
+        /// registered factory (the connection is closed at accept). Both sockets close with a reset.
+        /// </summary>
+        [EnumMember(Value = "HandlerError")]
+        HandlerError
     }
 }

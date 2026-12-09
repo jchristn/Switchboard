@@ -55,6 +55,17 @@ namespace Switchboard.Core.Policies
         /// <summary>An origin cannot be deleted, or changed to another type, while a TCP endpoint names it (409 or 400).</summary>
         public const string CodeOriginInUse = "OriginInUseByTcpEndpoint";
 
+        /// <summary>The <c>Handler</c> key is longer than <see cref="TcpEndpoint.MaxHandlerLength"/> characters or contains
+        /// white space or control characters (v7.1, E8).</summary>
+        public const string CodeHandlerInvalid = "TcpEndpointHandlerInvalid";
+
+        /// <summary>
+        /// The <c>Handler</c> key names no TCP session handler factory registered in the running daemon, so its
+        /// connections are closed at accept (v7.1, D2). A warning in <c>/config/validate</c>; the same code reports an
+        /// HTTP endpoint's unregistered hook key.
+        /// </summary>
+        public const string CodeHandlerNotRegistered = "HookHandlerNotRegistered";
+
         /// <summary>
         /// The load-balancing modes a TCP endpoint accepts.
         /// </summary>
@@ -176,7 +187,47 @@ namespace Switchboard.Core.Policies
                     issues.Add(Issue(CodeIpFilterInvalid, label + ": IP filter entry '" + cidr + "' is not a valid address or CIDR range.", null, "IpFilter.Cidrs", id));
             }
 
+            if (endpoint.Handler != null && !IsValidHandlerKey(endpoint.Handler))
+            {
+                issues.Add(Issue(CodeHandlerInvalid, label + " has a Handler key that is longer than " + TcpEndpoint.MaxHandlerLength
+                    + " characters or contains white space or control characters.", null, "Handler", id));
+            }
+
             return issues;
+        }
+
+        /// <summary>
+        /// The <see cref="CodeHandlerNotRegistered"/> warning for one TCP endpoint, or null when the endpoint names no
+        /// handler or its key is registered (v7.1, E8).
+        /// </summary>
+        /// <param name="endpoint">The endpoint. Cannot be null.</param>
+        /// <param name="isRegistered">True for a key with a registered factory; null treats every key as unregistered.</param>
+        /// <returns>The warning, or null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="endpoint"/> is null.</exception>
+        public static ListenerValidationIssue? HandlerWarning(TcpEndpoint endpoint, Func<string, bool>? isRegistered)
+        {
+            ArgumentNullException.ThrowIfNull(endpoint);
+            if (endpoint.Handler == null) return null;
+            if (isRegistered != null && isRegistered(endpoint.Handler)) return null;
+            return Issue(CodeHandlerNotRegistered, "TCP endpoint '" + endpoint.Identifier + "' names TCP session handler '" + endpoint.Handler
+                + "', which this instance has not registered, so its connections are closed at accept. Handlers are registered in code by "
+                + "the embedding application (SwitchboardCallbacks.TcpSessionHandlers).", null, "Handler", endpoint.Identifier, true);
+        }
+
+        /// <summary>
+        /// True when a <c>Handler</c> key is 1 to <see cref="TcpEndpoint.MaxHandlerLength"/> characters with no white space
+        /// or control characters.
+        /// </summary>
+        /// <param name="key">Key; null returns false.</param>
+        /// <returns>True when valid.</returns>
+        public static bool IsValidHandlerKey(string? key)
+        {
+            if (String.IsNullOrEmpty(key) || key.Length > TcpEndpoint.MaxHandlerLength) return false;
+            foreach (char c in key)
+            {
+                if (Char.IsWhiteSpace(c) || Char.IsControl(c)) return false;
+            }
+            return true;
         }
 
         #endregion

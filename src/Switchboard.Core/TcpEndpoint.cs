@@ -138,6 +138,26 @@ namespace Switchboard.Core
         /// </summary>
         public HistoryPolicy? History { get; set; } = null;
 
+        /// <summary>
+        /// Key of the TCP session handler that serves this endpoint's connections instead of the byte relay (v7.1, E8),
+        /// or null to relay bytes. The embedding application registers a factory under the key in
+        /// <c>SwitchboardCallbacks.TcpSessionHandlers</c>; configuration only names it. A key with no registered
+        /// factory closes each connection at accept (close reason <c>HandlerError</c>) and is reported by
+        /// <c>/config/validate</c> as <c>HookHandlerNotRegistered</c>. At most <see cref="MaxHandlerLength"/> (64)
+        /// characters, no white space or control characters. Leading and trailing white space is removed; null, empty,
+        /// or white space sets null. Default is null.
+        /// </summary>
+        public string? Handler
+        {
+            get => _Handler;
+            set => _Handler = String.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        }
+
+        /// <summary>
+        /// Longest <see cref="Handler"/> key, in characters. Value is 64.
+        /// </summary>
+        public const int MaxHandlerLength = 64;
+
         #endregion
 
         #region Private-Members
@@ -150,6 +170,7 @@ namespace Switchboard.Core
         private long _MaxConnectionLifetimeMs = 0;
         private int _DrainTimeoutMs = 30000;
         private IpFilterPolicy _IpFilter = new IpFilterPolicy();
+        private string? _Handler = null;
         private int _RoundRobinCursor = -1;
 
         #endregion
@@ -187,7 +208,8 @@ namespace Switchboard.Core
                 DrainTimeoutMs = DrainTimeoutMs,
                 IpFilter = CloneFilter(IpFilter),
                 ProxyProtocol = ProxyProtocol,
-                History = CloneHistory(History)
+                History = CloneHistory(History),
+                Handler = Handler
             };
         }
 
@@ -200,7 +222,8 @@ namespace Switchboard.Core
             return Identifier + "|" + Name + "|" + Listener + "|" + String.Join(",", OriginServers) + "|" + LoadBalancing + "|"
                 + ConnectTimeoutMs + "|" + IdleTimeoutMs + "|" + MaxConnectionLifetimeMs + "|" + DrainTimeoutMs + "|"
                 + IpFilter.Enabled + "|" + IpFilter.Mode + "|" + String.Join(",", IpFilter.Cidrs) + "|" + ProxyProtocol + "|"
-                + (History == null ? "inherit" : History.Enabled + "," + History.SampleRate.ToString("R", CultureInfo.InvariantCulture) + "," + History.AlwaysRecordErrors);
+                + (History == null ? "inherit" : History.Enabled + "," + History.SampleRate.ToString("R", CultureInfo.InvariantCulture) + "," + History.AlwaysRecordErrors)
+                + "|" + Handler;
         }
 
         /// <summary>

@@ -202,7 +202,8 @@ namespace Test.Shared.Harness
             return "sbcache-" + role + "-" + _Id;
         }
 
-        private static void WaitFor(Func<bool> ready, string what)
+        // Also used by RedisContainer.
+        internal static void WaitFor(Func<bool> ready, string what)
         {
             Stopwatch sw = Stopwatch.StartNew();
             while (sw.Elapsed < TimeSpan.FromSeconds(120))
@@ -227,7 +228,7 @@ namespace Test.Shared.Harness
             }
         }
 
-        private static bool Ping(string endpoint)
+        internal static bool Ping(string endpoint)
         {
             try
             {
@@ -263,7 +264,7 @@ namespace Test.Shared.Harness
             }
         }
 
-        private static bool Docker(string args, int timeoutMs, bool throwOnFailure = true)
+        internal static bool Docker(string args, int timeoutMs, bool throwOnFailure = true)
         {
             ProcessStartInfo psi = new ProcessStartInfo("docker", args)
             {

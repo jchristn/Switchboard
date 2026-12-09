@@ -24,7 +24,14 @@ namespace Switchboard.Core.Tcp
     /// <list type="number">
     /// <item>finds the TCP endpoint that serves the listener (<see cref="SwitchboardSettings.TcpEndpoints"/>, read
     /// per connection, so a configuration reload applies to the next connection);</item>
+    /// <item>on a listener with <c>AcceptProxyProtocol</c>, reads and removes the load balancer's PROXY protocol v2 header
+    /// from a trusted peer, so the client address below is the real client's (v7.1, E9), and closes the connection when
+    /// the header is required and missing, malformed, or late, or the peer is not trusted;</item>
     /// <item>checks the endpoint's IP filter against the client address;</item>
+    /// <item>when the endpoint names a session handler (<see cref="TcpEndpoint.Handler"/>, v7.1, E8), hands the connection
+    /// to the handler the embedding application registered under that key (<see cref="SwitchboardCallbacks.TcpSessionHandlers"/>)
+    /// instead of the steps below; the handler dials origins through <see cref="TcpSessionContext.DialOriginAsync"/>,
+    /// which applies the same origin choice, failover, and PROXY protocol header;</item>
     /// <item>chooses origins once (<see cref="TcpOriginSelector"/>) and connects to them in order within
     /// <c>ConnectTimeoutMs</c> each (host name lookup included), so a refused or silent origin fails over to the next
     /// one;</item>
@@ -64,6 +71,21 @@ namespace Switchboard.Core.Tcp
         /// is 1000.
         /// </summary>
         public const int GracefulCloseTimeoutMs = 1000;
+
+        /// <summary>
+        /// How long, in milliseconds, a TCP session handler (v7.1, E8) has to return after the proxy closes its connection
+        /// (idle timeout, lifetime limit, drain deadline, shutdown) and cancels its token. A handler still running then has
+        /// its client and origin sockets reset, so its reads and writes fail; one still running
+        /// <see cref="HandlerAbandonMs"/> after that is left to finish on its own and the connection is recorded as
+        /// closed. Value is 1000.
+        /// </summary>
+        public const int HandlerExitGraceMs = 1000;
+
+        /// <summary>
+        /// How long, in milliseconds, after its sockets were reset a TCP session handler that still has not returned is
+        /// waited for before it is abandoned (see <see cref="HandlerExitGraceMs"/>). Value is 5000.
+        /// </summary>
+        public const int HandlerAbandonMs = 5000;
 
         /// <summary>
         /// Connections currently open (from accept to close), across every listener. Thread-safe.
@@ -117,6 +139,18 @@ namespace Switchboard.Core.Tcp
             set => _ListenerAliases = value ?? _ListenerAliases;
         }
 
+        /// <summary>
+        /// The embedding application's callbacks, read once per accepted connection for its TCP session handler
+        /// (<see cref="SwitchboardCallbacks.TcpSessionHandlers"/>, v7.1, E8). <see cref="SwitchboardDaemon"/> sets it at
+        /// construction and whenever <see cref="SwitchboardDaemon.Callbacks"/> is assigned, so an assignment applies to
+        /// connections accepted afterwards. Null resolves no handler. Default is null. Thread-safe.
+        /// </summary>
+        public SwitchboardCallbacks? Callbacks
+        {
+            get => Volatile.Read(ref _Callbacks);
+            set => Volatile.Write(ref _Callbacks, value);
+        }
+
         #endregion
 
         #region Private-Members
@@ -134,6 +168,8 @@ namespace Switchboard.Core.Tcp
         private long _LogsDisabled = 0;
         private int _Disposed = 0;
         private ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
+        private SwitchboardCallbacks? _Callbacks = null;
+        private readonly ConcurrentDictionary<string, byte> _WarnedHandlerKeys = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
 
         #endregion
 
@@ -189,6 +225,17 @@ namespace Switchboard.Core.Tcp
         }
 
         /// <summary>
+        /// True when a TCP session handler factory is registered under a key in the current <see cref="Callbacks"/>
+        /// (v7.1, E8). Thread-safe.
+        /// </summary>
+        /// <param name="key">Handler key; null or empty returns false.</param>
+        /// <returns>True when a connection to an endpoint naming the key would be served by a handler.</returns>
+        public bool HasHandler(string? key)
+        {
+            return ResolveHandler(key) != null;
+        }
+
+        /// <summary>
         /// A snapshot of the open connections. Thread-safe.
         /// </summary>
         /// <returns>Connections. Never null.</returns>
@@ -218,6 +265,8 @@ namespace Switchboard.Core.Tcp
                     OriginIdentifier = c.Origin?.Identifier,
                     ClientAddress = AddressOf(c.ClientEndPoint),
                     ClientPort = c.ClientEndPoint?.Port ?? 0,
+                    PeerAddress = c.ProxyProtocolReceived ? AddressOf(c.PeerEndPoint) : null,
+                    ProxyProtocolReceived = c.ProxyProtocolReceived,
                     OriginAddress = AddressOf(origin),
                     OriginPort = origin?.Port,
                     ConnectedUtc = c.AcceptedUtc,
@@ -256,13 +305,31 @@ namespace Switchboard.Core.Tcp
 
         /// <summary>
         /// Take a connection a listener accepted. Returns at once; the connection is handled in the background.
-        /// After <see cref="Dispose"/> the connection is closed. Thread-safe.
+        /// After <see cref="Dispose"/> the connection is closed. No inbound PROXY protocol header is read (use the
+        /// overload that takes the listener's settings). Thread-safe.
         /// </summary>
         /// <param name="listenerId">Listener identifier. Cannot be null.</param>
         /// <param name="client">Accepted socket; owned by the service from here on. Cannot be null.</param>
         /// <param name="release">Called once when the connection closes (the listener's open count); may be null.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="listenerId"/> or <paramref name="client"/> is null.</exception>
         public void Accept(string listenerId, Socket client, Action? release)
+        {
+            Accept(listenerId, client, release, null);
+        }
+
+        /// <summary>
+        /// Take a connection a listener accepted, with the settings the listener was started with. Returns at once; the
+        /// connection is handled in the background. When the listener's <c>AcceptProxyProtocol</c> is not <c>None</c>,
+        /// the load balancer's PROXY protocol v2 header is read and removed before anything is relayed (v7.1, E9). After
+        /// <see cref="Dispose"/> the connection is closed. Thread-safe.
+        /// </summary>
+        /// <param name="listenerId">Listener identifier. Cannot be null.</param>
+        /// <param name="client">Accepted socket; owned by the service from here on. Cannot be null.</param>
+        /// <param name="release">Called once when the connection closes (the listener's open count); may be null.</param>
+        /// <param name="listener">The listener's settings as started (the PROXY protocol settings are read from it); null
+        /// reads no PROXY header.</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="listenerId"/> or <paramref name="client"/> is null.</exception>
+        public void Accept(string listenerId, Socket client, Action? release, TcpListenerSettings? listener)
         {
             ArgumentNullException.ThrowIfNull(listenerId);
             ArgumentNullException.ThrowIfNull(client);
@@ -275,6 +342,7 @@ namespace Switchboard.Core.Tcp
             }
 
             TcpProxyConnection connection = new TcpProxyConnection(Interlocked.Increment(ref _NextId), listenerId, client, _Cts.Token);
+            connection.ListenerSettings = listener;
             if (CaptureSniFor(listenerId)) connection.Sni = new TlsSniCapture(connection.AcceptedTimestamp);
             _Connections[connection.Id] = connection;
 
@@ -437,6 +505,32 @@ namespace Switchboard.Core.Tcp
                 connection.Endpoint = endpoint;
                 acceptSpan?.SetTag("switchboard.endpoint", endpoint.Identifier);
 
+                // The load balancer's PROXY header (E9) is read and removed first: the IP filter, the SNI capture, and the
+                // relay see the client's stream and address, not the balancer's.
+                TcpCloseReasonEnum? headerClose = await ConsumeProxyHeaderAsync(connection, endpoint, acceptSpan).ConfigureAwait(false);
+                if (headerClose.HasValue)
+                {
+                    if (headerClose.Value == TcpCloseReasonEnum.ProxyProtocolRejected)
+                    {
+                        TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, null, TcpTelemetry.Outcome.RejectedProxyProtocol);
+                        acceptSpan?.SetTag("switchboard.tcp.outcome", TcpTelemetry.Outcome.RejectedProxyProtocol);
+                        _Logging?.Debug(_Header + "connection " + connection.ConnectionGUID + " on listener " + listenerId + " closed: PROXY protocol header "
+                            + ProxyProtocolV2.LabelOf(connection.ProxyProtocolResult ?? ProxyProtocolInboundResultEnum.Invalid));
+                    }
+                    if (TcpCloseReasons.ToOutcome(headerClose.Value) == TcpOutcomeEnum.Drained)
+                        await TcpProxyConnection.CloseGracefullyAsync(connection.Client, GracefulCloseTimeoutMs).ConfigureAwait(false);
+                    else
+                        TcpProxyConnection.CloseSocket(connection.Client, true);
+                    SubmitSession(connection, endpoint, headerClose.Value, roll);
+                    return;
+                }
+
+                if (IncludeClientAddress && connection.ProxyProtocolReceived && connection.ClientEndPoint != null)
+                {
+                    acceptSpan?.SetTag("client.address", connection.ClientEndPoint.Address.ToString());
+                    if (connection.PeerEndPoint != null) acceptSpan?.SetTag("network.peer.address", connection.PeerEndPoint.Address.ToString());
+                }
+
                 // The IP filter runs before origin choice.
                 if (!IsClientAllowed(endpoint, connection.ClientEndPoint))
                 {
@@ -448,7 +542,34 @@ namespace Switchboard.Core.Tcp
                     return;
                 }
 
-                OriginServer? origin = await ConnectAsync(connection, endpoint, live).ConfigureAwait(false);
+                // A session handler (E8) serves the connection instead of the byte relay. A key with no registered factory
+                // fails closed (D2): the connection is closed at once and counted.
+                string? handlerKey = endpoint.Handler;
+                if (handlerKey != null)
+                {
+                    ITcpSessionHandlerFactory? factory = ResolveHandler(handlerKey);
+                    if (factory == null)
+                    {
+                        TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, null, TcpTelemetry.Outcome.HandlerNotRegistered);
+                        TcpTelemetry.RecordHandlerSession(TcpTelemetry.HandlerOutcome.NotRegistered);
+                        HookTelemetry.RecordError(HookTelemetry.Hook.TcpSession, HookTelemetry.ErrorReason.NotRegistered);
+                        acceptSpan?.SetTag("switchboard.tcp.outcome", TcpTelemetry.Outcome.HandlerNotRegistered);
+                        WarnHandlerNotRegistered(connection, endpoint, handlerKey);
+                        TcpProxyConnection.CloseSocket(connection.Client, true);
+                        SubmitSession(connection, endpoint, TcpCloseReasonEnum.HandlerError, roll);
+                        return;
+                    }
+
+                    acceptSpan?.SetTag("switchboard.tcp.outcome", TcpTelemetry.Outcome.Handled);
+                    ActivityContext parent = acceptSpan?.Context ?? default;
+                    acceptSpan?.Dispose();
+                    acceptSpan = null;
+                    TcpCloseReasonEnum handled = await RunHandlerAsync(connection, endpoint, live, handlerKey, factory, roll, parent).ConfigureAwait(false);
+                    SubmitSession(connection, endpoint, handled, roll);
+                    return;
+                }
+
+                OriginServer? origin = await ConnectAsync(connection, endpoint, live, connection.Token).ConfigureAwait(false);
                 if (origin == null)
                 {
                     TcpCloseReasonEnum reason;
@@ -496,6 +617,74 @@ namespace Switchboard.Core.Tcp
             {
                 acceptSpan?.Dispose();
             }
+        }
+
+        // E9: on a listener with AcceptProxyProtocol, decide trust from the peer, read the header from a trusted peer, and
+        // take the client's address from it. Returns null to go on, or the reason to close the connection with:
+        // ProxyProtocolRejected, or the close requested while reading (shutdown). Counted once per connection on
+        // switchboard_proxy_protocol_inbound_total. No allocation and no read when the listener accepts no header.
+        private async Task<TcpCloseReasonEnum?> ConsumeProxyHeaderAsync(TcpProxyConnection connection, TcpEndpoint endpoint, Activity? span)
+        {
+            TcpListenerSettings? listener = connection.ListenerSettings;
+            if (listener == null || listener.AcceptProxyProtocol == TcpAcceptProxyProtocolEnum.None) return null;
+
+            bool optional = listener.AcceptProxyProtocol == TcpAcceptProxyProtocolEnum.V2Optional;
+            IPEndPoint? peer = connection.PeerEndPoint;
+            bool trusted = peer != null && TrustedProxiesMatcher(listener).Contains(peer.Address);
+            ProxyProtocolInboundResultEnum result;
+            if (!trusted)
+            {
+                result = ProxyProtocolInboundResultEnum.Untrusted;
+            }
+            else
+            {
+                ProxyProtocolV2ReadResult read;
+                try
+                {
+                    read = await ProxyProtocolV2.ReadAsync(connection.Client, optional, listener.ProxyHeaderTimeoutMs, connection.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Closed while waiting for the header (shutdown or drain); not the peer's fault.
+                    return connection.CloseRequestedReason ?? TcpCloseReasonEnum.ShutDown;
+                }
+
+                result = read.Result;
+                if (read.Header != null)
+                {
+                    connection.ProxyProtocolReceived = true;
+                    if (read.Header.Source != null)
+                    {
+                        connection.ClientEndPoint = read.Header.Source;
+                        connection.LocalEndPoint = read.Header.Destination;
+                    }
+                }
+                else if (read.Prefix.Length > 0)
+                {
+                    connection.ClientPrefix = read.Prefix;
+                }
+
+                // The server name window starts when the client's own bytes can start.
+                if (connection.Sni != null) connection.Sni = new TlsSniCapture(Stopwatch.GetTimestamp());
+            }
+
+            connection.ProxyProtocolResult = result;
+            string label = ProxyProtocolV2.LabelOf(result);
+            TcpTelemetry.RecordProxyProtocolInbound(connection.ListenerId, label);
+            span?.SetTag("switchboard.tcp.proxy_protocol", label);
+
+            bool pass = result == ProxyProtocolInboundResultEnum.Accepted
+                || result == ProxyProtocolInboundResultEnum.Local
+                || result == ProxyProtocolInboundResultEnum.Absent
+                || (result == ProxyProtocolInboundResultEnum.Untrusted && optional);
+            return pass ? null : TcpCloseReasonEnum.ProxyProtocolRejected;
+        }
+
+        private IpAddressMatcher TrustedProxiesMatcher(TcpListenerSettings listener)
+        {
+            List<string> entries = listener.TrustedProxies;
+            string key = String.Join(",", entries);
+            return _Matchers.GetOrAdd(key, _ => new IpAddressMatcher(entries));
         }
 
         // Client addresses go to logs and spans only where request history would record them.
@@ -560,6 +749,8 @@ namespace Switchboard.Core.Tcp
                 OriginIdentifier = origin != null ? connection.Origin?.Identifier : null,
                 ClientAddress = AddressOf(connection.ClientEndPoint),
                 ClientPort = connection.ClientEndPoint?.Port ?? 0,
+                PeerAddress = connection.ProxyProtocolReceived ? AddressOf(connection.PeerEndPoint) : null,
+                ProxyProtocolReceived = connection.ProxyProtocolReceived,
                 OriginAddress = AddressOf(origin),
                 OriginPort = origin?.Port,
                 ConnectedUtc = connection.AcceptedUtc,
@@ -606,14 +797,14 @@ namespace Switchboard.Core.Tcp
         // live endpoint, whose round-robin cursor is shared by every connection; the snapshot's own cursor starts over
         // on every clone, which sent every new connection to the first origin. When no origin connects,
         // connection.DialFailure says why: the last dial failure, or NoHealthyOrigin when none could be tried.
-        private async Task<OriginServer?> ConnectAsync(TcpProxyConnection connection, TcpEndpoint endpoint, TcpEndpoint live)
+        private async Task<OriginServer?> ConnectAsync(TcpProxyConnection connection, TcpEndpoint endpoint, TcpEndpoint live, CancellationToken token)
         {
             List<OriginServer> candidates = TcpOriginSelector.Candidates(live, _Settings.Origins, DateTime.UtcNow);
             string? firstFailed = null;
             OriginServer? failed = null;
             foreach (OriginServer origin in candidates)
             {
-                if (connection.Token.IsCancellationRequested) return null;
+                if (token.IsCancellationRequested) return null;
                 if (failed != null)
                 {
                     // Moving on after a dial failure; the analytics counter names the origin that failed.
@@ -636,7 +827,7 @@ namespace Switchboard.Core.Tcp
 
                 connection.ConnectAttempts++;
                 connection.LastTriedOrigin = origin.Identifier;
-                TcpDialAttempt attempt = await TryConnectAsync(connection, endpoint, origin).ConfigureAwait(false);
+                TcpDialAttempt attempt = await TryConnectAsync(connection, endpoint, origin, token).ConfigureAwait(false);
                 if (attempt.Socket == null)
                 {
                     origin.TcpConnectionClosed();
@@ -669,7 +860,7 @@ namespace Switchboard.Core.Tcp
             return TcpCloseReasonEnum.ConnectRefused;
         }
 
-        private async Task<TcpDialAttempt> TryConnectAsync(TcpProxyConnection connection, TcpEndpoint endpoint, OriginServer origin)
+        private async Task<TcpDialAttempt> TryConnectAsync(TcpProxyConnection connection, TcpEndpoint endpoint, OriginServer origin, CancellationToken token)
         {
             TcpDialAttempt attempt = new TcpDialAttempt();
             Activity? span = TcpTelemetry.StartSpan("connect", ActivityKind.Client);
@@ -684,7 +875,7 @@ namespace Switchboard.Core.Tcp
             {
                 socket.NoDelay = true;
                 connection.OriginConnectStartTimestamp = Stopwatch.GetTimestamp();
-                using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(connection.Token))
+                using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
                     timeout.CancelAfter(endpoint.ConnectTimeoutMs);
                     try
@@ -712,7 +903,7 @@ namespace Switchboard.Core.Tcp
                         attempt.TcpConnectMs = Stopwatch.GetElapsedTime(connectStart).TotalMilliseconds;
                         try { attempt.RemoteEndPoint = socket.RemoteEndPoint as IPEndPoint; } catch (SocketException) { }
                     }
-                    catch (OperationCanceledException) when (!connection.Token.IsCancellationRequested)
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
                     {
                         failure = TcpTelemetry.ConnectFailure.Timeout;
                     }
@@ -773,65 +964,24 @@ namespace Switchboard.Core.Tcp
             // One roll per connection, shared by the session record and both log lines, so a sampled connection logs both
             // lines; a connection that does not close cleanly can still keep the close line.
             HistoryPolicy logPolicy = ResolveLogPolicy(endpoint, listenerId);
-            HistoryDecisionEnum openDecision = HistoryPolicyResolver.Decide(logPolicy, false, logRoll);
-            if (openDecision == HistoryDecisionEnum.Record)
-            {
-                _Logging?.Info(_Header + "connection " + connection.ConnectionGUID + " opened: listener " + listenerId + ", endpoint " + endpoint.Identifier
-                    + ", origin " + origin.Identifier
-                    + (IncludeClientAddress && connection.ClientEndPoint != null ? ", client " + connection.ClientEndPoint : ""));
-            }
+            HistoryDecisionEnum openDecision = LogOpen(connection, endpoint, "origin " + origin.Identifier, logPolicy, logRoll);
 
             TcpCloseReasonEnum? observed = null;
-            bool upFirst = true;
             try
             {
-                if (endpoint.ProxyProtocol == TcpProxyProtocolEnum.V2 && connection.ClientEndPoint != null && connection.LocalEndPoint != null)
-                {
-                    long headerStart = Stopwatch.GetTimestamp();
-                    byte[] header = ProxyProtocolV2.Build(connection.ClientEndPoint, connection.LocalEndPoint, listenerId);
-                    await SendAllAsync(server, header, header.Length, connection.Token).ConfigureAwait(false);
-                    connection.ProxyHeaderMs = Stopwatch.GetElapsedTime(headerStart).TotalMilliseconds;
-                    connection.ProxyProtocolSent = true;
-                    Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(
-                        Switchboard.Core.Analytics.AnalyticsCounterNames.ProxyV2HeaderBytes,
-                        listenerId,
-                        null,
-                        endpoint.Identifier,
-                        origin.Parent?.Identifier ?? origin.Identifier), header.Length);
-                }
+                await SendProxyHeaderAsync(connection, endpoint, origin, server, connection.Token).ConfigureAwait(false);
+                MarkOriginConnected(connection, endpoint, origin);
 
-                // Connected: origin connected and the PROXY v2 header sent.
-                long connectedTimestamp = Stopwatch.GetTimestamp();
-                double latencyMs = connection.ElapsedMs(connectedTimestamp);
-                connection.ConnectLatencyMs = Math.Round(latencyMs, 3);
-                connection.OriginConnectedUtc = connection.AcceptedUtc.AddTicks(TimeSpan.FromMilliseconds(latencyMs).Ticks);
-                TcpTelemetry.RecordConnectDuration(listenerId, endpoint.Identifier, origin.Identifier, latencyMs / 1000.0, TcpTelemetry.ConnectOutcome.Connected);
-                connection.OriginConnectedTimestamp = connectedTimestamp;
-                RecordOriginConnectSetup(connection, endpoint, origin);
-
+                // The relay is the shared TcpRelay (also behind TcpRelay.PumpAsync for session handlers) over socket streams
+                // that count bytes as they are written on. Bytes read while looking for an optional PROXY header that was
+                // not there are the client's: the client stream returns them first, and the SNI capture sees them first.
                 TagList upTags = TcpTelemetry.BytesTags(listenerId, endpoint.Identifier, origin.Identifier, TcpTelemetry.Direction.ClientToOrigin);
                 TagList downTags = TcpTelemetry.BytesTags(listenerId, endpoint.Identifier, origin.Identifier, TcpTelemetry.Direction.OriginToClient);
-                Task<TcpPumpResultEnum> up = PumpAsync(client, server, connection, true, upTags);
-                Task<TcpPumpResultEnum> down = PumpAsync(server, client, connection, false, downTags);
-
-                // When one direction fails, the other is stopped at once (a reset closes the whole connection).
-                Task<TcpPumpResultEnum> first = await Task.WhenAny(up, down).ConfigureAwait(false);
-                upFirst = first == up;
-                TcpCloseReasonEnum? firstFailure = ClassifyPump(upFirst, first.Result);
-                if (firstFailure.HasValue)
-                {
-                    observed = firstFailure;
-                    connection.RequestClose(firstFailure.Value);
-                }
-
-                TcpPumpResultEnum[] results = await Task.WhenAll(up, down).ConfigureAwait(false);
-                if (!observed.HasValue)
-                {
-                    // The first direction ended normally; the second may still have failed.
-                    observed = ClassifyPump(!upFirst, upFirst ? results[1] : results[0]);
-                    if (!observed.HasValue && results[0] == TcpPumpResultEnum.SourceEnded && results[1] == TcpPumpResultEnum.SourceEnded)
-                        observed = connection.ClientFinFirst ? TcpCloseReasonEnum.ClientFin : TcpCloseReasonEnum.OriginFin;
-                }
+                byte[]? prefix = connection.ClientPrefix;
+                connection.ClientPrefix = null;
+                TcpSocketStream clientStream = new TcpSocketStream(client, connection, true, false, true, upTags, downTags, prefix);
+                TcpSocketStream originStream = new TcpSocketStream(server, connection, false, false, true, upTags, downTags, null);
+                observed = await TcpRelay.RunAsync(clientStream, originStream, connection.Token).ConfigureAwait(false);
             }
             catch (SocketException)
             {
@@ -845,7 +995,7 @@ namespace Switchboard.Core.Tcp
             {
             }
 
-            // A close the service asked for (idle, lifetime, drain, shutdown, or a reset seen first) wins.
+            // A close the service asked for (idle, lifetime, drain, shutdown) wins.
             TcpCloseReasonEnum reason = connection.CloseRequestedReason ?? observed ?? TcpCloseReasonEnum.ClientRst;
             TcpOutcomeEnum outcome = TcpCloseReasons.ToOutcome(reason);
             if (outcome == TcpOutcomeEnum.Drained)
@@ -868,7 +1018,65 @@ namespace Switchboard.Core.Tcp
             TcpTelemetry.RecordActive(listenerId, endpoint.Identifier, origin.Identifier, -1);
             TcpTelemetry.RecordDuration(listenerId, endpoint.Identifier, origin.Identifier, seconds, label);
             TcpTelemetry.RecordConnectionBytes(connection.BytesClientToOrigin, connection.BytesOriginToClient);
+            LogClose(connection, endpoint, "origin " + origin.Identifier, label, seconds, reason, openDecision, logPolicy, logRoll);
+            return reason;
+        }
 
+        // The PROXY protocol v2 header toward an origin, when the endpoint asks for it, carrying the client's address.
+        private async Task SendProxyHeaderAsync(TcpProxyConnection connection, TcpEndpoint endpoint, OriginServer origin, Socket server, CancellationToken token)
+        {
+            if (endpoint.ProxyProtocol != TcpProxyProtocolEnum.V2 || connection.ClientEndPoint == null || connection.LocalEndPoint == null) return;
+            long headerStart = Stopwatch.GetTimestamp();
+            byte[] header = ProxyProtocolV2.Build(connection.ClientEndPoint, connection.LocalEndPoint, connection.ListenerId);
+            await SendAllAsync(server, header, header.Length, token).ConfigureAwait(false);
+            connection.ProxyHeaderMs = Stopwatch.GetElapsedTime(headerStart).TotalMilliseconds;
+            connection.ProxyProtocolSent = true;
+            Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(
+                Switchboard.Core.Analytics.AnalyticsCounterNames.ProxyV2HeaderBytes,
+                connection.ListenerId,
+                null,
+                endpoint.Identifier,
+                origin.Parent?.Identifier ?? origin.Identifier), header.Length);
+        }
+
+        // Connected: origin connected and the PROXY v2 header sent. Recorded once per connection (a session handler's
+        // first successful dial).
+        private void MarkOriginConnected(TcpProxyConnection connection, TcpEndpoint endpoint, OriginServer origin)
+        {
+            long connectedTimestamp = Stopwatch.GetTimestamp();
+            double latencyMs = connection.ElapsedMs(connectedTimestamp);
+            connection.ConnectLatencyMs = Math.Round(latencyMs, 3);
+            connection.OriginConnectedUtc = connection.AcceptedUtc.AddTicks(TimeSpan.FromMilliseconds(latencyMs).Ticks);
+            TcpTelemetry.RecordConnectDuration(connection.ListenerId, endpoint.Identifier, origin.Identifier, latencyMs / 1000.0, TcpTelemetry.ConnectOutcome.Connected);
+            connection.OriginConnectedTimestamp = connectedTimestamp;
+            RecordOriginConnectSetup(connection, endpoint, origin);
+        }
+
+        // The open log line of a relayed or handled connection, when its history policy keeps it.
+        private HistoryDecisionEnum LogOpen(TcpProxyConnection connection, TcpEndpoint endpoint, string target, HistoryPolicy logPolicy, double logRoll)
+        {
+            HistoryDecisionEnum openDecision = HistoryPolicyResolver.Decide(logPolicy, false, logRoll);
+            if (openDecision == HistoryDecisionEnum.Record)
+            {
+                _Logging?.Info(_Header + "connection " + connection.ConnectionGUID + " opened: listener " + connection.ListenerId + ", endpoint " + endpoint.Identifier
+                    + ", " + target
+                    + (IncludeClientAddress && connection.ClientEndPoint != null ? ", client " + connection.ClientEndPoint : ""));
+            }
+            return openDecision;
+        }
+
+        // The close log line and the log counters. A sampled-out connection that did not close cleanly can keep the line.
+        private void LogClose(
+            TcpProxyConnection connection,
+            TcpEndpoint endpoint,
+            string target,
+            string label,
+            double seconds,
+            TcpCloseReasonEnum reason,
+            HistoryDecisionEnum openDecision,
+            HistoryPolicy logPolicy,
+            double logRoll)
+        {
             HistoryDecisionEnum closeDecision = openDecision == HistoryDecisionEnum.SampledOut
                 ? HistoryPolicyResolver.Decide(logPolicy, TcpCloseReasons.IsError(reason), logRoll)
                 : openDecision;
@@ -876,7 +1084,7 @@ namespace Switchboard.Core.Tcp
             {
                 Interlocked.Increment(ref _LogsWritten);
                 _Logging?.Info(_Header + "connection " + connection.ConnectionGUID + " closed (" + label + "): endpoint " + endpoint.Identifier
-                    + ", origin " + origin.Identifier + ", duration " + seconds.ToString("0.###") + "s, bytes client to origin "
+                    + ", " + target + ", duration " + seconds.ToString("0.###") + "s, bytes client to origin "
                     + connection.BytesClientToOrigin + ", origin to client " + connection.BytesOriginToClient);
             }
             else if (closeDecision == HistoryDecisionEnum.Disabled)
@@ -887,8 +1095,300 @@ namespace Switchboard.Core.Tcp
             {
                 Interlocked.Increment(ref _LogsSampledOut);
             }
+        }
 
+        private ITcpSessionHandlerFactory? ResolveHandler(string? key)
+        {
+            if (String.IsNullOrEmpty(key)) return null;
+            SwitchboardCallbacks? callbacks = Callbacks;
+            if (callbacks == null) return null;
+            return callbacks.TcpSessionHandlers.TryGetValue(key, out ITcpSessionHandlerFactory? factory) ? factory : null;
+        }
+
+        // D2: warn once per endpoint and key (then at Debug), so a standalone server that loads an embedded configuration
+        // says why its connections close, without a line per connection.
+        private void WarnHandlerNotRegistered(TcpProxyConnection connection, TcpEndpoint endpoint, string key)
+        {
+            string text = "connection " + connection.ConnectionGUID + " to endpoint " + endpoint.Identifier + " closed: no TCP session handler is registered under key '"
+                + key + "' (HookHandlerNotRegistered); register a factory in SwitchboardCallbacks.TcpSessionHandlers or clear the endpoint's Handler";
+            if (_WarnedHandlerKeys.Count > 1024) _WarnedHandlerKeys.Clear();
+            if (_WarnedHandlerKeys.TryAdd(endpoint.Identifier + "|" + key, 0)) _Logging?.Warn(_Header + text);
+            else _Logging?.Debug(_Header + text);
+        }
+
+        // E8: run the endpoint's session handler for one connection and close it when the handler is done. Returns the
+        // close reason.
+        private async Task<TcpCloseReasonEnum> RunHandlerAsync(
+            TcpProxyConnection connection,
+            TcpEndpoint endpoint,
+            TcpEndpoint live,
+            string key,
+            ITcpSessionHandlerFactory factory,
+            double logRoll,
+            ActivityContext parent)
+        {
+            string listenerId = connection.ListenerId;
+            connection.IsHandlerSession = true;
+            TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, null, TcpTelemetry.Outcome.Handled);
+            TcpTelemetry.RecordActive(listenerId, endpoint.Identifier, null, 1);
+            HistoryPolicy logPolicy = ResolveLogPolicy(endpoint, listenerId);
+            HistoryDecisionEnum openDecision = LogOpen(connection, endpoint, "handler " + key, logPolicy, logRoll);
+
+            // The client stream counts what the handler reads from and writes to the client; origin streams count nothing
+            // (their traffic only resets the idle clock), so the session's byte counts are the client's.
+            TagList upTags = TcpTelemetry.BytesTags(listenerId, endpoint.Identifier, null, TcpTelemetry.Direction.ClientToOrigin);
+            TagList downTags = TcpTelemetry.BytesTags(listenerId, endpoint.Identifier, null, TcpTelemetry.Direction.OriginToClient);
+            byte[]? prefix = connection.ClientPrefix;
+            connection.ClientPrefix = null;
+            TcpSocketStream clientStream = new TcpSocketStream(connection.Client, connection, true, true, true, upTags, downTags, prefix);
+            CancellationToken drainToken = connection.CreateDrainToken();
+            TcpSessionContext context = new TcpSessionContext(this, connection, endpoint, live, key, clientStream, drainToken);
+
+            Activity? span = HookTelemetry.StartSpan(HookTelemetry.Hook.TcpSession, parent);
+            span?.SetTag("switchboard.listener", listenerId);
+            span?.SetTag("switchboard.endpoint", endpoint.Identifier);
+            span?.SetTag("switchboard.tcp.connection_guid", connection.ConnectionGUID.ToString());
+
+            ITcpSessionHandler? handler = null;
+            Task? run = null;
+            Exception? failure = null;
+            try
+            {
+                handler = factory.Create(context);
+                if (handler == null) throw new InvalidOperationException("The TCP session handler factory registered under key '" + key + "' returned null.");
+                run = handler.RunAsync(context, connection.Token);
+                if (run == null) throw new InvalidOperationException("The TCP session handler registered under key '" + key + "' returned a null task.");
+                failure = await AwaitHandlerAsync(run, connection, context, clientStream, key).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                failure = e;
+            }
+
+            bool abandoned = run != null && !run.IsCompleted;
+            string outcome;
+            TcpCloseReasonEnum reason = ClassifyHandlerEnd(connection, failure, out outcome);
+            TcpOutcomeEnum group = TcpCloseReasons.ToOutcome(reason);
+
+            if (outcome == TcpTelemetry.HandlerOutcome.Error && failure != null)
+            {
+                // D4: the request ID and the exception type only; never the message, which may carry what the client sent.
+                _Logging?.Warn(_Header + "connection " + connection.ConnectionGUID + " to endpoint " + endpoint.Identifier + ": TCP session handler '" + key
+                    + "' failed (" + failure.GetType().FullName + "); the connection was reset");
+            }
+
+            // Close: a FIN when the handler ended the session or the proxy drained it (a final reply is not lost to a
+            // reset), else a reset. Origin connections the handler left open close the same way.
+            bool gentle = group == TcpOutcomeEnum.Drained || reason == TcpCloseReasonEnum.HandlerClosed;
+            context.End(!gentle && group != TcpOutcomeEnum.Clean);
+            if (gentle) await TcpProxyConnection.CloseGracefullyAsync(connection.Client, GracefulCloseTimeoutMs).ConfigureAwait(false);
+            else TcpProxyConnection.CloseSocket(connection.Client, group != TcpOutcomeEnum.Clean);
+
+            if (handler != null && !abandoned) await DisposeHandlerAsync(handler, connection, key).ConfigureAwait(false);
+
+            double seconds = connection.ElapsedMs(Stopwatch.GetTimestamp()) / 1000.0;
+            string label = TcpCloseReasons.LabelOf(reason);
+            string? lastOrigin = connection.OriginConnectedUtc.HasValue ? connection.Origin?.Identifier : null;
+            TcpTelemetry.RecordActive(listenerId, endpoint.Identifier, null, -1);
+            TcpTelemetry.RecordDuration(listenerId, endpoint.Identifier, lastOrigin, seconds, label);
+            TcpTelemetry.RecordConnectionBytes(connection.BytesClientToOrigin, connection.BytesOriginToClient);
+            TcpTelemetry.RecordHandlerSession(outcome);
+            bool error = outcome == TcpTelemetry.HandlerOutcome.Error;
+            HookTelemetry.RecordInvocation(HookTelemetry.Hook.TcpSession, error ? HookTelemetry.Outcome.Error : HookTelemetry.Outcome.Ok);
+            if (error) HookTelemetry.RecordError(HookTelemetry.Hook.TcpSession, HookTelemetry.ErrorReason.Exception);
+            if (span != null)
+            {
+                span.SetTag("switchboard.tcp.close_reason", label);
+                span.SetTag("switchboard.tcp.handler_outcome", outcome);
+                if (lastOrigin != null) span.SetTag("switchboard.origin", lastOrigin);
+                if (error)
+                {
+                    span.SetTag("error.type", failure?.GetType().FullName ?? "handler_error");
+                    span.SetStatus(ActivityStatusCode.Error, "handler_error");
+                }
+                else
+                {
+                    span.SetStatus(ActivityStatusCode.Ok);
+                }
+                span.Dispose();
+            }
+
+            LogClose(connection, endpoint, "handler " + key + (lastOrigin != null ? ", origin " + lastOrigin : ""), label, seconds, reason, openDecision, logPolicy, logRoll);
             return reason;
+        }
+
+        // Wait for the handler. When the proxy closes the connection (its token is cancelled), the handler gets
+        // HandlerExitGraceMs to return; then its sockets are reset so its reads and writes fail, and after HandlerAbandonMs
+        // more it is abandoned. Returns the handler's exception, or null.
+        private async Task<Exception?> AwaitHandlerAsync(Task run, TcpProxyConnection connection, TcpSessionContext context, TcpSocketStream clientStream, string key)
+        {
+            if (!run.IsCompleted)
+            {
+                TaskCompletionSource closing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                using (connection.Token.Register(() => closing.TrySetResult()))
+                {
+                    await Task.WhenAny(run, closing.Task).ConfigureAwait(false);
+                }
+
+                if (!run.IsCompleted)
+                {
+                    await Task.WhenAny(run, Task.Delay(HandlerExitGraceMs)).ConfigureAwait(false);
+                    if (!run.IsCompleted)
+                    {
+                        clientStream.Abort();
+                        context.AbortOrigins();
+                        await Task.WhenAny(run, Task.Delay(HandlerAbandonMs)).ConfigureAwait(false);
+                        if (!run.IsCompleted)
+                        {
+                            _Logging?.Warn(_Header + "connection " + connection.ConnectionGUID + ": TCP session handler '" + key + "' did not return "
+                                + (HandlerExitGraceMs + HandlerAbandonMs) + " ms after the connection closed; it was abandoned");
+                            _ = run.ContinueWith(t => t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                            return null;
+                        }
+                    }
+                }
+            }
+
+            try
+            {
+                await run.ConfigureAwait(false);
+                return null;
+            }
+            catch (Exception e)
+            {
+                return e;
+            }
+        }
+
+        // The close reason of a handler session and its switchboard_tcp_handler_sessions_total outcome. A close the proxy
+        // asked for wins; then the end of a relay the handler ran; then the handler's exception: a failed dial keeps the
+        // dial's reason, a reset of the client or an origin stream is ClientRst or OriginRst, anything else HandlerError.
+        private static TcpCloseReasonEnum ClassifyHandlerEnd(TcpProxyConnection connection, Exception? failure, out string outcome)
+        {
+            TcpCloseReasonEnum? requested = connection.CloseRequestedReason;
+            if (requested.HasValue)
+            {
+                outcome = TcpTelemetry.HandlerOutcome.Stopped;
+                return requested.Value;
+            }
+
+            if (failure == null)
+            {
+                TcpCloseReasonEnum ended = connection.ObservedReason ?? TcpCloseReasonEnum.HandlerClosed;
+                outcome = ended == TcpCloseReasonEnum.ClientRst || ended == TcpCloseReasonEnum.OriginRst
+                    ? TcpTelemetry.HandlerOutcome.Reset
+                    : TcpTelemetry.HandlerOutcome.Closed;
+                return ended;
+            }
+
+            TcpOriginDialException? dial = Find<TcpOriginDialException>(failure);
+            if (dial != null)
+            {
+                outcome = TcpTelemetry.HandlerOutcome.NoOrigin;
+                return dial.Reason;
+            }
+
+            if (Contains(failure, connection.LastClientStreamError))
+            {
+                outcome = TcpTelemetry.HandlerOutcome.Reset;
+                return TcpCloseReasonEnum.ClientRst;
+            }
+
+            if (Contains(failure, connection.LastOriginStreamError))
+            {
+                outcome = TcpTelemetry.HandlerOutcome.Reset;
+                return TcpCloseReasonEnum.OriginRst;
+            }
+
+            outcome = TcpTelemetry.HandlerOutcome.Error;
+            return TcpCloseReasonEnum.HandlerError;
+        }
+
+        private static T? Find<T>(Exception? e) where T : Exception
+        {
+            for (int depth = 0; e != null && depth < 8; depth++)
+            {
+                if (e is T match) return match;
+                if (e is AggregateException aggregate && aggregate.InnerExceptions.Count == 1) e = aggregate.InnerExceptions[0];
+                else e = e.InnerException;
+            }
+            return null;
+        }
+
+        private static bool Contains(Exception? e, Exception? target)
+        {
+            if (target == null) return false;
+            for (int depth = 0; e != null && depth < 8; depth++)
+            {
+                if (ReferenceEquals(e, target)) return true;
+                if (e is AggregateException aggregate && aggregate.InnerExceptions.Count == 1) e = aggregate.InnerExceptions[0];
+                else e = e.InnerException;
+            }
+            return false;
+        }
+
+        private async Task DisposeHandlerAsync(ITcpSessionHandler handler, TcpProxyConnection connection, string key)
+        {
+            try
+            {
+                if (handler is IAsyncDisposable asyncDisposable) await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+                else if (handler is IDisposable disposable) disposable.Dispose();
+            }
+            catch (Exception e)
+            {
+                _Logging?.Debug(_Header + "connection " + connection.ConnectionGUID + ": disposing TCP session handler '" + key + "' failed (" + e.GetType().FullName + ")");
+            }
+        }
+
+        // TcpSessionContext.DialOriginAsync: the relay's origin choice, failover, passive ejection, connection caps, and
+        // PROXY v2 header, for one more origin connection of a handler session.
+        internal async Task<TcpOriginConnection> DialForHandlerAsync(TcpSessionContext context, CancellationToken token)
+        {
+            TcpProxyConnection connection = context.Connection;
+            TcpEndpoint endpoint = context.Endpoint;
+            using (CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(connection.Token, token))
+            {
+                linked.Token.ThrowIfCancellationRequested();
+                connection.DialFailure = null;
+                OriginServer? origin = await ConnectAsync(connection, endpoint, context.LiveEndpoint, linked.Token).ConfigureAwait(false);
+                if (origin == null)
+                {
+                    linked.Token.ThrowIfCancellationRequested();
+                    TcpCloseReasonEnum reason = connection.DialFailure ?? TcpCloseReasonEnum.NoHealthyOrigin;
+                    string label = TcpCloseReasons.LabelOf(reason);
+                    if (!connection.OriginConnectedUtc.HasValue)
+                    {
+                        TcpTelemetry.RecordConnectDuration(connection.ListenerId, endpoint.Identifier, connection.LastTriedOrigin,
+                            connection.ElapsedMs(Stopwatch.GetTimestamp()) / 1000.0, label);
+                    }
+                    _Logging?.Warn(_Header + "connection " + connection.ConnectionGUID + " to endpoint " + endpoint.Identifier + ": TCP session handler dial failed ("
+                        + label + "): no origin available or reachable");
+                    throw new TcpOriginDialException(reason, "No origin of TCP endpoint '" + endpoint.Identifier + "' could be connected (" + label + ").");
+                }
+
+                Socket socket = connection.OriginSocket!;
+                try
+                {
+                    await SendProxyHeaderAsync(connection, endpoint, origin, socket, linked.Token).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is SocketException || e is ObjectDisposedException || e is OperationCanceledException)
+                {
+                    TcpProxyConnection.CloseSocket(socket, true);
+                    origin.TcpConnectionClosed();
+                    linked.Token.ThrowIfCancellationRequested();
+                    throw new TcpOriginDialException(TcpCloseReasonEnum.OriginRst, "Origin '" + origin.Identifier + "' failed while the PROXY protocol header was sent.", e);
+                }
+
+                if (!connection.OriginConnectedUtc.HasValue) MarkOriginConnected(connection, endpoint, origin);
+                TcpSocketStream stream = new TcpSocketStream(socket, connection, false, false, false, default, default, null);
+                TcpOriginConnection result = new TcpOriginConnection(stream, origin, connection.OriginEndPoint, context);
+                if (!context.Opened(result))
+                {
+                    result.Close(true);
+                    throw new OperationCanceledException("The TCP session ended while an origin was dialed.");
+                }
+                return result;
+            }
         }
 
         // One analytics record per connection, written when it closes. The origin counts only once it was connected.
@@ -995,80 +1495,6 @@ namespace Switchboard.Core.Tcp
                 Switchboard.Core.Analytics.AnalyticsRecorder.TicksToMicroseconds(connection.OriginConnectedTimestamp - connection.AcceptedTimestamp));
         }
 
-        // A failed direction names the side that failed: reading from the client or writing to the client is the client;
-        // the origin likewise. Null when the direction ended normally or was stopped.
-        private static TcpCloseReasonEnum? ClassifyPump(bool clientToOrigin, TcpPumpResultEnum result)
-        {
-            switch (result)
-            {
-                case TcpPumpResultEnum.SourceReset:
-                    return clientToOrigin ? TcpCloseReasonEnum.ClientRst : TcpCloseReasonEnum.OriginRst;
-                case TcpPumpResultEnum.DestinationReset:
-                    return clientToOrigin ? TcpCloseReasonEnum.OriginRst : TcpCloseReasonEnum.ClientRst;
-                default:
-                    return null;
-            }
-        }
-
-        // Relay one direction. SourceEnded when the source ended its stream normally (the end is passed on with a send
-        // shutdown); SourceReset or DestinationReset on a reset or error of that side; Cancelled on a close request or
-        // closed sockets. The client-to-origin direction shows its first bytes to the SNI capture (a read-only copy).
-        private static async Task<TcpPumpResultEnum> PumpAsync(Socket source, Socket destination, TcpProxyConnection connection, bool clientToOrigin, TagList tags)
-        {
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
-            TlsSniCapture? sni = clientToOrigin ? connection.Sni : null;
-            try
-            {
-                CancellationToken token = connection.Token;
-                while (true)
-                {
-                    int read;
-                    try
-                    {
-                        read = await source.ReceiveAsync(new Memory<byte>(buffer, 0, BufferSize), SocketFlags.None, token).ConfigureAwait(false);
-                    }
-                    catch (SocketException)
-                    {
-                        return token.IsCancellationRequested ? TcpPumpResultEnum.Cancelled : TcpPumpResultEnum.SourceReset;
-                    }
-
-                    if (read == 0)
-                    {
-                        connection.NoteFin(clientToOrigin);
-                        try { destination.Shutdown(SocketShutdown.Send); } catch (SocketException) { }
-                        return TcpPumpResultEnum.SourceEnded;
-                    }
-
-                    if (sni != null && !sni.Done) sni.Inspect(new ReadOnlySpan<byte>(buffer, 0, read));
-
-                    try
-                    {
-                        await SendAllAsync(destination, buffer, read, token).ConfigureAwait(false);
-                    }
-                    catch (SocketException)
-                    {
-                        return token.IsCancellationRequested ? TcpPumpResultEnum.Cancelled : TcpPumpResultEnum.DestinationReset;
-                    }
-
-                    if (clientToOrigin) connection.AddClientToOrigin(read);
-                    else connection.AddOriginToClient(read);
-                    TcpTelemetry.RecordBytes(read, in tags);
-                }
-            }
-            catch (ObjectDisposedException)
-            {
-                return TcpPumpResultEnum.Cancelled;
-            }
-            catch (OperationCanceledException)
-            {
-                return TcpPumpResultEnum.Cancelled;
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
-            }
-        }
-
         private static async Task SendAllAsync(Socket socket, byte[] buffer, int count, CancellationToken token)
         {
             int sent = 0;
@@ -1111,7 +1537,7 @@ namespace Switchboard.Core.Tcp
             foreach (TcpProxyConnection c in _Connections.Values)
             {
                 TcpEndpoint? snapshot = c.Endpoint;
-                if (snapshot == null || c.Origin == null) continue;
+                if (snapshot == null || (c.Origin == null && !c.IsHandlerSession)) continue;
 
                 if (snapshot.MaxConnectionLifetimeMs > 0 && (now - c.AcceptedUtc).TotalMilliseconds >= snapshot.MaxConnectionLifetimeMs)
                 {
@@ -1128,7 +1554,8 @@ namespace Switchboard.Core.Tcp
                 if (!c.DrainDeadlineUtc.HasValue)
                 {
                     TcpEndpoint? current = endpoints.FirstOrDefault(e => e != null && String.Equals(e.Identifier, snapshot.Identifier, StringComparison.Ordinal));
-                    string originId = c.Origin.Parent?.Identifier ?? c.Origin.Identifier;
+                    // A session handler's connection follows the origin it has open now, if any (E8).
+                    OriginServer? serving = c.IsHandlerSession ? c.HandlerOrigin : c.Origin;
                     if (current == null)
                     {
                         StartDrain(c, now.AddMilliseconds(snapshot.DrainTimeoutMs), TcpCloseReasonEnum.Drained, "its endpoint was deleted");
@@ -1137,13 +1564,13 @@ namespace Switchboard.Core.Tcp
                     {
                         StartDrain(c, now.AddMilliseconds(current.DrainTimeoutMs), TcpCloseReasonEnum.Drained, "its endpoint moved to another listener");
                     }
-                    else if (!current.OriginServers.Contains(originId, StringComparer.Ordinal))
+                    else if (serving != null && !current.OriginServers.Contains(serving.Parent?.Identifier ?? serving.Identifier, StringComparer.Ordinal))
                     {
                         StartDrain(c, now.AddMilliseconds(current.DrainTimeoutMs), TcpCloseReasonEnum.Drained, "its origin left the endpoint");
                     }
-                    else
+                    else if (serving != null)
                     {
-                        OriginServer? source = c.Origin.DrainSource;
+                        OriginServer? source = serving.DrainSource;
                         if (source != null)
                         {
                             DateTime startedUtc = source.DrainStartedUtc ?? now;

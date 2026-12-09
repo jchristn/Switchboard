@@ -12,7 +12,8 @@ namespace Switchboard.Core.Models.Analytics
     {
         /// <summary>
         /// Both sides ended their streams normally (<see cref="TcpCloseReasonEnum.ClientFin"/>,
-        /// <see cref="TcpCloseReasonEnum.OriginFin"/>).
+        /// <see cref="TcpCloseReasonEnum.OriginFin"/>), or a session handler ended the session
+        /// (<see cref="TcpCloseReasonEnum.HandlerClosed"/>).
         /// </summary>
         [EnumMember(Value = "Clean")]
         Clean,
@@ -26,13 +27,15 @@ namespace Switchboard.Core.Models.Analytics
         /// <summary>
         /// A relayed connection ended by a reset or a limit (<see cref="TcpCloseReasonEnum.ClientRst"/>,
         /// <see cref="TcpCloseReasonEnum.OriginRst"/>, <see cref="TcpCloseReasonEnum.IdleTimeout"/>,
-        /// <see cref="TcpCloseReasonEnum.LifetimeExceeded"/>).
+        /// <see cref="TcpCloseReasonEnum.LifetimeExceeded"/>), or by a session handler failure
+        /// (<see cref="TcpCloseReasonEnum.HandlerError"/>).
         /// </summary>
         [EnumMember(Value = "ResetOrTimeout")]
         ResetOrTimeout,
         /// <summary>
         /// Refused before an origin was chosen (<see cref="TcpCloseReasonEnum.RejectedLimit"/>,
-        /// <see cref="TcpCloseReasonEnum.RejectedFilter"/>, <see cref="TcpCloseReasonEnum.NoEndpoint"/>).
+        /// <see cref="TcpCloseReasonEnum.RejectedFilter"/>, <see cref="TcpCloseReasonEnum.NoEndpoint"/>,
+        /// <see cref="TcpCloseReasonEnum.ProxyProtocolRejected"/>).
         /// </summary>
         [EnumMember(Value = "Rejected")]
         Rejected,

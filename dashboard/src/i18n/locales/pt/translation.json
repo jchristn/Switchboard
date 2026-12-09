@@ -934,6 +934,17 @@
       "fieldMutualTlsTip": "Os clientes têm de apresentar um certificado em que o servidor confie.",
       "fieldMaxConnections": "Ligações máximas",
       "fieldMaxConnectionsTip": "Máximo de ligações abertas em simultâneo neste listener; 0 significa sem limite (até 1000000).",
+      "fieldAcceptProxy": "Aceitar protocolo PROXY",
+      "fieldAcceptProxyTip": "Ler um cabeçalho do protocolo PROXY v2 de um balanceador de carga à frente deste listener, para que as sessões registem o endereço real do cliente (AcceptProxyProtocol). Obrigatório: cada ligação tem de vir de um proxy de confiança e começar com um cabeçalho, caso contrário é fechada. Opcional: um proxy de confiança pode enviar um cabeçalho, e as ligações sem cabeçalho são reencaminhadas com o endereço do par. Nunca é lido um cabeçalho de outros pares.",
+      "acceptProxyOptions": {
+        "None": "Nenhum",
+        "V2": "PROXY v2, obrigatório",
+        "V2Optional": "PROXY v2, opcional"
+      },
+      "fieldTrustedProxies": "Proxies de confiança",
+      "fieldTrustedProxiesTip": "Endereços IP ou intervalos CIDR dos balanceadores de carga autorizados a enviar o cabeçalho PROXY, separados por vírgulas ou mudanças de linha (no máximo 256). É necessário pelo menos um enquanto o protocolo PROXY for aceite.",
+      "fieldProxyHeaderTimeout": "Tempo limite do cabeçalho PROXY (ms)",
+      "fieldProxyHeaderTimeoutTip": "Espera máxima pelo cabeçalho PROXY completo depois de aceitar uma ligação, de 100 a 30000 milissegundos (3000 por predefinição). Obrigatório: um cabeçalho incompleto a tempo fecha a ligação. Opcional: uma ligação que não envia nada a tempo é reencaminhada sem cabeçalho.",
       "otherOptions": "As restantes opções do listener (HTTP/2 e HTTP/3, tempos limite, cabeçalhos, keepalive TCP) mantêm-se. Altere-as em sb.json; a vista JSON mostra-as.",
       "otherOptionsTip": "Este formulário edita o socket de cada listener; todas as outras opções das suas definições são guardadas sem alterações.",
       "summaryItem": "{{listener}}: {{message}}",
@@ -945,7 +956,10 @@
         "addressConflict": "{{address}}:{{port}} já é usado pelo listener {{other}}.",
         "managementPortConflict": "A porta {{port}} é a porta de gerenciamento; use outra porta.",
         "httpRequired": "Há endpoints configurados, por isso é preciso pelo menos um listener HTTP.",
-        "passwordUnknown": "Introduza a palavra-passe do certificado: nenhum listener guardado com este ID tem uma para manter."
+        "passwordUnknown": "Introduza a palavra-passe do certificado: nenhum listener guardado com este ID tem uma para manter.",
+        "trustedProxiesRequired": "Indique pelo menos um proxy de confiança: o cabeçalho PROXY só é lido destes endereços.",
+        "trustedProxyInvalid": "{{entry}} não é um endereço IP nem um intervalo CIDR válido.",
+        "trustedProxiesTooMany": "Estão listados {{count}} proxies de confiança; são permitidos no máximo {{max}}."
       }
     }
   },
@@ -3461,6 +3475,14 @@
     "tlsNoTip": "Este listener não usa TLS.",
     "keepAlive": "Keep-alive",
     "keepAliveTip": "Listener HTTP: se as conexões dos clientes ficam abertas entre requisições (IO.EnableKeepAlive). Listener TCP: se sondas keepalive TCP são enviadas nas conexões dos clientes (KeepAlive).",
+    "acceptProxy": "Protocolo PROXY",
+    "acceptProxyTip": "Listener TCP: indica se lê um cabeçalho do protocolo PROXY v2 dos seus proxies de confiança para saber o endereço real do cliente (AcceptProxyProtocol).",
+    "acceptProxyModes": {
+      "None": "Nenhum",
+      "V2": "PROXY v2, obrigatório",
+      "V2Optional": "PROXY v2, opcional"
+    },
+    "acceptProxyBadgeTip": "Lê um cabeçalho PROXY de entrada dos seus proxies de confiança: {{mode}}.",
     "colBound": "Estado",
     "colBoundTip": "Indica se o listener está a aceitar ligações neste momento.",
     "bound": "À escuta",
@@ -3572,6 +3594,10 @@
     "colLoadBalancingTip": "Como as novas ligações são distribuídas pelas origens.",
     "proxyProtocol": "Protocolo PROXY",
     "proxyProtocolTip": "Indica se é enviado à origem, no início de cada ligação, um cabeçalho do protocolo PROXY com o endereço do cliente.",
+    "handler": "Manipulador",
+    "handlerTip": "A chave do manipulador de sessões TCP: quando definida, o manipulador da aplicação anfitriã com esta chave trata cada conexão em vez do repasse simples. Definida no arquivo de configurações ou pela API e registrada no código.",
+    "handlerNone": "Nenhum (repasse simples)",
+    "handlerHint": "Definido pela aplicação anfitriã. Somente leitura aqui.",
     "colProxyProtocolTip": "Cabeçalho do protocolo PROXY enviado à origem.",
     "proxyNone": "Nenhum",
     "proxyNoneTip": "Sem cabeçalho do protocolo PROXY: a origem vê o proxy como cliente.",
@@ -5166,12 +5192,17 @@
     "originTip": "Origem que serviu a ligação; nenhuma quando nenhuma origem foi alcançada.",
     "client": "Cliente",
     "clientTip": "Endereço e porta do cliente.",
+    "peerAddress": "Endereço do par",
+    "peerAddressTip": "Endereço do balanceador de carga que se ligou, quando foi lido um cabeçalho PROXY de entrada. O endereço do cliente é então o cliente real indicado pelo cabeçalho.",
+    "peerAddressNoneTip": "Não foi lido nenhum cabeçalho PROXY: o endereço do cliente é o par que se ligou.",
     "originAddress": "Endereço da origem",
     "originAddressTip": "Endereço e porta da origem a que o Switchboard se ligou.",
     "sni": "Nome de anfitrião SNI",
     "sniTip": "Nome de servidor TLS do ClientHello do cliente, quando o listener o captura.",
-    "proxyProtocol": "Protocolo PROXY",
-    "proxyProtocolTip": "Indica se foi enviado um cabeçalho PROXY v2 para a origem.",
+    "proxyProtocol": "Cabeçalho PROXY para a origem",
+    "proxyProtocolTip": "Indica se foi enviado para a origem um cabeçalho PROXY v2 com o endereço do cliente.",
+    "proxyProtocolReceived": "Cabeçalho PROXY do balanceador",
+    "proxyProtocolReceivedTip": "Indica se foi lido um cabeçalho PROXY v2 válido de um balanceador de carga de confiança quando a ligação foi aceite. Nesse caso, o endereço do cliente é o indicado pelo cabeçalho.",
     "connected": "Ligada",
     "connectedTip": "Quando a ligação foi aceite.",
     "originConnected": "Origem ligada",
@@ -5214,7 +5245,10 @@
       "RejectedFilter": "Filtro de IP",
       "NoEndpoint": "Sem endpoint",
       "Drained": "Drenada",
-      "ShutDown": "Encerramento"
+      "ShutDown": "Encerramento",
+      "ProxyProtocolRejected": "Cabeçalho PROXY rejeitado",
+      "HandlerClosed": "Fechada pelo manipulador",
+      "HandlerError": "Erro do manipulador"
     },
     "closeReasonTips": {
       "ClientFin": "O cliente fechou primeiro, de forma limpa.",
@@ -5231,7 +5265,10 @@
       "RejectedFilter": "Fechada na aceitação: o filtro de IP do endpoint TCP recusou o cliente.",
       "NoEndpoint": "Fechada na aceitação: nenhum endpoint TCP serve o listener.",
       "Drained": "Fechada após o tempo limite de drenagem porque o endpoint, a origem ou o listener foi drenado ou alterado.",
-      "ShutDown": "Fechada pelo encerramento da instância."
+      "ShutDown": "Fechada pelo encerramento da instância.",
+      "ProxyProtocolRejected": "Fechada na aceitação pela definição de protocolo PROXY do listener: um par que não é um proxy de confiança quando é exigido um cabeçalho, ou um cabeçalho PROXY em falta, mal formado, demasiado grande, cortado ou atrasado.",
+      "HandlerClosed": "Fechada pelo manipulador de sessões TCP ao terminar, por exemplo após um login recusado ou um QUIT do cliente.",
+      "HandlerError": "O manipulador de sessões TCP falhou: lançou uma exceção, sua fábrica falhou ou nenhum manipulador está registrado com a chave do endpoint. A conexão do cliente foi redefinida."
     }
   },
   "analyticsOps": {

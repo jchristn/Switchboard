@@ -3,6 +3,8 @@
 namespace Switchboard.Core.Settings
 {
     using System;
+    using System.Collections.Generic;
+    using System.Linq;
     using Switchboard.Core.Policies;
 
     /// <summary>
@@ -120,6 +122,46 @@ namespace Switchboard.Core.Settings
         /// </summary>
         public bool CaptureSni { get; set; } = true;
 
+        /// <summary>
+        /// Read a PROXY protocol header from a load balancer in front of this listener, so the client address used by the
+        /// IP filter, TCP session history, analytics, telemetry, and the outbound PROXY v2 header is the real client's
+        /// (v7.1, E9). <see cref="TcpAcceptProxyProtocolEnum.None"/> (the default) reads nothing;
+        /// <see cref="TcpAcceptProxyProtocolEnum.V2"/> requires a version 2 header from a trusted peer on every
+        /// connection; <see cref="TcpAcceptProxyProtocolEnum.V2Optional"/> accepts one from a trusted peer and also lets
+        /// connections without one through. Any value other than <c>None</c> needs <see cref="TrustedProxies"/>. Read at
+        /// startup; a change needs a restart.
+        /// </summary>
+        public TcpAcceptProxyProtocolEnum AcceptProxyProtocol { get; set; } = TcpAcceptProxyProtocolEnum.None;
+
+        /// <summary>
+        /// Peers whose PROXY protocol header is honored: IPv4 or IPv6 addresses, or CIDR ranges (<c>10.0.0.0/8</c>,
+        /// <c>2001:db8::/32</c>). Required, and non-empty, when <see cref="AcceptProxyProtocol"/> is not <c>None</c>
+        /// (settings validation reports <c>ProxyProtocolTrustedProxiesRequired</c>); an entry that is not an address or
+        /// range is reported as <c>ProxyProtocolTrustedProxyInvalid</c>. At most 256 entries. Blank entries are dropped and
+        /// entries are trimmed. Default is an empty list. Null sets an empty list. Read at startup.
+        /// </summary>
+        public List<string> TrustedProxies
+        {
+            get => _TrustedProxies;
+            set => _TrustedProxies = value == null
+                ? new List<string>()
+                : value.Where(v => !String.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).ToList();
+        }
+
+        /// <summary>
+        /// Longest wait, in milliseconds, for the whole PROXY protocol header after a connection is accepted. With
+        /// <see cref="TcpAcceptProxyProtocolEnum.V2"/> a header that is not complete in time closes the connection. With
+        /// <see cref="TcpAcceptProxyProtocolEnum.V2Optional"/> a connection that sends nothing in time is relayed without
+        /// one (so a server-first protocol, whose client waits for the origin to speak, starts this much later), and one
+        /// that sent part of a header is closed. Default is 3000. Minimum is 100, maximum is 30000. Values are clamped.
+        /// Read at startup.
+        /// </summary>
+        public int ProxyHeaderTimeoutMs
+        {
+            get => _ProxyHeaderTimeoutMs;
+            set => _ProxyHeaderTimeoutMs = Math.Clamp(value, 100, 30000);
+        }
+
         #endregion
 
         #region Private-Members
@@ -131,6 +173,8 @@ namespace Switchboard.Core.Settings
         private int _KeepAliveTimeSeconds = 60;
         private int _KeepAliveIntervalSeconds = 10;
         private int _KeepAliveRetryCount = 5;
+        private List<string> _TrustedProxies = new List<string>();
+        private int _ProxyHeaderTimeoutMs = 3000;
 
         #endregion
 

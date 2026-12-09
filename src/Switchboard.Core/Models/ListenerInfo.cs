@@ -103,6 +103,13 @@ namespace Switchboard.Core.Models
         public HistoryPolicy? History { get; set; } = null;
 
         /// <summary>
+        /// For a TCP listener, whether it reads a PROXY protocol header from a load balancer in front of it
+        /// (<c>Listeners.Tcp[].AcceptProxyProtocol</c>, v7.1 E9), as configured; a saved change applies at the next
+        /// restart. Null for an HTTP listener.
+        /// </summary>
+        public TcpAcceptProxyProtocolEnum? AcceptProxyProtocol { get; set; } = null;
+
+        /// <summary>
         /// Where the listener is defined. Always <c>SettingsFile</c> in v7.0: listeners are read from the settings file
         /// at startup and are not stored in the database.
         /// </summary>

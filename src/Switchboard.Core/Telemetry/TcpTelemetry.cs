@@ -42,6 +42,35 @@ namespace Switchboard.Core.Telemetry
             public const string NoOrigin = "no_origin";
             /// <summary>No TCP endpoint serves the listener (none configured, or it is being deleted).</summary>
             public const string NoEndpoint = "no_endpoint";
+            /// <summary>The listener's <c>AcceptProxyProtocol</c> refused the connection: an untrusted peer while a header
+            /// is required, or a missing, malformed, oversized, cut off, or late PROXY header (v7.1, E9).</summary>
+            public const string RejectedProxyProtocol = "rejected_proxy_protocol";
+            /// <summary>The endpoint's TCP session handler took the connection (v7.1, E8). How the session ends is counted by
+            /// <c>switchboard_tcp_handler_sessions_total</c> and <c>switchboard_tcp_connection_duration_seconds</c>.</summary>
+            public const string Handled = "handled";
+            /// <summary>The endpoint names a session handler key with no registered factory; the connection was closed at
+            /// once (v7.1, E8, D2).</summary>
+            public const string HandlerNotRegistered = "handler_not_registered";
+        }
+
+        /// <summary>
+        /// Values of the <c>outcome</c> label on <c>switchboard_tcp_handler_sessions_total</c> (v7.1, E8): how each
+        /// connection given to a TCP session handler ended, counted once per connection.
+        /// </summary>
+        public static class HandlerOutcome
+        {
+            /// <summary>The handler returned (close reason <c>HandlerClosed</c>, or the clean end its relay saw).</summary>
+            public const string Closed = "closed";
+            /// <summary>The handler, or its factory, threw or returned null (close reason <c>HandlerError</c>).</summary>
+            public const string Error = "error";
+            /// <summary>The client or an origin reset the connection under the handler (<c>ClientRst</c>, <c>OriginRst</c>).</summary>
+            public const string Reset = "reset";
+            /// <summary>The handler let a failed dial end the session (no origin reachable).</summary>
+            public const string NoOrigin = "no_origin";
+            /// <summary>The proxy closed the session: idle timeout, lifetime limit, drain, or shutdown.</summary>
+            public const string Stopped = "stopped";
+            /// <summary>No factory is registered under the endpoint's key; the connection was closed at accept.</summary>
+            public const string NotRegistered = "not_registered";
         }
 
         /// <summary>
@@ -66,6 +95,10 @@ namespace Switchboard.Core.Telemetry
             public const string Drained = "drained";
             /// <summary>Closed because its listener stopped or the instance shut down.</summary>
             public const string ShutDown = "shut_down";
+            /// <summary>The TCP session handler returned and ended the session (v7.1, E8).</summary>
+            public const string HandlerClosed = "handler_closed";
+            /// <summary>The TCP session handler threw, or no handler is registered under the endpoint's key (v7.1, E8).</summary>
+            public const string HandlerError = "handler_error";
         }
 
         /// <summary>
@@ -116,11 +149,11 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _ConnectionsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_tcp_connections_total", "connections", "TCP connections accepted on TCP listeners, by listener, endpoint, origin, and outcome (relayed, rejected_limit, rejected_filter, no_origin, no_endpoint), counted once per connection when its fate is decided at accept. Closes are counted by switchboard_tcp_connection_duration_seconds by reason.");
+            "switchboard_tcp_connections_total", "connections", "TCP connections accepted on TCP listeners, by listener, endpoint, origin, and outcome (relayed, handled, rejected_limit, rejected_filter, rejected_proxy_protocol, handler_not_registered, no_origin, no_endpoint), counted once per connection when its fate is decided at accept. Closes are counted by switchboard_tcp_connection_duration_seconds by reason.");
         private static readonly UpDownCounter<long> _ActiveConnections = SwitchboardTelemetry.Meter.CreateUpDownCounter<long>(
             "switchboard_tcp_active_connections", "connections", "TCP connections being relayed, by listener, endpoint, and origin.");
         private static readonly Histogram<double> _ConnectionDurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
-            "switchboard_tcp_connection_duration_seconds", "s", "Lifetime of relayed TCP connections in seconds, recorded when they close, by listener, endpoint, origin, and reason (client_fin, origin_fin, client_rst, origin_rst, idle_timeout, lifetime, drained, shut_down).");
+            "switchboard_tcp_connection_duration_seconds", "s", "Lifetime of relayed and handler-served TCP connections in seconds, recorded when they close, by listener, endpoint, origin, and reason (client_fin, origin_fin, client_rst, origin_rst, idle_timeout, lifetime, drained, shut_down, handler_closed, handler_error, and the dial failure reasons for a handler session that ended on a failed dial).");
         private static readonly Counter<long> _BytesTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
             "switchboard_tcp_bytes_total", "By", "Bytes relayed over TCP connections as they flow, by listener, endpoint, origin, and direction (client_to_origin, origin_to_client).");
         private static readonly Counter<long> _ConnectFailuresTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
@@ -129,6 +162,10 @@ namespace Switchboard.Core.Telemetry
             "switchboard_tcp_connect_duration_seconds", "s", "Time from accept until an origin was connected (and the PROXY v2 header sent), or until the last dial failed, including failover, by listener, endpoint, origin, and outcome (connected, connect_refused, connect_timeout, dns_error, no_healthy_origin).");
         private static readonly Histogram<long> _ConnectionBytes = SwitchboardTelemetry.Meter.CreateHistogram<long>(
             "switchboard_tcp_connection_bytes", "By", "Bytes relayed over one TCP connection in one direction, recorded when it closes, by direction (client_to_origin, origin_to_client).");
+        private static readonly Counter<long> _ProxyProtocolInboundTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
+            "switchboard_proxy_protocol_inbound_total", "connections", "Connections accepted on TCP listeners with AcceptProxyProtocol, by listener and result of the inbound PROXY protocol header (accepted, local, absent, untrusted, invalid, too_large, truncated, timeout), counted once per connection.");
+        private static readonly Counter<long> _HandlerSessionsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
+            "switchboard_tcp_handler_sessions_total", "connections", "TCP connections served by a TCP session handler, by outcome (closed, error, reset, no_origin, stopped, not_registered), counted once per connection when it closes.");
         private static readonly Counter<long> _FailoversTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
             "switchboard_tcp_failovers_total", "connections", "TCP connections that connected to another origin after a dial failure, by listener, endpoint, from_origin (the first that failed), and to_origin.");
 
@@ -292,6 +329,46 @@ namespace Switchboard.Core.Telemetry
             }
             catch (Exception)
             {
+            }
+        }
+
+        /// <summary>
+        /// Count the inbound PROXY protocol result of one connection on <c>switchboard_proxy_protocol_inbound_total</c>
+        /// (v7.1, E9). Labels are the listener and the result only; addresses never become labels.
+        /// </summary>
+        /// <param name="listener">Listener identifier; null records <c>none</c>.</param>
+        /// <param name="result">Result label (<see cref="Tcp.ProxyProtocolV2.LabelOf"/>).</param>
+        public static void RecordProxyProtocolInbound(string? listener, string result)
+        {
+            try
+            {
+                TagList tags = new TagList
+                {
+                    { "listener", String.IsNullOrEmpty(listener) ? None : listener },
+                    { "result", result }
+                };
+                _ProxyProtocolInboundTotal.Add(1, in tags);
+            }
+            catch (Exception)
+            {
+                // Instrumentation is best-effort.
+            }
+        }
+
+        /// <summary>
+        /// Count one connection served (or refused) by a TCP session handler on
+        /// <c>switchboard_tcp_handler_sessions_total</c> (v7.1, E8). The only label is the outcome.
+        /// </summary>
+        /// <param name="outcome">Outcome; see <see cref="HandlerOutcome"/>.</param>
+        public static void RecordHandlerSession(string outcome)
+        {
+            try
+            {
+                _HandlerSessionsTotal.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+            }
+            catch (Exception)
+            {
+                // Instrumentation is best-effort.
             }
         }
 

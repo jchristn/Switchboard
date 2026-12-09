@@ -23,6 +23,9 @@ export const CLOSE_REASON_OUTCOME = Object.freeze({
   NoEndpoint: 'Rejected',
   Drained: 'Drained',
   ShutDown: 'Drained',
+  ProxyProtocolRejected: 'Rejected',
+  HandlerClosed: 'Clean',
+  HandlerError: 'ResetOrTimeout',
 });
 
 export const CLOSE_REASONS = Object.keys(CLOSE_REASON_OUTCOME);
@@ -236,6 +239,12 @@ export default function TcpSessionDetailsModal({ open, onClose, record, onViewJs
             <IdRow label={t('tcpSessions.tcpEndpoint')} tip={t('tcpSessions.tcpEndpointTip')} value={record.tcpEndpointIdentifier} />
             <IdRow label={t('tcpSessions.origin')} tip={t('tcpSessions.originTip')} value={record.originIdentifier} />
             <IdRow label={t('tcpSessions.client')} tip={t('tcpSessions.clientTip')} value={client} />
+            <IdRow
+              label={t('tcpSessions.peerAddress')}
+              tip={t('tcpSessions.peerAddressTip')}
+              value={record.peerAddress}
+              noneTip={t('tcpSessions.peerAddressNoneTip')}
+            />
             <IdRow label={t('tcpSessions.originAddress')} tip={t('tcpSessions.originAddressTip')} value={origin} />
             <IdRow
               label={t('tcpSessions.sni')}
@@ -247,6 +256,12 @@ export default function TcpSessionDetailsModal({ open, onClose, record, onViewJs
               label={t('tcpSessions.proxyProtocol')}
               tip={t('tcpSessions.proxyProtocolTip')}
               value={record.proxyProtocol ? t('common.yes') : t('common.no')}
+              copy={false}
+            />
+            <IdRow
+              label={t('tcpSessions.proxyProtocolReceived')}
+              tip={t('tcpSessions.proxyProtocolReceivedTip')}
+              value={record.proxyProtocolReceived ? t('common.yes') : t('common.no')}
               copy={false}
             />
             <IdRow

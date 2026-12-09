@@ -401,7 +401,7 @@
     {
       "type": "stat",
       "title": "Rejected / s",
-      "description": "Connections closed at accept: rejected_limit, rejected_filter, no_endpoint, or no_origin.",
+      "description": "Connections closed at accept: rejected_limit, rejected_filter, rejected_proxy_protocol, no_endpoint, or no_origin.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -412,7 +412,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum(rate(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\", endpoint=~\"$tcp_endpoint\", origin=~\"$origin\", outcome=~\"rejected_limit|rejected_filter|no_origin|no_endpoint\"}[$__rate_interval])) or vector(0)",
+          "expr": "sum(rate(switchboard_tcp_connections_total{service_instance_id=~\"$instance\", listener=~\"$listener\", endpoint=~\"$tcp_endpoint\", origin=~\"$origin\", outcome=~\"rejected_limit|rejected_filter|rejected_proxy_protocol|no_origin|no_endpoint\"}[$__rate_interval])) or vector(0)",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -876,7 +876,7 @@
     {
       "type": "timeseries",
       "title": "Accept outcomes / s",
-      "description": "What happened at accept: relayed, or rejected (rejected_limit, rejected_filter, no_endpoint, no_origin).",
+      "description": "What happened at accept: relayed, or rejected (rejected_limit, rejected_filter, rejected_proxy_protocol, no_endpoint, no_origin).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1406,6 +1406,292 @@
         "h": 8
       },
       "id": 22
+    },
+    {
+      "type": "row",
+      "title": "Inbound PROXY protocol",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 1
+      },
+      "id": 23
+    },
+    {
+      "type": "timeseries",
+      "title": "PROXY header results / s",
+      "description": "Connections on TCP listeners with AcceptProxyProtocol, by what happened to the inbound PROXY v2 header: accepted, local (health probe), absent (V2Optional, no header), untrusted (peer not in TrustedProxies), and the rejections invalid, too_large, truncated, timeout. A rising untrusted, invalid, or timeout rate usually means a balancer that does not send the header, or one missing from TrustedProxies.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (result) (rate(switchboard_proxy_protocol_inbound_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}[$__rate_interval]))",
+          "legendFormat": "{{result}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 12,
+        "h": 8
+      },
+      "id": 24
+    },
+    {
+      "type": "timeseries",
+      "title": "PROXY header results / s by listener",
+      "description": "Inbound PROXY v2 header results per TCP listener with AcceptProxyProtocol.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (listener, result) (rate(switchboard_proxy_protocol_inbound_total{service_instance_id=~\"$instance\", listener=~\"$listener\"}[$__rate_interval]))",
+          "legendFormat": "{{listener}} {{result}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 49,
+        "w": 12,
+        "h": 8
+      },
+      "id": 25
+    },
+    {
+      "type": "row",
+      "title": "TCP session handlers",
+      "collapsed": false,
+      "panels": [],
+      "gridPos": {
+        "x": 0,
+        "y": 57,
+        "w": 24,
+        "h": 1
+      },
+      "id": 26
+    },
+    {
+      "type": "timeseries",
+      "title": "Handler sessions / s by outcome",
+      "description": "Connections on TCP endpoints with a Handler (TCP session handlers, registered by the embedding application), by how the session ended: closed (the handler returned), error (the handler or its factory threw), reset (the client or origin reset the connection), no_origin (a dial reached no origin), stopped (idle, lifetime, drain, or shutdown), not_registered (no handler under the endpoint's key; the connection was closed at accept). Any not_registered or error is worth a look.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (outcome) (rate(switchboard_tcp_handler_sessions_total{service_instance_id=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{outcome}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 58,
+        "w": 12,
+        "h": 8
+      },
+      "id": 27
+    },
+    {
+      "type": "timeseries",
+      "title": "TCP session hook errors / s by reason",
+      "description": "switchboard_hook_errors_total for the tcp_session hook, by reason: exception (the handler or its factory threw, or the factory returned null) and not_registered (an endpoint names a key the embedding application did not register). The connection is closed in both cases (fail closed).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (reason) (rate(switchboard_hook_errors_total{service_instance_id=~\"$instance\", hook=\"tcp_session\"}[$__rate_interval]))",
+          "legendFormat": "{{reason}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull",
+            "max"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 58,
+        "w": 12,
+        "h": 8
+      },
+      "id": 28
     }
   ]
 }

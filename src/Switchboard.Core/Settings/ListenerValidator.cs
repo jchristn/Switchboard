@@ -132,6 +132,18 @@ namespace Switchboard.Core.Settings
         public const string CodeRenameTcpEndpointConflict = "ListenerRenameTcpEndpointConflict";
 
         /// <summary>
+        /// Error: a TCP listener's <c>AcceptProxyProtocol</c> is not <c>None</c> but its <c>TrustedProxies</c> is empty, so
+        /// no peer could send the header (v7.1, E9).
+        /// </summary>
+        public const string CodeProxyProtocolTrustedProxiesRequired = "ProxyProtocolTrustedProxiesRequired";
+
+        /// <summary>
+        /// Error: a TCP listener's <c>TrustedProxies</c> has an entry that is not an IPv4 or IPv6 address or CIDR range, or
+        /// has more than <see cref="Policies.PolicyValidator.MaxCidrs"/> entries (v7.1, E9).
+        /// </summary>
+        public const string CodeProxyProtocolTrustedProxyInvalid = "ProxyProtocolTrustedProxyInvalid";
+
+        /// <summary>
         /// The upgrade guide named in errors about the v7 listener changes.
         /// </summary>
         public const string MigrationGuide = "docs/V6_TO_V7_MIGRATION.md";
@@ -204,6 +216,7 @@ namespace Switchboard.Core.Settings
                 CheckId(l.Id, path, ids, issues);
                 if (CheckPort(l.Port, l.Id, path, issues))
                     sockets.Add(new ListenerBinding(l.Id ?? path, path, l.IpAddress, l.Port));
+                CheckProxyProtocol(l, path, issues);
             }
 
             for (int i = 0; i < sockets.Count; i++)
@@ -517,6 +530,41 @@ namespace Switchboard.Core.Settings
             }
 
             ids[id] = path;
+        }
+
+        // E9: a listener that reads a PROXY header needs at least one trusted peer, and every entry must parse.
+        private static void CheckProxyProtocol(TcpListenerSettings listener, string path, List<ListenerValidationIssue> issues)
+        {
+            List<string> entries = listener.TrustedProxies ?? new List<string>();
+            if (listener.AcceptProxyProtocol != TcpAcceptProxyProtocolEnum.None && entries.Count == 0)
+            {
+                issues.Add(new ListenerValidationIssue(
+                    CodeProxyProtocolTrustedProxiesRequired,
+                    "Listener '" + (listener.Id ?? path) + "' (" + path + ") has AcceptProxyProtocol " + listener.AcceptProxyProtocol
+                        + " but no TrustedProxies; list the addresses or CIDR ranges of the load balancers allowed to send the header.",
+                    listener.Id,
+                    path + ".TrustedProxies"));
+            }
+
+            if (entries.Count > Policies.PolicyValidator.MaxCidrs)
+            {
+                issues.Add(new ListenerValidationIssue(
+                    CodeProxyProtocolTrustedProxyInvalid,
+                    "Listener '" + (listener.Id ?? path) + "' (" + path + ") has " + entries.Count + " TrustedProxies entries; at most "
+                        + Policies.PolicyValidator.MaxCidrs + " are allowed.",
+                    listener.Id,
+                    path + ".TrustedProxies"));
+            }
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (Policies.IpAddressMatcher.TryParseEntry(entries[i], out _)) continue;
+                issues.Add(new ListenerValidationIssue(
+                    CodeProxyProtocolTrustedProxyInvalid,
+                    "Listener '" + (listener.Id ?? path) + "' (" + path + ") TrustedProxies entry '" + entries[i] + "' is not a valid IP address or CIDR range.",
+                    listener.Id,
+                    path + ".TrustedProxies[" + i + "]"));
+            }
         }
 
         private static bool CheckPort(int port, string? id, string path, List<ListenerValidationIssue> issues)

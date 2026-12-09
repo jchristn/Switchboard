@@ -2937,7 +2937,11 @@ namespace Switchboard.Core.Services
                 foreach (OriginServerConfig origin in origins) tcpOriginTypes[origin.Identifier] = origin.Type;
                 foreach (TcpEndpointConfig tcpEndpoint in tcpEndpoints.Where(t => t != null))
                 {
-                    foreach (ListenerValidationIssue issue in TcpEndpointValidator.Validate(tcpEndpoint, _SwitchboardSettings?.Listeners, tcpOriginTypes, tcpEndpoints, true))
+                    List<ListenerValidationIssue> tcpIssues = TcpEndpointValidator.Validate(tcpEndpoint, _SwitchboardSettings?.Listeners, tcpOriginTypes, tcpEndpoints, true);
+                    // D2 (v7.1, E8): a handler key the running daemon cannot resolve closes every connection at accept.
+                    ListenerValidationIssue? handlerWarning = TcpEndpointValidator.HandlerWarning(tcpEndpoint, key => TcpProxy != null && TcpProxy.HasHandler(key));
+                    if (handlerWarning != null) tcpIssues.Add(handlerWarning);
+                    foreach (ListenerValidationIssue issue in tcpIssues)
                     {
                         object item = new
                         {

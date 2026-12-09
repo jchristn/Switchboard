@@ -33,7 +33,7 @@ New in v7.0.0:
   the listeners they serve.
 - A TCP proxy: TCP listeners (`Listeners.Tcp`) and TCP endpoints that relay raw connections to a pool of TCP
   origins, with round-robin, random, or least-connections selection, health checks, draining, idle and lifetime
-  timeouts, IP filtering, and PROXY protocol v2.
+  timeouts, IP filtering, and PROXY protocol v2 sent to origins and accepted from a load balancer in front.
 - The management API, dashboard connection, OpenAPI document, and Swagger UI on a port of their own
   (`Management.Port`, 9000 by default).
 - Origin draining through the API and the dashboard, health and drain state shared between related origins

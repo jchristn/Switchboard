@@ -7,6 +7,8 @@ namespace Switchboard.Core.Tcp
     using System.Net;
     using System.Net.Sockets;
     using System.Text;
+    using System.Threading;
+    using System.Threading.Tasks;
 
     /// <summary>
     /// Builds the binary PROXY protocol version 2 header (HAProxy <c>proxy-protocol.txt</c>, section 2.2) that a TCP
@@ -21,7 +23,9 @@ namespace Switchboard.Core.Tcp
     /// is given.</item>
     /// </list>
     /// IPv4-mapped IPv6 addresses are sent as IPv4. When one address is IPv4 and the other IPv6, both are sent as IPv6
-    /// (the IPv4 one mapped). Stateless and thread-safe.
+    /// (the IPv4 one mapped). It also reads the header a load balancer sends to a TCP listener with
+    /// <c>AcceptProxyProtocol</c> (v7.1, E9): <see cref="TryParse"/> parses bytes in memory and <see cref="ReadAsync"/>
+    /// reads exactly one header from a socket, never a byte past it. Stateless and thread-safe.
     /// </summary>
     public static class ProxyProtocolV2
     {
@@ -44,6 +48,18 @@ namespace Switchboard.Core.Tcp
         /// The 12-byte protocol signature.
         /// </summary>
         public static IReadOnlyList<byte> Signature => _Signature;
+
+        /// <summary>
+        /// Largest inbound header accepted, in bytes (16 fixed bytes plus the length field). A header whose length field
+        /// makes it larger is <see cref="ProxyProtocolV2ParseResultEnum.TooLarge"/>. Value is 65536 (64 KiB).
+        /// </summary>
+        public const int MaxHeaderBytes = 65536;
+
+        /// <summary>
+        /// Bytes before the variable part of a header: the signature, version and command, family and transport, and the
+        /// length. Value is 16.
+        /// </summary>
+        public const int FixedHeaderBytes = 16;
 
         #endregion
 
@@ -118,9 +134,194 @@ namespace Switchboard.Core.Tcp
             return header;
         }
 
+        /// <summary>
+        /// Parse a PROXY protocol version 2 header from the start of <paramref name="data"/> (HAProxy
+        /// <c>proxy-protocol.txt</c>, section 2.2). Accepted: version 2; the <c>LOCAL</c> command (addresses ignored) and
+        /// the <c>PROXY</c> command with TCP over IPv4 (<c>0x11</c>) or IPv6 (<c>0x21</c>), whose addresses are returned,
+        /// or with an <c>UNSPEC</c> (<c>0x00</c>) or <c>UNIX</c> stream (<c>0x31</c>) family, returned without
+        /// addresses. Rejected as <see cref="ProxyProtocolV2ParseResultEnum.Invalid"/>: any other version, command,
+        /// family, or transport (UDP included), and a length shorter than its family's addresses. TLVs are skipped.
+        /// Bytes past the header are not looked at. Thread-safe.
+        /// </summary>
+        /// <param name="data">Bytes received so far, from the first byte of the connection.</param>
+        /// <param name="header">The header when the result is <see cref="ProxyProtocolV2ParseResultEnum.Complete"/>;
+        /// null otherwise.</param>
+        /// <returns>The parse result.</returns>
+        public static ProxyProtocolV2ParseResultEnum TryParse(ReadOnlySpan<byte> data, out ProxyProtocolV2Header? header)
+        {
+            header = null;
+            int signatureBytes = Math.Min(data.Length, _Signature.Length);
+            for (int i = 0; i < signatureBytes; i++)
+            {
+                if (data[i] != _Signature[i]) return ProxyProtocolV2ParseResultEnum.NotProxyProtocol;
+            }
+            if (data.Length < 13) return ProxyProtocolV2ParseResultEnum.Incomplete;
+
+            int version = data[12] >> 4;
+            int command = data[12] & 0x0F;
+            if (version != 2 || command > 1) return ProxyProtocolV2ParseResultEnum.Invalid;
+            if (data.Length < FixedHeaderBytes) return ProxyProtocolV2ParseResultEnum.Incomplete;
+
+            int length = (data[14] << 8) | data[15];
+            int total = FixedHeaderBytes + length;
+            if (total > MaxHeaderBytes) return ProxyProtocolV2ParseResultEnum.TooLarge;
+
+            byte family = data[13];
+            int addressBytes;
+            if (command == 0) addressBytes = 0;
+            else if (family == 0x11) addressBytes = 12;
+            else if (family == 0x21) addressBytes = 36;
+            else if (family == 0x31) addressBytes = 216;
+            else if (family == 0x00) addressBytes = 0;
+            else return ProxyProtocolV2ParseResultEnum.Invalid;
+            if (length < addressBytes) return ProxyProtocolV2ParseResultEnum.Invalid;
+            if (data.Length < total) return ProxyProtocolV2ParseResultEnum.Incomplete;
+
+            IPEndPoint? source = null;
+            IPEndPoint? destination = null;
+            if (command == 1 && (family == 0x11 || family == 0x21))
+            {
+                int size = family == 0x11 ? 4 : 16;
+                ReadOnlySpan<byte> body = data.Slice(FixedHeaderBytes);
+                IPAddress src = new IPAddress(body.Slice(0, size));
+                IPAddress dst = new IPAddress(body.Slice(size, size));
+                int srcPort = (body[size * 2] << 8) | body[size * 2 + 1];
+                int dstPort = (body[size * 2 + 2] << 8) | body[size * 2 + 3];
+                source = new IPEndPoint(Unmap(src), srcPort);
+                destination = new IPEndPoint(Unmap(dst), dstPort);
+            }
+
+            header = new ProxyProtocolV2Header(
+                command == 0 ? ProxyProtocolV2CommandEnum.Local : ProxyProtocolV2CommandEnum.Proxy,
+                source,
+                destination,
+                total);
+            return ProxyProtocolV2ParseResultEnum.Complete;
+        }
+
+        /// <summary>
+        /// Read one PROXY protocol version 2 header from the start of an accepted connection, reading no byte past it.
+        /// With <paramref name="optional"/> false, anything but a complete, valid header within
+        /// <paramref name="timeoutMs"/> is a failure. With <paramref name="optional"/> true, a connection that sends
+        /// nothing in time, closes before sending anything, or whose first bytes are not the signature is
+        /// <see cref="ProxyProtocolInboundResultEnum.Absent"/>, with the bytes read so far in
+        /// <see cref="ProxyProtocolV2ReadResult.Prefix"/>; one that sent part of the header and then stalls or ends is
+        /// still a failure. Thread-safe for different sockets; one socket must be read by one caller.
+        /// </summary>
+        /// <param name="socket">The accepted socket. Cannot be null.</param>
+        /// <param name="optional">True when a missing header is allowed.</param>
+        /// <param name="timeoutMs">Longest wait for the whole header, in milliseconds; values below 1 are treated as 1.</param>
+        /// <param name="token">Cancels the read (the connection is closing).</param>
+        /// <returns>The result. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="socket"/> is null.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
+        public static async Task<ProxyProtocolV2ReadResult> ReadAsync(Socket socket, bool optional, int timeoutMs, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(socket);
+
+            byte[] buffer = new byte[FixedHeaderBytes];
+            int have = 0;
+            int want = _Signature.Length;
+            using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                timeout.CancelAfter(Math.Max(1, timeoutMs));
+                try
+                {
+                    while (true)
+                    {
+                        // Read only what the current step needs, so nothing after the header is taken from the client's
+                        // stream: the signature, then the rest of the fixed part, then the length the header names.
+                        while (have < want)
+                        {
+                            int read = await socket.ReceiveAsync(new Memory<byte>(buffer, have, want - have), SocketFlags.None, timeout.Token).ConfigureAwait(false);
+                            if (read == 0)
+                            {
+                                if (optional && have == 0) return new ProxyProtocolV2ReadResult(ProxyProtocolInboundResultEnum.Absent, null, null);
+                                return new ProxyProtocolV2ReadResult(ProxyProtocolInboundResultEnum.Truncated, null, null);
+                            }
+                            have += read;
+
+                            ProxyProtocolV2ParseResultEnum step = TryParse(new ReadOnlySpan<byte>(buffer, 0, have), out ProxyProtocolV2Header? parsed);
+                            switch (step)
+                            {
+                                case ProxyProtocolV2ParseResultEnum.Complete:
+                                    return Accepted(parsed!);
+                                case ProxyProtocolV2ParseResultEnum.NotProxyProtocol:
+                                    if (optional && have <= _Signature.Length)
+                                        return new ProxyProtocolV2ReadResult(ProxyProtocolInboundResultEnum.Absent, null, buffer.AsSpan(0, have).ToArray());
+                                    return new ProxyProtocolV2ReadResult(ProxyProtocolInboundResultEnum.Invalid, null, null);
+                                case ProxyProtocolV2ParseResultEnum.Invalid:
+                                    return new ProxyProtocolV2ReadResult(ProxyProtocolInboundResultEnum.Invalid, null, null);
+                                case ProxyProtocolV2ParseResultEnum.TooLarge:
+                                    return new ProxyProtocolV2ReadResult(ProxyProtocolInboundResultEnum.TooLarge, null, null);
+                            }
+                        }
+
+                        if (want == _Signature.Length)
+                        {
+                            want = FixedHeaderBytes;
+                            continue;
+                        }
+
+                        // The fixed part is in and valid: grow to the whole header and read the rest.
+                        int total = FixedHeaderBytes + ((buffer[14] << 8) | buffer[15]);
+                        if (buffer.Length < total) Array.Resize(ref buffer, total);
+                        want = total;
+                    }
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    if (optional && have == 0) return new ProxyProtocolV2ReadResult(ProxyProtocolInboundResultEnum.Absent, null, null);
+                    return new ProxyProtocolV2ReadResult(ProxyProtocolInboundResultEnum.Timeout, null, null);
+                }
+                catch (SocketException)
+                {
+                    if (token.IsCancellationRequested) throw new OperationCanceledException(token);
+                    return new ProxyProtocolV2ReadResult(ProxyProtocolInboundResultEnum.Truncated, null, null);
+                }
+                catch (ObjectDisposedException)
+                {
+                    if (token.IsCancellationRequested) throw new OperationCanceledException(token);
+                    return new ProxyProtocolV2ReadResult(ProxyProtocolInboundResultEnum.Truncated, null, null);
+                }
+            }
+        }
+
+        /// <summary>
+        /// The metric label value of an inbound result: lower case with underscores (<c>accepted</c>, <c>local</c>,
+        /// <c>absent</c>, <c>untrusted</c>, <c>invalid</c>, <c>too_large</c>, <c>truncated</c>, <c>timeout</c>).
+        /// </summary>
+        /// <param name="result">Result.</param>
+        /// <returns>Label value.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown for an undefined value.</exception>
+        public static string LabelOf(ProxyProtocolInboundResultEnum result)
+        {
+            switch (result)
+            {
+                case ProxyProtocolInboundResultEnum.Accepted: return "accepted";
+                case ProxyProtocolInboundResultEnum.Local: return "local";
+                case ProxyProtocolInboundResultEnum.Absent: return "absent";
+                case ProxyProtocolInboundResultEnum.Untrusted: return "untrusted";
+                case ProxyProtocolInboundResultEnum.Invalid: return "invalid";
+                case ProxyProtocolInboundResultEnum.TooLarge: return "too_large";
+                case ProxyProtocolInboundResultEnum.Truncated: return "truncated";
+                case ProxyProtocolInboundResultEnum.Timeout: return "timeout";
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(result), result, "Unknown PROXY protocol inbound result.");
+            }
+        }
+
         #endregion
 
         #region Private-Methods
+
+        private static ProxyProtocolV2ReadResult Accepted(ProxyProtocolV2Header header)
+        {
+            ProxyProtocolInboundResultEnum result = header.Command == ProxyProtocolV2CommandEnum.Local
+                ? ProxyProtocolInboundResultEnum.Local
+                : ProxyProtocolInboundResultEnum.Accepted;
+            return new ProxyProtocolV2ReadResult(result, header, null);
+        }
 
         private static IPAddress Unmap(IPAddress address)
         {

@@ -56,6 +56,14 @@ namespace Switchboard.Core.Services
                         ["AlwaysRecordErrors"] = Prop("boolean", "Record 4xx and 5xx responses (HTTP), or log the close line of a connection that ended with a reset (TCP), whatever the sample rate.")
                     }
                 },
+                ["AcceptProxyProtocol"] = new Dictionary<string, object>
+                {
+                    ["type"] = "string",
+                    ["nullable"] = true,
+                    ["enum"] = new List<string> { "None", "V2", "V2Optional" },
+                    ["description"] = "TCP listener only (null for HTTP): whether it reads a PROXY protocol v2 header from a trusted load balancer in front of it "
+                        + "(Listeners.Tcp[].AcceptProxyProtocol), as configured. A saved change applies at the next restart."
+                },
                 ["Source"] = Prop("string", "Where the listener is defined; always SettingsFile in v7.0 (restart required to change).")
             });
 

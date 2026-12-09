@@ -53,6 +53,20 @@ namespace Switchboard.Core.Models.Analytics
         public int ClientPort { get; set; } = 0;
 
         /// <summary>
+        /// The address of the load balancer that sent the inbound PROXY protocol header, when the listener's
+        /// <c>AcceptProxyProtocol</c> read one (v7.1, E9); <see cref="ClientAddress"/> and <see cref="ClientPort"/> are
+        /// then the client the header named (or this peer, for a <c>LOCAL</c> header). Null when no header was read.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+        public string? PeerAddress { get; set; } = null;
+
+        /// <summary>
+        /// True when a valid inbound PROXY protocol header was read from a trusted peer and removed before relaying
+        /// (v7.1, E9). Not to be confused with <see cref="ProxyProtocol"/>, which is the header sent to the origin.
+        /// </summary>
+        public bool ProxyProtocolReceived { get; set; } = false;
+
+        /// <summary>
         /// The origin IP address, or null while connecting.
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.Never)]

@@ -934,6 +934,17 @@
       "fieldMutualTlsTip": "Klien mesti mengemukakan sijil yang dipercayai oleh pelayan.",
       "fieldMaxConnections": "Sambungan maksimum",
       "fieldMaxConnectionsTip": "Bilangan maksimum sambungan terbuka serentak pada pendengar ini; 0 bermaksud tiada had (sehingga 1000000).",
+      "fieldAcceptProxy": "Terima protokol PROXY",
+      "fieldAcceptProxyTip": "Baca pengepala protokol PROXY v2 daripada pengimbang beban di hadapan pendengar ini, supaya sesi merekodkan alamat klien sebenar (AcceptProxyProtocol). Wajib: setiap sambungan mesti datang daripada proksi dipercayai dan bermula dengan pengepala, jika tidak ia ditutup. Pilihan: proksi dipercayai boleh menghantar pengepala, dan sambungan tanpanya dihantar terus dengan alamat rakan. Pengepala tidak pernah dibaca daripada rakan lain.",
+      "acceptProxyOptions": {
+        "None": "Tiada",
+        "V2": "PROXY v2, wajib",
+        "V2Optional": "PROXY v2, pilihan"
+      },
+      "fieldTrustedProxies": "Proksi dipercayai",
+      "fieldTrustedProxiesTip": "Alamat IP atau julat CIDR pengimbang beban yang dibenarkan menghantar pengepala PROXY, dipisahkan dengan koma atau baris baharu (paling banyak 256). Sekurang-kurangnya satu diperlukan selagi protokol PROXY diterima.",
+      "fieldProxyHeaderTimeout": "Had masa pengepala PROXY (ms)",
+      "fieldProxyHeaderTimeoutTip": "Masa menunggu paling lama untuk pengepala PROXY lengkap selepas sambungan diterima, 100 hingga 30000 milisaat (lalai 3000). Wajib: pengepala yang tidak lengkap dalam masa menutup sambungan. Pilihan: sambungan yang tidak menghantar apa-apa dalam masa dihantar terus tanpanya.",
       "otherOptions": "Pilihan pendengar lain (HTTP/2 dan HTTP/3, tamat masa, pengepala, keepalive TCP) dikekalkan seperti sedia ada. Tukarnya dalam sb.json; paparan JSON menunjukkannya.",
       "otherOptionsTip": "Borang ini menyunting soket setiap pendengar; semua pilihan lain dalam tetapan pendengar disimpan tanpa perubahan.",
       "summaryItem": "{{listener}}: {{message}}",
@@ -945,7 +956,10 @@
         "addressConflict": "{{address}}:{{port}} sudah digunakan oleh pendengar {{other}}.",
         "managementPortConflict": "Port {{port}} ialah port pengurusan; gunakan port lain.",
         "httpRequired": "Titik akhir telah dikonfigurasi, jadi sekurang-kurangnya satu pendengar HTTP diperlukan.",
-        "passwordUnknown": "Masukkan kata laluan sijil: tiada pendengar tersimpan dengan ID ini yang mempunyai kata laluan untuk dikekalkan."
+        "passwordUnknown": "Masukkan kata laluan sijil: tiada pendengar tersimpan dengan ID ini yang mempunyai kata laluan untuk dikekalkan.",
+        "trustedProxiesRequired": "Masukkan sekurang-kurangnya satu proksi dipercayai: pengepala PROXY hanya dibaca daripada alamat ini.",
+        "trustedProxyInvalid": "{{entry}} bukan alamat IP atau julat CIDR yang sah.",
+        "trustedProxiesTooMany": "{{count}} proksi dipercayai disenaraikan; paling banyak {{max}} dibenarkan."
       }
     }
   },
@@ -3455,6 +3469,14 @@
     "tlsNoTip": "Pendengar ini tidak menggunakan TLS.",
     "keepAlive": "Keep-alive",
     "keepAliveTip": "Listener HTTP: sama ada sambungan klien kekal terbuka antara permintaan (IO.EnableKeepAlive). Listener TCP: sama ada probe keepalive TCP dihantar pada sambungan klien (KeepAlive).",
+    "acceptProxy": "Protokol PROXY",
+    "acceptProxyTip": "Pendengar TCP: sama ada ia membaca pengepala protokol PROXY v2 daripada proksi dipercayainya untuk mengetahui alamat klien sebenar (AcceptProxyProtocol).",
+    "acceptProxyModes": {
+      "None": "Tiada",
+      "V2": "PROXY v2, wajib",
+      "V2Optional": "PROXY v2, pilihan"
+    },
+    "acceptProxyBadgeTip": "Membaca pengepala PROXY masuk daripada proksi dipercayainya: {{mode}}.",
     "colBound": "Status",
     "colBoundTip": "Sama ada pendengar sedang menerima sambungan sekarang.",
     "bound": "Mendengar",
@@ -3566,6 +3588,10 @@
     "colLoadBalancingTip": "Cara sambungan baharu diagihkan kepada pelayan asal.",
     "proxyProtocol": "Protokol PROXY",
     "proxyProtocolTip": "Sama ada pengepala protokol PROXY yang membawa alamat klien dihantar kepada pelayan asal pada permulaan setiap sambungan.",
+    "handler": "Pengendali",
+    "handlerTip": "Kunci pengendali sesi TCP: apabila ditetapkan, pengendali aplikasi terbenam dengan kunci ini mengendalikan setiap sambungan dan bukan geganti biasa. Ditetapkan dalam fail tetapan atau API dan didaftarkan dalam kod.",
+    "handlerNone": "Tiada (geganti biasa)",
+    "handlerHint": "Ditetapkan oleh aplikasi terbenam. Baca sahaja di sini.",
     "colProxyProtocolTip": "Pengepala protokol PROXY yang dihantar kepada pelayan asal.",
     "proxyNone": "Tiada",
     "proxyNoneTip": "Tiada pengepala protokol PROXY: pelayan asal melihat proksi sebagai klien.",
@@ -5116,12 +5142,17 @@
     "originTip": "Pelayan asal yang melayani sambungan; tiada jika tiada pelayan asal yang dicapai.",
     "client": "Klien",
     "clientTip": "Alamat dan port klien.",
+    "peerAddress": "Alamat rakan",
+    "peerAddressTip": "Alamat pengimbang beban yang menyambung, apabila pengepala PROXY masuk dibaca. Alamat klien kemudiannya ialah klien sebenar yang dinamakan oleh pengepala.",
+    "peerAddressNoneTip": "Tiada pengepala PROXY dibaca: alamat klien ialah rakan yang menyambung.",
     "originAddress": "Alamat pelayan asal",
     "originAddressTip": "Alamat dan port pelayan asal yang disambungkan oleh Switchboard.",
     "sni": "Nama hos SNI",
     "sniTip": "Nama pelayan TLS daripada ClientHello klien, apabila pendengar menangkapnya.",
-    "proxyProtocol": "Protokol PROXY",
-    "proxyProtocolTip": "Sama ada pengepala PROXY v2 dihantar kepada pelayan asal.",
+    "proxyProtocol": "Pengepala PROXY ke pelayan asal",
+    "proxyProtocolTip": "Sama ada pengepala PROXY v2 yang membawa alamat klien dihantar kepada pelayan asal.",
+    "proxyProtocolReceived": "Pengepala PROXY daripada pengimbang beban",
+    "proxyProtocolReceivedTip": "Sama ada pengepala PROXY v2 yang sah dibaca daripada pengimbang beban yang dipercayai semasa sambungan diterima. Jika ya, alamat klien ialah alamat yang dinamakan oleh pengepala.",
     "connected": "Disambungkan",
     "connectedTip": "Masa sambungan diterima.",
     "originConnected": "Pelayan asal disambungkan",
@@ -5164,7 +5195,10 @@
       "RejectedFilter": "Penapis IP",
       "NoEndpoint": "Tiada endpoint",
       "Drained": "Disalir",
-      "ShutDown": "Dimatikan"
+      "ShutDown": "Dimatikan",
+      "ProxyProtocolRejected": "Pengepala PROXY ditolak",
+      "HandlerClosed": "Ditutup oleh pengendali",
+      "HandlerError": "Ralat pengendali"
     },
     "closeReasonTips": {
       "ClientFin": "Klien menutup dahulu, dengan bersih.",
@@ -5181,7 +5215,10 @@
       "RejectedFilter": "Ditutup semasa penerimaan: penapis IP endpoint TCP menolak klien.",
       "NoEndpoint": "Ditutup semasa penerimaan: tiada endpoint TCP yang melayani pendengar.",
       "Drained": "Ditutup selepas tamat masa salir kerana endpoint, pelayan asal atau pendengar telah disalir atau diubah.",
-      "ShutDown": "Ditutup oleh penutupan instans."
+      "ShutDown": "Ditutup oleh penutupan instans.",
+      "ProxyProtocolRejected": "Ditutup semasa penerimaan oleh tetapan protokol PROXY pendengar: rakan yang bukan proksi dipercayai sedangkan pengepala diwajibkan, atau pengepala PROXY yang tiada, rosak, terlalu besar, terputus atau lewat.",
+      "HandlerClosed": "Ditutup oleh pengendali sesi TCP apabila ia kembali, contohnya selepas log masuk ditolak atau QUIT daripada klien.",
+      "HandlerError": "Pengendali sesi TCP gagal: ia melontar pengecualian, kilangnya gagal, atau tiada pengendali didaftarkan di bawah kunci titik akhir. Sambungan klien telah ditetapkan semula."
     }
   },
   "analyticsOps": {
