@@ -233,6 +233,9 @@ namespace Switchboard.Core.Tcp
         // True when a TCP session handler (E8) serves the connection instead of the byte relay.
         internal bool IsHandlerSession { get; set; }
 
+        // The session handler's context (E8), kept for the completion summary's State (E6); null for the byte relay.
+        internal TcpSessionContext? HandlerContext { get; set; }
+
         // The origin a session handler's open origin connection uses (the latest dial), or null when it has none open.
         // The sweep drains the session when this origin drains or leaves the endpoint.
         internal OriginServer? HandlerOrigin

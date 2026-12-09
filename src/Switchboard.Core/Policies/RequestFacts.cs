@@ -174,6 +174,20 @@ namespace Switchboard.Core.Policies
         /// </summary>
         internal GatewayDecision? Decision;
 
+        /// <summary>
+        /// The validated <see cref="GatewayDecision"/> with <see cref="GatewayDecisionKindEnum.Respond"/> that answered this
+        /// request, or null. Kept apart from <see cref="Decision"/> so nothing that rewrites origin requests sees it; read
+        /// only for the completion summary's state and tags (plan item E6).
+        /// </summary>
+        internal GatewayDecision? RespondDecision;
+
+        /// <summary>
+        /// The target of the last request sent to an origin: the absolute URL for a proxied request, the path and query for
+        /// a WebSocket upgrade. Null when nothing was sent. Holds a string the request already built, so noting it allocates
+        /// nothing; the completion summary derives <see cref="GatewayRequestSummary.OriginPath"/> from it (plan item E6).
+        /// </summary>
+        internal string? OriginTarget;
+
         #endregion
 
         #region Private-Members

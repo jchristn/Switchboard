@@ -14,7 +14,10 @@ namespace Switchboard.Core.Telemetry
     /// named <c>hook {name}</c> (<c>hook decision</c>, <c>hook tcp_session</c>). Uses the process-wide
     /// <see cref="SwitchboardTelemetry.Meter"/> and <see cref="SwitchboardTelemetry.ActivitySource"/>. Labels are the hook
     /// name, outcome, and reason only; request IDs, identities, tenants, handler keys, hook state, headers, bodies, and
-    /// addresses never become labels or span attributes. Recording is best-effort and never throws. Thread-safe.
+    /// addresses never become labels or span attributes. Completion callbacks (<see cref="SwitchboardCallbacks.RequestCompleted"/>,
+    /// <see cref="SwitchboardCallbacks.TcpSessionCompleted"/>) are counted here too, without spans (they run off the request
+    /// path, after its spans ended), and summaries the full completion queue dropped are counted on
+    /// <c>switchboard_completion_dropped_total</c> (<c>kind</c>). Recording is best-effort and never throws. Thread-safe.
     /// </summary>
     public static class HookTelemetry
     {
@@ -29,6 +32,21 @@ namespace Switchboard.Core.Telemetry
             public const string Decision = "decision";
             /// <summary>A TCP session handler (<c>TcpEndpoint.Handler</c>); one invocation per handled connection.</summary>
             public const string TcpSession = "tcp_session";
+            /// <summary>The request completion callback (<see cref="SwitchboardCallbacks.RequestCompleted"/>); one invocation per delivered summary.</summary>
+            public const string RequestCompleted = "request_completed";
+            /// <summary>The TCP session completion callback (<see cref="SwitchboardCallbacks.TcpSessionCompleted"/>); one invocation per delivered summary.</summary>
+            public const string TcpSessionCompleted = "tcp_session_completed";
+        }
+
+        /// <summary>
+        /// Values of the <c>kind</c> label on <c>switchboard_completion_dropped_total</c>.
+        /// </summary>
+        public static class CompletionKind
+        {
+            /// <summary>A <see cref="GatewayRequestSummary"/>.</summary>
+            public const string Request = "request";
+            /// <summary>A <see cref="TcpSessionSummary"/>.</summary>
+            public const string TcpSession = "tcp_session";
         }
 
         /// <summary>
@@ -40,7 +58,7 @@ namespace Switchboard.Core.Telemetry
             public const string Continue = "continue";
             /// <summary>The decision answered the request (<c>GatewayDecision.Respond</c>).</summary>
             public const string Respond = "respond";
-            /// <summary>A TCP session handler returned normally.</summary>
+            /// <summary>A TCP session handler or a completion callback returned normally.</summary>
             public const string Ok = "ok";
             /// <summary>The hook threw, returned nothing, or returned an invalid decision.</summary>
             public const string Error = "error";
@@ -72,11 +90,13 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _InvocationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session) and outcome (continue, respond, ok, error, timeout, not_registered).");
+            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session, request_completed, tcp_session_completed) and outcome (continue, respond, ok, error, timeout, not_registered).");
         private static readonly Histogram<double> _DurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
             "switchboard_hook_duration_seconds", "s", "Time spent in a hook in seconds, by hook. TCP session handlers are not recorded here; their sessions are on switchboard_tcp_connection_duration_seconds.");
         private static readonly Counter<long> _ErrorsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request or connection (fail closed), by hook and reason (exception, timeout, invalid_decision, not_registered, cancelled).");
+            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request or connection (fail closed), by hook and reason (exception, timeout, invalid_decision, not_registered, cancelled). A completion callback that throws is counted here; its summary is not retried.");
+        private static readonly Counter<long> _CompletionDroppedTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
+            "switchboard_completion_dropped_total", "{summary}", "Completion summaries dropped instead of being handed to the embedding application's callback, by kind (request, tcp_session): the completion queue was full, or the daemon had stopped.");
 
         #endregion
 
@@ -147,6 +167,23 @@ namespace Switchboard.Core.Telemetry
                     else activity.SetStatus(ActivityStatusCode.Error, errorReason);
                     activity.Dispose();
                 }
+            }
+            catch (Exception)
+            {
+                // Instrumentation never affects traffic.
+            }
+        }
+
+        /// <summary>
+        /// Count one completion summary that was dropped (queue full, or the daemon stopped) on
+        /// <c>switchboard_completion_dropped_total</c>.
+        /// </summary>
+        /// <param name="kind">Summary kind; see <see cref="CompletionKind"/>.</param>
+        public static void RecordCompletionDropped(string kind)
+        {
+            try
+            {
+                _CompletionDroppedTotal.Add(1, new KeyValuePair<string, object?>("kind", kind));
             }
             catch (Exception)
             {

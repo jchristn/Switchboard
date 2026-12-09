@@ -68,6 +68,30 @@ namespace Switchboard.Core.Analytics
         /// </summary>
         internal bool CorsRejected;
 
+        /// <summary>
+        /// The WebSocket tunnel opened (the origin's 101); 0 when no tunnel opened. Read for the completion summary's tunnel
+        /// duration (plan item E6).
+        /// </summary>
+        internal long UpgradedTicks;
+
+        /// <summary>
+        /// The <c>policy</c> label of the response Switchboard produced itself (<c>TelemetryLabels.Policy</c>), or null when
+        /// none; the completion summary's error category (plan item E6). Constant strings only.
+        /// </summary>
+        internal string? Policy;
+
+        /// <summary>
+        /// The status to report when the client went away before the response was complete (the status already sent, or 499
+        /// when no response was started, as request history records it); 0 when the client stayed (plan item E6).
+        /// </summary>
+        internal int ClientAbortStatus;
+
+        /// <summary>
+        /// Trace ID of the last origin attempt's span; default when none was started. A struct, so noting it allocates
+        /// nothing (plan item E6).
+        /// </summary>
+        internal System.Diagnostics.ActivityTraceId TraceId;
+
         #endregion
     }
 }

@@ -373,6 +373,10 @@
 
                     // An allowed preflight is counted only in CorsPreflights; a rejected one is recorded with source Cors.
                     if (!allowed) RecordAnalytics(ctx, facts, target?.Endpoint);
+
+                    // E6: a preflight Switchboard answered is summarized with source Cors (allowed or not).
+                    Action<GatewayRequestSummary> preflightCompleted = _Callbacks?.RequestCompleted;
+                    if (preflightCompleted != null) ReportCompletion(preflightCompleted, ctx, facts, target?.Endpoint, Switchboard.Core.Models.Analytics.ResponseSourceEnum.Cors);
                     return;
                 }
             }
@@ -390,6 +394,10 @@
             ctx.Response.StatusCode = 204;
             ctx.Response.Headers = response;
             await ctx.Response.Send().ConfigureAwait(false);
+
+            // E6: an OPTIONS request no endpoint serves, answered with Allow, is summarized with source NoRoute.
+            Action<GatewayRequestSummary> optionsCompleted = _Callbacks?.RequestCompleted;
+            if (optionsCompleted != null) ReportCompletion(optionsCompleted, ctx, facts, null, Switchboard.Core.Models.Analytics.ResponseSourceEnum.NoRoute);
         }
 
         /// <summary>
@@ -869,6 +877,7 @@
                         else
                         {
                             if (captureContext != null) captureContext.ErrorMessage = "Request body could not be decoded";
+                            facts.AnalyticsMarks.Policy = TelemetryLabels.Policy.BadContentEncoding;
                             AbortClientConnection(ctx);
                         }
                         return;
@@ -889,6 +898,7 @@
                         else
                         {
                             if (captureContext != null) captureContext.ErrorMessage = "Request too large";
+                            facts.AnalyticsMarks.Policy = TelemetryLabels.Policy.BodyTooLarge;
                             AbortClientConnection(ctx);
                         }
                         return;
@@ -897,9 +907,10 @@
                     if (outcome == ProxyOutcome.ClientDisconnected)
                     {
                         // Nobody is left to answer, and no other origin is tried.
+                        facts.AnalyticsMarks.ClientAbortStatus = ctx.Response.ResponseStarted ? ctx.Response.StatusCode : 499;
                         if (captureContext != null)
                         {
-                            captureContext.StatusCode = ctx.Response.ResponseStarted ? ctx.Response.StatusCode : 499;
+                            captureContext.StatusCode = facts.AnalyticsMarks.ClientAbortStatus;
                             captureContext.ErrorMessage = "Client disconnected";
                         }
                         AbortClientConnection(ctx);
@@ -925,6 +936,7 @@
                     if (outcome == ProxyOutcome.FailedResponseStarted)
                     {
                         _Logging.Warn(_Header + "streaming response from " + origin.Identifier + " failed after bytes were sent; cannot retry request " + requestGuid.ToString());
+                        facts.AnalyticsMarks.Policy = state.TimeoutPhase != null ? TelemetryLabels.Policy.Timeout : TelemetryLabels.Policy.RelayFailed;
                         if (captureContext != null)
                         {
                             captureContext.StatusCode = ctx.Response.StatusCode;
@@ -1024,6 +1036,11 @@
                 SwitchboardTelemetry.RecordRequest(telemetryEndpoint, telemetryMethod, ctx.Response.StatusCode, telemetryListener);
                 SwitchboardTelemetry.RecordBodySizes(telemetryEndpoint, ctx.Request.ContentLength, ctx.Response.ContentLength, telemetryListener);
                 RecordAnalytics(ctx, facts, endpoint);
+
+                // E6: one summary per request for the application's completion callback, queued off the request path.
+                // Nothing is built or queued while no callback is assigned.
+                Action<GatewayRequestSummary> completed = _Callbacks?.RequestCompleted;
+                if (completed != null) ReportCompletion(completed, ctx, facts, endpoint, null);
 
                 // End request capture
                 if (captureContext != null && RequestHistoryService != null)
@@ -1348,7 +1365,11 @@
         {
             string endpointId = endpoint?.Identifier ?? "none";
             SwitchboardTelemetry.RecordRejection(statusCode, endpointId, policy);
-            if (facts != null) facts.AnalyticsMarks.Source = Switchboard.Core.Analytics.AnalyticsClassifier.SourceFromPolicy(policy);
+            if (facts != null)
+            {
+                facts.AnalyticsMarks.Source = Switchboard.Core.Analytics.AnalyticsClassifier.SourceFromPolicy(policy);
+                facts.AnalyticsMarks.Policy = policy;
+            }
 
             if (policy != TelemetryLabels.Policy.Timeout
                 && policy != TelemetryLabels.Policy.NoOrigin
@@ -1828,6 +1849,7 @@
                 string pathAndQuery = origin.UrlPrefix.Length > 0
                     ? new Uri(origin.UrlPrefix + BuildOriginPathAndQuery(ctx, endpoint, facts)).PathAndQuery
                     : BuildOriginPathAndQuery(ctx, endpoint, facts);
+                facts.OriginTarget = pathAndQuery;
 
                 NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                 extra.Add(Constants.OriginServerHeader, origin.Identifier);
@@ -1868,6 +1890,7 @@
                     if (status == 101)
                     {
                         upgradedAt = Stopwatch.GetTimestamp();
+                        facts.AnalyticsMarks.UpgradedTicks = upgradedAt;
                         SwitchboardTelemetry.RecordWebSocketConnection(endpointId, originId, TelemetryLabels.WebSocketResult.Upgraded);
                         SwitchboardTelemetry.RecordWebSocketActive(endpointId, originId, 1);
                         tunnelCell = _Analytics?.WebSocketTunnels.Cell(facts.ListenerId, endpointId);
@@ -2857,14 +2880,12 @@
 
                 Switchboard.Core.Models.Analytics.ClientHttpVersionEnum client = Switchboard.Core.Analytics.AnalyticsClassifier.ClientVersion(ctx.Request.ProtocolVersion);
                 int status = ctx.Response.StatusCode;
-                Switchboard.Core.Models.Analytics.ResponseSourceEnum source = m.Source
+                Switchboard.Core.Models.Analytics.ResponseSourceEnum noted = m.Source
                     ?? (m.Origin != null ? Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin : Switchboard.Core.Models.Analytics.ResponseSourceEnum.NoOrigin);
-                bool fromOrigin = source == Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin;
+                bool fromOrigin = noted == Switchboard.Core.Models.Analytics.ResponseSourceEnum.Origin;
                 // A response sent without CORS headers to a disallowed Origin is a CORS rejection, unless Switchboard
                 // refused the request for another reason first (that source is kept).
-                if (m.CorsRejected
-                    && (fromOrigin || source == Switchboard.Core.Models.Analytics.ResponseSourceEnum.Cache))
-                    source = Switchboard.Core.Models.Analytics.ResponseSourceEnum.Cors;
+                Switchboard.Core.Models.Analytics.ResponseSourceEnum source = ResolveResponseSource(m);
 
                 Switchboard.Core.Analytics.AnalyticsSeriesKey key = new Switchboard.Core.Analytics.AnalyticsSeriesKey(
                     facts.ListenerId,
@@ -3370,6 +3391,12 @@
                     #region Rewrite-URL
 
                     url = origin.UrlPrefix + BuildOriginPathAndQuery(ctx, ep, facts);
+                    if (facts != null && !refreshOnly)
+                    {
+                        // Noted for the completion summary (E6): references and a struct, nothing allocated.
+                        facts.OriginTarget = url;
+                        if (activity != null) facts.AnalyticsMarks.TraceId = activity.TraceId;
+                    }
 
                     if (origin.LogRequest)
                     {

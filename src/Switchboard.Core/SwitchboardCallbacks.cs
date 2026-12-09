@@ -70,6 +70,46 @@
             set => _HookTimeoutMs = Math.Clamp(value, 100, 60000);
         }
 
+        /// <summary>
+        /// Default <see cref="CompletionQueueCapacity"/>.
+        /// </summary>
+        public const int DefaultCompletionQueueCapacity = 10000;
+
+        /// <summary>
+        /// Request completion callback. Called once per HTTP request through a gateway listener after the response
+        /// finished or failed (proxied, answered by the decision hook, refused by a policy, unmatched, a CORS preflight
+        /// Switchboard answered, or a WebSocket upgrade after its tunnel closed), with a <see cref="GatewayRequestSummary"/>.
+        /// Never called on the request path: summaries go through a bounded queue
+        /// (<see cref="CompletionQueueCapacity"/>) to one background consumer, so the callback is called from one thread at
+        /// a time, in completion order. When the queue is full the summary is dropped and counted on
+        /// <c>switchboard_completion_dropped_total{kind="request"}</c>. An exception is logged (with the request ID and the
+        /// exception type only) and counted on <c>switchboard_hook_errors_total{hook="request_completed"}</c>, and never
+        /// retried. A slow callback delays the summaries behind it and, once the queue fills, causes drops; hand long work
+        /// to a queue of your own. The delegate current when the request ends is used. Null (the default) builds and
+        /// queues nothing.
+        /// </summary>
+        public Action<GatewayRequestSummary>? RequestCompleted { get; set; } = null;
+
+        /// <summary>
+        /// TCP session completion callback. Called once per connection accepted by a TCP listener after it closed (relayed,
+        /// served by a TCP session handler, or closed at accept), with a <see cref="TcpSessionSummary"/>. Shares the queue,
+        /// the consumer, and the failure rules of <see cref="RequestCompleted"/>; drops are counted with
+        /// <c>kind="tcp_session"</c> and exceptions with <c>hook="tcp_session_completed"</c>. Null (the default) builds and
+        /// queues nothing.
+        /// </summary>
+        public Action<TcpSessionSummary>? TcpSessionCompleted { get; set; } = null;
+
+        /// <summary>
+        /// Most summaries waiting for <see cref="RequestCompleted"/> and <see cref="TcpSessionCompleted"/> together. Read
+        /// when the first summary is queued, which creates the queue; a later change applies only to a new daemon. Default
+        /// is 10,000. Minimum is 100. Maximum is 1,000,000. Values are clamped.
+        /// </summary>
+        public int CompletionQueueCapacity
+        {
+            get => _CompletionQueueCapacity;
+            set => _CompletionQueueCapacity = Math.Clamp(value, 100, 1000000);
+        }
+
 #nullable restore
 
         /// <summary>
@@ -87,6 +127,7 @@
         #region Private-Members
 
         private int _HookTimeoutMs = DefaultHookTimeoutMs;
+        private int _CompletionQueueCapacity = DefaultCompletionQueueCapacity;
 
         #endregion
 
