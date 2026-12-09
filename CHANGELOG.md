@@ -31,12 +31,12 @@ in v7.0.1.
   out of history (`CaptureBodies = false`).
 - **`HookHandlerNotRegistered`** warning from `POST /config/validate`, at startup, and when `Callbacks` is
   assigned, for an endpoint whose handler key the running process cannot resolve. The warning carries `endpoint`,
-  `handler`, and `hook` (`Decision`, or `TcpSession` for a TCP endpoint's `Handler`; see below). The dashboard
-  shows it on the overview.
+  `handler`, and `hook` (`Decision`, `WebSocket` for `Hooks.WebSocketInterceptor`, or `TcpSession` for a TCP
+  endpoint's `Handler`; see below). The dashboard shows it on the overview.
 - **Analytics response source `Hook`** for answers produced by the hook.
 - **Telemetry:** `switchboard_hook_invocations_total{hook,outcome}`, `switchboard_hook_duration_seconds{hook}`,
-  `switchboard_hook_errors_total{hook,reason}`, shared by every hook (`decision`, `tcp_session`), a `hook decision` span per call, and three panels on the
-  "33 Policies and security" Grafana dashboard.
+  `switchboard_hook_errors_total{hook,reason}`, shared by every hook (`decision`, `tcp_session`, `websocket`), a
+  `hook decision` span per call, and three panels on the "33 Policies and security" Grafana dashboard.
 - **Dashboard:** the endpoint form and view show the `Hooks` policy read-only, request history shows tags and
   filters by them, and the overview shows the new warning, in all 14 languages.
 - **Inbound PROXY protocol v2 on TCP listeners.** Behind an L4 load balancer (AWS NLB, HAProxy, another
@@ -80,6 +80,19 @@ in v7.0.1.
     and a TCP session handlers row on the Grafana TCP overview dashboard.
   - Dashboard: the TCP endpoint form and view show the handler key read-only ("Set by the embedding
     application"), and TCP sessions label the new close reasons.
+- **WebSocket message interception** (plan item E7). An application registers an `IWebSocketInterceptorFactory`
+  under a key in `Callbacks.WebSocketInterceptors` and names it in `Hooks.WebSocketInterceptor`. After the
+  origin's `101`, such a connection is relayed message by message: the interceptor sees every complete text and
+  binary message from either side (fragments reassembled, up to `Hooks.WebSocketMaxMessageBytes`, default 1 MiB)
+  and forwards, replaces, drops, replies, or closes. It receives the decision hook's `State`. The upgrade is sent
+  without `Sec-WebSocket-Extensions`. A message over the limit closes with 1009; an interceptor exception, null
+  verdict, or timeout closes with 1011; a key with no factory answers the upgrade with 503 and is reported as
+  `HookHandlerNotRegistered` (`hook` `WebSocket`). `SwitchboardDaemon.GetWebSocketConnections` lists open
+  intercepted connections per endpoint, and their `IWebSocketConnectionHandle.CloseAsync` ends one; shutdown
+  closes them with 1001. Telemetry: `switchboard_ws_messages_intercepted_total{direction,verdict}`, hook
+  `websocket` on the `switchboard_hook_*` metrics, a `hook websocket` span per message, and a row on the
+  "13 WebSockets, SSE, and gRPC" Grafana dashboard. Endpoints without an interceptor still relay bytes. See
+  [docs/EMBEDDING.md](docs/EMBEDDING.md#websocket-interception).
 
 ### For contributors
 

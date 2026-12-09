@@ -156,7 +156,7 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **ListenerValidator** (`Settings/ListenerValidator.cs`): listener and management-port rules (one code per rule,
   `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
 - **SwitchboardSettings**: Configuration object containing endpoints, TCP endpoints, origin servers, listeners, and the management listener settings
-- **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing. Since 7.1.0: `DecideRequest` (the decision hook, run for endpoints whose `Hooks.DecisionHandler` names a key), `DecideUnmatchedRequests`, `LegacyDenialStatus`, `HookTimeoutMs`, `TcpSessionHandlers` (TCP session handler factories by key, for TCP endpoints whose `Handler` names the key). Endpoints name hooks by key in the `Hooks` policy (`EndpointHooksPolicy`); a key the process cannot resolve answers 503 and is reported as `HookHandlerNotRegistered` (`HookHandlerValidator`) at startup, on `Callbacks` assignment, and by `/config/validate`. See `docs/EMBEDDING.md`.
+- **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing. Since 7.1.0: `DecideRequest` (the decision hook, run for endpoints whose `Hooks.DecisionHandler` names a key), `DecideUnmatchedRequests`, `LegacyDenialStatus`, `HookTimeoutMs`, `WebSocketInterceptors` (factories by `Hooks.WebSocketInterceptor` key; an unresolved key answers the upgrade with 503), `TcpSessionHandlers` (TCP session handler factories by key, for TCP endpoints whose `Handler` names the key). Endpoints name hooks by key in the `Hooks` policy (`EndpointHooksPolicy`); a key the process cannot resolve answers 503 and is reported as `HookHandlerNotRegistered` (`HookHandlerValidator`) at startup, on `Callbacks` assignment, and by `/config/validate`. See `docs/EMBEDDING.md`.
   `SwitchboardDaemon.Callbacks` can be replaced after construction: the setter calls
   `GatewayService.SetCallbacks`, and the gateway reads `_Callbacks` once per use into a local. Null installs an
   empty instance. Library code never writes to standard output (the first-start admin notice is one log warning
@@ -259,7 +259,10 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
 - `PolicyValidator` validates endpoint, origin, and global policies (management API `400`, `/config/validate`
   codes `InvalidEndpointPolicy` / `InvalidOriginPolicy`, warnings at startup and reload). Numeric fields are
   clamped in their setters, not validated.
-- `UpgradeTunnel` implements the WebSocket tunnel (raw HTTP/1.1 upgrade relay).
+- `UpgradeTunnel` implements the WebSocket tunnel (raw HTTP/1.1 upgrade relay). With `TunnelOptions.MessageRelay`
+  (internal, set for `Hooks.WebSocketInterceptor` endpoints since 7.1.0) a `101` is handed to that relay instead of
+  the byte pump, with the bytes read past the origin's response head (the origin's first frames, never written to the
+  client).
 - Request history: the gateway calls `RequestHistoryCaptureService.Submit(context, listenerDefault)` in
   `DefaultRoute`'s finally block, with the request's `HttpListenerSettings.History` as the listener default, and
   records `ListenerId` (`request_history.listener_id`, filter `listener`). It decides with `HistoryPolicyResolver.Decide` (sampling, errors kept) and
@@ -758,7 +761,17 @@ gateway-only (the management API rejects them); credential/user changes through 
 8. **Rate Limit** → 429 `SlowDown`
 9. **Body size** → 413
 10. **Affinity cookie** decoded and verified (`AffinityCookieCodec`)
-11. **WebSocket**: an upgrade request is tunneled by `ProxyWebSocketAsync()` (`UpgradeTunnel`), HTTP/1.1 only
+11. **WebSocket**: an upgrade request is tunneled by `ProxyWebSocketAsync()` (`UpgradeTunnel`), HTTP/1.1 only.
+    With `Hooks.WebSocketInterceptor` (v7.1.0, `GatewayService.WebSocketInterception.cs`) the factory is resolved
+    from `Callbacks.WebSocketInterceptors` first (none → 503 before the origin), `Sec-WebSocket-Extensions` is
+    removed from the upgrade, and after the `101` a `WebSocketMessageRelay` wraps both streams with
+    `WebSocket.CreateFromStream` (client side as server) and relays complete messages through the interceptor:
+    ArrayPool buffers up to `WebSocketMaxMessageBytes` (over → 1009 both sides), one call per message per
+    direction in order, `Callbacks.HookTimeoutMs` per call, exception/null/timeout → 1011 (D4), close handshakes
+    forwarded, abort after 5 s. Open relays are listed by `SwitchboardDaemon.GetWebSocketConnections` and closed
+    with 1001 by `StopListenersAsync`. They are still counted as WebSocket tunnels (analytics, telemetry).
+    Telemetry: `WebSocketInterceptionTelemetry` (`switchboard_ws_messages_intercepted_total{direction,verdict}`)
+    and `HookTelemetry` hook `websocket` (span `hook websocket` per message)
     - **Response cache** (`Cache.Enabled`, GET/HEAD): a fresh entry is sent from the cache (`X-Cache: HIT`);
       `only-if-cached` with nothing cached → 504; concurrent misses coalesce behind one origin request
 12. **Origin Selection and retry loop**: `FindOriginServer()` → `OriginSelector`; a `Reject` pinning rule with
@@ -796,7 +809,8 @@ analytics, the TCP session row, and the connection log lines.
   or unknown-length responses are relayed as raw bytes with `ctx.Response.SendChunk` as each read completes
 - **Server-Sent Events (SSE)**: detected by content-type `text/event-stream` and relayed the same way, as raw
   bytes (never parsed or re-serialized, so `id:`/`event:`/`retry:`/comments survive)
-- **WebSockets**: `GET` with `Upgrade: websocket` on a matched route, tunneled after the normal policy checks
+- **WebSockets**: `GET` with `Upgrade: websocket` on a matched route, tunneled after the normal policy checks;
+  relayed as messages through an application interceptor when the endpoint names `Hooks.WebSocketInterceptor`
 - **gRPC**: HTTP/2+ with `application/grpc` (`GrpcProtocol`). Always streamed, trailers relayed (`RelayTrailers`),
   `TE: trailers` re-added for the origin, gateway errors sent as Trailers-Only `grpc-status` by `SendErrorAsync`.
   All four call types: `StreamRequestBodies` is always on, gRPC request bodies are relayed through

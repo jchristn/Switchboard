@@ -2081,7 +2081,7 @@ rest by count); `originCount` is the full count.
 | `InvalidOriginLabels` | error | An origin's `Labels` are invalid; one entry per problem, with `origin` |
 | `DuplicateOriginAddress` | warning | Two origin identifiers share the same hostname and port |
 | `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while `SharedState.Store` is `Memory`, so each instance keeps its own state; with `endpoint` |
-| `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`; with `endpoint`, `handler`, and `hook` (`Decision`). Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
+| `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`, or its `Hooks.WebSocketInterceptor` names a key with no factory in `Callbacks.WebSocketInterceptors`, so its WebSocket upgrades are answered with `503`; with `endpoint`, `handler`, and `hook` (`Decision` or `WebSocket`). One warning per unresolved key. Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
 | `InvalidEndpointListeners` | error | An endpoint's `Listeners` is invalid (an ID that is not letters, digits, `-`, `_`; a duplicate; more than 64) |
 | `ListenerIdRequired` | error | A listener has no `Id`; with `listener` and `field` |
 | `ListenerIdInvalid` | error | A listener `Id` is not letters, digits, `-`, `_` (up to 64) |

@@ -233,6 +233,35 @@ describe('OverviewView', () => {
     expect(screen.queryByText(t('overview.attnConfig.HookHandlerNotRegistered', { endpoint: 'redis', handler: 'resp-auth' }))).toBeNull();
   });
 
+  it('words a WebSocket interceptor HookHandlerNotRegistered warning as refused upgrades (E7)', async () => {
+    const c = overviewClient();
+    c.validateConfig = vi.fn().mockResolvedValue({
+      valid: true,
+      errorCount: 0,
+      warningCount: 1,
+      errors: [],
+      warnings: [
+        {
+          code: 'HookHandlerNotRegistered',
+          message: 'Endpoint chat names WebSocket interceptor chat-filter, which is not registered.',
+          endpoint: 'chat',
+          handler: 'chat-filter',
+          hook: 'WebSocket',
+        },
+      ],
+    });
+    mocks.auth.apiClient = c;
+    inRouter(<OverviewView />);
+    const text = t('overview.attnConfig.HookHandlerNotRegisteredWebSocket', { endpoint: 'chat', handler: 'chat-filter' });
+    expect(text).toContain('chat-filter');
+    expect(text).toContain('WebSocket');
+    expect(text).toContain('503');
+    const item = await screen.findByText(text);
+    expect(item.closest('button')).toHaveAttribute('title', t('overview.attnConfigTip'));
+    expect(screen.queryByText(t('overview.attnConfig.HookHandlerNotRegistered', { endpoint: 'chat', handler: 'chat-filter' }))).toBeNull();
+    expect(screen.queryByText(/is not registered\./)).toBeNull();
+  });
+
   it('lists at most five configuration issues and counts the rest', async () => {
     const c = overviewClient();
     const warnings = Array.from({ length: 6 }, (_, i) => ({ code: 'ListenerWithoutEndpoints', message: 'x', listener: `l${i}` }));

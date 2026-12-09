@@ -28,6 +28,13 @@ response hook, and a WebSocket interceptor, and complete the lifecycle section b
   - [Relaying with TcpRelay.PumpAsync](#relaying-with-tcprelaypumpasync)
   - [Example: a password line, then relay](#example-a-password-line-then-relay)
   - [What still applies](#what-still-applies)
+- [WebSocket interception](#websocket-interception)
+  - [Registering an interceptor](#registering-an-interceptor)
+  - [Messages and verdicts](#messages-and-verdicts)
+  - [Closing a connection from the application](#closing-a-connection-from-the-application)
+  - [WebSocket failures](#websocket-failures)
+  - [Observing interception](#observing-interception)
+  - [WebSocket example](#websocket-example)
 
 ## Lifecycle
 
@@ -63,7 +70,8 @@ standalone server.
 | `DecideRequest` | `Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>` | `null` | The [decision hook](#the-decision-hook) (v7.1.0) |
 | `DecideUnmatchedRequests` | bool | `false` | Also hand requests that match no endpoint to `DecideRequest` |
 | `LegacyDenialStatus` | `LegacyDenialStatusEnum` | `AlwaysUnauthorized` | How a denial from `AuthenticateAndAuthorize` is answered; see [below](#telling-401-from-403-in-the-legacy-callback) |
-| `HookTimeoutMs` | int | `5000` | Time the decision hook gets per request, from 100 to 60,000; an endpoint can override it |
+| `HookTimeoutMs` | int | `5000` | Time the decision hook gets per request (an endpoint can override it) and a WebSocket interceptor gets per message, from 100 to 60,000 |
+| `WebSocketInterceptors` | `IDictionary<string, IWebSocketInterceptorFactory>` | empty | [WebSocket interceptor](#websocket-interception) factories by key, for endpoints whose `Hooks.WebSocketInterceptor` names the key (v7.1.0) |
 | `TcpSessionHandlers` | `IDictionary<string, ITcpSessionHandlerFactory>` | empty | [TCP session handler](#tcp-session-handlers) factories by key, for TCP endpoints whose `Handler` names the key (v7.1.0) |
 
 ## The decision hook
@@ -201,8 +209,9 @@ stays 401.
 | History tags | Whatever the hook chose to record |
 
 The three metrics are shared by every hook: TCP session handlers count on them with `hook="tcp_session"` (see
-[What still applies](#what-still-applies)). Labels never carry the endpoint, identity, tenant, or handler key. The "33 Policies and security" Grafana
-dashboard has a row for the hook.
+[What still applies](#what-still-applies)) and WebSocket interceptors with `hook="websocket"` (see
+[Observing interception](#observing-interception)). Labels never carry the endpoint, identity, tenant, or handler
+key. The "33 Policies and security" Grafana dashboard has a row for the hook.
 
 ### Several instances
 
@@ -416,3 +425,171 @@ history and its sampling (`History`); and the TCP metrics. For a handler session
 - **Draining**: watch `DrainToken` to tell the client to reconnect elsewhere (for example a protocol's redirect or
   goodbye message) and return before `DrainDeadlineUtc`; a handler that returns ends with `HandlerClosed` and a
   FIN. A handler that ignores it is closed at the deadline.
+
+## WebSocket interception
+
+Without an interceptor, Switchboard relays a WebSocket connection as bytes after the `101`. An endpoint can
+instead hand each message to the application. The application then authorizes every call on a JSON-RPC, GraphQL,
+or chat socket, rewrites fields both ways, and drops events the caller may not see. Interception arrived in
+v7.1.0.
+
+### Registering an interceptor
+
+Register an `IWebSocketInterceptorFactory` under a key in `Callbacks.WebSocketInterceptors` and name the key in
+the endpoint's `Hooks` policy:
+
+```json
+"Hooks": { "WebSocketInterceptor": "rpc-gate", "WebSocketMaxMessageBytes": 262144 }
+```
+
+```csharp
+sb.Callbacks.WebSocketInterceptors["rpc-gate"] = new RpcGateFactory(tenants);
+```
+
+`WebSocketInterceptors` is a concurrent dictionary with case-sensitive keys, so factories can be added and
+removed while the gateway runs. Each upgrade reads the factory once.
+
+The upgrade request runs the whole pipeline first, including the decision hook when the endpoint has one. Once
+the origin has answered `101`, the factory's `Create` is called once for the connection with a
+`WebSocketInterceptorContext`:
+
+| Member | Meaning |
+|---|---|
+| `RequestId` | The upgrade's `x-sb-request-id`, which is also the connection ID |
+| `ListenerId`, `EndpointId`, `OriginId` | Where the connection arrived, what it matched, and where it is relayed |
+| `HandlerKey` | The endpoint's `WebSocketInterceptor` key, so one factory can serve several endpoints |
+| `Path`, `Headers` | The upgrade request as received (a copy) |
+| `SubProtocol` | The subprotocol the origin chose, or null |
+| `ClientIp`, `Identity` | The resolved client address and the identity from authentication or the decision hook |
+| `State` | The decision hook's `State` for the upgrade, unchanged |
+| `MaxMessageBytes` | The endpoint's `WebSocketMaxMessageBytes` |
+| `Connection` | An `IWebSocketConnectionHandle` for closing the connection later |
+
+Switchboard sends the upgrade to the origin without `Sec-WebSocket-Extensions`, so `permessage-deflate` is never
+negotiated and the interceptor always sees plain payloads. The subprotocol still passes through.
+
+### Messages and verdicts
+
+The interceptor implements two methods, one per direction:
+
+```csharp
+Task<WebSocketVerdict> OnClientMessageAsync(WebSocketMessage message, CancellationToken token);
+Task<WebSocketVerdict> OnOriginMessageAsync(WebSocketMessage message, CancellationToken token);
+```
+
+A `WebSocketMessage` is one complete text or binary message, with fragments reassembled. It carries
+`Direction`, `MessageType`, `Payload`, and `GetText()`. The payload lives in a pooled buffer that Switchboard
+reuses once the verdict is in, so copy it to keep it. Ping, pong, and close frames are answered by Switchboard and
+never reach the interceptor.
+
+| Verdict | Effect |
+|---|---|
+| `WebSocketVerdict.Forward()` | Send the message on unchanged |
+| `WebSocketVerdict.Forward(payload, type)` or `Forward(text)` | Send this payload on instead |
+| `WebSocketVerdict.Drop()` | Discard the message |
+| `WebSocketVerdict.Reply(payload, type)` or `Reply(text)` | Discard the message and send this payload back to the side it came from |
+| `WebSocketVerdict.Close(code, reason)` | Close both sides with this code (1000 to 1003, 1007 to 1011, or 3000 to 4999) and reason (at most 123 UTF-8 bytes) |
+
+The factory methods check their arguments: a text payload must be valid UTF-8, and a reserved close code throws
+`ArgumentOutOfRangeException`.
+
+Messages of one direction reach the interceptor one at a time and in order, and the next one waits for the
+verdict. The two directions run at the same time, so the two methods can run concurrently on one interceptor.
+Each call gets `Callbacks.HookTimeoutMs` (5 seconds by default). An interceptor that implements `IDisposable` or
+`IAsyncDisposable` is disposed when the connection ends.
+
+### Closing a connection from the application
+
+`SwitchboardDaemon.GetWebSocketConnections(endpointIdentifier)` lists the open intercepted connections of one
+endpoint, oldest first, or of every endpoint when the identifier is null. Each `IWebSocketConnectionHandle` has
+`ConnectionId`, `EndpointId`, `ListenerId`, `OriginId`, `Identity`, `State`, `OpenedUtc`, and `IsOpen`.
+`CloseAsync(code, reason)` sends both sides a close frame and returns once the connection has ended. Use it when a
+session is revoked:
+
+```csharp
+foreach (IWebSocketConnectionHandle connection in sb.GetWebSocketConnections("rpc"))
+{
+    if (Equals(connection.Identity, revokedUser))
+        await connection.CloseAsync(4001, "session revoked");
+}
+```
+
+Connections on endpoints without an interceptor are relayed as bytes and are not listed. At shutdown,
+intercepted connections are closed with `1001` as soon as the listeners stop accepting, so their clients
+reconnect to another instance instead of holding the drain open.
+
+### WebSocket failures
+
+Interception fails closed, like the decision hook.
+
+| What happened | Result | `switchboard_hook_errors_total` reason |
+|---|---|---|
+| The endpoint names a key with no registered factory | The upgrade gets `503` `ServiceUnavailable`; the origin is never contacted | `not_registered` |
+| The factory threw | Both sides closed with `1011` | `exception` |
+| The factory returned null, or the interceptor returned a null verdict | Both sides closed with `1011` | `invalid_verdict` |
+| The interceptor threw | Both sides closed with `1011` | `exception` |
+| The interceptor ran past `HookTimeoutMs` | Both sides closed with `1011` | `timeout` |
+| A message was larger than `WebSocketMaxMessageBytes` | Both sides closed with `1009`; the interceptor never sees it | none |
+
+The log line names the request ID, the endpoint, and the exception type, never the message or the state. The
+upgrade's request history record notes a `1011` or `1009` close in its error message. `HookHandlerNotRegistered`
+covers interceptor keys too, with `hook` set to `WebSocket`.
+
+### Observing interception
+
+| Signal | Detail |
+|---|---|
+| `switchboard_ws_messages_intercepted_total{direction,verdict}` | Verdicts `forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large` |
+| `switchboard_hook_invocations_total{hook="websocket"}` | One per message, by outcome |
+| `switchboard_hook_duration_seconds{hook="websocket"}` | Time the interceptor takes per message |
+| Span `hook websocket` | One per message, a child of the upgrade request's span |
+| `switchboard_websocket_*` metrics and analytics | Intercepted connections count as WebSocket tunnels, as before |
+
+The "13 WebSockets, SSE, and gRPC" Grafana dashboard has a row for interception.
+
+### WebSocket example
+
+A JSON-RPC socket shows clients the project name `images` while the origin knows the project as
+`p-0abc123def456`. The decision hook resolves the tenant on the upgrade and passes it as `State`. The
+interceptor refuses writes from read-only tenants and renames the project both ways.
+
+```csharp
+public sealed class RpcGateFactory : IWebSocketInterceptorFactory
+{
+    public IWebSocketInterceptor Create(WebSocketInterceptorContext context)
+    {
+        return new RpcGate((Tenant)context.State!);
+    }
+}
+
+public sealed class RpcGate : IWebSocketInterceptor
+{
+    private readonly Tenant _Tenant;
+
+    public RpcGate(Tenant tenant)
+    {
+        _Tenant = tenant;
+    }
+
+    public Task<WebSocketVerdict> OnClientMessageAsync(WebSocketMessage message, CancellationToken token)
+    {
+        if (message.MessageType != WebSocketMessageType.Text) return Task.FromResult(WebSocketVerdict.Drop());
+
+        string text = message.GetText();
+        if (_Tenant.ReadOnly && text.Contains("\"method\":\"write\"", StringComparison.Ordinal))
+            return Task.FromResult(WebSocketVerdict.Reply("{\"error\":\"read-only tenant\"}"));
+
+        return Task.FromResult(WebSocketVerdict.Forward(text.Replace("\"images\"", "\"" + _Tenant.ProjectId + "\"")));
+    }
+
+    public Task<WebSocketVerdict> OnOriginMessageAsync(WebSocketMessage message, CancellationToken token)
+    {
+        if (message.MessageType != WebSocketMessageType.Text) return Task.FromResult(WebSocketVerdict.Forward());
+        string text = message.GetText();
+        return Task.FromResult(WebSocketVerdict.Forward(text.Replace("\"" + _Tenant.ProjectId + "\"", "\"images\"")));
+    }
+}
+```
+
+The origin never sees `images`, the client never sees `p-0abc123def456`, and a read-only tenant's write gets an
+error reply without reaching the origin.

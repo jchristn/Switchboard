@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "Конечная точка {{endpoint}} указывает слушатель {{listener}}, который не работает на этом экземпляре",
       "ListenerWithoutEndpoints": "Слушатель {{listener}} не обслуживает ни одной конечной точки; на каждый запрос к нему отвечает 400",
       "HookHandlerNotRegistered": "Конечная точка {{endpoint}} указывает обработчик хука {{handler}}, который этот процесс Switchboard не зарегистрировал; на ее запросы отвечают кодом 503",
-      "HookHandlerNotRegisteredTcp": "Конечная точка TCP {{endpoint}} указывает обработчик сеансов {{handler}}, который этот процесс Switchboard не зарегистрировал; ее соединения закрываются сразу при приеме"
+      "HookHandlerNotRegisteredTcp": "Конечная точка TCP {{endpoint}} указывает обработчик сеансов {{handler}}, который этот процесс Switchboard не зарегистрировал; ее соединения закрываются сразу при приеме",
+      "HookHandlerNotRegisteredWebSocket": "Конечная точка {{endpoint}} указывает перехватчик WebSocket {{handler}}, который этот процесс Switchboard не зарегистрировал; на ее запросы перехода на WebSocket отвечают кодом 503"
     },
     "attnConfigWarning": "Предупреждение конфигурации: {{message}}",
     "attnConfigError": "Ошибка конфигурации: {{message}}",

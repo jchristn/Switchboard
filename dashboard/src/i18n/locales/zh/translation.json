@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "端点 {{endpoint}} 指定了监听器 {{listener}}，但它不在此实例上运行",
       "ListenerWithoutEndpoints": "监听器 {{listener}} 未服务任何端点；所有请求都返回 400",
       "HookHandlerNotRegistered": "端点 {{endpoint}} 指定了钩子处理程序 {{handler}}，但此 Switchboard 进程尚未注册它；其请求将以 503 响应",
-      "HookHandlerNotRegisteredTcp": "TCP 端点 {{endpoint}} 指定了会话处理程序 {{handler}}，但此 Switchboard 进程尚未注册它；其连接在接受时即被关闭"
+      "HookHandlerNotRegisteredTcp": "TCP 端点 {{endpoint}} 指定了会话处理程序 {{handler}}，但此 Switchboard 进程尚未注册它；其连接在接受时即被关闭",
+      "HookHandlerNotRegisteredWebSocket": "端点 {{endpoint}} 指定了 WebSocket 拦截器 {{handler}}，但此 Switchboard 进程尚未注册它；其 WebSocket 升级请求将以 503 响应"
     },
     "attnConfigWarning": "配置警告：{{message}}",
     "attnConfigError": "配置错误：{{message}}",

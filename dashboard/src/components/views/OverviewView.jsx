@@ -70,11 +70,13 @@ const CONFIG_CODES = ['EndpointListenersNotFound', 'EndpointListenerNotFound', '
 
 /** The attention item of one configuration issue: its words and the page where it is fixed. */
 function configAlert(issue, t) {
-  // HookHandlerNotRegistered for a TCP endpoint (hook TcpSession) has its own words and is fixed on TCP Endpoints.
+  // HookHandlerNotRegistered for a TCP endpoint (hook TcpSession) has its own words and is fixed on TCP Endpoints;
+  // for a WebSocket interceptor (hook WebSocket) it has its own words and is fixed on API Endpoints.
   const tcpHook = issue.code === 'HookHandlerNotRegistered' && issue.hook === 'TcpSession';
+  const webSocketHook = issue.code === 'HookHandlerNotRegistered' && issue.hook === 'WebSocket';
   const to = tcpHook ? '/dashboard/tcp-endpoints'
     : issue.endpoint ? '/dashboard/endpoints' : issue.listener ? '/dashboard/listeners' : issue.origin ? '/dashboard/origins' : '/dashboard/settings';
-  const key = tcpHook ? 'HookHandlerNotRegisteredTcp' : issue.code;
+  const key = tcpHook ? 'HookHandlerNotRegisteredTcp' : webSocketHook ? 'HookHandlerNotRegisteredWebSocket' : issue.code;
   const message = CONFIG_CODES.includes(issue.code)
     ? t(`overview.attnConfig.${key}`, { endpoint: issue.endpoint ?? '', listener: issue.listener ?? '', handler: issue.handler ?? '' })
     : t(issue.severity === 'error' ? 'overview.attnConfigError' : 'overview.attnConfigWarning', { message: issue.message ?? issue.code ?? '' });

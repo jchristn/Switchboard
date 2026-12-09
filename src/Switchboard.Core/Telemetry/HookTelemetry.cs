@@ -11,7 +11,7 @@ namespace Switchboard.Core.Telemetry
     /// Instruments shared by every hook the embedding application registers (<see cref="SwitchboardCallbacks"/>):
     /// <c>switchboard_hook_invocations_total</c> (<c>hook</c>, <c>outcome</c>), <c>switchboard_hook_duration_seconds</c>
     /// (<c>hook</c>), <c>switchboard_hook_errors_total</c> (<c>hook</c>, <c>reason</c>), and one child span per invocation
-    /// named <c>hook {name}</c> (<c>hook decision</c>, <c>hook tcp_session</c>). Uses the process-wide
+    /// named <c>hook {name}</c> (<c>hook decision</c>, <c>hook tcp_session</c>, <c>hook websocket</c>). Uses the process-wide
     /// <see cref="SwitchboardTelemetry.Meter"/> and <see cref="SwitchboardTelemetry.ActivitySource"/>. Labels are the hook
     /// name, outcome, and reason only; request IDs, identities, tenants, handler keys, hook state, headers, bodies, and
     /// addresses never become labels or span attributes. Recording is best-effort and never throws. Thread-safe.
@@ -29,6 +29,8 @@ namespace Switchboard.Core.Telemetry
             public const string Decision = "decision";
             /// <summary>A TCP session handler (<c>TcpEndpoint.Handler</c>); one invocation per handled connection.</summary>
             public const string TcpSession = "tcp_session";
+            /// <summary>A WebSocket interceptor (<see cref="SwitchboardCallbacks.WebSocketInterceptors"/>), once per message.</summary>
+            public const string WebSocket = "websocket";
         }
 
         /// <summary>
@@ -42,9 +44,19 @@ namespace Switchboard.Core.Telemetry
             public const string Respond = "respond";
             /// <summary>A TCP session handler returned normally.</summary>
             public const string Ok = "ok";
+            /// <summary>A WebSocket interceptor forwarded the message unchanged.</summary>
+            public const string Forward = "forward";
+            /// <summary>A WebSocket interceptor forwarded a replacement payload.</summary>
+            public const string Replace = "replace";
+            /// <summary>A WebSocket interceptor dropped the message.</summary>
+            public const string Drop = "drop";
+            /// <summary>A WebSocket interceptor answered the side the message came from.</summary>
+            public const string Reply = "reply";
+            /// <summary>A WebSocket interceptor closed the connection.</summary>
+            public const string Close = "close";
             /// <summary>The hook threw, returned nothing, or returned an invalid decision.</summary>
             public const string Error = "error";
-            /// <summary>The hook did not finish within its timeout (decision hook only).</summary>
+            /// <summary>The hook did not finish within its timeout (decision hook and WebSocket interceptors).</summary>
             public const string Timeout = "timeout";
             /// <summary>Configuration names a key the process has no handler for; no hook ran.</summary>
             public const string NotRegistered = "not_registered";
@@ -63,6 +75,8 @@ namespace Switchboard.Core.Telemetry
             public const string InvalidDecision = "invalid_decision";
             /// <summary>Configuration names a key the process has no handler for, so the hook could not run (D2).</summary>
             public const string NotRegistered = "not_registered";
+            /// <summary>A WebSocket interceptor factory returned null, or an interceptor returned a null verdict.</summary>
+            public const string InvalidVerdict = "invalid_verdict";
             /// <summary>The client went away while the hook ran.</summary>
             public const string Cancelled = "cancelled";
         }
@@ -72,11 +86,11 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _InvocationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session) and outcome (continue, respond, ok, error, timeout, not_registered).");
+            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session, websocket) and outcome (continue, respond, ok, forward, replace, drop, reply, close, error, timeout, not_registered).");
         private static readonly Histogram<double> _DurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
             "switchboard_hook_duration_seconds", "s", "Time spent in a hook in seconds, by hook. TCP session handlers are not recorded here; their sessions are on switchboard_tcp_connection_duration_seconds.");
         private static readonly Counter<long> _ErrorsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request or connection (fail closed), by hook and reason (exception, timeout, invalid_decision, not_registered, cancelled).");
+            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request or connection (fail closed), by hook and reason (exception, timeout, invalid_decision, invalid_verdict, not_registered, cancelled).");
 
         #endregion
 

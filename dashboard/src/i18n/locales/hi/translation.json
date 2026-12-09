@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "एंडपॉइंट {{endpoint}} लिसनर {{listener}} का नाम लेता है, जो इस इंस्टेंस पर नहीं चलता",
       "ListenerWithoutEndpoints": "लिसनर {{listener}} कोई एंडपॉइंट नहीं परोसता; उस पर हर अनुरोध का उत्तर 400 होता है",
       "HookHandlerNotRegistered": "एंडपॉइंट {{endpoint}} हुक हैंडलर {{handler}} का नाम देता है, जिसे इस Switchboard प्रोसेस ने पंजीकृत नहीं किया है; इसके अनुरोधों का उत्तर 503 से दिया जाता है",
-      "HookHandlerNotRegisteredTcp": "TCP एंडपॉइंट {{endpoint}} सत्र हैंडलर {{handler}} का नाम देता है, जिसे इस Switchboard प्रोसेस ने पंजीकृत नहीं किया है; इसके कनेक्शन स्वीकार होते ही बंद कर दिए जाते हैं"
+      "HookHandlerNotRegisteredTcp": "TCP एंडपॉइंट {{endpoint}} सत्र हैंडलर {{handler}} का नाम देता है, जिसे इस Switchboard प्रोसेस ने पंजीकृत नहीं किया है; इसके कनेक्शन स्वीकार होते ही बंद कर दिए जाते हैं",
+      "HookHandlerNotRegisteredWebSocket": "एंडपॉइंट {{endpoint}} WebSocket इंटरसेप्टर {{handler}} का नाम देता है, जिसे इस Switchboard प्रोसेस ने पंजीकृत नहीं किया है; इसके WebSocket अपग्रेड अनुरोधों का उत्तर 503 से दिया जाता है"
     },
     "attnConfigWarning": "कॉन्फ़िगरेशन चेतावनी: {{message}}",
     "attnConfigError": "कॉन्फ़िगरेशन त्रुटि: {{message}}",

@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "Endpoint {{endpoint}} names listener {{listener}}, which does not run on this instance",
       "ListenerWithoutEndpoints": "Listener {{listener}} serves no endpoint; every request to it is answered 400",
       "HookHandlerNotRegistered": "Endpoint {{endpoint}} names hook handler {{handler}}, which this Switchboard process has not registered; its requests are answered with 503",
-      "HookHandlerNotRegisteredTcp": "TCP endpoint {{endpoint}} names session handler {{handler}}, which this Switchboard process has not registered; its connections are closed at accept"
+      "HookHandlerNotRegisteredTcp": "TCP endpoint {{endpoint}} names session handler {{handler}}, which this Switchboard process has not registered; its connections are closed at accept",
+      "HookHandlerNotRegisteredWebSocket": "Endpoint {{endpoint}} names WebSocket interceptor {{handler}}, which this Switchboard process has not registered; its WebSocket upgrades are answered with 503"
     },
     "attnConfigWarning": "Configuration warning: {{message}}",
     "attnConfigError": "Configuration error: {{message}}",

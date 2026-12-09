@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "نقطة النهاية {{endpoint}} تسمّي المستمع {{listener}}، وهو لا يعمل على هذا المثيل",
       "ListenerWithoutEndpoints": "المستمع {{listener}} لا يخدم أي نقطة نهاية؛ يُجاب كل طلب إليه بـ 400",
       "HookHandlerNotRegistered": "تحدد نقطة النهاية {{endpoint}} معالج الخطاف {{handler}}، ولم تسجله عملية Switchboard هذه؛ يُرد على طلباتها بالرمز 503",
-      "HookHandlerNotRegisteredTcp": "تحدد نقطة نهاية TCP {{endpoint}} معالج الجلسات {{handler}}، ولم تسجله عملية Switchboard هذه؛ تُغلق اتصالاتها فور قبولها"
+      "HookHandlerNotRegisteredTcp": "تحدد نقطة نهاية TCP {{endpoint}} معالج الجلسات {{handler}}، ولم تسجله عملية Switchboard هذه؛ تُغلق اتصالاتها فور قبولها",
+      "HookHandlerNotRegisteredWebSocket": "تحدد نقطة النهاية {{endpoint}} معترض WebSocket {{handler}}، ولم تسجله عملية Switchboard هذه؛ يُرد على طلبات ترقية WebSocket الخاصة بها بالرمز 503"
     },
     "attnConfigWarning": "تحذير في الإعداد: {{message}}",
     "attnConfigError": "خطأ في الإعداد: {{message}}",

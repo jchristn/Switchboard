@@ -100,7 +100,7 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 8 | [RateLimit](#ratelimit) | `429` `SlowDown` |
 | 9 | `MaxRequestBodySize` | `413` `TooLarge` |
 | 10 | Read and verify the [affinity cookie](#affinity) | |
-| 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)) | |
+| 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)), message by message through the interceptor when `Hooks.WebSocketInterceptor` names one | `503` `ServiceUnavailable` when no interceptor is registered under the key |
 | 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17 | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
 | 12 | Origin selection: [PinningRules](#pinningrules), [learned affinity](#learned-affinity), canary, availability (draining origins keep their pins until `Affinity.DrainTimeoutMs`), priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
 | 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
@@ -1192,8 +1192,8 @@ accept it like any other policy.
 | `DecisionTimeoutMs` | int | `null` | 100-60,000 | Time the hook gets per request; `null` uses `Callbacks.HookTimeoutMs` (default 5000) |
 | `DecisionBodyLimitBytes` | long | `0` | 0-16 MiB | Largest request body read into memory for the hook. Stored and validated since 7.1.0; buffering arrives with plan item E4 |
 | `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are buffered; empty means every route. Used from plan item E4 |
-| `WebSocketInterceptor` | string | `null` | as `DecisionHandler` | Key of a WebSocket interceptor. Used from plan item E7 |
-| `WebSocketMaxMessageBytes` | int | `1048576` | 1 KiB-64 MiB | Largest WebSocket message an interceptor is handed. Used from plan item E7 |
+| `WebSocketInterceptor` | string | `null` | as `DecisionHandler` | Key of a WebSocket interceptor factory in `Callbacks.WebSocketInterceptors`. When set, WebSocket connections are relayed message by message through it; see [WebSocket interception](#websocket-interception) |
+| `WebSocketMaxMessageBytes` | int | `1048576` | 1 KiB-64 MiB | Largest WebSocket message an interceptor is handed, after reassembly; a larger one closes the connection with `1009` |
 
 Numbers outside their range are clamped. A malformed key, an invalid method, or an invalid route pattern is
 rejected with `400` like other policy errors.
@@ -1233,6 +1233,26 @@ example.
 
 `ResponseMode`, `ResponseBufferLimitBytes`, and `OnUnbufferableResponse` are accepted and validated on a decision
 today and take effect with the response transform hook (plan item E5).
+
+#### WebSocket interception
+
+An endpoint whose `Hooks.WebSocketInterceptor` names a key relays its WebSocket connections message by message
+instead of byte by byte. The upgrade goes through the whole pipeline first, decision hook included, and the
+factory registered under the key creates one interceptor per connection, after the origin has answered `101`.
+The interceptor sees every complete text and binary message from either side, with fragments reassembled, and
+forwards it, replaces it, drops it, answers the side it came from, or closes the connection. Ping, pong, and
+close frames are handled by Switchboard and never reach it.
+
+- The upgrade request reaches the origin without `Sec-WebSocket-Extensions`, so `permessage-deflate` is never
+  negotiated and no compressed frames arrive. The subprotocol still passes through.
+- A message larger than `WebSocketMaxMessageBytes` closes both sides with `1009`.
+- An interceptor that throws, returns no verdict, or passes `Callbacks.HookTimeoutMs` closes both sides with
+  `1011`. So does a factory that throws or returns null.
+- A key with no factory registered answers the upgrade with `503` before anything reaches the origin.
+- Shutdown closes intercepted connections with `1001` as soon as the listeners stop accepting, so clients
+  reconnect elsewhere instead of holding the drain open.
+
+[EMBEDDING.md](EMBEDDING.md#websocket-interception) has the API, the verdicts, and an example.
 
 ---
 
@@ -1415,6 +1435,9 @@ selection including pinning and affinity) and is then tunneled to the chosen ori
 - If the origin answers the upgrade with a non-`101` status, that response (including a chunked or
   close-delimited body) is relayed to the client.
 - WebSocket upgrades are supported over HTTP/1.1 only; an upgrade over HTTP/2 or HTTP/3 receives `400`.
+- With `Hooks.WebSocketInterceptor` (v7.1.0), messages instead of bytes are relayed after the `101`, and an
+  application interceptor decides what happens to each one; extensions are not offered to the origin. See
+  [WebSocket interception](#websocket-interception).
 - Request history records the handshake, not the frames. Metrics:
   `switchboard_websocket_connections_total`, `switchboard_websocket_connections_active`, and
   `switchboard_websocket_bytes_total` (direction `client_to_origin` / `origin_to_client`).
@@ -1564,7 +1587,7 @@ client may use HTTP/1.1 or HTTP/2, in any combination.
 |---|---|
 | `POST`/`PUT /endpoints`, `POST`/`PUT /origins` | `400 BadRequest`, description `Invalid endpoint policies: ...` / `Invalid origin policies: ...` (problems joined with `; `) |
 | `PUT /settings` | `400 BadRequest`, description `Invalid settings: ...` (forwarding, global CORS, error templates) |
-| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store; warning `HookHandlerNotRegistered` for an endpoint whose `Hooks.DecisionHandler` this process cannot resolve |
+| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store; warning `HookHandlerNotRegistered` for an endpoint whose `Hooks.DecisionHandler` or `Hooks.WebSocketInterceptor` this process cannot resolve |
 | Startup and configuration reload | Logged as warnings. `HookHandlerNotRegistered` is also logged at startup and each time `SwitchboardDaemon.Callbacks` is assigned |
 
 Checks performed:
@@ -1650,14 +1673,16 @@ Added in v7.1.0:
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `switchboard_hook_invocations_total` | hook (`decision`), outcome (`continue`, `respond`, `error`, `timeout`, `not_registered`) | [Decision hook](#hooks) calls by result |
-| `switchboard_hook_duration_seconds` (histogram) | hook | Time spent in the hook |
-| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `timeout`, `not_registered`, `cancelled`) | Requests the hook failed closed |
+| `switchboard_hook_invocations_total` | hook (`decision`, `websocket`, `tcp_session`), outcome (`continue`, `respond`, `forward`, `replace`, `drop`, `reply`, `close`, `ok`, `error`, `timeout`, `not_registered`) | [Decision hook](#hooks) calls, [WebSocket interceptor](#websocket-interception) calls (one per message), and TCP session handler runs (one per connection; see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)) by result |
+| `switchboard_hook_duration_seconds` (histogram) | hook | Time spent in the hook (not recorded for `tcp_session`) |
+| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_verdict`, `timeout`, `not_registered`, `cancelled`) | Requests and WebSocket connections a hook failed closed |
+| `switchboard_ws_messages_intercepted_total` | direction (`client_to_origin`, `origin_to_client`), verdict (`forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large`) | Messages on intercepted WebSocket connections |
 
 Labels never carry an endpoint, identity, tenant, or handler key. Each call is traced as a child span named
-`hook decision` whose status is set to Ok or Error. A `Respond` answer is also counted in
-`switchboard_gateway_rejections_total` with policy `hook_respond`, and hook failures with `hook_error`,
-`hook_timeout`, or `hook_not_registered`.
+`hook decision` or, once per intercepted WebSocket message, `hook websocket`, whose status is set to Ok or Error.
+A `Respond` answer is also counted in `switchboard_gateway_rejections_total` with policy `hook_respond`, and hook
+failures with `hook_error`, `hook_timeout`, or `hook_not_registered` (also used for a WebSocket upgrade refused
+because no interceptor is registered).
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 

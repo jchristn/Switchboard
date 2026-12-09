@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "Le point de terminaison {{endpoint}} nomme le listener {{listener}}, qui ne tourne pas sur cette instance",
       "ListenerWithoutEndpoints": "Le listener {{listener}} ne sert aucun point de terminaison ; chaque requête reçoit 400",
       "HookHandlerNotRegistered": "Le point de terminaison {{endpoint}} désigne le gestionnaire de hook {{handler}}, que ce processus Switchboard n'a pas enregistré ; ses requêtes reçoivent une réponse 503",
-      "HookHandlerNotRegisteredTcp": "Le point de terminaison TCP {{endpoint}} désigne le gestionnaire de session {{handler}}, que ce processus Switchboard n'a pas enregistré ; ses connexions sont fermées dès l'acceptation"
+      "HookHandlerNotRegisteredTcp": "Le point de terminaison TCP {{endpoint}} désigne le gestionnaire de session {{handler}}, que ce processus Switchboard n'a pas enregistré ; ses connexions sont fermées dès l'acceptation",
+      "HookHandlerNotRegisteredWebSocket": "Le point de terminaison {{endpoint}} désigne l'intercepteur WebSocket {{handler}}, que ce processus Switchboard n'a pas enregistré ; ses mises à niveau WebSocket reçoivent une réponse 503"
     },
     "attnConfigWarning": "Avertissement de configuration : {{message}}",
     "attnConfigError": "Erreur de configuration : {{message}}",

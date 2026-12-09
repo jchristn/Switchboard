@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "نقطه پایانی {{endpoint}} شنونده {{listener}} را نام می‌برد که روی این نمونه اجرا نمی‌شود",
       "ListenerWithoutEndpoints": "شنونده {{listener}} هیچ نقطه پایانی را سرویس نمی‌دهد؛ به هر درخواست به آن 400 پاسخ داده می‌شود",
       "HookHandlerNotRegistered": "نقطهٔ پایانی {{endpoint}} گردانندهٔ هوک {{handler}} را نام می‌برد که این فرایند Switchboard آن را ثبت نکرده است؛ به درخواست‌های آن با 503 پاسخ داده می‌شود",
-      "HookHandlerNotRegisteredTcp": "نقطهٔ پایانی TCP {{endpoint}} گردانندهٔ نشست {{handler}} را نام می‌برد که این فرایند Switchboard آن را ثبت نکرده است؛ اتصال‌های آن هنگام پذیرش بسته می‌شوند"
+      "HookHandlerNotRegisteredTcp": "نقطهٔ پایانی TCP {{endpoint}} گردانندهٔ نشست {{handler}} را نام می‌برد که این فرایند Switchboard آن را ثبت نکرده است؛ اتصال‌های آن هنگام پذیرش بسته می‌شوند",
+      "HookHandlerNotRegisteredWebSocket": "نقطهٔ پایانی {{endpoint}} رهگیر WebSocket {{handler}} را نام می‌برد که این فرایند Switchboard آن را ثبت نکرده است؛ به درخواست‌های ارتقای WebSocket آن با 503 پاسخ داده می‌شود"
     },
     "attnConfigWarning": "هشدار پیکربندی: {{message}}",
     "attnConfigError": "خطای پیکربندی: {{message}}",

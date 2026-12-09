@@ -19,7 +19,8 @@ namespace Switchboard.Core.Policies
     /// request head is forwarded, the origin's response head is relayed, and on <c>101 Switching Protocols</c>
     /// bytes are pumped in both directions until either side closes. Because frames are relayed opaquely,
     /// subprotocols, extensions (for example permessage-deflate), close codes, ping/pong, and binary frames
-    /// all pass through unchanged. Stateless and thread-safe.
+    /// all pass through unchanged. An intercepted connection (<see cref="TunnelOptions"/> with a message relay, since
+    /// 7.1.0) is handed to that relay after the 101 instead. Stateless and thread-safe.
     /// </summary>
     public static class UpgradeTunnel
     {
@@ -182,11 +183,15 @@ namespace Switchboard.Core.Policies
                 byte[] relayedHead = Encoding.ASCII.GetBytes(AppendHeaders(responseHead, options.AdditionalResponseHeaders));
                 byte[] leftover = all.Skip(headLength).ToArray();
 
+                // An intercepted connection hands the bytes after the head to the message relay, which parses them as
+                // the origin's first frames, instead of writing them to the client.
+                Func<Stream, Stream, byte[], string, TunnelResult, CancellationToken, Task>? messageRelay = status == 101 ? options.MessageRelay : null;
+
                 result.ResponseStarted = true;
                 await client.WriteAsync(relayedHead, 0, relayedHead.Length, token).ConfigureAwait(false);
-                if (leftover.Length > 0) await client.WriteAsync(leftover, 0, leftover.Length, token).ConfigureAwait(false);
+                if (leftover.Length > 0 && messageRelay == null) await client.WriteAsync(leftover, 0, leftover.Length, token).ConfigureAwait(false);
                 await client.FlushAsync(token).ConfigureAwait(false);
-                result.BytesFromOrigin = relayedHead.Length + leftover.Length;
+                result.BytesFromOrigin = relayedHead.Length + (messageRelay == null ? leftover.Length : 0);
                 Action<bool, long>? onBytes = options.OnBytesRelayed;
                 onBytes?.Invoke(false, result.BytesFromOrigin);
                 options.OnResponseStarted?.Invoke(status);
@@ -204,6 +209,19 @@ namespace Switchboard.Core.Policies
                 }
 
                 result.Upgraded = true;
+
+                if (messageRelay != null)
+                {
+                    try
+                    {
+                        await messageRelay(client, originStream, leftover, responseHead, result, token).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        try { tcp.Client.Shutdown(SocketShutdown.Both); } catch (SocketException) { } catch (ObjectDisposedException) { }
+                    }
+                    return result;
+                }
 
                 // Pump both directions until either side closes, the idle timer fires, or the caller cancels.
                 using (CancellationTokenSource pumpCts = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -293,7 +311,10 @@ namespace Switchboard.Core.Policies
             return -1;
         }
 
-        private static string? GetHeader(string head, string name)
+        /// <summary>
+        /// The value of the first header with this name in a head, or null.
+        /// </summary>
+        internal static string? GetHeader(string head, string name)
         {
             foreach (string line in head.Split("\r\n"))
             {

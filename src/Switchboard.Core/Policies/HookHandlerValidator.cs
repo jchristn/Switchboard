@@ -7,11 +7,12 @@ namespace Switchboard.Core.Policies
     /// <summary>
     /// Warnings about endpoints that name a hook key this process cannot resolve (plan D2), one code
     /// (<see cref="WarningCode"/>) for every hook. Such an endpoint fails closed: an HTTP endpoint whose
-    /// <c>Hooks.DecisionHandler</c> is unresolved answers its requests with 503, and a TCP endpoint whose <c>Handler</c> is
-    /// unresolved closes each connection at accept. Used at startup, when <c>SwitchboardDaemon.Callbacks</c> is assigned,
-    /// and by <c>POST /config/validate</c>, whose warnings carry <c>endpoint</c>, <c>handler</c>, and <c>hook</c>
-    /// (<see cref="DecisionHook"/> or <see cref="TcpSessionHook"/>). Since 7.1.0 the decision handler and TCP session
-    /// handlers are checked; WebSocket interceptor keys are checked from plan item E7. Stateless and thread-safe.
+    /// <c>Hooks.DecisionHandler</c> is unresolved answers its requests with 503, one whose <c>Hooks.WebSocketInterceptor</c>
+    /// is unresolved answers its WebSocket upgrades with 503, and a TCP endpoint whose <c>Handler</c> is unresolved closes
+    /// each connection at accept. Used at startup, when <c>SwitchboardDaemon.Callbacks</c> is assigned, and by
+    /// <c>POST /config/validate</c>, whose warnings carry <c>endpoint</c>, <c>handler</c>, and <c>hook</c>
+    /// (<see cref="DecisionHook"/>, <see cref="WebSocketHook"/>, or <see cref="TcpSessionHook"/>). Since 7.1.0 the decision
+    /// handler, the WebSocket interceptor, and TCP session handlers are checked. Stateless and thread-safe.
     /// </summary>
     public static class HookHandlerValidator
     {
@@ -31,6 +32,11 @@ namespace Switchboard.Core.Policies
         /// Value of the warning's <c>hook</c> field for a TCP endpoint's session handler.
         /// </summary>
         public const string TcpSessionHook = "TcpSession";
+
+        /// <summary>
+        /// Value of the warning's <c>hook</c> field for the WebSocket interceptor.
+        /// </summary>
+        public const string WebSocketHook = "WebSocket";
 
         #endregion
 
@@ -88,6 +94,34 @@ namespace Switchboard.Core.Policies
         {
             return "TCP endpoint '" + endpoint + "' names TCP session handler '" + key + "', but this process has no factory "
                 + "registered under that key in Callbacks.TcpSessionHandlers; its connections are closed at accept until the embedding application registers one.";
+        }
+
+        /// <summary>
+        /// The WebSocket interceptor key of an endpoint that this process cannot resolve: the endpoint names
+        /// <c>Hooks.WebSocketInterceptor</c> and <see cref="SwitchboardCallbacks.WebSocketInterceptors"/> has no factory
+        /// under that key.
+        /// </summary>
+        /// <param name="callbacks">The process's callbacks; null counts as none registered.</param>
+        /// <param name="policies">The endpoint's policies; null returns null.</param>
+        /// <returns>The unresolved key, or null when there is nothing to warn about.</returns>
+        public static string? UnresolvedWebSocketInterceptor(SwitchboardCallbacks? callbacks, IEndpointPolicies? policies)
+        {
+            string? key = policies?.Hooks?.WebSocketInterceptor;
+            if (String.IsNullOrEmpty(key)) return null;
+            if (callbacks != null && callbacks.WebSocketInterceptors.TryGetValue(key, out IWebSocketInterceptorFactory? factory) && factory != null) return null;
+            return key;
+        }
+
+        /// <summary>
+        /// The warning message for an unresolved WebSocket interceptor.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="key">The unresolved key.</param>
+        /// <returns>Message.</returns>
+        public static string WebSocketMessage(string? endpoint, string key)
+        {
+            return "Endpoint '" + endpoint + "' names WebSocket interceptor '" + key + "', but this process has no factory "
+                + "registered under that key in Callbacks.WebSocketInterceptors; its WebSocket upgrades are answered with 503 until the embedding application registers one.";
         }
 
         #endregion

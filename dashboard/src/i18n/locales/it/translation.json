@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "L'endpoint {{endpoint}} indica il listener {{listener}}, che non è in esecuzione su questa istanza",
       "ListenerWithoutEndpoints": "Il listener {{listener}} non serve alcun endpoint; ogni richiesta riceve 400",
       "HookHandlerNotRegistered": "L'endpoint {{endpoint}} indica il gestore di hook {{handler}}, che questo processo Switchboard non ha registrato; le sue richieste ricevono una risposta 503",
-      "HookHandlerNotRegisteredTcp": "L'endpoint TCP {{endpoint}} indica il gestore di sessione {{handler}}, che questo processo Switchboard non ha registrato; le sue connessioni vengono chiuse all'accettazione"
+      "HookHandlerNotRegisteredTcp": "L'endpoint TCP {{endpoint}} indica il gestore di sessione {{handler}}, che questo processo Switchboard non ha registrato; le sue connessioni vengono chiuse all'accettazione",
+      "HookHandlerNotRegisteredWebSocket": "L'endpoint {{endpoint}} indica l'intercettore WebSocket {{handler}}, che questo processo Switchboard non ha registrato; i suoi upgrade WebSocket ricevono una risposta 503"
     },
     "attnConfigWarning": "Avviso di configurazione: {{message}}",
     "attnConfigError": "Errore di configurazione: {{message}}",

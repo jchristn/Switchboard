@@ -2903,20 +2903,36 @@ namespace Switchboard.Core.Services
                     }
                 }
 
-                // Hook keys the running process cannot resolve fail closed with 503 (D2).
+                // Hook keys the running process cannot resolve fail closed (D2): an unresolved decision handler answers
+                // requests with 503, an unresolved WebSocket interceptor answers upgrades with 503.
                 SwitchboardCallbacks? callbacks = CallbacksSource?.Invoke();
                 foreach (ApiEndpointConfig endpoint in endpoints)
                 {
                     string? unresolved = Switchboard.Core.Policies.HookHandlerValidator.UnresolvedDecisionHandler(callbacks, endpoint);
-                    if (unresolved == null) continue;
-                    warnings.Add(new
+                    if (unresolved != null)
                     {
-                        code = Switchboard.Core.Policies.HookHandlerValidator.WarningCode,
-                        message = Switchboard.Core.Policies.HookHandlerValidator.DecisionMessage(endpoint.Identifier, unresolved),
-                        endpoint = endpoint.Identifier,
-                        handler = unresolved,
-                        hook = Switchboard.Core.Policies.HookHandlerValidator.DecisionHook
-                    });
+                        warnings.Add(new
+                        {
+                            code = Switchboard.Core.Policies.HookHandlerValidator.WarningCode,
+                            message = Switchboard.Core.Policies.HookHandlerValidator.DecisionMessage(endpoint.Identifier, unresolved),
+                            endpoint = endpoint.Identifier,
+                            handler = unresolved,
+                            hook = Switchboard.Core.Policies.HookHandlerValidator.DecisionHook
+                        });
+                    }
+
+                    string? interceptor = Switchboard.Core.Policies.HookHandlerValidator.UnresolvedWebSocketInterceptor(callbacks, endpoint);
+                    if (interceptor != null)
+                    {
+                        warnings.Add(new
+                        {
+                            code = Switchboard.Core.Policies.HookHandlerValidator.WarningCode,
+                            message = Switchboard.Core.Policies.HookHandlerValidator.WebSocketMessage(endpoint.Identifier, interceptor),
+                            endpoint = endpoint.Identifier,
+                            handler = interceptor,
+                            hook = Switchboard.Core.Policies.HookHandlerValidator.WebSocketHook
+                        });
+                    }
                 }
 
                 // D2: a TCP session handler key the running process cannot resolve closes every connection at accept.

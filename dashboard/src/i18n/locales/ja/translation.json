@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "エンドポイント {{endpoint}} はリスナー {{listener}} を指定していますが、このインスタンスでは動作していません",
       "ListenerWithoutEndpoints": "リスナー {{listener}} はどのエンドポイントも提供していません。すべてのリクエストに 400 を返します",
       "HookHandlerNotRegistered": "エンドポイント {{endpoint}} はフックハンドラー {{handler}} を指定していますが、この Switchboard プロセスには登録されていません。そのリクエストには 503 が返されます",
-      "HookHandlerNotRegisteredTcp": "TCP エンドポイント {{endpoint}} はセッションハンドラー {{handler}} を指定していますが、この Switchboard プロセスには登録されていません。その接続は受け付け時に閉じられます"
+      "HookHandlerNotRegisteredTcp": "TCP エンドポイント {{endpoint}} はセッションハンドラー {{handler}} を指定していますが、この Switchboard プロセスには登録されていません。その接続は受け付け時に閉じられます",
+      "HookHandlerNotRegisteredWebSocket": "エンドポイント {{endpoint}} は WebSocket インターセプター {{handler}} を指定していますが、この Switchboard プロセスには登録されていません。その WebSocket アップグレードには 503 が返されます"
     },
     "attnConfigWarning": "構成の警告: {{message}}",
     "attnConfigError": "構成のエラー: {{message}}",

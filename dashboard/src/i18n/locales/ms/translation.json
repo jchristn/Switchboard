@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "Titik akhir {{endpoint}} menamakan pendengar {{listener}}, yang tidak berjalan pada instans ini",
       "ListenerWithoutEndpoints": "Pendengar {{listener}} tidak melayan sebarang titik akhir; setiap permintaan kepadanya dijawab 400",
       "HookHandlerNotRegistered": "Titik akhir {{endpoint}} menamakan pengendali cangkuk {{handler}}, yang belum didaftarkan oleh proses Switchboard ini; permintaannya dijawab dengan 503",
-      "HookHandlerNotRegisteredTcp": "Titik akhir TCP {{endpoint}} menamakan pengendali sesi {{handler}}, yang belum didaftarkan oleh proses Switchboard ini; sambungannya ditutup sebaik sahaja diterima"
+      "HookHandlerNotRegisteredTcp": "Titik akhir TCP {{endpoint}} menamakan pengendali sesi {{handler}}, yang belum didaftarkan oleh proses Switchboard ini; sambungannya ditutup sebaik sahaja diterima",
+      "HookHandlerNotRegisteredWebSocket": "Titik akhir {{endpoint}} menamakan pemintas WebSocket {{handler}}, yang belum didaftarkan oleh proses Switchboard ini; naik taraf WebSocketnya dijawab dengan 503"
     },
     "attnConfigWarning": "Amaran konfigurasi: {{message}}",
     "attnConfigError": "Ralat konfigurasi: {{message}}",

@@ -129,7 +129,7 @@ is 0). A gRPC call's status class follows its HTTP status; its `grpc-status` is 
 | `RateLimited` | The endpoint rate limit or the origin concurrency threshold (429) |
 | `TooLarge` | The request body exceeded `MaxRequestBodySize` (413) |
 | `Timeout` | Switchboard answered 504 after a connect or response headers timeout, or because the decision hook passed its timeout |
-| `NoOrigin` | Switchboard answered 502 or 503 because no origin was available or every attempt failed; also a decision hook failure (500) or an endpoint naming a decision handler the process has not registered (503) |
+| `NoOrigin` | Switchboard answered 502 or 503 because no origin was available or every attempt failed; also a decision hook failure (500), or an endpoint naming a decision handler or WebSocket interceptor the process has not registered (503) |
 | `Hook` | The embedding application's decision hook answered the request with `GatewayDecision.Respond`, at whatever status it chose, and no origin was contacted (v7.1.0; see [POLICIES.md, Hooks](POLICIES.md#hooks)) |
 
 A `Hook` answer is not a rejection by itself: a hook can answer 200 for a route the application serves on its
@@ -1404,7 +1404,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | `RequestsPerSecond` | number | HTTP requests and TCP connections ended per second over the last 10 seconds, all listeners |
 | `ActiveRequests` | integer | HTTP requests in flight plus open TCP connections |
 | `OpenConnections` | integer | Open client connections, all listeners (HTTP keep-alive, WebSocket tunnels, TCP relays) |
-| `WebSocketTunnelsOpen`, `SseStreamsOpen` | integer | Open tunnels and streams |
+| `WebSocketTunnelsOpen`, `SseStreamsOpen` | integer | Open tunnels and streams; WebSocket connections relayed through an interceptor (`Hooks.WebSocketInterceptor`, v7.1.0) count as tunnels |
 | `Listeners[]` | array | Every listener of this instance, by id, at most 100 (`ListenerCount` is the full count) |
 | `Listeners[].Bound` | boolean | Accepting connections now |
 | `Listeners[].RequestsPerSecond`, `ActiveRequests`, `OpenConnections` | | As above, for the listener |

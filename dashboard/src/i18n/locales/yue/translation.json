@@ -301,7 +301,8 @@
       "EndpointListenerNotFound": "端點 {{endpoint}} 指明監聽器 {{listener}}，但佢唔喺呢個實例運行",
       "ListenerWithoutEndpoints": "監聽器 {{listener}} 冇服務任何端點；所有請求都會收到 400",
       "HookHandlerNotRegistered": "端點 {{endpoint}} 指定咗鉤子處理程式 {{handler}}，但係呢個 Switchboard 程序未註冊佢；佢嘅請求會以 503 回應",
-      "HookHandlerNotRegisteredTcp": "TCP 端點 {{endpoint}} 指定咗會話處理程式 {{handler}}，但係呢個 Switchboard 程序未註冊佢；佢嘅連線一接受就會關閉"
+      "HookHandlerNotRegisteredTcp": "TCP 端點 {{endpoint}} 指定咗會話處理程式 {{handler}}，但係呢個 Switchboard 程序未註冊佢；佢嘅連線一接受就會關閉",
+      "HookHandlerNotRegisteredWebSocket": "端點 {{endpoint}} 指定咗 WebSocket 攔截器 {{handler}}，但係呢個 Switchboard 程序未註冊佢；佢嘅 WebSocket 升級請求會以 503 回應"
     },
     "attnConfigWarning": "設定警告：{{message}}",
     "attnConfigError": "設定錯誤：{{message}}",
