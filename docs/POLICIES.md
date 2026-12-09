@@ -1382,9 +1382,14 @@ defaults, any 2xx after following redirects is healthy, as in v5.
 | `Headers` | object | `{}` | | Extra request headers sent with each probe |
 | `HostHeader` | string | `null` | | `Host` header for the probe, for origins that route by virtual host |
 | `Port` | int | `0` | 0-65,535 | Probe this port instead of the traffic port. `0` uses the origin's port |
-| `TimeoutMs` | int | `1000` | 100-60,000 | Probe timeout |
+| `TimeoutMs` | int | `1000` | 100-60,000 | Probe timeout. Keep it at or below the origin's `HealthCheckIntervalMs`: a larger value is reported with the warning `HealthCheckTimeoutExceedsInterval` (v7.2.0) |
 
-Origins that share a probe target (method, scheme, host, port, URL, and rules) share a single monitor.
+Origins that share a probe target (method, scheme, host, port, URL, and rules) share a single monitor, probed at
+the smallest `HealthCheckIntervalMs` among them. The interval itself is an origin field (default 10000, minimum
+250 since v7.2.0, 1000 before; a smaller value throws `ArgumentOutOfRangeException` in code and is refused with
+`400` by the management API). A check never starts while the previous check of the same target is still running:
+when a check takes longer than the interval, the next one starts as soon as it finishes. That is why a `TimeoutMs`
+above the interval is worth a warning: a target that runs to the timeout is checked less often than configured.
 
 ```json
 "HealthCheckMethod": "GET",
@@ -1707,7 +1712,7 @@ client may use HTTP/1.1 or HTTP/2, in any combination.
 |---|---|
 | `POST`/`PUT /endpoints`, `POST`/`PUT /origins` | `400 BadRequest`, description `Invalid endpoint policies: ...` / `Invalid origin policies: ...` (problems joined with `; `) |
 | `PUT /settings` | `400 BadRequest`, description `Invalid settings: ...` (forwarding, global CORS, error templates) |
-| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store; warning `HookHandlerNotRegistered` for an endpoint whose `Hooks.DecisionHandler` or `Hooks.WebSocketInterceptor` this process cannot resolve |
+| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store; warning `HookHandlerNotRegistered` for an endpoint whose `Hooks.DecisionHandler` or `Hooks.WebSocketInterceptor` this process cannot resolve; warning `HealthCheckTimeoutExceedsInterval` for an origin whose `HealthCheckRules.TimeoutMs` is greater than its `HealthCheckIntervalMs` (v7.2.0) |
 | Startup and configuration reload | Logged as warnings. `HookHandlerNotRegistered` is also logged when the daemon starts (`StartAsync`, or the constructor with `AutoStart`), for decision handlers, WebSocket interceptors, and TCP session handlers, and each time `SwitchboardDaemon.Callbacks` is assigned after that; `ApplyConfigurationAsync` returns it like `POST /config/validate` |
 
 Checks performed:

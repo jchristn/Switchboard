@@ -2095,6 +2095,7 @@ rest by count); `originCount` is the full count.
 | `InvalidHealthFrom` | error | An origin's `HealthFrom` is invalid (see [above](#origin-type-healthfrom-and-labels-errors)); with `origin` |
 | `InvalidOriginLabels` | error | An origin's `Labels` are invalid; one entry per problem, with `origin` |
 | `DuplicateOriginAddress` | warning | Two origin identifiers share the same hostname and port |
+| `HealthCheckTimeoutExceedsInterval` | warning | An origin's `HealthCheckRules.TimeoutMs` is greater than its `HealthCheckIntervalMs`. Checks never overlap, so a check that runs to the timeout delays the next one; with `origin`, `timeoutMs`, and `intervalMs` (v7.2.0) |
 | `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while `SharedState.Store` is `Memory`, so each instance keeps its own state; with `endpoint` |
 | `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`, or its `Hooks.WebSocketInterceptor` names a key with no factory in `Callbacks.WebSocketInterceptors`, so its WebSocket upgrades are answered with `503`; with `endpoint`, `handler`, and `hook` (`Decision` or `WebSocket`). One warning per unresolved key. Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
 | `InvalidEndpointListeners` | error | An endpoint's `Listeners` is invalid (an ID that is not letters, digits, `-`, `_`; a duplicate; more than 64) |
@@ -2194,7 +2195,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `Type` | string | No | `"Http"` | `Http` or `Tcp`. HTTP endpoints select only `Http` origins. The default health check is an HTTP request for `Http` and a TCP connect (bounded by `HealthCheckRules.TimeoutMs`) for `Tcp`; the other `HealthCheckRules` apply to HTTP checks only |
 | `HealthFrom` | string | No | null | Identifier of another origin whose health, passive ejection, and drain state this origin uses; this origin then runs no health check. The source must exist, must not be this origin, and must not have a `HealthFrom` of its own |
 | `Labels` | object | No | `{}` | Telemetry labels (string to string), added as attributes to this origin's metrics and spans. At most 4; keys match `^[a-z][a-z0-9_]{0,31}$` and may not be a built-in metric attribute name; values up to 64 characters. Stored in the `origin_labels` table |
-| `HealthCheckIntervalMs` | integer | No | 10000 | Health check interval in ms (min: 1000) |
+| `HealthCheckIntervalMs` | integer | No | 10000 | Health check interval in ms (min: 250 since v7.2.0, 1000 before; a smaller value is refused with `400`). A check never starts while the previous one is still running |
 | `HealthCheckMethod` | string | No | `"HEAD"` | HTTP method for health checks |
 | `HealthCheckUrl` | string | No | `"/"` | URL path for health checks |
 | `UnhealthyThreshold` | integer | No | 2 | Failed checks before marking unhealthy |

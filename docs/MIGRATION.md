@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.1.x to v7.2.0](#upgrading-from-v71x-to-v720)
 - [Upgrading from v7.0.x to v7.1.0](#upgrading-from-v70x-to-v710)
 - [Upgrading from v7.0.0 to v7.0.1](#upgrading-from-v700-to-v701)
 - [Upgrading from v6 to v7](#upgrading-from-v6-to-v7)
@@ -24,6 +25,22 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.1.x to v7.2.0
+
+No action is required. Settings files, the management API, and the dashboard from v7.1.x keep working. Everything
+new in v7.2.0 is off until you configure it.
+
+What changes in behavior for an existing configuration:
+
+- **Origin `HealthCheckIntervalMs` accepts 250 to 999.** These values used to throw `ArgumentOutOfRangeException`
+  (and fail a settings file or a management API body); they now work. Values below 250 are still refused, with a
+  message naming the minimum. `POST /config/validate` adds the warning `HealthCheckTimeoutExceedsInterval` for an
+  origin whose `HealthCheckRules.TimeoutMs` is greater than its interval; it changes nothing at run time.
+
+The [change log](../CHANGELOG.md) lists every addition.
 
 ---
 

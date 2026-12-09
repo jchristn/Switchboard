@@ -740,7 +740,7 @@ namespace Switchboard.Core.Services
                         ["Hostname"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["Port"] = new Dictionary<string, object> { ["type"] = "integer" },
                         ["Ssl"] = new Dictionary<string, object> { ["type"] = "boolean" },
-                        ["HealthCheckIntervalMs"] = new Dictionary<string, object> { ["type"] = "integer" },
+                        ["HealthCheckIntervalMs"] = new Dictionary<string, object> { ["type"] = "integer", ["minimum"] = OriginServer.MinHealthCheckIntervalMs, ["default"] = 10000, ["description"] = "Health check interval in ms. Minimum 250 (7.2.0; 1000 before); a smaller value is refused." },
                         ["HealthCheckUrl"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["HealthCheckMethod"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["UnhealthyThreshold"] = new Dictionary<string, object> { ["type"] = "integer" },

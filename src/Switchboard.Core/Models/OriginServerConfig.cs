@@ -124,17 +124,15 @@ namespace Switchboard.Core.Models
         public DateTime? DrainStartedUtc { get; set; } = null;
 
         /// <summary>
-        /// Interval at which health is checked against this origin.
-        /// Default is 10 seconds (10000). Minimum is 1 second (1000).
+        /// Interval at which health is checked against this origin, in milliseconds.
+        /// Default is 10 seconds (10000). Minimum is <see cref="OriginServer.MinHealthCheckIntervalMs"/> (250).
+        /// Values are not clamped.
         /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">The value is below <see cref="OriginServer.MinHealthCheckIntervalMs"/>.</exception>
         public int HealthCheckIntervalMs
         {
             get => _HealthCheckIntervalMs;
-            set
-            {
-                if (value < 1000) throw new ArgumentOutOfRangeException(nameof(HealthCheckIntervalMs));
-                _HealthCheckIntervalMs = value;
-            }
+            set => _HealthCheckIntervalMs = OriginServer.CheckHealthCheckIntervalMs(value);
         }
 
         /// <summary>

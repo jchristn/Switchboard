@@ -4,6 +4,25 @@
 
 v7.1.0
 
+## [Unreleased]
+
+#### New features
+
+- **Origin health check interval down to 250 ms** (plan item SB-8). `OriginServer.HealthCheckIntervalMs` (and
+  `OriginServerConfig.HealthCheckIntervalMs`) accept values from `OriginServer.MinHealthCheckIntervalMs` (250) up;
+  the minimum was 1000. A smaller value still throws `ArgumentOutOfRangeException`, now with the message
+  `HealthCheckIntervalMs must be at least 250 (was <value>).`, so a host that maps its own settings sees what is
+  wrong. `POST /config/validate` and `ApplyConfigurationAsync` warn with `HealthCheckTimeoutExceedsInterval` when an
+  origin's `HealthCheckRules.TimeoutMs` is greater than its interval. Checks of one target never overlap (the
+  monitor awaits each check before scheduling the next; a test now proves it). The dashboard origin editor accepts
+  250 and shows the warning next to the interval. See
+  [docs/LOAD_BALANCING.md](docs/LOAD_BALANCING.md#active-health-checks).
+
+#### Behavior changes and notes
+
+- An origin `HealthCheckIntervalMs` from 250 to 999 used to throw at assignment (and fail a settings file or a
+  management API body); it now works (plan item SB-8). Every value accepted before is still accepted.
+
 ### Changes in v7.1.0
 
 Released 2026-12-09. Hooks, a lifecycle, and configuration in code for applications that embed the library, plus

@@ -16,6 +16,16 @@ namespace Switchboard.Core.Services
     /// </summary>
     internal static class ConfigurationValidator
     {
+        #region Internal-Members
+
+        /// <summary>
+        /// Warning code for an origin whose <c>HealthCheckRules.TimeoutMs</c> is greater than its
+        /// <c>HealthCheckIntervalMs</c>. 7.2.0.
+        /// </summary>
+        internal const string HealthCheckTimeoutExceedsIntervalCode = "HealthCheckTimeoutExceedsInterval";
+
+        #endregion
+
         #region Internal-Methods
 
         /// <summary>
@@ -130,6 +140,25 @@ namespace Switchboard.Core.Services
                         origin = origin.Identifier
                     }));
                 }
+            }
+
+            // A health check timeout longer than the interval (7.2.0): checks never overlap, so the next check waits for
+            // the slow one and the origin is checked less often than configured.
+            foreach (OriginServerConfig origin in origins)
+            {
+                int timeoutMs = origin.HealthCheckRules?.TimeoutMs ?? 1000;
+                if (timeoutMs <= origin.HealthCheckIntervalMs) continue;
+                string message = "Origin '" + origin.Identifier + "': HealthCheckRules.TimeoutMs (" + timeoutMs
+                    + ") is greater than HealthCheckIntervalMs (" + origin.HealthCheckIntervalMs + "). Checks do not overlap, "
+                    + "so a check that runs to the timeout delays the next one and the origin is checked less often than configured.";
+                issues.Add(new ConfigurationIssue(HealthCheckTimeoutExceedsIntervalCode, message, true, null, origin.Identifier, null, new
+                {
+                    code = HealthCheckTimeoutExceedsIntervalCode,
+                    message,
+                    origin = origin.Identifier,
+                    timeoutMs,
+                    intervalMs = origin.HealthCheckIntervalMs
+                }));
             }
 
             // Origin Type against the HTTP endpoints that map it, HealthFrom, and Labels.

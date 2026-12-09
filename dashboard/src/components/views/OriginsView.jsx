@@ -112,10 +112,13 @@ const EMPTY_FORM = {
   maxCaptureResponseBodySize: 65536,
 };
 
+// Smallest HealthCheckIntervalMs the server accepts (OriginServer.MinHealthCheckIntervalMs; 1000 before 7.2.0).
+export const MIN_HEALTH_CHECK_INTERVAL_MS = 250;
+
 // General numeric fields with the ranges the server accepts: [field, min, max, label key].
 const ORIGIN_NUMBER_FIELDS = [
   ['port', 1, 65535, 'origins.port'],
-  ['healthCheckIntervalMs', 1000, INT_MAX, 'origins.healthCheckInterval'],
+  ['healthCheckIntervalMs', MIN_HEALTH_CHECK_INTERVAL_MS, INT_MAX, 'origins.healthCheckInterval'],
   ['unhealthyThreshold', 1, INT_MAX, 'origins.unhealthyThreshold'],
   ['healthyThreshold', 1, INT_MAX, 'origins.healthyThreshold'],
   ['maxParallelRequests', 1, INT_MAX, 'origins.maxParallel'],
@@ -230,6 +233,15 @@ export function validateOriginGeneral(form, t) {
   });
   ORIGIN_NUMBER_FIELDS.forEach(([key, min, max, labelKey]) => checkIntField(errors, t, form[key], t(labelKey), min, max));
   return errors;
+}
+
+// The server's HealthCheckTimeoutExceedsInterval warning, checked in the form: the probe timeout is greater than the
+// interval, so a check that runs to the timeout delays the next one. Returns { timeoutMs, intervalMs } or null.
+export function healthTimeoutExceedsInterval(form) {
+  const intervalMs = Number(form?.healthCheckIntervalMs);
+  const timeoutMs = Number(normalizeOriginPolicies(form || {}).healthCheckRules?.timeoutMs);
+  if (!Number.isFinite(intervalMs) || !Number.isFinite(timeoutMs) || String(form?.healthCheckIntervalMs ?? '').trim() === '') return null;
+  return timeoutMs > intervalMs ? { timeoutMs, intervalMs } : null;
 }
 
 // Save payload: whole record via the policy builder, with general numbers coerced to numbers.
@@ -386,6 +398,7 @@ export default function OriginsView() {
     setTypeReset(type === 'Tcp' && (result.reset || typeReset));
   };
   const tcp = isTcpOrigin(form);
+  const healthTimeoutWarning = healthTimeoutExceedsInterval(form);
 
   // "Health from" picks an existing origin. The origin being edited and origins that follow another
   // origin themselves (one level only, as the server requires) are left out of the choices.
@@ -949,8 +962,9 @@ export default function OriginsView() {
               tip={tcp ? t('origins.healthCheckIntervalTcpTip') : t('origins.healthCheckIntervalTip')}
               value={form.healthCheckIntervalMs}
               onChange={(v) => setField('healthCheckIntervalMs', v)}
-              min={1000}
+              min={MIN_HEALTH_CHECK_INTERVAL_MS}
               max={INT_MAX}
+              hint={healthTimeoutWarning ? t('origins.healthTimeoutExceedsInterval', healthTimeoutWarning) : undefined}
             />
             {tcp ? (
               <NumberField

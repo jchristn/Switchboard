@@ -256,7 +256,7 @@ namespace Test.Shared
                     {
                         Check.Throws<ArgumentOutOfRangeException>(() => new OriginServer().Port = 70000, "port too high");
                         Check.Throws<ArgumentOutOfRangeException>(() => new OriginServer().Port = -1, "port negative");
-                        Check.Throws<ArgumentOutOfRangeException>(() => new OriginServer().HealthCheckIntervalMs = 999, "interval below minimum");
+                        Check.Throws<ArgumentOutOfRangeException>(() => new OriginServer().HealthCheckIntervalMs = 249, "interval below minimum (250 since 7.2.0)");
                         Check.Throws<ArgumentOutOfRangeException>(() => new OriginServer().UnhealthyThreshold = 0, "threshold below minimum");
                         Check.Throws<ArgumentNullException>(() => new OriginServer().Hostname = null!, "null hostname");
                         return Task.CompletedTask;

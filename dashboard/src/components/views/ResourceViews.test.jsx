@@ -12,7 +12,7 @@ vi.mock('../../context/AuthContext', () => ({ useAuth: () => mocks.auth }));
 vi.mock('../../context/AppContext', () => ({ useApp: () => mocks.app }));
 
 import EndpointsView, { endpointToForm, validateEndpointGeneral, buildEndpointSavePayload } from './EndpointsView';
-import OriginsView, { originToForm, validateOriginGeneral, applyOriginType } from './OriginsView';
+import OriginsView, { originToForm, validateOriginGeneral, applyOriginType, healthTimeoutExceedsInterval, MIN_HEALTH_CHECK_INTERVAL_MS } from './OriginsView';
 import RewritesView from './RewritesView';
 import BlockedHeadersView from './BlockedHeadersView';
 import { page, pagedFrom } from '../../test/enumeration';
@@ -355,9 +355,21 @@ describe('OriginsView', () => {
     const f = originToForm(origin);
     expect(f).toMatchObject({ logRequest: true, captureRequestHeaders: false, captureResponseHeaders: true, maxCaptureResponseBodySize: 4096 });
     expect(validateOriginGeneral(f, t)).toEqual([]);
-    const bad = validateOriginGeneral({ ...f, hostname: 'http://h', healthCheckIntervalMs: 500, ejectionDurationMs: 0, port: 70000 }, t);
+    const bad = validateOriginGeneral({ ...f, hostname: 'http://h', healthCheckIntervalMs: 249, ejectionDurationMs: 0, port: 70000 }, t);
     expect(bad.some((e) => e.startsWith('origins.v.hostname'))).toBe(true);
     expect(bad.filter((e) => e.startsWith('policies.v.range'))).toHaveLength(3);
+  });
+
+  it('accepts a 250 ms health check interval and flags a timeout longer than the interval', () => {
+    expect(MIN_HEALTH_CHECK_INTERVAL_MS).toBe(250);
+    const f = originToForm(origin);
+    expect(validateOriginGeneral({ ...f, healthCheckIntervalMs: 250 }, t)).toEqual([]);
+    expect(validateOriginGeneral({ ...f, healthCheckIntervalMs: 999 }, t)).toEqual([]);
+    expect(healthTimeoutExceedsInterval({ ...f, healthCheckIntervalMs: 10000 })).toBeNull();
+    expect(healthTimeoutExceedsInterval({ ...f, healthCheckIntervalMs: 1000 })).toBeNull();
+    expect(healthTimeoutExceedsInterval({ ...f, healthCheckIntervalMs: 250 })).toEqual({ timeoutMs: 1000, intervalMs: 250 });
+    expect(healthTimeoutExceedsInterval({ ...f, healthCheckIntervalMs: '' })).toBeNull();
+    expect(en.origins.healthTimeoutExceedsInterval).toContain('HealthCheckTimeoutExceedsInterval');
   });
 
   it('edits the ejection backoff settings with their defaults and ranges', () => {
@@ -416,7 +428,12 @@ describe('OriginsView', () => {
     render(<OriginsView />);
     fireEvent.click(await screen.findByText('Origin'));
     const interval = screen.getByLabelText('Health Check Interval (ms)');
-    expect(interval).toHaveAttribute('min', '1000');
+    expect(interval).toHaveAttribute('min', '250');
+    expect(screen.queryByText(/HealthCheckTimeoutExceedsInterval/)).toBeNull();
+    type(interval, '250');
+    expect(interval.validity.rangeUnderflow).toBe(false);
+    // The default probe timeout (1000 ms) is longer than 250 ms: the server's warning shows under the field.
+    expect(screen.getByText(/HealthCheckTimeoutExceedsInterval/)).toHaveTextContent('(1000 ms)');
     type(interval, '200');
     expect(interval.validity.rangeUnderflow).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Update' }));

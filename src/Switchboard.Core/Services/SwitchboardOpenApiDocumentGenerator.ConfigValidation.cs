@@ -23,6 +23,8 @@ namespace Switchboard.Core.Services
                 ["pattern"] = Prop("string", "Route pattern (InvalidRoutePattern).", nullable: true),
                 ["address"] = Prop("string", "Shared hostname:port (DuplicateOriginAddress).", nullable: true),
                 ["originCount"] = Prop("integer", "Number of origins sharing the address (DuplicateOriginAddress).", nullable: true),
+                ["timeoutMs"] = Prop("integer", "The origin's HealthCheckRules.TimeoutMs (HealthCheckTimeoutExceedsInterval, 7.2.0).", nullable: true),
+                ["intervalMs"] = Prop("integer", "The origin's HealthCheckIntervalMs (HealthCheckTimeoutExceedsInterval, 7.2.0).", nullable: true),
                 ["origins"] = new Dictionary<string, object>
                 {
                     ["type"] = "array",
