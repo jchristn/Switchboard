@@ -96,7 +96,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | E5 | Response transform hook | facades, redaction, name mapping | E3 | Not started |
 | E6 | Request and session completion callbacks | metering, billing, audit | E3 | Not started |
 | E7 | WebSocket message interception | per-message authorization | E3 | Not started |
-| E8 | TCP session handlers | protocol-aware TCP gateways | E0 | Not started |
+| E8 | TCP session handlers | protocol-aware TCP gateways | E0 | Done (branch `feature/v7.1-tcp`) |
 | E9 | Inbound PROXY protocol v2 on TCP listeners | layered deployments, anyone behind an L4 balancer | E0 | Done (branch `feature/v7.1-tcp`) |
 | E10 | Programmatic origin status and drain | embedders without the management API | E1 | Not started |
 | E11 | Sample application and embedding guide | every embedder | E1 to E10 | Not started |
@@ -616,48 +616,99 @@ Log:
 
 ### E8. TCP session handlers
 
-Status: Not started · Serves: protocol-aware TCP gateways · Depends on: E0
+Status: Done · Serves: protocol-aware TCP gateways · Depends on: E0
 
 Redis-compatible (RESP), PostgreSQL, MQTT, SMTP, and line-oriented protocols need a protocol-aware session in the
 middle that authenticates, checks commands, rewrites where needed, and relays replies. Switchboard keeps what it
 already does well: listening, connection limits, IP filtering, origin choice, health, PROXY v2 toward origins,
 draining, history, analytics, and telemetry.
 
-- [ ] E8.1 Add `TcpEndpoint.Handler` (string key, null by default; typed column `handler` in `tcp_endpoints`, both
+- [x] E8.1 Add `TcpEndpoint.Handler` (string key, null by default; typed column `handler` in `tcp_endpoints`, both
       drivers, the `*Config` model, management API, OpenAPI, settings import and composer, dashboard field read-only
-      with the hint, 14 locales).
-- [ ] E8.2 When `Handler` is set and a factory is registered, each accepted connection that passes `IpFilter` and
+      with the hint, 14 locales). (claude, 2026-12-08)
+- [x] E8.2 When `Handler` is set and a factory is registered, each accepted connection that passes `IpFilter` and
       the connection caps calls `ITcpSessionHandler.RunAsync(TcpSessionContext, CancellationToken)` instead of the
       byte relay. The context exposes the client stream, the PROXY-resolved client endpoint (E9), the listener and
-      endpoint, a drain token and deadline, a mutable `State`, and `DialOriginAsync`.
-- [ ] E8.3 SNI: with `CaptureSni`, the client stream handed to the handler is wrapped so `TlsSniCapture` sees the
-      handler's first reads (read-only, as today), and `TcpSessionContext.Sni` is filled when known.
-- [ ] E8.4 `DialOriginAsync` chooses an origin with the endpoint's load balancing, health, ejection, and drain rules,
+      endpoint, a drain token and deadline, a mutable `State`, and `DialOriginAsync`. (claude, 2026-12-08)
+- [x] E8.3 SNI: with `CaptureSni`, the client stream handed to the handler is wrapped so `TlsSniCapture` sees the
+      handler's first reads (read-only, as today), and `TcpSessionContext.Sni` is filled when known. (claude, 2026-12-08)
+- [x] E8.4 `DialOriginAsync` chooses an origin with the endpoint's load balancing, health, ejection, and drain rules,
       connects with `ConnectTimeoutMs`, sends PROXY v2 when the endpoint has `ProxyProtocol = V2` (carrying the
       real client address), fails over to the next origin on connect failure, and records connect results for
       passive ejection. A handler may dial again after losing an origin; each dial is counted in the session's
-      `ConnectAttempts`.
-- [ ] E8.5 Byte counters, idle timeout, lifetime limit, connection caps, `MaxParallelRequests` per origin, drain,
+      `ConnectAttempts`. (claude, 2026-12-08)
+- [x] E8.5 Byte counters, idle timeout, lifetime limit, connection caps, `MaxParallelRequests` per origin, drain,
       session history, analytics, and telemetry keep working: the library wraps both streams to count bytes and
-      enforce limits. Close reasons `HandlerClosed` and `HandlerError` are added (see Conventions, Analytics).
-- [ ] E8.6 `TcpRelay.PumpAsync(Stream client, Stream origin, CancellationToken)` so a handler can fall back to the
-      plain relay (same FIN and reset semantics as `RelayAsync`) after a handshake.
-- [ ] E8.7 Unknown handler key: the connection is closed at accept and counted (D2). A handler exception closes both
-      sockets with a reset (D4).
-- [ ] E8.8 Tests: a test handler that requires a password line and then relays; failover on dial; drain notifies the
+      enforce limits. Close reasons `HandlerClosed` and `HandlerError` are added (see Conventions, Analytics). (claude, 2026-12-08)
+- [x] E8.6 `TcpRelay.PumpAsync(Stream client, Stream origin, CancellationToken)` so a handler can fall back to the
+      plain relay (same FIN and reset semantics as `RelayAsync`) after a handshake. (claude, 2026-12-08)
+- [x] E8.7 Unknown handler key: the connection is closed at accept and counted (D2). A handler exception closes both
+      sockets with a reset (D4). (claude, 2026-12-08)
+- [x] E8.8 Tests: a test handler that requires a password line and then relays; failover on dial; drain notifies the
       handler and closes at the deadline; idle and lifetime limits; byte counts and close reasons in session
-      history; SNI captured through a handler; 1,000 concurrent handler sessions.
+      history; SNI captured through a handler; 1,000 concurrent handler sessions. (claude, 2026-12-08)
 
-Product surface: library; database (both drivers, migration); management API and OpenAPI; settings import and
-composer; dashboard (TCP endpoint field read-only, close reason labels, 14 locales, tests); Postman (TCP endpoint
-bodies); telemetry; analytics (close reasons); docs (README TCP section, `docs/REST_API.md`, `docs/ANALYTICS.md`,
-`docs/DASHBOARD-GUIDE.md`, `docs/EMBEDDING.md`, `src/CLAUDE.md`); changelog; tests.
+Product surface:
+
+- [x] Library: `ITcpSessionHandlerFactory`, `ITcpSessionHandler`, `TcpSessionContext`, `TcpOriginConnection`,
+      `TcpOriginDialException`, `TcpRelay` (`PumpAsync`, `BufferSize`), `SwitchboardCallbacks.TcpSessionHandlers`,
+      `TcpProxyService.Callbacks`, `HasHandler`, `HandlerExitGraceMs`, `HandlerAbandonMs`, `TcpEndpoint.Handler` and
+      `MaxHandlerLength`; internal `TcpSocketStream` and `TcpPumpState`; XML docs; `Switchboard.Core.xml`
+      regenerated (not committed).
+- [x] Server: N/A (`SwitchboardDaemon` sets `TcpProxyService.Callbacks` at construction and in the `Callbacks`
+      setter; no host change).
+- [x] Database: `tcp_endpoints.handler` (`TEXT` on SQLite, `VARCHAR(64)` on PostgreSQL), guarded startup
+      migrations on both drivers.
+- [x] Management API: `Handler` on `/tcp-endpoints` (create, update, read); `TcpEndpointHandlerInvalid` (400);
+      `/config/validate` warning `HookHandlerNotRegistered` (field `Handler`); close reasons in `/tcp-sessions`.
+- [x] OpenAPI: `TcpEndpointConfig.Handler`, the close reason enum and parameter text; `scripts/check-api-docs.py`
+      118 routes, 0 gaps.
+- [x] Settings file: settings import stores and updates `Handler` (through `TcpEndpointConfig.FromEndpoint`); the
+      composer writes the file's `TcpEndpoints` back as they are, `Handler` included; `Docker/sb*.json` N/A (no
+      demo registers a handler).
+- [x] Dashboard: TCP endpoint form field (read-only, hint "Set by the embedding application") and view row; close
+      reason maps (`analytics.js`, `analyticsMock.js`, `TcpSessionDetailsModal.jsx`); 14 locales; Vitest (946
+      passed); lint clean. Playwright N/A (no new page or flow).
+- [x] Postman: `Handler` in both TCP endpoint bodies; CRLF kept.
+- [x] Telemetry: `switchboard_tcp_handler_sessions_total{outcome}`; `switchboard_tcp_connections_total` outcomes
+      `handled` and `handler_not_registered`; `Telemetry/HookTelemetry` (`switchboard_hook_invocations_total`,
+      `switchboard_hook_errors_total`, `switchboard_hook_duration_seconds`, span `hook tcp_session`); duration
+      reasons `handler_closed`, `handler_error`; Grafana TCP overview row "TCP session handlers" with two panels;
+      `check-dashboards.py` passes.
+- [x] Analytics: close reasons `HandlerClosed` (outcome `Clean`, status class `Success`) and `HandlerError` (outcome
+      `ResetOrTimeout`, status class `ServerError`); `docs/ANALYTICS.md`.
+- [x] Tests: `V71Unit_TcpHandlers` (12) and `V71Int_TcpHandlers` (25, three of them Redis in Docker) on SQLite and
+      PostgreSQL; `V7Unit_TcpSessions` close reason map updated. Compat N/A (E0 not merged into this branch).
+- [x] CI: N/A (no job change; the suites run through `SwitchboardSuites`; the Redis cases skip without Docker).
+- [x] Benchmarks: N/A (E12). With no `Handler` the accept path adds one null check; the shared relay adds a few
+      per-connection objects (see departures).
+- [x] Docs: README (TCP Proxy), `docs/REST_API.md`, `docs/ANALYTICS.md`, `docs/DASHBOARD-GUIDE.md`,
+      `docs/EMBEDDING.md` (new, "TCP session handlers" only), `src/CLAUDE.md`. `docs/HIGH_AVAILABILITY.md` N/A.
+- [x] Changelog: `## [Unreleased]`.
+- [x] Docker: N/A.
 
 Acceptance criteria: a RESP-aware test handler authenticates with `AUTH`, relays `SET` and `GET`, keeps a
 `SUBSCRIBE` session alive for an hour against a Redis container, and reconnects to a surviving origin when its
-origin stops.
+origin stops. Met by `V71Int_TcpHandlers` with `Harness/RespAuthHandler` against Redis containers:
+`RespAuthSetGet` (`NOAUTH` before `AUTH`, wrong password refused, `AUTH`, `SET`, `GET`, `PING`, `QUIT`; the value is
+in Redis), `RespSubscribeKeepAlive` (a `SUBSCRIBE` session receives a message every 5 seconds for 25 seconds by
+default, the hour with `SWITCHBOARD_TEST_TCP_HANDLER_SOAK_SECONDS=3600`), and `RespReconnect` (two Redis origins;
+the first is stopped, both sessions reconnect to the survivor, the subscriber subscribes again and receives
+messages, and `SET` and `GET` reach the survivor).
 
 Log:
+
+- 2026-12-08 (claude): implemented on `feature/v7.1-tcp`. `HandleAsync` resolves the handler after the inbound PROXY
+  header, the connection caps, and the IP filter; `RunHandlerAsync` hands the handler a `TcpSocketStream` over the
+  client socket (the `ClientPrefix` first, bytes counted, SNI inspected) and waits for it, then classifies the end
+  (`ClassifyHandlerEnd`). `RelayAsync` now runs on the same `TcpSocketStream` and `TcpRelay.RunAsync` code as
+  `PumpAsync`; `V7Int_Tcp`, `V7Int_TcpSessions`, `V7Int_TcpHistory`, and `V71Int_ProxyProtocol` pass unchanged. The
+  acceptance hour is shortened to 25 seconds in the automated run (five published messages); set
+  `SWITCHBOARD_TEST_TCP_HANDLER_SOAK_SECONDS` for the full hour. The Redis cases skip without Docker like the other
+  Docker suites; the password-line cases use `TcpTestOrigin` and need no Docker. A handler that ignores its token
+  gets `HandlerExitGraceMs` (1000) before its sockets are reset and `HandlerAbandonMs` (5000) before the session is
+  recorded without it. Session bytes are the client side; origin streams only reset the idle clock.
+  `TcpProxyService.Callbacks` is a minimal stand-in for E1's wiring and must be reconciled with it at merge.
 
 ### E9. Inbound PROXY protocol v2 on TCP listeners
 
@@ -864,3 +915,19 @@ Record each departure here with the item ID, the date, and the reason.
   outcome `rejected_proxy_protocol`; the plan named no close reason for it. `PeerAddress` is null unless a header was
   read, so existing rows and listeners without the feature look as before.
 - 2026-12-08, E9.3: "E8's context" is not wired, since E8 is not built; E8 reads `TcpProxyConnection.ClientEndPoint`.
+- 2026-12-08, E8.2 and E8.7: an unregistered key is not warned about at startup, because embedders register
+  handlers after constructing the daemon; the first connection logs a warning once per endpoint and key, and
+  `/config/validate` reports `HookHandlerNotRegistered`. Such a connection closes with `HandlerError` (no separate
+  close reason), as do a factory that throws or returns null.
+- 2026-12-08, E8.6: `TcpRelay.PumpAsync` returns `Task<TcpCloseReasonEnum>` (the side that finished first) instead
+  of `Task`, and throws `IOException` after a reset. The context also has `LocalEndPoint`, `ProxyProtocolReceived`,
+  `ConnectAttempts`, and `HandlerKey`, and a failed dial throws the new public `TcpOriginDialException` (with the
+  dial's close reason, which becomes the session's when uncaught).
+- 2026-12-08, E8.5: a handler session's byte counts are the client side (what the handler read and wrote); origin
+  traffic only resets the idle clock. `switchboard_hook_duration_seconds` is not recorded for `tcp_session` (the
+  connection duration histogram already has it). A handler that ends after `PumpAsync` keeps the relay's close
+  reason (`ClientFin`, `OriginRst`, ...), and client or origin resets surfacing as exceptions map to `ClientRst` or
+  `OriginRst` rather than `HandlerError`.
+- 2026-12-08, E8.6: sharing the pump code with `RelayAsync` adds per-connection objects to the plain relay (two
+  `TcpSocketStream` wrappers, a `TcpPumpState`, and a linked `CancellationTokenSource`); nothing per byte or per
+  read, and no new lock.

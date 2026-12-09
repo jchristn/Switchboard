@@ -3594,6 +3594,10 @@
     "colLoadBalancingTip": "Como as novas ligações são distribuídas pelas origens.",
     "proxyProtocol": "Protocolo PROXY",
     "proxyProtocolTip": "Indica se é enviado à origem, no início de cada ligação, um cabeçalho do protocolo PROXY com o endereço do cliente.",
+    "handler": "Manipulador",
+    "handlerTip": "A chave do manipulador de sessões TCP: quando definida, o manipulador da aplicação anfitriã com esta chave trata cada conexão em vez do repasse simples. Definida no arquivo de configurações ou pela API e registrada no código.",
+    "handlerNone": "Nenhum (repasse simples)",
+    "handlerHint": "Definido pela aplicação anfitriã. Somente leitura aqui.",
     "colProxyProtocolTip": "Cabeçalho do protocolo PROXY enviado à origem.",
     "proxyNone": "Nenhum",
     "proxyNoneTip": "Sem cabeçalho do protocolo PROXY: a origem vê o proxy como cliente.",
@@ -5242,7 +5246,9 @@
       "NoEndpoint": "Sem endpoint",
       "Drained": "Drenada",
       "ShutDown": "Encerramento",
-      "ProxyProtocolRejected": "Cabeçalho PROXY rejeitado"
+      "ProxyProtocolRejected": "Cabeçalho PROXY rejeitado",
+      "HandlerClosed": "Fechada pelo manipulador",
+      "HandlerError": "Erro do manipulador"
     },
     "closeReasonTips": {
       "ClientFin": "O cliente fechou primeiro, de forma limpa.",
@@ -5260,7 +5266,9 @@
       "NoEndpoint": "Fechada na aceitação: nenhum endpoint TCP serve o listener.",
       "Drained": "Fechada após o tempo limite de drenagem porque o endpoint, a origem ou o listener foi drenado ou alterado.",
       "ShutDown": "Fechada pelo encerramento da instância.",
-      "ProxyProtocolRejected": "Fechada na aceitação pela definição de protocolo PROXY do listener: um par que não é um proxy de confiança quando é exigido um cabeçalho, ou um cabeçalho PROXY em falta, mal formado, demasiado grande, cortado ou atrasado."
+      "ProxyProtocolRejected": "Fechada na aceitação pela definição de protocolo PROXY do listener: um par que não é um proxy de confiança quando é exigido um cabeçalho, ou um cabeçalho PROXY em falta, mal formado, demasiado grande, cortado ou atrasado.",
+      "HandlerClosed": "Fechada pelo manipulador de sessões TCP ao terminar, por exemplo após um login recusado ou um QUIT do cliente.",
+      "HandlerError": "O manipulador de sessões TCP falhou: lançou uma exceção, sua fábrica falhou ou nenhum manipulador está registrado com a chave do endpoint. A conexão do cliente foi redefinida."
     }
   },
   "analyticsOps": {

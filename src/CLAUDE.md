@@ -503,7 +503,7 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   `SettingsImportService.ImportTcpEndpointAsync` syncs the settings file to the database (see Configuration).
 - `Policies/TcpEndpointValidator`: one code per rule (`TcpEndpointListenerNotFound`, `TcpEndpointListenerNotTcp`,
   `TcpEndpointListenerInUse`, `TcpEndpointOriginNotFound`, `TcpEndpointLoadBalancingUnsupported`,
-  `TcpEndpointIpFilterInvalid`, ...); origin types through `OriginValidator.CheckEndpointOrigin`. Used by the
+  `TcpEndpointIpFilterInvalid`, `TcpEndpointHandlerInvalid`, ...); origin types through `OriginValidator.CheckEndpointOrigin`. Used by the
   API, `/config/validate`, and startup warnings. Deleting an origin in use is `409 OriginInUseByTcpEndpoint`.
 - `TcpListenerHost`: one `Socket` listener per `Listeners.Tcp` entry (backlog, `MaxConnections` excess closed and
   counted, keepalive, `NoDelay`). An `IListenerHost` registered in `SwitchboardDaemon.Drainables`: `StopAccepting`
@@ -517,9 +517,35 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   on open connections (given back on failure). A 200 ms sweep applies idle and lifetime limits and drains
   (endpoint deleted or moved, origin removed or draining from `DrainStartedUtc`, listener stopped, capped by
   `Shutdown.DrainTimeoutMs`). `TcpEndpointStatus` reports per-endpoint counts.
-- Relay (`TcpProxyService.RelayAsync`, state in `TcpProxyConnection`): one pump per direction with `ArrayPool`
-  buffers. A FIN on one side shuts down sending on the other socket and the opposite direction continues; a
-  reset or error resets both (linger 0). Connect results go to `TcpOriginSelector.RecordConnectResult`.
+- Relay (`TcpProxyService.RelayAsync`, state in `TcpProxyConnection`): both sockets wrapped in `TcpSocketStream`
+  (internal; counts bytes, notes FIN, activity, and SNI, turns socket errors into `IOException` kept on the
+  connection as `LastClientStreamError`/`LastOriginStreamError`), then `TcpRelay.RunAsync`, the same code as the
+  public `TcpRelay.PumpAsync`: one pump per direction with `ArrayPool` buffers, the side whose FIN came first
+  recorded in `TcpPumpState`. A FIN on one side shuts down sending on the other and the opposite direction
+  continues; a reset or error resets both (linger 0). Connect results go to `TcpOriginSelector.RecordConnectResult`.
+- TCP session handlers (E8, v7.1.0): `TcpEndpoint.Handler` (key, trimmed, at most `MaxHandlerLength` 64, no white
+  space; column `tcp_endpoints.handler`, migrated on both drivers) names an `ITcpSessionHandlerFactory` in
+  `SwitchboardCallbacks.TcpSessionHandlers` (ordinal `ConcurrentDictionary`). `TcpProxyService.Callbacks` is set by
+  `SwitchboardDaemon` (construction and the `Callbacks` setter). `HandleAsync` resolves the key after the IP
+  filter: none registered closes with RST and `HandlerError` (connections outcome `handler_not_registered`, warned
+  once per endpoint and key); otherwise `RunHandlerAsync` builds a `TcpSessionContext` (client stream with the
+  `ClientPrefix` first, addresses, `DrainToken` from `TcpProxyConnection.CreateDrainToken`, `State`) and runs
+  `factory.Create(ctx).RunAsync(ctx, connection.Token)`. `DialOriginAsync` goes through
+  `TcpProxyService.DialForHandlerAsync` (same selector, failover, PROXY header, origin slot; failure throws
+  `TcpOriginDialException` with the dial's close reason) and returns a `TcpOriginConnection` (origin set as
+  `TcpProxyConnection.HandlerOrigin` for the drain sweep). A handler that ignores cancellation gets
+  `HandlerExitGraceMs` (1000) before its sockets are aborted and `HandlerAbandonMs` (5000) before it is abandoned.
+  `ClassifyHandlerEnd`: a proxy-requested close keeps its reason; a clean return keeps the relay's
+  `ObservedReason`, else `HandlerClosed`; a dial exception keeps its reason; client or origin stream errors are
+  `ClientRst`/`OriginRst`; anything else is `HandlerError`. `HandlerClosed` and `Drained` close gracefully (FIN,
+  then wait for the peer's), other `Clean` reasons with a plain close, the rest with RST. Telemetry: `switchboard_tcp_handler_sessions_total` (`outcome`, `TcpTelemetry.HandlerOutcome`),
+  `Telemetry/HookTelemetry` (`switchboard_hook_invocations_total`, `switchboard_hook_errors_total`,
+  `switchboard_hook_duration_seconds`, `hook tcp_session` span). Validation: `TcpEndpointHandlerInvalid` (error),
+  `HookHandlerNotRegistered` (warning from `/config/validate` through `TcpEndpointValidator.HandlerWarning` and
+  `TcpProxyService.HasHandler`). Tests: `V71TcpHandlerSuites.cs` (`V71Unit_TcpHandlers`) and
+  `V71TcpHandlerSuites.Integration.cs` (`V71Int_TcpHandlers`; the Redis cases use `Harness/RedisContainer` and
+  `Harness/RespAuthHandler`, skipped without Docker; `SWITCHBOARD_TEST_TCP_HANDLER_SOAK_SECONDS` lengthens the
+  SUBSCRIBE case). Embedding guide: `docs/EMBEDDING.md`.
 - `ProxyProtocolV2`: binary PROXY v2 header (`PROXY`, `TCP4`/`TCP6`) plus TLV `0xE0` with the listener Id, sent
   from `ClientEndPoint` and `LocalEndPoint`. Inbound (E9): `TryParse` (pure, span-based; `ProxyProtocolV2ParseResultEnum`,
   `ProxyProtocolV2Header`; at most `MaxHeaderBytes` 64 KiB) and `ReadAsync` (exact-length reads, so nothing past the
@@ -536,8 +562,9 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   `switchboard_proxy_protocol_inbound_total` (`listener`, `result` = `ProxyProtocolV2.LabelOf`). Session columns
   `peer_address`, `proxy_protocol_received`. Tests: `V71ProxyProtocolSuites.cs` (`V71Unit_ProxyProtocol`) and
   `V71ProxyProtocolSuites.Integration.cs` (`V71Int_ProxyProtocol`, including the two-hop chain).
-- Close reasons (`Models/Analytics/TcpCloseReasonEnum`, 16 values, and `TcpOutcomeEnum` groups through
-  `TcpCloseReasons.ToOutcome`): the relay classifies each pump (`TcpPumpResultEnum`; `ClassifyPump`), the side whose
+- Close reasons (`Models/Analytics/TcpCloseReasonEnum`, 18 values with `HandlerClosed` and `HandlerError`, and
+  `TcpOutcomeEnum` groups through `TcpCloseReasons.ToOutcome`): the relay classifies each pump (`TcpPumpResultEnum`;
+  `TcpRelay.Classify`), the side whose
   FIN was read first (`TcpProxyConnection.NoteFin`, recorded before the FIN is passed on) decides `ClientFin` or
   `OriginFin`, and a close the proxy asks for keeps its reason (`RequestClose(reason)`: idle, lifetime, drain
   `DrainReason`, `ShutDown`). Sockets close with RST unless the outcome is `Clean` or `Drained`: a drain or shutdown

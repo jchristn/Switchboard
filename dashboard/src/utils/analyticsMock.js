@@ -123,7 +123,7 @@ const HTTP_SOURCES = {
 };
 
 const TCP_REASON_SHARE = {
-  ClientFin: 0.6,
+  ClientFin: 0.598,
   OriginFin: 0.329,
   ClientRst: 0.02,
   OriginRst: 0.01,
@@ -139,20 +139,22 @@ const TCP_REASON_SHARE = {
   Drained: 0.004,
   ShutDown: 0.001,
   ProxyProtocolRejected: 0.001,
+  HandlerClosed: 0.0015,
+  HandlerError: 0.0005,
 };
 
 /** `TcpCloseReasons.ToOutcome` and `ToStatusClass` (ANALYTICS.md "TCP close reasons and outcomes"). */
 export function tcpOutcome(reason) {
-  if (reason === 'ClientFin' || reason === 'OriginFin') return 'Clean';
+  if (reason === 'ClientFin' || reason === 'OriginFin' || reason === 'HandlerClosed') return 'Clean';
   if (['ConnectRefused', 'ConnectTimeout', 'DnsError', 'NoHealthyOrigin'].includes(reason)) return 'DialFailure';
-  if (['ClientRst', 'OriginRst', 'IdleTimeout', 'LifetimeExceeded'].includes(reason)) return 'ResetOrTimeout';
+  if (['ClientRst', 'OriginRst', 'IdleTimeout', 'LifetimeExceeded', 'HandlerError'].includes(reason)) return 'ResetOrTimeout';
   if (['RejectedLimit', 'RejectedFilter', 'NoEndpoint', 'ProxyProtocolRejected'].includes(reason)) return 'Rejected';
   return 'Drained';
 }
 
 export function tcpStatusClass(reason) {
-  if (['ClientFin', 'OriginFin', 'Drained', 'ShutDown'].includes(reason)) return 'Success';
-  if (['OriginRst', 'ConnectRefused', 'ConnectTimeout', 'DnsError', 'NoHealthyOrigin'].includes(reason)) return 'ServerError';
+  if (['ClientFin', 'OriginFin', 'Drained', 'ShutDown', 'HandlerClosed'].includes(reason)) return 'Success';
+  if (['OriginRst', 'ConnectRefused', 'ConnectTimeout', 'DnsError', 'NoHealthyOrigin', 'HandlerError'].includes(reason)) return 'ServerError';
   return 'ClientError';
 }
 

@@ -1195,6 +1195,13 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   of type `0xE0` whose value is the listener `Id` in UTF-8, so an origin behind several listeners can tell them
   apart. `None` (default) sends nothing. When the listener read a PROXY header from a load balancer, the header
   sent on carries the client and destination from that header, so the client survives any number of hops.
+- **TCP session handlers** (v7.1.0, embedding only): `Handler` names a key the embedding application registers
+  in `Callbacks.TcpSessionHandlers`. Each connection to that endpoint then runs the handler instead of the plain
+  relay: it reads and writes the client stream, dials origins when it decides to (with the endpoint's load
+  balancing, failover, health, and PROXY header), can reconnect, and can finish with `TcpRelay.PumpAsync`. The
+  IP filter, connection limits, inbound PROXY header, SNI capture, idle and lifetime limits, draining, history,
+  and telemetry apply as for a relayed connection. A key with no registered handler closes each connection at
+  accept (fail closed). The dashboard shows the key read-only; see [EMBEDDING.md](docs/EMBEDDING.md#tcp-session-handlers).
 - **Storage and API**: TCP endpoints live in the `tcp_endpoints` table (SQLite and PostgreSQL) and reload
   without a restart. The admin-only API is `GET`/`POST /_sb/v1.0/tcp-endpoints`, `POST
   /tcp-endpoints/enumerate`, `GET`/`PUT`/`DELETE /tcp-endpoints/{id}`, and `GET /tcp-endpoints/status` for live
@@ -1202,18 +1209,24 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
 - **Validation** (startup, the API, and `POST /config/validate`): `TcpEndpointListenerNotFound`,
   `TcpEndpointListenerNotTcp`, `TcpEndpointListenerInUse` (one endpoint per listener),
   `TcpEndpointOriginNotFound`, `TcpEndpointRequiresTcpOrigin`, `TcpEndpointLoadBalancingUnsupported`,
-  `TcpEndpointIpFilterInvalid`, and the identifier and range checks. Deleting an origin a TCP endpoint uses
+  `TcpEndpointIpFilterInvalid`, `TcpEndpointHandlerInvalid`, and the identifier and range checks;
+  `/config/validate` also warns `HookHandlerNotRegistered` for a `Handler` key that is not registered. Deleting an origin a TCP endpoint uses
   returns `409 OriginInUseByTcpEndpoint`.
 - **Telemetry** (with `listener`, `endpoint`, and `origin` labels plus the ones listed, except where noted):
   - `switchboard_tcp_connections_total` (`outcome`): each accepted connection once, when its fate is decided:
     `relayed` when an origin is reached, or `rejected_limit`, `rejected_filter`, `rejected_proxy_protocol`,
     `no_origin` (including dial failures and a drain or shutdown while dialing), or `no_endpoint` for a connection
-    that was never relayed.
+    that was never relayed; `handled` when a TCP session handler took the connection, or
+    `handler_not_registered` when its key has no handler.
+  - `switchboard_tcp_handler_sessions_total` (`outcome` only): one per handler session when it ends: `closed`,
+    `error`, `reset`, `no_origin`, `stopped` (idle, lifetime, drain, or shutdown), or `not_registered`. Handler
+    failures also count in `switchboard_hook_invocations_total` and `switchboard_hook_errors_total`
+    (`hook="tcp_session"`), and each session has a `hook tcp_session` span.
   - `switchboard_proxy_protocol_inbound_total` (`listener` and `result` only): one per connection on a listener
     with `AcceptProxyProtocol`; see [Behind a load balancer](#behind-a-load-balancer-inbound-proxy-protocol).
   - `switchboard_tcp_active_connections` (gauge).
   - `switchboard_tcp_connection_duration_seconds` (`reason`): `client_fin`, `origin_fin`, `client_rst`,
-    `origin_rst`, `idle_timeout`, `lifetime`, `drained`, or `shut_down`, the close reasons of the TCP session
+    `origin_rst`, `idle_timeout`, `lifetime`, `drained`, `shut_down`, `handler_closed`, or `handler_error`, the close reasons of the TCP session
     history in snake case.
   - `switchboard_tcp_connect_duration_seconds` (`outcome`): accept to origin ready (PROXY header sent), as
     `connected`, or the time to give up as `connect_refused`, `connect_timeout`, `dns_error`, or
@@ -1239,7 +1252,8 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
   default true, and `RetentionDays`, default 7): listener, endpoint, origin, addresses, times, connect latency and
   its phases, duration, bytes each way, close reason (`ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`,
   `IdleTimeout`, `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`,
-  `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`, `ProxyProtocolRejected`), outcome group
+  `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`, `ProxyProtocolRejected`,
+  `HandlerClosed`, `HandlerError`), outcome group
   (`Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained`), the load balancer's address (`PeerAddress`) and
   `ProxyProtocolReceived` when the listener read a PROXY header, and the TLS server name when
   `Listeners.Tcp[].CaptureSni` (default true) is on. The server name is read from a copy of the client's first bytes (at most 16389 bytes,

@@ -3588,6 +3588,10 @@
     "colLoadBalancingTip": "Cara sambungan baharu diagihkan kepada pelayan asal.",
     "proxyProtocol": "Protokol PROXY",
     "proxyProtocolTip": "Sama ada pengepala protokol PROXY yang membawa alamat klien dihantar kepada pelayan asal pada permulaan setiap sambungan.",
+    "handler": "Pengendali",
+    "handlerTip": "Kunci pengendali sesi TCP: apabila ditetapkan, pengendali aplikasi terbenam dengan kunci ini mengendalikan setiap sambungan dan bukan geganti biasa. Ditetapkan dalam fail tetapan atau API dan didaftarkan dalam kod.",
+    "handlerNone": "Tiada (geganti biasa)",
+    "handlerHint": "Ditetapkan oleh aplikasi terbenam. Baca sahaja di sini.",
     "colProxyProtocolTip": "Pengepala protokol PROXY yang dihantar kepada pelayan asal.",
     "proxyNone": "Tiada",
     "proxyNoneTip": "Tiada pengepala protokol PROXY: pelayan asal melihat proksi sebagai klien.",
@@ -5192,7 +5196,9 @@
       "NoEndpoint": "Tiada endpoint",
       "Drained": "Disalir",
       "ShutDown": "Dimatikan",
-      "ProxyProtocolRejected": "Pengepala PROXY ditolak"
+      "ProxyProtocolRejected": "Pengepala PROXY ditolak",
+      "HandlerClosed": "Ditutup oleh pengendali",
+      "HandlerError": "Ralat pengendali"
     },
     "closeReasonTips": {
       "ClientFin": "Klien menutup dahulu, dengan bersih.",
@@ -5210,7 +5216,9 @@
       "NoEndpoint": "Ditutup semasa penerimaan: tiada endpoint TCP yang melayani pendengar.",
       "Drained": "Ditutup selepas tamat masa salir kerana endpoint, pelayan asal atau pendengar telah disalir atau diubah.",
       "ShutDown": "Ditutup oleh penutupan instans.",
-      "ProxyProtocolRejected": "Ditutup semasa penerimaan oleh tetapan protokol PROXY pendengar: rakan yang bukan proksi dipercayai sedangkan pengepala diwajibkan, atau pengepala PROXY yang tiada, rosak, terlalu besar, terputus atau lewat."
+      "ProxyProtocolRejected": "Ditutup semasa penerimaan oleh tetapan protokol PROXY pendengar: rakan yang bukan proksi dipercayai sedangkan pengepala diwajibkan, atau pengepala PROXY yang tiada, rosak, terlalu besar, terputus atau lewat.",
+      "HandlerClosed": "Ditutup oleh pengendali sesi TCP apabila ia kembali, contohnya selepas log masuk ditolak atau QUIT daripada klien.",
+      "HandlerError": "Pengendali sesi TCP gagal: ia melontar pengecualian, kilangnya gagal, atau tiada pengendali didaftarkan di bawah kunci titik akhir. Sambungan klien telah ditetapkan semula."
     }
   },
   "analyticsOps": {

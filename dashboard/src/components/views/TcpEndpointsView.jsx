@@ -598,6 +598,9 @@ export default function TcpEndpointsView() {
             <DetailItem label={t('tcpEndpoints.proxyProtocol')} title={t('tcpEndpoints.proxyProtocolTip')}>
               {proxyBadge(viewRow.proxyProtocol)}
             </DetailItem>
+            <DetailItem label={t('tcpEndpoints.handler')} title={t('tcpEndpoints.handlerTip')} mono>
+              {viewRow.handler || '-'}
+            </DetailItem>
             <DetailItem label={t('tcpEndpoints.origins')} title={t('tcpEndpoints.originsTip')} full mono>
               {Array.isArray(viewRow.originServers) && viewRow.originServers.length > 0 ? (
                 <ul className="rv-listener-endpoints">
@@ -884,7 +887,20 @@ function TcpEndpointFormFields({ form, setForm, disableIdentifier, listeners, or
             ))}
           </select>
         </div>
-        <div />
+        <div className="form-group">
+          <label className="form-label" htmlFor="tcp-handler" title={t('tcpEndpoints.handlerTip')}>
+            {t('tcpEndpoints.handler')}
+          </label>
+          <input
+            id="tcp-handler"
+            className="form-input pol-mono"
+            value={form.handler || ''}
+            placeholder={t('tcpEndpoints.handlerNone')}
+            readOnly
+            title={t('tcpEndpoints.handlerTip')}
+          />
+          <span className="form-hint">{t('tcpEndpoints.handlerHint')}</span>
+        </div>
       </div>
 
       <h4 className="rv-form-section-title" title={t('tcpEndpoints.sectionIpFilterTip')}>

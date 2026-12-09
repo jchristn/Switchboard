@@ -3591,6 +3591,10 @@
     "colLoadBalancingTip": "Wie neue Verbindungen auf die Ursprungsserver verteilt werden.",
     "proxyProtocol": "PROXY-Protokoll",
     "proxyProtocolTip": "Ob zu Beginn jeder Verbindung ein PROXY-Protokoll-Header mit der Client-Adresse an den Ursprungsserver gesendet wird.",
+    "handler": "Handler",
+    "handlerTip": "Der Schlüssel des TCP-Sitzungshandlers: ist er gesetzt, verarbeitet der Handler der einbettenden Anwendung mit diesem Schlüssel jede Verbindung anstelle der einfachen Weiterleitung. Wird in der Einstellungsdatei oder über die API gesetzt und im Code registriert.",
+    "handlerNone": "Keiner (einfache Weiterleitung)",
+    "handlerHint": "Wird von der einbettenden Anwendung gesetzt. Hier nur lesbar.",
     "colProxyProtocolTip": "An den Ursprungsserver gesendeter PROXY-Protokoll-Header.",
     "proxyNone": "Keiner",
     "proxyNoneTip": "Kein PROXY-Protokoll-Header: Der Ursprungsserver sieht den Proxy als Client.",
@@ -5217,7 +5221,9 @@
       "NoEndpoint": "Kein Endpunkt",
       "Drained": "Entleert",
       "ShutDown": "Heruntergefahren",
-      "ProxyProtocolRejected": "PROXY-Header abgelehnt"
+      "ProxyProtocolRejected": "PROXY-Header abgelehnt",
+      "HandlerClosed": "Vom Handler geschlossen",
+      "HandlerError": "Handler-Fehler"
     },
     "closeReasonTips": {
       "ClientFin": "Der Client hat zuerst und sauber geschlossen.",
@@ -5235,7 +5241,9 @@
       "NoEndpoint": "Bei der Annahme geschlossen: Kein TCP-Endpunkt bedient den Listener.",
       "Drained": "Nach dem Entleerungs-Timeout geschlossen, weil der Endpunkt, der Ursprungsserver oder der Listener entleert oder geändert wurde.",
       "ShutDown": "Durch das Herunterfahren der Instanz geschlossen.",
-      "ProxyProtocolRejected": "Bei der Annahme durch die PROXY-Protokoll-Einstellung des Listeners geschlossen: ein Peer, der kein vertrauenswürdiger Proxy ist, obwohl ein Header verlangt wird, oder ein fehlender, fehlerhafter, zu großer, abgeschnittener oder verspäteter PROXY-Header."
+      "ProxyProtocolRejected": "Bei der Annahme durch die PROXY-Protokoll-Einstellung des Listeners geschlossen: ein Peer, der kein vertrauenswürdiger Proxy ist, obwohl ein Header verlangt wird, oder ein fehlender, fehlerhafter, zu großer, abgeschnittener oder verspäteter PROXY-Header.",
+      "HandlerClosed": "Vom TCP-Sitzungshandler geschlossen, als er zurückkehrte, zum Beispiel nach einer abgelehnten Anmeldung oder einem QUIT des Clients.",
+      "HandlerError": "Der TCP-Sitzungshandler ist fehlgeschlagen: er hat eine Ausnahme ausgelöst, seine Factory ist fehlgeschlagen, oder unter dem Schlüssel des Endpunkts ist kein Handler registriert. Die Client-Verbindung wurde zurückgesetzt."
     }
   },
   "analyticsOps": {

@@ -3588,6 +3588,10 @@
     "colLoadBalancingTip": "新連線點樣分配去各個來源伺服器。",
     "proxyProtocol": "PROXY 協定",
     "proxyProtocolTip": "每條連線開始嗰陣，會唔會向來源伺服器傳送帶有用戶端地址嘅 PROXY 協定標頭。",
+    "handler": "處理程式",
+    "handlerTip": "TCP 會話處理程式嘅鍵：設定咗之後，由嵌入應用入面用呢個鍵嘅處理程式處理每個連線，而唔係普通轉發。喺設定檔或者 API 度設定，喺程式碼入面註冊。",
+    "handlerNone": "冇 (普通轉發)",
+    "handlerHint": "由嵌入應用設定。呢度只讀。",
     "colProxyProtocolTip": "傳送畀來源伺服器嘅 PROXY 協定標頭。",
     "proxyNone": "無",
     "proxyNoneTip": "唔傳送 PROXY 協定標頭：來源伺服器會將代理當成用戶端。",
@@ -5192,7 +5196,9 @@
       "NoEndpoint": "冇端點",
       "Drained": "已排清",
       "ShutDown": "已關機",
-      "ProxyProtocolRejected": "PROXY 標頭被拒絕"
+      "ProxyProtocolRejected": "PROXY 標頭被拒絕",
+      "HandlerClosed": "由處理程式關閉",
+      "HandlerError": "處理程式錯誤"
     },
     "closeReasonTips": {
       "ClientFin": "用戶端先正常咁關閉。",
@@ -5210,7 +5216,9 @@
       "NoEndpoint": "喺接受時關閉：冇 TCP 端點為呢個監聽器服務。",
       "Drained": "因為端點、來源伺服器或監聽器被排清或者更改，喺排清逾時之後關閉。",
       "ShutDown": "因為實例關機而關閉。",
-      "ProxyProtocolRejected": "喺接受時因監聽器嘅 PROXY 協定設定而關閉：要求標頭嗰陣對端唔係受信任嘅代理，或者 PROXY 標頭冇咗、格式錯、太大、斷咗或者太遲。"
+      "ProxyProtocolRejected": "喺接受時因監聽器嘅 PROXY 協定設定而關閉：要求標頭嗰陣對端唔係受信任嘅代理，或者 PROXY 標頭冇咗、格式錯、太大、斷咗或者太遲。",
+      "HandlerClosed": "TCP 會話處理程式返回嗰陣關閉，例如登入被拒之後或者客戶端發出 QUIT 之後。",
+      "HandlerError": "TCP 會話處理程式失敗：拋出咗例外、佢嘅工廠失敗，或者端點嘅鍵下面冇註冊處理程式。客戶端連線已經被重設。"
     }
   },
   "analyticsOps": {

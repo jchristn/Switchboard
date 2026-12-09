@@ -3588,6 +3588,10 @@
     "colLoadBalancingTip": "新连接如何分配到各个源服务器。",
     "proxyProtocol": "PROXY 协议",
     "proxyProtocolTip": "是否在每个连接开始时向源服务器发送携带客户端地址的 PROXY 协议头。",
+    "handler": "处理程序",
+    "handlerTip": "TCP 会话处理程序的键：设置后，由嵌入应用中使用此键的处理程序处理每个连接，而不是普通转发。在设置文件或 API 中设置，在代码中注册。",
+    "handlerNone": "无 (普通转发)",
+    "handlerHint": "由嵌入应用设置。此处只读。",
     "colProxyProtocolTip": "发送给源服务器的 PROXY 协议头。",
     "proxyNone": "无",
     "proxyNoneTip": "不发送 PROXY 协议头：源服务器会将代理视为客户端。",
@@ -5192,7 +5196,9 @@
       "NoEndpoint": "无端点",
       "Drained": "已排空",
       "ShutDown": "实例关闭",
-      "ProxyProtocolRejected": "PROXY 头被拒绝"
+      "ProxyProtocolRejected": "PROXY 头被拒绝",
+      "HandlerClosed": "由处理程序关闭",
+      "HandlerError": "处理程序错误"
     },
     "closeReasonTips": {
       "ClientFin": "客户端先正常关闭了连接。",
@@ -5210,7 +5216,9 @@
       "NoEndpoint": "在接受时关闭：没有 TCP 端点为该监听器提供服务。",
       "Drained": "因端点、源服务器或监听器被排空或更改，在排空超时后关闭。",
       "ShutDown": "因实例关闭而关闭。",
-      "ProxyProtocolRejected": "在接受时因监听器的 PROXY 协议设置而关闭：要求提供头时对端不是受信任的代理，或者 PROXY 头缺失、格式错误、过大、被截断或到达过晚。"
+      "ProxyProtocolRejected": "在接受时因监听器的 PROXY 协议设置而关闭：要求提供头时对端不是受信任的代理，或者 PROXY 头缺失、格式错误、过大、被截断或到达过晚。",
+      "HandlerClosed": "由 TCP 会话处理程序在返回时关闭，例如登录被拒绝之后或客户端发送 QUIT 之后。",
+      "HandlerError": "TCP 会话处理程序失败：抛出了异常、其工厂失败，或者端点的键下没有注册处理程序。客户端连接已被重置。"
     }
   },
   "analyticsOps": {

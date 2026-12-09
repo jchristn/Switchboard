@@ -24,6 +24,8 @@ export const CLOSE_REASON_OUTCOME = Object.freeze({
   Drained: 'Drained',
   ShutDown: 'Drained',
   ProxyProtocolRejected: 'Rejected',
+  HandlerClosed: 'Clean',
+  HandlerError: 'ResetOrTimeout',
 });
 
 export const CLOSE_REASONS = Object.keys(CLOSE_REASON_OUTCOME);

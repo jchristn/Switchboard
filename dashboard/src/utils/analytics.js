@@ -110,6 +110,8 @@ export const TCP_CLOSE_REASONS = [
   'Drained',
   'ShutDown',
   'ProxyProtocolRejected',
+  'HandlerClosed',
+  'HandlerError',
 ];
 export const TCP_OUTCOMES = ['Clean', 'DialFailure', 'ResetOrTimeout', 'Rejected', 'Drained'];
 

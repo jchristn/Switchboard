@@ -23,6 +23,27 @@
     overview dashboard.
   - Dashboard: the Settings page TCP listener form edits the new settings, the Listeners page marks TCP listeners
     that accept the header, and the TCP session details show the peer address and whether a header was received.
+- **TCP session handlers (embedding).** An application that embeds Switchboard can take over the TCP sessions of a
+  TCP endpoint: it registers an `ITcpSessionHandlerFactory` in `SwitchboardCallbacks.TcpSessionHandlers` under a
+  key, and the endpoint's new `Handler` setting names that key. Each connection then runs the handler instead of
+  the plain relay, so it can answer a login itself (for example a Redis `AUTH`), dial origins when and as often
+  as it decides (`TcpSessionContext.DialOriginAsync`, with the endpoint's load balancing, failover, health, and
+  PROXY header), reconnect when an origin goes away, and relay the rest with the new `TcpRelay.PumpAsync`. The
+  IP filter, connection limits, inbound PROXY header, SNI capture, idle and lifetime limits, draining (with a
+  `DrainToken` notice before the deadline), TCP session history, and telemetry apply as before. See
+  [docs/EMBEDDING.md](docs/EMBEDDING.md#tcp-session-handlers).
+  - `TcpEndpoint.Handler` (null by default; up to 64 characters, no white space) in the settings file, the API,
+    and the OpenAPI document. The `tcp_endpoints` table gains `handler` on SQLite and PostgreSQL; existing
+    databases are migrated at startup. New validation error `TcpEndpointHandlerInvalid`.
+  - Fail closed: a key with no registered handler closes each connection at accept, and `POST /config/validate`
+    warns `HookHandlerNotRegistered`. A handler that throws resets the client.
+  - New TCP close reasons `HandlerClosed` (outcome `Clean`) and `HandlerError` (outcome `ResetOrTimeout`), and
+    `switchboard_tcp_connections_total` outcomes `handled` and `handler_not_registered`.
+  - New metrics `switchboard_tcp_handler_sessions_total` (`outcome`) and `switchboard_hook_invocations_total`,
+    `switchboard_hook_errors_total`, and `switchboard_hook_duration_seconds` (`hook`), a `hook tcp_session` span,
+    and a TCP session handlers row on the Grafana TCP overview dashboard.
+  - Dashboard: the TCP endpoint form and view show the handler key read-only ("Set by the embedding
+    application"), and TCP sessions label the new close reasons.
 
 ## Current Version
 

@@ -326,6 +326,21 @@ describe('TcpSessionDetailsModal', () => {
     expect(screen.getByText(t('tcpSessions.proxyProtocolReceived')).closest('.rd-idgrid__row')).toHaveTextContent(t('common.no'));
   });
 
+  it('labels the TCP session handler close reasons', () => {
+    expect(CLOSE_REASON_OUTCOME.HandlerClosed).toBe('Clean');
+    expect(CLOSE_REASON_OUTCOME.HandlerError).toBe('ResetOrTimeout');
+    expect(CLOSE_REASONS.slice(-3)).toEqual(['ProxyProtocolRejected', 'HandlerClosed', 'HandlerError']);
+    render(
+      <TcpSessionDetailsModal
+        open
+        record={{ ...sessionRecord, closeReason: 'HandlerError', outcome: 'ResetOrTimeout' }}
+        onClose={() => {}}
+        onViewJson={() => {}}
+      />
+    );
+    expect(screen.getByText('Handler error')).toHaveAttribute('title', t('tcpSessions.closeReasonTips.HandlerError'));
+  });
+
   it('has a translated label and tip for every close reason, in the order of the analytics list', () => {
     expect(CLOSE_REASONS).toEqual(TCP_CLOSE_REASONS);
     for (const locale of Object.keys(resources)) {

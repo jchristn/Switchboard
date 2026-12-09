@@ -3591,6 +3591,10 @@
     "colLoadBalancingTip": "How new connections are spread over the origins.",
     "proxyProtocol": "PROXY protocol",
     "proxyProtocolTip": "Whether a PROXY protocol header carrying the client address is sent to the origin at the start of each connection.",
+    "handler": "Handler",
+    "handlerTip": "The TCP session handler key: when set, the embedding application's handler with this key runs each connection instead of the plain relay. Set in the settings file or the API; registered in code.",
+    "handlerNone": "None (plain relay)",
+    "handlerHint": "Set by the embedding application. Read only here.",
     "colProxyProtocolTip": "PROXY protocol header sent to the origin.",
     "proxyNone": "None",
     "proxyNoneTip": "No PROXY protocol header: the origin sees the proxy as the client.",
@@ -5217,7 +5221,9 @@
       "NoEndpoint": "No endpoint",
       "Drained": "Drained",
       "ShutDown": "Shut down",
-      "ProxyProtocolRejected": "PROXY header rejected"
+      "ProxyProtocolRejected": "PROXY header rejected",
+      "HandlerClosed": "Handler closed",
+      "HandlerError": "Handler error"
     },
     "closeReasonTips": {
       "ClientFin": "The client closed first, cleanly.",
@@ -5235,7 +5241,9 @@
       "NoEndpoint": "Closed at accept: no TCP endpoint serves the listener.",
       "Drained": "Closed after the drain timeout because the endpoint, origin, or listener was drained or changed.",
       "ShutDown": "Closed by instance shutdown.",
-      "ProxyProtocolRejected": "Closed at accept by the listener's PROXY protocol setting: a peer that is not a trusted proxy while a header is required, or a missing, malformed, oversized, cut off, or late PROXY header."
+      "ProxyProtocolRejected": "Closed at accept by the listener's PROXY protocol setting: a peer that is not a trusted proxy while a header is required, or a missing, malformed, oversized, cut off, or late PROXY header.",
+      "HandlerClosed": "Closed by the TCP session handler when it returned, for example after a refused login or a client's QUIT.",
+      "HandlerError": "The TCP session handler failed: it threw, its factory failed, or no handler is registered under the endpoint's key. The client connection was reset."
     }
   },
   "analyticsOps": {

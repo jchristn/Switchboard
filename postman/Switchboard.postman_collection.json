@@ -3303,7 +3303,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"Identifier\": \"resp\",\n  \"Name\": \"Redis\",\n  \"Listener\": \"resp\",\n  \"OriginServers\": [\n    \"redis-1\",\n    \"redis-2\"\n  ],\n  \"LoadBalancing\": \"LeastConnections\",\n  \"ConnectTimeoutMs\": 2000,\n  \"IdleTimeoutMs\": 0,\n  \"MaxConnectionLifetimeMs\": 0,\n  \"DrainTimeoutMs\": 30000,\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Allow\",\n    \"Cidrs\": [\n      \"10.0.0.0/8\"\n    ]\n  },\n  \"ProxyProtocol\": \"None\"\n}",
+                            "raw": "{\n  \"Identifier\": \"resp\",\n  \"Name\": \"Redis\",\n  \"Listener\": \"resp\",\n  \"OriginServers\": [\n    \"redis-1\",\n    \"redis-2\"\n  ],\n  \"LoadBalancing\": \"LeastConnections\",\n  \"ConnectTimeoutMs\": 2000,\n  \"IdleTimeoutMs\": 0,\n  \"MaxConnectionLifetimeMs\": 0,\n  \"DrainTimeoutMs\": 30000,\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Allow\",\n    \"Cidrs\": [\n      \"10.0.0.0/8\"\n    ]\n  },\n  \"ProxyProtocol\": \"None\",\n  \"Handler\": null\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -3367,7 +3367,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"Identifier\": \"resp\",\n  \"Name\": \"Redis\",\n  \"Listener\": \"resp\",\n  \"OriginServers\": [\n    \"redis-1\",\n    \"redis-2\"\n  ],\n  \"LoadBalancing\": \"LeastConnections\",\n  \"ConnectTimeoutMs\": 2000,\n  \"IdleTimeoutMs\": 600000,\n  \"MaxConnectionLifetimeMs\": 0,\n  \"DrainTimeoutMs\": 30000,\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Allow\",\n    \"Cidrs\": [\n      \"10.0.0.0/8\"\n    ]\n  },\n  \"ProxyProtocol\": \"V2\"\n}",
+                            "raw": "{\n  \"Identifier\": \"resp\",\n  \"Name\": \"Redis\",\n  \"Listener\": \"resp\",\n  \"OriginServers\": [\n    \"redis-1\",\n    \"redis-2\"\n  ],\n  \"LoadBalancing\": \"LeastConnections\",\n  \"ConnectTimeoutMs\": 2000,\n  \"IdleTimeoutMs\": 600000,\n  \"MaxConnectionLifetimeMs\": 0,\n  \"DrainTimeoutMs\": 30000,\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Allow\",\n    \"Cidrs\": [\n      \"10.0.0.0/8\"\n    ]\n  },\n  \"ProxyProtocol\": \"V2\",\n  \"Handler\": null\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"

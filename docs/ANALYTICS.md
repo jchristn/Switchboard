@@ -105,9 +105,9 @@ told apart.
 
 | Class | HTTP | TCP |
 |---|---|---|
-| `Success` | Status below 400 | Close reasons `ClientFin`, `OriginFin`, `Drained`, `ShutDown` |
+| `Success` | Status below 400 | Close reasons `ClientFin`, `OriginFin`, `Drained`, `ShutDown`, `HandlerClosed` |
 | `ClientError` | 400 to 499 | `ClientRst`, `IdleTimeout`, `LifetimeExceeded`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `ProxyProtocolRejected` |
-| `ServerError` | 500 and up | `OriginRst`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin` |
+| `ServerError` | 500 and up | `OriginRst`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`, `HandlerError` |
 
 `ErrorRate` everywhere is `(ClientErrorCount + ServerErrorCount) / Count`, a fraction from 0 to 1 (0 when `Count`
 is 0). A gRPC call's status class follows its HTTP status; its `grpc-status` is counted separately (`groupBy=grpcStatus`).
@@ -154,6 +154,8 @@ rollups, the [TCP session history](#tcp-sessions), the slow request store, and t
 | `Drained` | Closed after `DrainTimeoutMs` because the endpoint, origin, or listener was drained or changed | `Drained` |
 | `ShutDown` | Closed by instance shutdown | `Drained` |
 | `ProxyProtocolRejected` | Closed at accept by the listener's `AcceptProxyProtocol`: an untrusted peer while a header is required, or a PROXY v2 header that was missing, malformed, over 64 KiB, cut off, or late (`ProxyHeaderTimeoutMs`) | `Rejected` |
+| `HandlerClosed` | A [TCP session handler](EMBEDDING.md#tcp-session-handlers) returned and ended the session without a relay end of its own (for example after a refused login or a client's `QUIT`); a handler that finished with `TcpRelay.PumpAsync` records the relay's end (`ClientFin`, `OriginRst`, and so on) instead (v7.1.0) | `Clean` |
+| `HandlerError` | The TCP session handler threw, its factory threw or returned null, or no handler is registered under the endpoint's `Handler` key; the client is reset (v7.1.0) | `ResetOrTimeout` |
 
 `Outcome` values: `Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained`. A connection that failed over
 to a second origin and then connected is recorded once, with the origin that served it, and counted in the
@@ -2040,7 +2042,7 @@ Serialized as strings, exactly as written.
 | `ClientHttpVersionEnum` | `Http11`, `Http2`, `Http3` (also used for origin protocol) |
 | `StatusClassEnum` | `Success`, `ClientError`, `ServerError` |
 | `ResponseSourceEnum` | `Origin`, `Cache`, `NoRoute`, `IpFilter`, `Maintenance`, `Blocked`, `Cors`, `AuthFailed`, `RateLimited`, `TooLarge`, `Timeout`, `NoOrigin` |
-| `TcpCloseReasonEnum` | `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`, `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`, `ProxyProtocolRejected` |
+| `TcpCloseReasonEnum` | `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`, `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`, `ProxyProtocolRejected`, `HandlerClosed`, `HandlerError` |
 | `TcpOutcomeEnum` | `Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained` |
 | `LatencyKindEnum` | `Total`, `Ttfb`, `Origin`, `Overhead`, `ClientTls`, `ClientFirstRequest`, `OriginPoolWait`, `OriginDns`, `OriginConnect`, `OriginTls`, `TcpOriginConnect` |
 | `HistogramMeasureEnum` | the `LatencyKindEnum` values plus `RequestBytes`, `ResponseBytes` |

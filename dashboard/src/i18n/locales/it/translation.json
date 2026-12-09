@@ -3594,6 +3594,10 @@
     "colLoadBalancingTip": "Come le nuove connessioni vengono distribuite sulle origini.",
     "proxyProtocol": "Protocollo PROXY",
     "proxyProtocolTip": "Indica se all'inizio di ogni connessione viene inviato all'origine un header del protocollo PROXY con l'indirizzo del client.",
+    "handler": "Gestore",
+    "handlerTip": "La chiave del gestore di sessioni TCP: se impostata, il gestore dell'applicazione ospitante con questa chiave gestisce ogni connessione al posto del semplice inoltro. Si imposta nel file di impostazioni o tramite API e si registra nel codice.",
+    "handlerNone": "Nessuno (inoltro semplice)",
+    "handlerHint": "Impostato dall'applicazione ospitante. Qui è di sola lettura.",
     "colProxyProtocolTip": "Header del protocollo PROXY inviato all'origine.",
     "proxyNone": "Nessuno",
     "proxyNoneTip": "Nessun header del protocollo PROXY: l'origine vede il proxy come client.",
@@ -5242,7 +5246,9 @@
       "NoEndpoint": "Nessun endpoint",
       "Drained": "Drenata",
       "ShutDown": "Arresto",
-      "ProxyProtocolRejected": "Intestazione PROXY rifiutata"
+      "ProxyProtocolRejected": "Intestazione PROXY rifiutata",
+      "HandlerClosed": "Chiusa dal gestore",
+      "HandlerError": "Errore del gestore"
     },
     "closeReasonTips": {
       "ClientFin": "Il client ha chiuso per primo, in modo regolare.",
@@ -5260,7 +5266,9 @@
       "NoEndpoint": "Chiusa all'accettazione: nessun endpoint TCP serve il listener.",
       "Drained": "Chiusa dopo il timeout di drenaggio perché l'endpoint, l'origine o il listener è stato drenato o modificato.",
       "ShutDown": "Chiusa per l'arresto dell'istanza.",
-      "ProxyProtocolRejected": "Chiusa all'accettazione dall'impostazione del protocollo PROXY del listener: un peer che non è un proxy attendibile mentre è richiesta un'intestazione, oppure un'intestazione PROXY mancante, malformata, troppo grande, troncata o in ritardo."
+      "ProxyProtocolRejected": "Chiusa all'accettazione dall'impostazione del protocollo PROXY del listener: un peer che non è un proxy attendibile mentre è richiesta un'intestazione, oppure un'intestazione PROXY mancante, malformata, troppo grande, troncata o in ritardo.",
+      "HandlerClosed": "Chiusa dal gestore di sessioni TCP al suo termine, per esempio dopo un accesso rifiutato o un QUIT del client.",
+      "HandlerError": "Il gestore di sessioni TCP non è riuscito: ha generato un'eccezione, la sua factory non è riuscita oppure nessun gestore è registrato con la chiave dell'endpoint. La connessione del client è stata reimpostata."
     }
   },
   "analyticsOps": {

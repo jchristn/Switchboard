@@ -3594,6 +3594,10 @@
     "colLoadBalancingTip": "Façon dont les nouvelles connexions sont réparties sur les origines.",
     "proxyProtocol": "Protocole PROXY",
     "proxyProtocolTip": "Indique si un en-tête de protocole PROXY contenant l'adresse du client est envoyé à l'origine au début de chaque connexion.",
+    "handler": "Gestionnaire",
+    "handlerTip": "La clé du gestionnaire de sessions TCP : si elle est définie, le gestionnaire de l'application hôte portant cette clé traite chaque connexion au lieu du relais simple. Définie dans le fichier de paramètres ou par l'API, enregistrée dans le code.",
+    "handlerNone": "Aucun (relais simple)",
+    "handlerHint": "Défini par l'application hôte. En lecture seule ici.",
     "colProxyProtocolTip": "En-tête de protocole PROXY envoyé à l'origine.",
     "proxyNone": "Aucun",
     "proxyNoneTip": "Pas d'en-tête de protocole PROXY : l'origine voit le proxy comme client.",
@@ -5242,7 +5246,9 @@
       "NoEndpoint": "Aucun point de terminaison",
       "Drained": "Drainée",
       "ShutDown": "Arrêt",
-      "ProxyProtocolRejected": "En-tête PROXY refusé"
+      "ProxyProtocolRejected": "En-tête PROXY refusé",
+      "HandlerClosed": "Fermée par le gestionnaire",
+      "HandlerError": "Erreur du gestionnaire"
     },
     "closeReasonTips": {
       "ClientFin": "Le client a fermé en premier, proprement.",
@@ -5260,7 +5266,9 @@
       "NoEndpoint": "Fermée dès l'acceptation : aucun point de terminaison TCP ne sert le listener.",
       "Drained": "Fermée après le délai de drainage, car le point de terminaison, l'origine ou le listener a été drainé ou modifié.",
       "ShutDown": "Fermée par l'arrêt de l'instance.",
-      "ProxyProtocolRejected": "Fermée dès l'acceptation par le réglage de protocole PROXY du listener : un pair qui n'est pas un proxy de confiance alors qu'un en-tête est exigé, ou un en-tête PROXY absent, mal formé, trop grand, tronqué ou tardif."
+      "ProxyProtocolRejected": "Fermée dès l'acceptation par le réglage de protocole PROXY du listener : un pair qui n'est pas un proxy de confiance alors qu'un en-tête est exigé, ou un en-tête PROXY absent, mal formé, trop grand, tronqué ou tardif.",
+      "HandlerClosed": "Fermée par le gestionnaire de sessions TCP à son retour, par exemple après une connexion refusée ou un QUIT du client.",
+      "HandlerError": "Le gestionnaire de sessions TCP a échoué : il a levé une exception, sa fabrique a échoué, ou aucun gestionnaire n'est enregistré sous la clé du point de terminaison. La connexion du client a été réinitialisée."
     }
   },
   "analyticsOps": {

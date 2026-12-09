@@ -215,7 +215,8 @@ open the Request History tab, TCP charts the TCP Sessions tab, filtered to that 
 - **TCP Sessions** - One row per TCP connection: a KPI strip, an activity chart by outcome (clean, dial failure,
   reset or timeout, rejected, drained), a filterable table (listener, TCP endpoint, origin, client address, close
   reason, outcome, minimum duration and bytes), a detail dialog (which shows the load balancer's address and
-  whether a PROXY header was received when the listener accepts one), and the live sessions still open. Needs
+  whether a PROXY header was received when the listener accepts one), and the live sessions still open. Sessions
+  run by a TCP session handler can close with **Handler closed** (clean) or **Handler error** (reset or timeout). Needs
   `TcpSessionHistory.Enable`
 - **Management API** - Calls to the management API: requests, failures, and distinct users, an activity chart,
   usage by route group and user, sign-ins, and a filterable table with a detail dialog (request bodies only with
@@ -559,7 +560,7 @@ The table shows the identifier, name, listener, origins, load balancing, PROXY p
 To add one, click **Add TCP Endpoint** and fill in:
 
 - **Identifier** and **Name**
-- **Routing** - The **Listener**, picked from the TCP listeners this server runs (if the listeners cannot be read, type the ID; a saved listener this server does not run is shown as "not run by this server"), the **Origins** (1 to 64, only origins of type TCP are offered), **Load balancing** (Round Robin, Random, or Least Connections), and **PROXY protocol** (**None**, or **Version 2** to send the client address to origins that expect it)
+- **Routing** - The **Listener**, picked from the TCP listeners this server runs (if the listeners cannot be read, type the ID; a saved listener this server does not run is shown as "not run by this server"), the **Origins** (1 to 64, only origins of type TCP are offered), **Load balancing** (Round Robin, Random, or Least Connections), and **PROXY protocol** (**None**, or **Version 2** to send the client address to origins that expect it). Next to it, **Handler** shows the endpoint's TCP session handler key, read-only, with the hint "Set by the embedding application": the key is set in `sb.json` or through the API, and the handler itself is registered in code by an application that embeds Switchboard (see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)). Saving the form keeps the key. The view shows it too
 - **Connection** - **Connect timeout (ms)** (100 to 300000), **Idle timeout (ms)**, **Max connection lifetime (ms)**, and **Drain timeout (ms)**, how long open connections may continue after the endpoint changes or is deleted. 0 means no limit for the idle timeout and lifetime
 - **IP filter** - **Filter client addresses** in **Allow listed ranges** or **Deny listed ranges** mode, with a list of CIDR ranges
 

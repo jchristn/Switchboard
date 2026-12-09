@@ -3594,6 +3594,10 @@
     "colLoadBalancingTip": "Cómo se reparten las conexiones nuevas entre los orígenes.",
     "proxyProtocol": "Protocolo PROXY",
     "proxyProtocolTip": "Si se envía al origen, al inicio de cada conexión, un encabezado del protocolo PROXY con la dirección del cliente.",
+    "handler": "Manejador",
+    "handlerTip": "La clave del manejador de sesiones TCP: si se define, el manejador de la aplicación anfitriona con esta clave atiende cada conexión en lugar del reenvío simple. Se define en el archivo de configuración o en la API y se registra en el código.",
+    "handlerNone": "Ninguno (reenvío simple)",
+    "handlerHint": "Lo define la aplicación anfitriona. Aquí es de solo lectura.",
     "colProxyProtocolTip": "Encabezado del protocolo PROXY enviado al origen.",
     "proxyNone": "Ninguno",
     "proxyNoneTip": "Sin encabezado del protocolo PROXY: el origen ve al proxy como cliente.",
@@ -5242,7 +5246,9 @@
       "NoEndpoint": "Sin endpoint",
       "Drained": "Drenada",
       "ShutDown": "Apagado",
-      "ProxyProtocolRejected": "Encabezado PROXY rechazado"
+      "ProxyProtocolRejected": "Encabezado PROXY rechazado",
+      "HandlerClosed": "Cerrada por el manejador",
+      "HandlerError": "Error del manejador"
     },
     "closeReasonTips": {
       "ClientFin": "El cliente cerró primero, de forma limpia.",
@@ -5260,7 +5266,9 @@
       "NoEndpoint": "Cerrada al aceptarla: ningún endpoint TCP atiende el listener.",
       "Drained": "Cerrada tras el tiempo de drenaje porque el endpoint, el origen o el listener se drenó o cambió.",
       "ShutDown": "Cerrada por el apagado de la instancia.",
-      "ProxyProtocolRejected": "Cerrada al aceptarla por la configuración de protocolo PROXY del listener: un par que no es un proxy de confianza mientras se exige un encabezado, o un encabezado PROXY ausente, mal formado, demasiado grande, cortado o tardío."
+      "ProxyProtocolRejected": "Cerrada al aceptarla por la configuración de protocolo PROXY del listener: un par que no es un proxy de confianza mientras se exige un encabezado, o un encabezado PROXY ausente, mal formado, demasiado grande, cortado o tardío.",
+      "HandlerClosed": "Cerrada por el manejador de sesiones TCP al terminar, por ejemplo tras un inicio de sesión rechazado o un QUIT del cliente.",
+      "HandlerError": "El manejador de sesiones TCP falló: lanzó una excepción, su fábrica falló o no hay ningún manejador registrado con la clave del endpoint. La conexión del cliente se restableció."
     }
   },
   "analyticsOps": {

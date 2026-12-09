@@ -225,6 +225,33 @@ describe('TcpEndpointsView', () => {
     });
   });
 
+  it('shows the handler key read-only, set by the embedding application, and keeps it on save', async () => {
+    const c = client([record({ handler: 'resp-auth' })]);
+    mocks.auth.apiClient = c;
+    render(<TcpEndpointsView />);
+    fireEvent.click(await screen.findByText('Redis cache'));
+    const dialog = await screen.findByRole('dialog');
+    const handler = within(dialog).getByLabelText(en.tcpEndpoints.handler);
+    expect(handler).toHaveValue('resp-auth');
+    expect(handler).toHaveAttribute('readonly');
+    expect(handler).toHaveAttribute('title', en.tcpEndpoints.handlerTip);
+    expect(within(dialog).getByText(en.tcpEndpoints.handlerHint)).toBeInTheDocument();
+    expect(en.tcpEndpoints.handlerHint).toMatch(/set by the embedding application/i);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(c.updateTcpEndpoint).toHaveBeenCalledTimes(1));
+    expect(c.updateTcpEndpoint.mock.calls[0][1]).toMatchObject({ handler: 'resp-auth' });
+  });
+
+  it('shows the handler key in the read-only view of a configuration-file endpoint', async () => {
+    mocks.auth.apiClient = client([record({ source: 'SettingsFile', handler: 'resp-auth' })]);
+    render(<TcpEndpointsView />);
+    fireEvent.click(await screen.findByText('Redis cache'));
+    const dialog = await screen.findByRole('dialog');
+    const label = within(dialog).getByText(en.tcpEndpoints.handler);
+    expect(label).toHaveAttribute('title', en.tcpEndpoints.handlerTip);
+    expect(label.closest('.rv-detail-item')).toHaveTextContent('resp-auth');
+  });
+
   it('shows the server error message, code included, in the form', async () => {
     const c = client();
     c.updateTcpEndpoint = vi.fn().mockRejectedValue(new Error('TcpEndpointListenerInUse: listener resp already serves endpoint other'));

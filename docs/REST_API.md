@@ -531,6 +531,7 @@ TCP endpoints (see [TCP Endpoints](#tcp-endpoints)) are checked against the list
 | `TcpEndpointRequiresTcpOrigin` | 400 | An entry of `OriginServers` names an origin whose `Type` is `Http`, or an origin a TCP endpoint uses is changed to `Http` |
 | `TcpEndpointLoadBalancingUnsupported` | 400 | `LoadBalancing` is not `RoundRobin`, `Random`, or `LeastConnections` |
 | `TcpEndpointIpFilterInvalid` | 400 | An `IpFilter.Cidrs` entry is not an address or CIDR range |
+| `TcpEndpointHandlerInvalid` | 400 | `Handler` is longer than 64 characters or contains white space or control characters |
 | `OriginInUseByTcpEndpoint` | 409 | Deleting an origin that a TCP endpoint lists |
 
 ---
@@ -1432,7 +1433,9 @@ carries the dial phases: `DnsMs` (null when the origin is an address), `TcpConne
 `ProxyHeaderMs` (null without a PROXY v2 header), and `ConnectAttempts` (origins dialed, failover included; 0 when
 none was). On a listener with `AcceptProxyProtocol`, `ClientAddress` and `ClientPort` are the client the load
 balancer's PROXY header named, `PeerAddress` is the balancer's address, and `ProxyProtocolReceived` is true; a
-connection the listener refused for its header closes with `ProxyProtocolRejected`.
+connection the listener refused for its header closes with `ProxyProtocolRejected`. On a TCP endpoint with a
+`Handler`, the byte counts are what the handler read from and wrote to the client, `OriginIdentifier` is the last
+origin it dialed, and a session the handler ended closes with `HandlerClosed` (or `HandlerError` when it failed).
 
 ---
 
@@ -2081,6 +2084,7 @@ rest by count); `originCount` is the full count.
 | `ListenerWithoutEndpoints` | warning | An HTTP listener serves no endpoint; with `listener` |
 | `TcpEndpoint*` | error | A TCP endpoint is invalid (codes in [TCP Endpoint Errors](#tcp-endpoint-errors)); with `endpoint`, and `field` and `listener` where they apply |
 | `TcpEndpointListenerNotFound` | warning | A TCP endpoint's `Listener` does not run on this instance, so it is inactive here; with `endpoint` and `listener` |
+| `HookHandlerNotRegistered` | warning | A TCP endpoint's `Handler` names a key the embedding application has not registered in `Callbacks.TcpSessionHandlers`, so each of its connections is closed at accept; with `endpoint` and `field` `Handler` (see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)) |
 
 The listener errors also stop startup, with a message naming the setting and
 [docs/V6_TO_V7_MIGRATION.md](V6_TO_V7_MIGRATION.md).
@@ -2726,6 +2730,7 @@ The password hash is never returned and is ignored in request bodies.
 | `DrainTimeoutMs` | integer | No | 30000 | How long open connections continue after the endpoint is changed or deleted, an origin drains, or the listener stops (0 to 3600000; at shutdown at most `Shutdown.DrainTimeoutMs`) |
 | `IpFilter` | object | No | disabled | `Enabled`, `Mode` (`Allow` or `Deny`), `Cidrs`; checked before an origin is chosen, and a denied client is closed |
 | `ProxyProtocol` | string | No | `"None"` | `V2` sends the PROXY protocol v2 binary header, with TLV `0xE0` carrying the listener `Id` in UTF-8, before the first byte; `None` sends nothing |
+| `Handler` | string | No | null | Key of a TCP session handler the embedding application registers in `Callbacks.TcpSessionHandlers` (up to 64 characters, no white space, case-sensitive). When set, the handler runs each connection instead of the plain relay and dials origins itself; an unregistered key closes each connection at accept (`HandlerError`) and `/config/validate` warns `HookHandlerNotRegistered`. Null relays bytes as before. See [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers) (v7.1.0) |
 | `History` | object | No | null | Connection volume (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for the open and close log lines and the [TCP session](#tcp-sessions) row, decided once per connection; `AlwaysRecordErrors` keeps every connection whose outcome is not `Clean` (resets, timeouts, dial failures, rejections, drains). Null inherits `Listeners.Tcp[].History`, else every connection is recorded. Rows are stored only while `TcpSessionHistory.Enable` is true |
 | `CreatedUtc` | datetime | No | now | Creation time; read only |
 | `ModifiedUtc` | datetime | No | null | Last update; read only |
