@@ -109,6 +109,7 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
 | 17 | [Compression](#compression) of the response body, when the client accepts it | |
 | 18 | Write request history as the endpoint's [History](#history) policy allows (`SampleRate`, with errors kept by default) | |
+| 19 | Queue the request's summary for `Callbacks.RequestCompleted` when the embedding application assigned one (v7.1.0); the callback runs later, off the request path. Every request from step 3 on gets one, including CORS preflights answered in step 2 and WebSocket upgrades once the tunnel closes ([EMBEDDING.md](EMBEDDING.md#completion-callbacks)) | |
 
 Consequences worth knowing:
 
@@ -1673,10 +1674,11 @@ Added in v7.1.0:
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `switchboard_hook_invocations_total` | hook (`decision`, `websocket`, `tcp_session`), outcome (`continue`, `respond`, `forward`, `replace`, `drop`, `reply`, `close`, `ok`, `error`, `timeout`, `not_registered`) | [Decision hook](#hooks) calls, [WebSocket interceptor](#websocket-interception) calls (one per message), and TCP session handler runs (one per connection; see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)) by result |
+| `switchboard_hook_invocations_total` | hook (`decision`, `websocket`, `tcp_session`, `request_completed`, `tcp_session_completed`), outcome (`continue`, `respond`, `forward`, `replace`, `drop`, `reply`, `close`, `ok`, `error`, `timeout`, `not_registered`) | [Decision hook](#hooks) calls, [WebSocket interceptor](#websocket-interception) calls (one per message), TCP session handler runs (one per connection; see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)), and [completion callback](EMBEDDING.md#completion-callbacks) calls (one per summary) by result |
 | `switchboard_hook_duration_seconds` (histogram) | hook | Time spent in the hook (not recorded for `tcp_session`) |
-| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_verdict`, `timeout`, `not_registered`, `cancelled`) | Requests and WebSocket connections a hook failed closed |
+| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_verdict`, `timeout`, `not_registered`, `cancelled`) | Requests and WebSocket connections a hook failed closed, and completion callbacks that threw |
 | `switchboard_ws_messages_intercepted_total` | direction (`client_to_origin`, `origin_to_client`), verdict (`forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large`) | Messages on intercepted WebSocket connections |
+| `switchboard_completion_dropped_total` | kind (`request`, `tcp_session`) | Completion summaries dropped because the completion queue was full or the daemon had stopped |
 
 Labels never carry an endpoint, identity, tenant, or handler key. Each call is traced as a child span named
 `hook decision` or, once per intercepted WebSocket message, `hook websocket`, whose status is set to Ok or Error.

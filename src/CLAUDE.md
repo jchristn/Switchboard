@@ -156,7 +156,7 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **ListenerValidator** (`Settings/ListenerValidator.cs`): listener and management-port rules (one code per rule,
   `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
 - **SwitchboardSettings**: Configuration object containing endpoints, TCP endpoints, origin servers, listeners, and the management listener settings
-- **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing. Since 7.1.0: `DecideRequest` (the decision hook, run for endpoints whose `Hooks.DecisionHandler` names a key), `DecideUnmatchedRequests`, `LegacyDenialStatus`, `HookTimeoutMs`, `WebSocketInterceptors` (factories by `Hooks.WebSocketInterceptor` key; an unresolved key answers the upgrade with 503), `TcpSessionHandlers` (TCP session handler factories by key, for TCP endpoints whose `Handler` names the key). Endpoints name hooks by key in the `Hooks` policy (`EndpointHooksPolicy`); a key the process cannot resolve answers 503 and is reported as `HookHandlerNotRegistered` (`HookHandlerValidator`) at startup, on `Callbacks` assignment, and by `/config/validate`. See `docs/EMBEDDING.md`.
+- **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing. Since 7.1.0: `DecideRequest` (the decision hook, run for endpoints whose `Hooks.DecisionHandler` names a key), `DecideUnmatchedRequests`, `LegacyDenialStatus`, `HookTimeoutMs`, `WebSocketInterceptors` (factories by `Hooks.WebSocketInterceptor` key; an unresolved key answers the upgrade with 503), `TcpSessionHandlers` (TCP session handler factories by key, for TCP endpoints whose `Handler` names the key), `RequestCompleted` and `TcpSessionCompleted` (completion callbacks with `GatewayRequestSummary` and `TcpSessionSummary`, off the request path through a bounded queue), `CompletionQueueCapacity`. Endpoints name hooks by key in the `Hooks` policy (`EndpointHooksPolicy`); a key the process cannot resolve answers 503 and is reported as `HookHandlerNotRegistered` (`HookHandlerValidator`) at startup, on `Callbacks` assignment, and by `/config/validate`. See `docs/EMBEDDING.md`.
   `SwitchboardDaemon.Callbacks` can be replaced after construction: the setter calls
   `GatewayService.SetCallbacks`, and the gateway reads `_Callbacks` once per use into a local. Null installs an
   empty instance. Library code never writes to standard output (the first-start admin notice is one log warning
@@ -794,13 +794,31 @@ gateway-only (the management API rejects them); credential/user changes through 
     generates goes through `ErrorResponseRenderer` with `SwitchboardSettings.ErrorResponses`
 16. **Recording**: `DefaultRoute`'s finally block records the request metrics (`SwitchboardTelemetry.RecordRequest`,
     with the listener label), the analytics record (`RecordAnalytics`; `OptionsRoute` also records a rejected CORS
-    preflight), and queues the history record (`RequestHistoryCaptureService.Submit`)
+    preflight), and queues the history record (`RequestHistoryCaptureService.Submit`). With `Callbacks.RequestCompleted`
+    assigned (E6, v7.1.0), it also builds a `GatewayRequestSummary` (`GatewayService.Completion.cs`, `ReportCompletion`)
+    from `facts.AnalyticsMarks` (`Policy` is the error category, `ClientAbortStatus`, `UpgradedTicks`, `TraceId`),
+    `facts.OriginTarget` (the last origin URL; `OriginPath`), and `facts.Decision ?? facts.RespondDecision` (`State`,
+    `HistoryTags`), and hands it to `CompletionDispatcher`; `OptionsRoute` reports the preflights and `Allow` answers it
+    produces. With no callback nothing is built or queued
 
 A TCP connection takes a shorter path: `TcpListenerHost` accepts it (closing the excess over `MaxConnections`),
 `TcpProxyService` reads the inbound PROXY v2 header when the listener accepts one, finds the listener's TCP
 endpoint, applies its `IpFilter`, selects and dials an origin (with
 failover and the optional PROXY v2 header), relays both directions until a close, then records telemetry,
-analytics, the TCP session row, and the connection log lines.
+analytics, the TCP session row, and the connection log lines. `SubmitSession` (every connection ends there once,
+and `RecordRejectedLimit` for `MaxConnections` refusals) also queues a `TcpSessionSummary` for
+`Callbacks.TcpSessionCompleted` when one is assigned, built from the session record plus the handler's
+`TcpSessionContext.State` (`TcpProxyConnection.HandlerContext`).
+
+Completion queue (E6): `Services/CompletionDispatcher` is one bounded `Channel` (capacity
+`Callbacks.CompletionQueueCapacity`, read when the first summary creates it) with one consumer task, shared by the
+gateway and the TCP proxy (`GatewayService.Completion`, `TcpProxyService.Completion`; the daemon's `_Completion`).
+A full queue, or a summary after disposal, is dropped and counted (`switchboard_completion_dropped_total{kind}`); a
+callback exception is logged with the ID and type only and counted under `hook` `request_completed` or
+`tcp_session_completed`, never retried. `StopListenersAsync` drains it for up to `Shutdown.DrainTimeoutMs` after the
+listeners drain; `Dispose` disposes it after the TCP proxy with the same budget and counts what is left as dropped.
+Tests: `V71CompletionSuites.cs` (`V71Unit_Completion`) and `V71CompletionSuites.Integration.cs` (`V71Int_Completion`,
+including `AcceptanceLoad`, whose length is `SWITCHBOARD_TEST_COMPLETION_LOAD_SECONDS`, default 5).
 
 ### Special Request Types
 

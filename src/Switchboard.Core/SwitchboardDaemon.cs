@@ -246,6 +246,8 @@
 
                 if (_ConfigurationReloadService != null)
                     _ConfigurationReloadService.Logging = value;
+
+                _Completion.Logging = value;
             }
         }
 
@@ -293,6 +295,7 @@
         private Switchboard.Core.Tcp.TcpProxyService _TcpProxy = null;
         private readonly ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
         private TcpSessionCaptureService _TcpSessionService = null;
+        private readonly CompletionDispatcher _Completion = new CompletionDispatcher();
         private readonly HistoryCleanupPacer _HistoryCleanupPacer = new HistoryCleanupPacer();
         private List<Switchboard.Core.Tcp.TcpListenerHost> _TcpListeners = new List<Switchboard.Core.Tcp.TcpListenerHost>();
 
@@ -398,6 +401,10 @@
                     // After the proxy, so the sessions it closed at shutdown are written.
                     _TcpSessionService?.Dispose();
                     _TcpSessionService = null;
+
+                    // After the gateway and the TCP proxy, so their last summaries are delivered (E6). StopListeners
+                    // already drained what was queued while requests finished; this waits for the rest.
+                    _Completion.Dispose(TimeSpan.FromMilliseconds(Math.Max(0, _Settings?.Shutdown?.DrainTimeoutMs ?? 0)));
 
                     _AnalyticsStorage?.Dispose();
                     _AnalyticsStorage = null;
@@ -842,6 +849,8 @@
                 _Serializer);
             _GatewayService.Analytics = _AnalyticsRecorder;
             _GatewayService.AnalyticsInstanceId = _AnalyticsFlush.InstanceId;
+            _Completion.Logging = _Logging;
+            _GatewayService.Completion = _Completion;
             _GatewayService.ListenerAliases = _ListenerAliases;
 
             // Origins expanded from DNS (Connection.ExpandAddresses): one instance per address, refreshed in the background.
@@ -982,6 +991,7 @@
                 _TcpProxy.Analytics = _AnalyticsRecorder;
                 _TcpProxy.ListenerAliases = _ListenerAliases;
                 _TcpProxy.Callbacks = _Callbacks;
+                _TcpProxy.Completion = _Completion;
                 foreach (TcpListenerSettings tcpSettings in _Settings.Listeners.Tcp.Where(t => t != null))
                 {
                     Switchboard.Core.Tcp.TcpListenerHost tcpListener = new Switchboard.Core.Tcp.TcpListenerHost(tcpSettings, _TcpProxy, _Logging);
@@ -1262,6 +1272,10 @@
                 if (!idle[i])
                     _Logging?.Warn(_Header + drainables[i].Name + " still had " + drainables[i].ActiveCount + " request(s) or connection(s) in flight at shutdown");
             }
+
+            // Completion summaries (E6) of the requests and connections that just finished get their own drain budget.
+            if (!await _Completion.DrainAsync(timeout, token).ConfigureAwait(false))
+                _Logging?.Warn(_Header + _Completion.Pending + " completion summaries were still queued at shutdown");
 
             // Gateway listeners close their idle keep-alive connections once idle; the management listener's are closed
             // here, after the drain wait.

@@ -115,6 +115,7 @@ namespace Switchboard.Core.Services
 
             if (respond)
             {
+                facts.RespondDecision = decision;
                 await SendDecisionResponseAsync(ctx, facts, endpoint, decision, captureContext).ConfigureAwait(false);
                 return null;
             }

@@ -2,10 +2,11 @@
 
 Switchboard runs as a standalone server or inside a .NET application through the `Switchboard.Core` NuGet
 package. Embedded, it lets the application register callbacks: in-process code that can answer, rewrite, or tag
-each request before it reaches an origin, and code that takes over the TCP sessions of a TCP endpoint.
+each request before it reaches an origin, code that takes over the TCP sessions of a TCP endpoint, code that sees
+every message of a WebSocket connection, and callbacks that hear how every request and TCP session ended.
 
-The decision hook and TCP session handlers arrived in v7.1.0. Later 7.1 items add the request body to the hook, a
-response hook, and a WebSocket interceptor, and complete the lifecycle section below.
+The decision hook, TCP session handlers, WebSocket interception, and completion callbacks arrived in v7.1.0. Later
+7.1 items add the request body to the hook and a response hook, and complete the lifecycle section below.
 
 - [Lifecycle](#lifecycle)
 - [Callbacks](#callbacks)
@@ -35,6 +36,13 @@ response hook, and a WebSocket interceptor, and complete the lifecycle section b
   - [WebSocket failures](#websocket-failures)
   - [Observing interception](#observing-interception)
   - [WebSocket example](#websocket-example)
+- [Completion callbacks](#completion-callbacks)
+  - [Which requests get a summary](#which-requests-get-a-summary)
+  - [GatewayRequestSummary](#gatewayrequestsummary)
+  - [TcpSessionSummary](#tcpsessionsummary)
+  - [The queue, drops, and failures](#the-queue-drops-and-failures)
+  - [Shutdown](#shutdown)
+  - [Example: metering by tenant](#example-metering-by-tenant)
 
 ## Lifecycle
 
@@ -73,6 +81,9 @@ standalone server.
 | `HookTimeoutMs` | int | `5000` | Time the decision hook gets per request (an endpoint can override it) and a WebSocket interceptor gets per message, from 100 to 60,000 |
 | `WebSocketInterceptors` | `IDictionary<string, IWebSocketInterceptorFactory>` | empty | [WebSocket interceptor](#websocket-interception) factories by key, for endpoints whose `Hooks.WebSocketInterceptor` names the key (v7.1.0) |
 | `TcpSessionHandlers` | `IDictionary<string, ITcpSessionHandlerFactory>` | empty | [TCP session handler](#tcp-session-handlers) factories by key, for TCP endpoints whose `Handler` names the key (v7.1.0) |
+| `RequestCompleted` | `Action<GatewayRequestSummary>` | `null` | Called once per HTTP request after it ended; see [Completion callbacks](#completion-callbacks) (v7.1.0) |
+| `TcpSessionCompleted` | `Action<TcpSessionSummary>` | `null` | Called once per TCP connection after it closed (v7.1.0) |
+| `CompletionQueueCapacity` | int | `10000` | Summaries that may wait for the two completion callbacks, from 100 to 1,000,000 |
 
 ## The decision hook
 
@@ -593,3 +604,160 @@ public sealed class RpcGate : IWebSocketInterceptor
 
 The origin never sees `images`, the client never sees `p-0abc123def456`, and a read-only tenant's write gets an
 error reply without reaching the origin.
+
+## Completion callbacks
+
+An application that keeps its own usage records, audit trail, or per-tenant request history needs to know how
+each request ended, including the ones Switchboard refused before an origin saw them. `RequestCompleted` and
+`TcpSessionCompleted` (v7.1.0) give it one summary per HTTP request and one per TCP connection, after the
+response finished or the connection closed.
+
+```csharp
+sb.Callbacks.RequestCompleted = summary => usage.Record(summary);
+sb.Callbacks.TcpSessionCompleted = session => audit.Record(session);
+```
+
+The callbacks never run on the request path. Each summary goes onto a bounded queue, and one background consumer
+calls the callback, one summary at a time, in the order the requests ended. The client has its response before the
+callback runs, so a slow callback backs up the queue and leaves requests alone (see
+[below](#the-queue-drops-and-failures)). Leave a callback null and Switchboard builds no summary and creates no
+queue, so an application that does not use them pays nothing.
+
+The delegate is read when the request ends, so assigning a new one (or a new `Callbacks` instance) applies to
+requests that end afterwards.
+
+### Which requests get a summary
+
+Every request that reaches the gateway's request handling on an HTTP listener gets exactly one:
+
+- requests relayed to an origin, whatever the origin answered, including its own errors;
+- requests the decision hook answered with `Respond`, and those it failed closed (500, 503, 504);
+- requests a policy refused: the IP filter, maintenance, the HTTP/1.0 block, authentication, the rate limit, the
+  origin capacity limit, the body size limit, a request body that cannot be decoded, a pinned origin that is
+  unavailable;
+- origin timeouts, origins that could not be reached, and requests whose client went away;
+- requests that match no endpoint (the 400, or the 404 that names the management port);
+- CORS preflights Switchboard answers itself from the CORS policy, and `OPTIONS` requests no endpoint serves
+  (answered with `Allow`); proxied `OPTIONS` requests are ordinary requests;
+- WebSocket upgrades, once the tunnel has closed, so the summary has the tunnel's duration and bytes.
+
+Not summarized: Switchboard's built-in homepage and favicon when no endpoint serves `/` or `/favicon.ico`, the
+health and readiness routes, the management API, and requests the web server rejects before routing (a malformed
+request line, for example). A request served from the cache with stale-while-revalidate gets its summary after the
+background refresh finished, since the refresh runs on the same request.
+
+### GatewayRequestSummary
+
+The summary carries no headers, no bodies, and no query string, because those can hold credentials. It does carry
+the client address for the application's own records; Switchboard never logs it from here.
+
+| Property | Meaning |
+|---|---|
+| `RequestId` | The request ID, also sent to the client and origin as `x-sb-request-id` |
+| `TraceId` | The W3C trace ID of the request's spans, or null when tracing is off |
+| `ListenerId`, `EndpointId` | Where it arrived and what it matched (`EndpointId` is null for an unmatched request) |
+| `OriginId` | The origin that answered, or the last one tried; null when no origin was tried |
+| `Method`, `Path` | As received; `Path` has no query string |
+| `OriginPath` | The path sent to the origin on the last attempt, after `RewriteUrls`, the decision's `RewritePath`, and the origin's URL prefix; null when nothing was sent |
+| `StatusCode` | What the client got; 499 when the client left before a response started |
+| `StartedUtc`, `DurationMs`, `TimeToFirstByteMs` | When it arrived and how long it took |
+| `BytesIn`, `BytesOut` | Body bytes each way (for a WebSocket tunnel, the bytes through the tunnel) |
+| `ClientIp` | The resolved client address, after `Forwarding.TrustedProxies` |
+| `Identity` | The authenticated identity, from built-in authentication, the legacy callback, or the decision |
+| `ResponseSource` | Who answered, as in analytics: `Origin`, `Cache`, `Hook`, or the policy (`IpFilter`, `RateLimited`, `Timeout`, `NoOrigin`, ...) |
+| `ErrorCategory` | Why Switchboard answered or ended the request itself, or null |
+| `IsWebSocket`, `TunnelDurationMs` | Whether it was an upgrade, and how long the tunnel was open |
+| `HistoryTags` | The decision's history tags, whether or not request history keeps the request |
+| `State` | The decision's `State`, handed back unchanged |
+
+`ErrorCategory` uses the `policy` values of `switchboard_gateway_rejections_total`: `no_route`, `ip_filter`,
+`maintenance`, `http10_blocked`, `auth`, `rate_limit`, `origin_capacity`, `body_too_large`,
+`bad_content_encoding`, `pinned_unavailable`, `timeout`, `no_origin`, `relay_failed`, `upgrade_unsupported`,
+`hook_error`, `hook_timeout`, `hook_not_registered`, `cors_preflight_rejected`, `not_cached`, and `exception`. A
+client that went away is `client_disconnected` (`GatewayRequestSummary.ClientDisconnectedCategory`). A decision's
+`Respond` is not an error and has no category, and neither does a status an origin sent: an origin's 500 is
+`StatusCode` 500 with source `Origin` and no category.
+
+A CORS preflight Switchboard answered is reported with source `Cors`, allowed or not; only a refused one has the
+category `cors_preflight_rejected`. An `OPTIONS` request that no endpoint serves is reported with source `NoRoute`
+and no category, since the 204 with `Allow` is a normal answer.
+
+`State` and `HistoryTags` come from the decision the hook returned for the request, `Continue` or `Respond`. When
+the hook failed, or no hook ran, both are null. Since `State` is the same object the hook returned, the callback can
+read whatever the hook resolved (an account, a tenant, a plan) without looking it up again. Switchboard never
+serializes `State`; the summary's JSON leaves it out.
+
+### TcpSessionSummary
+
+One per connection a TCP listener accepted: relayed, served by a session handler, or closed at accept (no
+endpoint, the IP filter, a refused PROXY header, the connection limit, a handler key with no factory, no origin).
+It has the same facts as the TCP session history record, whether or not the history policy keeps the record.
+
+| Property | Meaning |
+|---|---|
+| `ConnectionId` | The connection GUID (the history record's `ConnectionGUID`, and `TcpSessionContext.ConnectionId`) |
+| `ListenerId`, `EndpointId` | Where it arrived and which TCP endpoint served it |
+| `HandlerKey` | The endpoint's `Handler` key when one is named, else null |
+| `OriginId`, `ConnectAttempts` | The last origin connected, and how many dials it took |
+| `ClientAddress`, `ClientPort` | The client: from the load balancer's PROXY header when the listener accepted one, else the socket peer |
+| `PeerAddress`, `ProxyProtocolReceived` | The balancer's address when a PROXY header was read |
+| `SniHostname` | The TLS server name, when SNI capture saw one |
+| `ConnectedUtc`, `ClosedUtc`, `DurationMs` | Timing |
+| `BytesFromClient`, `BytesToClient` | Bytes each way (for a handler session, what the handler read and wrote) |
+| `CloseReason`, `Outcome` | Why it closed, and the outcome group |
+| `State` | The handler's `TcpSessionContext.State` when the session ended; null for the relay |
+
+### The queue, drops, and failures
+
+Both callbacks share one queue of `CompletionQueueCapacity` summaries (10,000 by default). The queue is created
+when the first summary arrives, and its capacity is read then; changing `CompletionQueueCapacity` afterwards
+applies to the next daemon.
+
+When the callback falls behind and the queue is full, new summaries are dropped and counted on
+`switchboard_completion_dropped_total` (`kind` `request` or `tcp_session`); Switchboard never makes a request wait
+for room. Every request therefore yields exactly one summary or one counted drop, and a metering application can
+reconcile its records against the two. A callback that does real work (a database insert, a network call) should hand
+the summary to a queue of its own and return.
+
+A callback that throws is logged with the request ID or connection ID and the exception type, never the message or
+the summary, and counted on `switchboard_hook_errors_total` with `hook` `request_completed` or
+`tcp_session_completed`. The summary is not retried. Every call is counted on `switchboard_hook_invocations_total`
+(`outcome` `ok` or `error`) and timed on `switchboard_hook_duration_seconds`. The callbacks have no spans: they run
+after the request's spans ended. The "33 Policies and security" Grafana dashboard has a row for completion drops,
+calls, and errors.
+
+### Shutdown
+
+`StopAsync` waits for in-flight requests and connections, and then gives the queue up to
+`Shutdown.DrainTimeoutMs` to empty, so the summaries of the last requests are delivered before it returns.
+`Dispose` does the same for anything that ended later (TCP connections closed at disposal). A summary still queued
+when that time runs out, or one that arrives after disposal, is counted as dropped.
+
+### Example: metering by tenant
+
+The decision hook resolves the tenant and passes it on in `State`; the completion callback counts billable
+requests and bytes without parsing anything again.
+
+```csharp
+sb.Callbacks.DecideRequest = async (GatewayDecisionContext ctx, CancellationToken token) =>
+{
+    Tenant? tenant = await tenants.FindByKeyAsync(ctx.Headers.Get("x-api-key"), token).ConfigureAwait(false);
+    if (tenant == null) return GatewayDecision.Respond(401, "application/json", "{\"error\":\"unknown key\"}");
+
+    GatewayDecision decision = GatewayDecision.Continue();
+    decision.Identity = tenant.Id;
+    decision.State = tenant;
+    return decision;
+};
+
+sb.Callbacks.RequestCompleted = summary =>
+{
+    if (summary.State is Tenant tenant && summary.ErrorCategory == null)
+    {
+        meter.Add(tenant.Id, summary.EndpointId, summary.StatusCode, summary.BytesIn + summary.BytesOut);
+    }
+};
+```
+
+`meter.Add` should be cheap (an in-memory counter flushed on a timer, for example). Rejected and failed requests
+still arrive, with an `ErrorCategory`, for an audit log that wants them.

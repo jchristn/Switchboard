@@ -94,7 +94,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | E3 | Request decision hook | custom auth, policy engines, multi-tenant gateways | E0 | Done (HTTP/3 not covered by tests) |
 | E4 | Bounded request body access in the decision hook | JSON and RPC APIs whose body decides the action | E3 | Not started |
 | E5 | Response transform hook | facades, redaction, name mapping | E3 | Not started |
-| E6 | Request and session completion callbacks | metering, billing, audit | E3 | Not started |
+| E6 | Request and session completion callbacks | metering, billing, audit | E3 | Done (branch `feature/v7.1-completion`) |
 | E7 | WebSocket message interception | per-message authorization | E3 | Done |
 | E8 | TCP session handlers | protocol-aware TCP gateways | E0 | Done (branch `feature/v7.1-tcp`) |
 | E9 | Inbound PROXY protocol v2 on TCP listeners | layered deployments, anyone behind an L4 balancer | E0 | Done (branch `feature/v7.1-tcp`) |
@@ -639,31 +639,90 @@ Log:
 
 ### E6. Request and session completion callbacks
 
-Status: Not started · Serves: metering, billing, audit, per-tenant history · Depends on: E3
+Status: Done (claude, 2026-12-08) · Serves: metering, billing, audit, per-tenant history · Depends on: E3
 
 Hosts that keep their own request history, audit trail, or usage records need to know how each proxied request
 and TCP session ended.
 
-- [ ] E6.1 `Callbacks.RequestCompleted(GatewayRequestSummary)`: request ID, trace ID, listener, endpoint, origin,
+- [x] E6.1 `Callbacks.RequestCompleted(GatewayRequestSummary)`: request ID, trace ID, listener, endpoint, origin,
       method, path as received and as sent, status, `DurationMs`, time to first byte, bytes in and out, client
       address, response source, error category, `HistoryTags`, and the decision `State`. Called once per request
       after the response finishes or fails, including requests answered by `Respond`, rejected by a policy, and
-      WebSocket upgrades (after the tunnel closes, with the tunnel duration). No headers or bodies.
-- [ ] E6.2 `Callbacks.TcpSessionCompleted(TcpSessionSummary)`: connection ID, listener, endpoint, origin, client
-      address (after E9), bytes each way, duration, close reason, and the session `State` from E8.
-- [ ] E6.3 Both callbacks run off the request path on a bounded queue (`Callbacks.CompletionQueueCapacity`). When the
+      WebSocket upgrades (after the tunnel closes, with the tunnel duration). No headers or bodies. (claude, 2026-12-08)
+- [x] E6.2 `Callbacks.TcpSessionCompleted(TcpSessionSummary)`: connection ID, listener, endpoint, origin, client
+      address (after E9), bytes each way, duration, close reason, and the session `State` from E8. (claude, 2026-12-08)
+- [x] E6.3 Both callbacks run off the request path on a bounded queue (`Callbacks.CompletionQueueCapacity`). When the
       queue is full, summaries are dropped and counted (`switchboard_completion_dropped_total{kind}`). A throwing
       callback is logged and counted, never retried. Graceful shutdown drains the queue for up to
-      `Shutdown.DrainTimeoutMs`.
-- [ ] E6.4 Tests: one summary per request on success, origin failure, client abort, `Respond`, policy rejection,
-      and timeout; queue overflow drops and counts; WebSocket summaries include the tunnel duration; shutdown drains.
+      `Shutdown.DrainTimeoutMs`. (claude, 2026-12-08)
+- [x] E6.4 Tests: one summary per request on success, origin failure, client abort, `Respond`, policy rejection,
+      and timeout; queue overflow drops and counts; WebSocket summaries include the tunnel duration; shutdown drains. (claude, 2026-12-08)
 
 Product surface: library; telemetry (drop counter panel); docs (`docs/EMBEDDING.md`); changelog; tests.
 
+- [x] Library: `GatewayRequestSummary` (with `ClientDisconnectedCategory`), `TcpSessionSummary`,
+      `SwitchboardCallbacks.RequestCompleted`, `TcpSessionCompleted`, `CompletionQueueCapacity`
+      (`DefaultCompletionQueueCapacity`), `HookTelemetry.HookName.RequestCompleted` and `TcpSessionCompleted`,
+      `HookTelemetry.CompletionKind`, `HookTelemetry.RecordCompletionDropped`; internal `CompletionDispatcher`,
+      `CompletionWorkItem`, `GatewayService.Completion.cs`; XML docs; `Switchboard.Core.xml` regenerated (not
+      committed).
+- [x] Server: N/A (the daemon owns the queue; no host change).
+- [x] Management API, OpenAPI, validation: N/A (code-only callbacks; nothing visible through the API).
+- [x] Database: N/A (summaries are handed to the application, not stored).
+- [x] Settings file: N/A (`CompletionQueueCapacity` is a callbacks property, like `HookTimeoutMs`).
+- [x] Dashboard: N/A (nothing new to show; no API change).
+- [x] Postman: N/A (no API change).
+- [x] Telemetry: `switchboard_completion_dropped_total{kind}`; the shared hook metrics with `hook`
+      `request_completed` and `tcp_session_completed` (invocations, duration, errors; no span); Grafana
+      "33 Policies and security" row "Completion callbacks (embedding applications)" with three panels (drops by
+      kind, calls by outcome, errors); `check-dashboards.py` passes.
+- [x] Analytics: N/A (no new source or close reason; the summary reuses `ResponseSourceEnum`).
+- [x] Tests: `V71Unit_Completion` (10) and `V71Int_Completion` (19) on SQLite and PostgreSQL. Compat N/A (E0 not in
+      this branch).
+- [x] CI: N/A (the suites run through `SwitchboardSuites`).
+- [x] Benchmarks: N/A (E12). With no callback the request path adds one volatile read and a null check in
+      `DefaultRoute`'s finally block and in `OptionsRoute`, and a few field writes of references and structs the
+      request already holds (`OriginTarget`, `TraceId`, `UpgradedTicks`, `Policy`); no allocation, no lock.
+- [x] Docs: `docs/EMBEDDING.md` ("Completion callbacks", table of contents, callbacks table), `docs/POLICIES.md`
+      (step 19 of the evaluation order), README (Embeddable line), `src/CLAUDE.md`. `docs/REST_API.md`,
+      `docs/DASHBOARD-GUIDE.md`, `docs/ANALYTICS.md`, `docs/HIGH_AVAILABILITY.md`: N/A (nothing visible there).
+- [x] Changelog: `## [Unreleased]`.
+- [x] Docker: N/A.
+
 Acceptance criteria: under a 10,000 requests per second test load, every request yields exactly one summary or one
-counted drop.
+counted drop. Met by `V71Int_Completion` case `AcceptanceLoad`: 128 concurrent clients for 5 seconds
+(`SWITCHBOARD_TEST_COMPLETION_LOAD_SECONDS`) against two origins; it asserts no client failure, delivered plus
+dropped equals requests sent, no request ID summarized twice, and (with no drops) every response's
+`x-sb-request-id` summarized. Achieved on the shared, loaded development machine: about 11,500 requests per second
+(57,570 and 58,032 requests in 5.0 s, 0 drops) on SQLite, and 10,788 (53,991 requests, 0 drops) on PostgreSQL.
 
 Log:
+
+- 2026-12-08 (claude): implemented on `feature/v7.1-completion`. HTTP summaries are built in `DefaultRoute`'s
+  finally block (`ReportCompletion`), from the analytics marks plus new internal fields: `AnalyticsRequestMarks`
+  `Policy` (set by `RecordGatewayResponse`, and for aborts after a response started), `ClientAbortStatus`,
+  `UpgradedTicks`, `TraceId` (the last origin attempt's span); `RequestFacts.OriginTarget` (the last origin URL,
+  or the WebSocket path and query) and `RequestFacts.RespondDecision` (a `Respond` decision, kept apart from
+  `Decision` so nothing that rewrites origin requests sees it). `ResolveResponseSource` is now shared by analytics
+  and the summary. TCP summaries come from `SubmitSession` (and `RecordRejectedLimit`), built from the same
+  `TcpSessionRecord` the history writer gets, plus `TcpProxyConnection.HandlerContext.State`. One
+  `CompletionDispatcher` (bounded `Channel`, `FullMode = Wait` with `TryWrite`, one consumer task, created on the
+  first summary) is owned by the daemon and shared by the gateway and the TCP proxy; `StopListenersAsync` drains it
+  after the listeners, and `Dispose` disposes it after the TCP proxy, counting leftovers as drops.
+- Decisions: CORS preflights Switchboard answers in `OptionsRoute` are summarized (source `Cors`; category
+  `cors_preflight_rejected` only when refused), and so are `OPTIONS` requests no endpoint serves (source `NoRoute`,
+  no category), so "one summary per request" holds for every request the gateway handles. The built-in homepage and
+  favicon, health and readiness routes, and requests the web server rejects before routing are not summarized.
+  `ErrorCategory` reuses the `switchboard_gateway_rejections_total` policy labels plus `client_disconnected`; a
+  `Respond` answer and an origin's own error status have none. Summaries omit query strings (they can carry API
+  keys). `Identity` was added to the summary (not in the plan) because metering keys on it.
+- WebSocket (E7 reconciles): the tunnel runs inside `DefaultRoute`, so its summary comes from the same finally block
+  after `ProxyWebSocketAsync` returns. The WebSocket path changes are two lines in `ProxyWebSocketAsync`:
+  `facts.OriginTarget = pathAndQuery;` after the path is built, and `facts.AnalyticsMarks.UpgradedTicks = upgradedAt;`
+  in `OnResponseStarted` on 101. E7 should keep both (or set them where it opens its own tunnel).
+- Follow-ups: an exception thrown by `ctx.Response.Send` inside `OptionsRoute` skips that preflight's summary (the
+  analytics path has the same gap). The callbacks have no spans (they run after the request's spans ended); trace
+  correlation is through `TraceId`.
 
 ## Phase 3: Message-aware tunnels
 
@@ -1124,3 +1183,15 @@ Record each departure here with the item ID, the date, and the reason.
   `HookHandlerValidator.UnresolvedWebSocketInterceptor` reports `hook` `WebSocket` (no `field`, like `Decision`);
   `/config/validate` checks the decision handler and the interceptor of each endpoint in one pass, then TCP
   endpoints. The dashboard words the `WebSocket` warning on its own and links it to API Endpoints.
+- 2026-12-08, E6: `GatewayRequestSummary` also carries `Identity`, `StartedUtc`, `IsWebSocket`, and `ErrorCategory`
+  as a string (the gateway rejection policy labels plus `client_disconnected`); the "path as sent" is
+  `OriginPath` and excludes the query string, as does `Path`. `TcpSessionSummary` also carries `HandlerKey`,
+  `PeerAddress`, `ProxyProtocolReceived`, `SniHostname`, `ConnectAttempts`, and `Outcome`. CORS preflights answered
+  by Switchboard and `OPTIONS` answers with `Allow` are summarized too. `CompletionQueueCapacity` is read when the
+  first summary creates the queue, so a later change applies to the next daemon. Callback calls are counted on
+  the shared hook metrics but have no span.
+- 2026-12-08, integration (E6 merged into `feature/v7.1-integ`): E6's hook names `request_completed` and
+  `tcp_session_completed`, `CompletionKind`, and `RecordCompletionDropped` join the one `HookTelemetry` next to
+  `websocket`. Intercepted WebSocket connections (E7) run through the same tunnel path in `ProxyWebSocketAsync`, so
+  they get `OriginTarget` and `UpgradedTicks` and a summary with the tunnel duration after they close
+  (`V71Int_Completion` case `WebSocketIntercepted`).

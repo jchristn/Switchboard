@@ -151,6 +151,16 @@ namespace Switchboard.Core.Tcp
             set => Volatile.Write(ref _Callbacks, value);
         }
 
+        /// <summary>
+        /// The completion queue for <see cref="SwitchboardCallbacks.TcpSessionCompleted"/> (plan item E6), shared with the
+        /// gateway. The daemon replaces the proxy's own instance with the one it owns and drains at shutdown. Never null.
+        /// </summary>
+        internal CompletionDispatcher Completion
+        {
+            get => _Completion;
+            set => _Completion = value ?? _Completion;
+        }
+
         #endregion
 
         #region Private-Members
@@ -169,6 +179,7 @@ namespace Switchboard.Core.Tcp
         private int _Disposed = 0;
         private ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
         private SwitchboardCallbacks? _Callbacks = null;
+        private CompletionDispatcher _Completion = new CompletionDispatcher();
         private readonly ConcurrentDictionary<string, byte> _WarnedHandlerKeys = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
 
         #endregion
@@ -394,7 +405,9 @@ namespace Switchboard.Core.Tcp
                 RecordAnalytics(recorder, listenerId, FindEndpoint(listenerId), null, TcpCloseReasonEnum.RejectedLimit, now, 0, 0, 0, 0, 0);
             }
 
-            if (Sessions == null || client == null) return;
+            Action<TcpSessionSummary>? completed = Volatile.Read(ref _Callbacks)?.TcpSessionCompleted;
+            if ((Sessions == null && completed == null) || client == null) return;
+            TcpSessionRecord? rejected = null;
             try
             {
                 IPEndPoint? remote = null;
@@ -402,7 +415,7 @@ namespace Switchboard.Core.Tcp
                 TcpEndpoint? endpoint = FindEndpoint(listenerId);
                 HistoryPolicy policy = ResolveLogPolicy(endpoint, listenerId);
                 DateTime now = DateTime.UtcNow;
-                TcpSessionRecord record = new TcpSessionRecord
+                rejected = new TcpSessionRecord
                 {
                     ConnectionGUID = Guid.NewGuid(),
                     ListenerId = listenerId ?? "",
@@ -415,12 +428,14 @@ namespace Switchboard.Core.Tcp
                     CloseReason = TcpCloseReasonEnum.RejectedLimit,
                     Outcome = TcpOutcomeEnum.Rejected
                 };
-                Sessions.Submit(record, HistoryPolicyResolver.Decide(policy, true, Random.Shared.NextDouble()));
+                Sessions?.Submit(rejected, HistoryPolicyResolver.Decide(policy, true, Random.Shared.NextDouble()));
             }
             catch (Exception e)
             {
                 _Logging?.Debug(_Header + "could not record a rejected connection on listener " + listenerId + ": " + e.Message);
             }
+
+            if (completed != null) ReportCompletion(completed, rejected, null, null);
         }
 
         /// <summary>
@@ -717,23 +732,67 @@ namespace Switchboard.Core.Tcp
             return HistoryPolicyResolver.Resolve(endpoint?.History, ListenerSettings(listenerId)?.History);
         }
 
-        // Every connection ends here once: its analytics record, then its TCP session record.
+        // Every connection ends here once: its analytics record, its TCP session record, then its completion summary (E6).
         private void SubmitSession(TcpProxyConnection connection, TcpEndpoint? endpoint, TcpCloseReasonEnum reason, double roll)
         {
             RecordClosed(connection, endpoint, reason);
 
             TcpSessionCaptureService? sessions = Sessions;
-            if (sessions == null) return;
+            Action<TcpSessionSummary>? completed = Volatile.Read(ref _Callbacks)?.TcpSessionCompleted;
+            if (sessions == null && completed == null) return;
+            TcpSessionRecord? record = null;
             try
             {
-                HistoryPolicy policy = ResolveLogPolicy(endpoint, connection.ListenerId);
-                HistoryDecisionEnum decision = HistoryPolicyResolver.Decide(policy, TcpCloseReasons.IsError(reason), roll);
-                sessions.Submit(BuildRecord(connection, endpoint, reason), decision);
+                record = BuildRecord(connection, endpoint, reason);
+                if (sessions != null)
+                {
+                    HistoryPolicy policy = ResolveLogPolicy(endpoint, connection.ListenerId);
+                    HistoryDecisionEnum decision = HistoryPolicyResolver.Decide(policy, TcpCloseReasons.IsError(reason), roll);
+                    sessions.Submit(record, decision);
+                }
             }
             catch (Exception e)
             {
                 _Logging?.Debug(_Header + "could not record TCP session " + connection.ConnectionGUID + ": " + e.Message);
             }
+
+            if (completed != null) ReportCompletion(completed, record, endpoint?.Handler, connection.HandlerContext?.State);
+        }
+
+        // Queue the connection's summary for the application's callback (E6), or count it as dropped when no record could
+        // be built. Called only when a callback is assigned.
+        private void ReportCompletion(Action<TcpSessionSummary> callback, TcpSessionRecord? record, string? handlerKey, object? state)
+        {
+            if (record == null)
+            {
+                HookTelemetry.RecordCompletionDropped(HookTelemetry.CompletionKind.TcpSession);
+                return;
+            }
+
+            TcpSessionSummary summary = new TcpSessionSummary
+            {
+                ConnectionId = record.ConnectionGUID,
+                ListenerId = record.ListenerId ?? "",
+                EndpointId = record.TcpEndpointIdentifier,
+                HandlerKey = handlerKey,
+                OriginId = record.OriginIdentifier,
+                ClientAddress = record.ClientAddress,
+                ClientPort = record.ClientPort,
+                PeerAddress = record.PeerAddress,
+                ProxyProtocolReceived = record.ProxyProtocolReceived,
+                SniHostname = record.SniHostname,
+                ConnectedUtc = record.ConnectedUtc,
+                ClosedUtc = record.ClosedUtc,
+                DurationMs = record.DurationMs,
+                BytesFromClient = record.BytesFromClient,
+                BytesToClient = record.BytesToClient,
+                ConnectAttempts = record.ConnectAttempts,
+                CloseReason = record.CloseReason,
+                Outcome = record.Outcome,
+                State = state
+            };
+            int capacity = Volatile.Read(ref _Callbacks)?.CompletionQueueCapacity ?? SwitchboardCallbacks.DefaultCompletionQueueCapacity;
+            _Completion.Enqueue(callback, summary, capacity);
         }
 
         private static TcpSessionRecord BuildRecord(TcpProxyConnection connection, TcpEndpoint? endpoint, TcpCloseReasonEnum reason)
@@ -1143,6 +1202,7 @@ namespace Switchboard.Core.Tcp
             TcpSocketStream clientStream = new TcpSocketStream(connection.Client, connection, true, true, true, upTags, downTags, prefix);
             CancellationToken drainToken = connection.CreateDrainToken();
             TcpSessionContext context = new TcpSessionContext(this, connection, endpoint, live, key, clientStream, drainToken);
+            connection.HandlerContext = context;
 
             Activity? span = HookTelemetry.Start(HookTelemetry.HookName.TcpSession, endpoint.Identifier, parent);
             span?.SetTag("switchboard.listener", listenerId);
