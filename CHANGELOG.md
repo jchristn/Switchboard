@@ -76,7 +76,8 @@ in v7.0.1.
   that cannot be buffered is passed through with `HeadersOnly` semantics, or answered 502 with
   `OnUnbufferableResponse = Fail502` (rejection policy `response_unbufferable`). HEAD, 204, and 304 get
   `HeadersOnly` semantics; gRPC, WebSocket upgrades, `Respond` answers, and gateway errors are never transformed.
-  A request that asks for a transform bypasses the response cache. Failures are closed: 500 for an exception or
+  A request that asks for a transform bypasses the response cache. `HEAD` gets `HeadersOnly` semantics and keeps
+  the origin's `Content-Length` (the untransformed length) with a `Buffered` or `EventStream` transform. Failures are closed: 500 for an exception or
   an invalid result and 504 for a timeout before any byte is sent; once an event stream has started, it is
   closed. A decision that asks for a transform whose delegate is unassigned answers 500 before the origin is
   contacted. See [docs/EMBEDDING.md](docs/EMBEDDING.md#response-transforms) and
@@ -134,7 +135,8 @@ in v7.0.1.
   IP filter, connection limits, inbound PROXY header, SNI capture, idle and lifetime limits, draining (with a
   `DrainToken` notice before the deadline), TCP session history, and telemetry apply as before. See
   [docs/EMBEDDING.md](docs/EMBEDDING.md#tcp-session-handlers).
-  - `TcpEndpoint.Handler` (null by default; up to 64 characters, no white space) in the settings file, the API,
+  - `TcpEndpoint.Handler` (null by default; 1 to 64 letters, digits, `_`, `-`, `.`, or `:`, the rule of the HTTP
+    hook keys) in the settings file, the API,
     and the OpenAPI document. The `tcp_endpoints` table gains `handler` on SQLite and PostgreSQL; existing
     databases are migrated at startup. New validation error `TcpEndpointHandlerInvalid`.
   - Fail closed: a key with no registered handler closes each connection at accept, and `POST /config/validate`
@@ -178,6 +180,11 @@ in v7.0.1.
   - With neither callback assigned nothing is built or queued.
   - A "Completion callbacks" row on the "33 Policies and security" Grafana dashboard (drops, calls, errors).
 
+- **`GatewayDecision.CacheVaryKey`.** A decision that rewrites the request can name a cache partition (1 to 256
+  characters, no control characters). The request is then looked up and stored under its URL plus that key, so only
+  requests whose decision gave the same key share entries; purging the URL still covers every partition. See
+  [docs/CACHING.md](docs/CACHING.md#decision-hooks-that-rewrite-requests).
+
 ### Fixes
 
 - **A proxied `HEAD` answered `Content-Length: 0`.** The gateway now relays the `Content-Length` of the origin's
@@ -191,6 +198,41 @@ in v7.0.1.
   headers without a policy, exactly the policy's headers with one, and that the management listener keeps
   `Access-Control-Allow-Origin: *`. `docs/POLICIES.md` now says this holds on every protocol, and that duplicate
   request headers reach the origin joined with a comma (`X-Custom: one,two`).
+
+Fixes from the review of the 7.1.0 work, before release:
+
+- **A rewriting decision could serve one tenant's cached response to another.** The cache key is the client's URL,
+  so two callers whose decisions rewrote the same URL to different origin paths, queries, headers, or bodies could
+  share an entry. A `Continue` decision that sets `RewritePath`, `RewriteQuery`, `SetHeaders`, `RemoveHeaders`, or
+  `ReplaceBody` now bypasses the cache (`X-Cache: BYPASS`: no lookup, no store, no stale-while-revalidate refresh)
+  unless it sets `CacheVaryKey`.
+- **A client that left during the decision hook was counted as a hook error.** It is now a client disconnect:
+  status `499` (error category `client_disconnected`), hook outcome `cancelled` (new label on
+  `switchboard_hook_invocations_total`), and no hook error.
+- **`TcpRelay.PumpAsync` could leave a pump running after an unexpected stream exception.** Any exception in either
+  direction now resets both sides, both pumps are awaited and their buffers returned, and the caller gets the
+  original exception.
+- **Concurrent `TcpSessionContext.DialOriginAsync` calls raced.** They are now serialized per session, and each
+  returns its own origin connection.
+- **Disposing the daemon while a TCP session handler ignored its token** stopped history and the completion queue
+  first, losing the session's row and summary. `Dispose` now waits through the handler's exit window (at most about
+  9 seconds) before it stops them.
+- **Health checks kept probing origins after `Dispose` or `StopAsync`.** The daemon now stops them.
+- **`ApplyConfigurationAsync` threw after committing when the reload that followed failed.** It now returns a
+  `ConfigurationReloadPending` warning, and the next reload (the periodic one or `ReloadConfigurationAsync`) makes the
+  committed configuration live.
+- **`" :memory: "`** with surrounding white space was treated as in-memory by the driver but not by the startup
+  checks. Both now trim and ignore case.
+- **The legacy `AuthenticateAndAuthorize` callback** was read from `Callbacks` a second time during a request, so a
+  concurrent reassignment could pair it with another instance's decision hook. The request's snapshot is used.
+- **Server-sent event parsing** copied the buffer once per event; a read with many small events was quadratic. It
+  now compacts once per read.
+- **Default credentials with `SeedDefaultAdmin = false`.** A database seeded by an earlier start keeps the default
+  user and the `sbadmin` credential; the start now warns about each (naming the account or credential, never the
+  secret). A `Management.AdminToken` of only white space is refused like an empty one.
+- **Hook keys follow one rule.** `Hooks.DecisionHandler`, `Hooks.WebSocketInterceptor`, and `TcpEndpoint.Handler` are
+  1 to 64 letters, digits, `_`, `-`, `.`, or `:` (the decision and interceptor keys allowed up to 128, the TCP key
+  any 64 characters without white space). The OpenAPI document and validation messages state the rule.
 
 ### For contributors
 

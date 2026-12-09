@@ -532,7 +532,7 @@ TCP endpoints (see [TCP Endpoints](#tcp-endpoints)) are checked against the list
 | `TcpEndpointRequiresTcpOrigin` | 400 | An entry of `OriginServers` names an origin whose `Type` is `Http`, or an origin a TCP endpoint uses is changed to `Http` |
 | `TcpEndpointLoadBalancingUnsupported` | 400 | `LoadBalancing` is not `RoundRobin`, `Random`, or `LeastConnections` |
 | `TcpEndpointIpFilterInvalid` | 400 | An `IpFilter.Cidrs` entry is not an address or CIDR range |
-| `TcpEndpointHandlerInvalid` | 400 | `Handler` is longer than 64 characters or contains white space or control characters |
+| `TcpEndpointHandlerInvalid` | 400 | `Handler` is not 1 to 64 letters, digits, `_`, `-`, `.`, or `:` (the hook key rule shared with `Hooks.DecisionHandler` and `Hooks.WebSocketInterceptor`) |
 | `OriginInUseByTcpEndpoint` | 409 | Deleting an origin that a TCP endpoint lists |
 
 ---
@@ -2416,7 +2416,7 @@ A single health check result within the rolling history window.
 | `Compression` | object | No | disabled | Response compression (Brotli, gzip, deflate). At most 64 `ContentTypes` |
 | `PinningRules` | array | No | `[]` | Key-to-origin pinning rules. At most 64, each with at most 256 values |
 | `History` | object | No | null | Request history controls (`Enabled`, `SampleRate` 0.0 to 1.0, `AlwaysRecordErrors`); null inherits the default, which records every request (v7.0.0) |
-| `Hooks` | object | No | no hooks | Keys of the decision handler and WebSocket interceptor registered in code by an application that embeds Switchboard, and their limits. A key with no registered handler answers `503`. See [POLICIES.md, Hooks](POLICIES.md#hooks) (v7.1.0) |
+| `Hooks` | object | No | no hooks | Keys of the decision handler and WebSocket interceptor registered in code by an application that embeds Switchboard (each 1 to 64 letters, digits, `_`, `-`, `.`, or `:`), and their limits. A key with no registered handler answers `503`. See [POLICIES.md, Hooks](POLICIES.md#hooks) (v7.1.0) |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 
@@ -2765,7 +2765,7 @@ The password hash is never returned and is ignored in request bodies.
 | `DrainTimeoutMs` | integer | No | 30000 | How long open connections continue after the endpoint is changed or deleted, an origin drains, or the listener stops (0 to 3600000; at shutdown at most `Shutdown.DrainTimeoutMs`) |
 | `IpFilter` | object | No | disabled | `Enabled`, `Mode` (`Allow` or `Deny`), `Cidrs`; checked before an origin is chosen, and a denied client is closed |
 | `ProxyProtocol` | string | No | `"None"` | `V2` sends the PROXY protocol v2 binary header, with TLV `0xE0` carrying the listener `Id` in UTF-8, before the first byte; `None` sends nothing |
-| `Handler` | string | No | null | Key of a TCP session handler the embedding application registers in `Callbacks.TcpSessionHandlers` (up to 64 characters, no white space, case-sensitive). When set, the handler runs each connection instead of the plain relay and dials origins itself; an unregistered key closes each connection at accept (`HandlerError`) and `/config/validate` warns `HookHandlerNotRegistered`. Null relays bytes as before. See [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers) (v7.1.0) |
+| `Handler` | string | No | null | Key of a TCP session handler the embedding application registers in `Callbacks.TcpSessionHandlers` (1 to 64 letters, digits, `_`, `-`, `.`, or `:`, case-sensitive; the same rule as the HTTP hook keys in `Hooks`). When set, the handler runs each connection instead of the plain relay and dials origins itself; an unregistered key closes each connection at accept (`HandlerError`) and `/config/validate` warns `HookHandlerNotRegistered`. Null relays bytes as before. See [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers) (v7.1.0) |
 | `History` | object | No | null | Connection volume (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for the open and close log lines and the [TCP session](#tcp-sessions) row, decided once per connection; `AlwaysRecordErrors` keeps every connection whose outcome is not `Clean` (resets, timeouts, dial failures, rejections, drains). Null inherits `Listeners.Tcp[].History`, else every connection is recorded. Rows are stored only while `TcpSessionHistory.Enable` is true |
 | `CreatedUtc` | datetime | No | now | Creation time; read only |
 | `ModifiedUtc` | datetime | No | null | Last update; read only |

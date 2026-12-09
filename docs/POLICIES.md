@@ -1207,7 +1207,7 @@ accept it like any other policy.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `DecisionHandler` | string | `null` | 1-128 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, `Callbacks.DecideRequest` runs for every route of the endpoint and receives the key |
+| `DecisionHandler` | string | `null` | 1-64 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, `Callbacks.DecideRequest` runs for every route of the endpoint and receives the key |
 | `DecisionTimeoutMs` | int | `null` | 100-60,000 | Time the hook gets per request; `null` uses `Callbacks.HookTimeoutMs` (default 5000) |
 | `DecisionBodyLimitBytes` | long | `0` | 0-16 MiB | Largest request body read into memory so the hook can see and replace it. `0` reads nothing for the hook. See [Request bodies in the hook](#request-bodies-in-the-hook) |
 | `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are read for the hook; empty means every route. Methods match without regard to case |
@@ -1215,7 +1215,9 @@ accept it like any other policy.
 | `WebSocketMaxMessageBytes` | int | `1048576` | 1 KiB-64 MiB | Largest WebSocket message an interceptor is handed, after reassembly; a larger one closes the connection with `1009` |
 
 Numbers outside their range are clamped. A malformed key, an invalid method, or an invalid route pattern is
-rejected with `400` like other policy errors.
+rejected with `400` like other policy errors. Hook keys follow one rule everywhere (v7.1.0): 1 to 64 ASCII
+letters, digits, `_`, `-`, `.`, or `:`, case-sensitive. The same rule applies to a TCP endpoint's `Handler`
+([REST_API.md](REST_API.md)); both validators share `HookKeyRules.IsValid`.
 
 ```json
 "Hooks": {
@@ -1245,6 +1247,13 @@ The hook returns a `GatewayDecision`, and Switchboard does one of two things wit
   still never sent), an `Identity` and `Claims` (they replace the authentication identity for rate limits,
   affinity, pinning, `{identity}`, and the `AuthContextHeader`), and an opaque `State` that later hooks receive.
   Rewrites apply to every retry attempt.
+- On an endpoint with the [Cache](#cache) enabled, a `Continue` decision that sets `RewritePath`, `RewriteQuery`,
+  `SetHeaders`, `RemoveHeaders`, or `ReplaceBody` bypasses the cache for that request (no lookup, no store, no
+  stale-while-revalidate refresh, `X-Cache: BYPASS`), because the cache key is the client's URL and the rewrite may
+  differ per caller. The decision opts back in by setting `CacheVaryKey` (1 to 256 characters, no control
+  characters): the request is then cached under the URL plus that key, so only requests with the same key share
+  entries. The key must determine everything the rewrite depends on (for example the tenant). See
+  [CACHING.md](CACHING.md#decision-hooks-that-rewrite-requests).
 
 Either kind can carry `HistoryTags` (up to 8 pairs, stored with the request's history record and filterable)
 and `CaptureBodies = false`, which keeps that request's bodies out of history.
@@ -1252,7 +1261,10 @@ and `CaptureBodies = false`, which keeps that request's bodies out of history.
 The hook fails closed. An exception, a null result, or a decision that fails validation (for example a
 `RewritePath` with a `..` segment, or a `SetHeaders` entry for `Host`) answers `500`; a timeout answers `504`. An
 endpoint that names a handler while `DecideRequest` is unassigned answers `503`. The log line carries the request
-ID and never the headers, body, or state. [EMBEDDING.md](EMBEDDING.md) has the full callback reference and an
+ID and never the headers, body, or state. A client that goes away while the hook runs cancels the hook's token and
+ends the request as a client disconnect, like one that leaves while the origin answers: status `499` in history,
+analytics, and the completion summary (error category `client_disconnected`), hook outcome `cancelled`, and no
+hook error counted. [EMBEDDING.md](EMBEDDING.md) has the full callback reference and an
 example.
 
 A `Continue` decision can also ask for a [response transform](#response-transforms) with `ResponseMode`.
@@ -1313,8 +1325,14 @@ Rules:
   `OnUnbufferableResponse`: `PassThrough` (default) relays it untouched with `HeadersOnly` semantics, `Fail502`
   answers `502` `BadGateway` and counts policy `response_unbufferable`. A `Buffered` transform takes precedence
   over the 1 MiB large-response relay up to its own limit.
-- Responses without a body (`HEAD`, `204`, `304`) get `HeadersOnly` semantics in every mode. gRPC responses, WebSocket
-  upgrades, `Respond` answers, responses Switchboard generates, and cache hits are never transformed.
+- Responses without a body (`HEAD`, `204`, `304`) get `HeadersOnly` semantics in every mode: the transform's
+  context has `Mode` `HeadersOnly` (and `RequestedMode` what the decision asked for), and it may change only the
+  headers. gRPC responses, WebSocket upgrades, `Respond` answers, responses Switchboard generates, and cache hits
+  are never transformed.
+- `HEAD` with a `Buffered` or `EventStream` transform keeps the origin's `Content-Length`: the length of the
+  untransformed body, not of what a `GET` would return after the transform. A `HEAD` has no body to transform, and
+  the transform cannot know the transformed length without one. Clients that need the exact length of a
+  transformed resource use `GET`. (Before v7.1.0 every proxied `HEAD` answered `Content-Length: 0`.)
 - A request whose decision sets a `ResponseMode` other than `None` bypasses the [Cache](#cache): no lookup, no
   store (`X-Cache: BYPASS`). A response deferred for a [retry](#retrypolicy) is never transformed; the transform
   runs once, on the response that is sent.
@@ -1716,7 +1734,7 @@ Checks performed:
   empty while enabled.
 - Cache: `VaryHeaders` are valid header names; at most 16.
 - Health checks: `ExpectedStatusCodes` parses; valid header names; `HostHeader` non-empty without spaces.
-- Hooks: keys are 1 to 128 letters, digits, `_`, `-`, `.`, or `:`; `DecisionBodyRoutes` methods are valid
+- Hooks: keys are 1 to 64 letters, digits, `_`, `-`, `.`, or `:` (the TCP `Handler` rule too); `DecisionBodyRoutes` methods are valid
   tokens and its patterns start with `/` and parse as endpoint routes; at most 64 patterns.
 
 Example `400`:
@@ -1775,7 +1793,7 @@ Added in v7.1.0:
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `switchboard_hook_invocations_total` | hook (`decision`, `response`, `event`, `websocket`, `tcp_session`, `request_completed`, `tcp_session_completed`), outcome (`continue`, `respond`, `transformed`, `forwarded`, `dropped`, `unbufferable`, `forward`, `replace`, `drop`, `reply`, `close`, `ok`, `error`, `timeout`, `not_registered`) | [Decision hook](#hooks) calls, [response transform](#response-transforms) calls (one per response, and one per server-sent event for `event`), [WebSocket interceptor](#websocket-interception) calls (one per message), TCP session handler runs (one per connection; see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)), and [completion callback](EMBEDDING.md#completion-callbacks) calls (one per summary) by result |
+| `switchboard_hook_invocations_total` | hook (`decision`, `response`, `event`, `websocket`, `tcp_session`, `request_completed`, `tcp_session_completed`), outcome (`continue`, `respond`, `transformed`, `forwarded`, `dropped`, `unbufferable`, `forward`, `replace`, `drop`, `reply`, `close`, `ok`, `error`, `timeout`, `cancelled`, `not_registered`; `cancelled` is a decision hook whose client went away, not an error) | [Decision hook](#hooks) calls, [response transform](#response-transforms) calls (one per response, and one per server-sent event for `event`), [WebSocket interceptor](#websocket-interception) calls (one per message), TCP session handler runs (one per connection; see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)), and [completion callback](EMBEDDING.md#completion-callbacks) calls (one per summary) by result |
 | `switchboard_hook_duration_seconds` (histogram) | hook | Time spent in the hook (not recorded for `tcp_session`) |
 | `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_response`, `event_too_large`, `invalid_verdict`, `timeout`, `not_registered`, `cancelled`) | Requests, streams, and WebSocket connections a hook failed closed, and completion callbacks that threw |
 | `switchboard_ws_messages_intercepted_total` | direction (`client_to_origin`, `origin_to_client`), verdict (`forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large`) | Messages on intercepted WebSocket connections |

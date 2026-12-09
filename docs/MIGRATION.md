@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.0.x to v7.1.0](#upgrading-from-v70x-to-v710)
 - [Upgrading from v7.0.0 to v7.0.1](#upgrading-from-v700-to-v701)
 - [Upgrading from v6 to v7](#upgrading-from-v6-to-v7)
 - [Upgrading from v6.0.0 to v6.0.1](#upgrading-from-v600-to-v601)
@@ -23,6 +24,46 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.0.x to v7.1.0
+
+No action is required. Settings files, the management API, and the dashboard from v7.0.x keep working; pull the
+`v7.1.0` images (or update the `SwitchboardApplicationProxy` NuGet package to 7.1.0) and restart. Everything new in
+v7.1.0 is off until you configure it, and most of it is for applications that embed Switchboard (see
+[EMBEDDING.md](EMBEDDING.md)).
+
+Database changes, made by Switchboard at startup on SQLite and PostgreSQL:
+
+- a new table, `request_history_tags`;
+- new columns `tcp_endpoints.handler`, `tcp_session_history.peer_address`, and
+  `tcp_session_history.proxy_protocol_received`.
+
+On PostgreSQL the database user Switchboard connects with needs the right to create tables and alter them (DDL) for
+that first start, as it did for earlier upgrades. If your deployment runs with a user that cannot, apply the changes
+with a privileged user first or grant the rights for the upgrade.
+
+What changes in behavior for an existing configuration:
+
+- **A proxied `HEAD` carries the origin's `Content-Length`.** v7.0.x answered every proxied `HEAD` with
+  `Content-Length: 0`; v7.1.0 relays the length the origin reported for its `HEAD` response. A client that relied on
+  `0` sees the real length now.
+- Nothing else on the wire changes for a configuration without hooks; the `Compat` test suite checks this against
+  recordings of v7.0.1.
+
+For code that embeds Switchboard and uses the new hooks:
+
+- A decision that rewrites the request (`RewritePath`, `RewriteQuery`, `SetHeaders`, `RemoveHeaders`, or
+  `ReplaceBody`) bypasses the response cache unless it sets `CacheVaryKey`; see
+  [CACHING.md](CACHING.md#decision-hooks-that-rewrite-requests).
+- Hook keys (`Hooks.DecisionHandler`, `Hooks.WebSocketInterceptor`, and a TCP endpoint's `Handler`) are 1 to 64
+  letters, digits, `_`, `-`, `.`, or `:`.
+- With `SwitchboardHostOptions.SeedDefaultAdmin = false`, a database that an earlier start seeded still holds the
+  default user and the `sbadmin` credential, and the start now warns about each. Delete them, or change the password
+  and revoke the credential. An `AdminToken` of only white space is refused like an empty one.
+
+The [change log](../CHANGELOG.md) lists every addition.
 
 ---
 

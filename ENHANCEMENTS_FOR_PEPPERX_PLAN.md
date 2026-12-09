@@ -501,6 +501,10 @@ Log: 2026-12-08: E1.4 and the first half of E1.3 shipped in v7.0.1.
   rather than applying live and skipping persistence; a non-null path whose file is missing keeps the 7.0.1 behavior
   (applied live, not persisted).
 - `ProxyHarness` gained `hostOptions` and `beforeStart` (default path unchanged).
+- 2026-12-08 (review fixes): with `SeedDefaultAdmin = false` the start warns when the default user still has the
+  default password or a credential still accepts `sbadmin` (stale rows from an earlier seeded start); a
+  white-space-only `AdminToken` counts as unset in the E1.5 check. The daemon disposes `HealthCheckService` in
+  `StopAsync` and `Dispose`. Tests: `V71Int_ReviewFixes`.
 
 ### E2. Configuration without a database server
 
@@ -589,6 +593,10 @@ Log:
   `logs*`, `*.db`, `*-wal`, `*-shm`, `*-journal`, `*.log`, `sb.json`). The daemon runs with `SettingsFilePath` null,
   `Logging.LogFilename` and `LogDirectory` empty, and all history and analytics off.
 - Test runs: see the E10 log.
+- 2026-12-08 (review fixes): a reload that fails after `ApplyConfigurationAsync` committed no longer throws; the
+  call returns a `ConfigurationReloadPending` warning and the next reload retries. `:memory:` detection is one
+  trimmed, case-insensitive check for the settings and the driver. Tests: `V71Int_ReviewFixes`,
+  `V71Unit_ReviewFixes`.
 
 ## Phase 2: HTTP decisions and transforms
 
@@ -674,6 +682,10 @@ Log:
   recorded through the rejection path: it sets analytics source `Hook` and is counted as a completed request; only
   400 and up count in `switchboard_gateway_rejections_total` (policy `hook_respond`). Test:
   `V71Int_DecisionHook` `RespondSuccessIsNotRejection`. Docs: `docs/POLICIES.md` Metrics, `docs/EMBEDDING.md`.
+- 2026-12-08 (review fixes): a client that leaves during the hook ends as 499 `client_disconnected`, hook outcome
+  `cancelled`, no hook error. The legacy callback uses the request's `Callbacks` snapshot. A rewriting `Continue`
+  decision bypasses the cache unless it sets the new `CacheVaryKey` (see Departures). Hook keys use `HookKeyRules`
+  (1 to 64). Tests: `V71Int_ReviewFixes`.
 
 ### E4. Bounded request body access in the decision hook
 
@@ -842,6 +854,9 @@ Log:
 - 2026-12-08 (claude): tests cover HTTP/1.1 and HTTP/2 (h2c), not HTTP/3, as in E3. Closing a started event
   stream uses `AbortClientConnection`, which only closes HTTP/1.1 connections (the same limit as the existing
   failed-relay path); over HTTP/2 and HTTP/3 the stream ends at the last complete event.
+- 2026-12-08 (review fixes): HEAD with a `Buffered` or `EventStream` transform keeps the origin's `Content-Length`
+  (documented, not changed). The SSE parser keeps start and end offsets and compacts once per read instead of
+  copying per event.
 
 ### E6. Request and session completion callbacks
 
@@ -1117,6 +1132,11 @@ Log:
   gets `HandlerExitGraceMs` (1000) before its sockets are reset and `HandlerAbandonMs` (5000) before the session is
   recorded without it. Session bytes are the client side; origin streams only reset the idle clock.
   `TcpProxyService.Callbacks` is a minimal stand-in for E1's wiring and must be reconciled with it at merge.
+- 2026-12-08 (review fixes): `TcpRelay` catches any exception per direction, resets both sides, awaits both pumps,
+  and `PumpAsync` rethrows the first fault. `DialOriginAsync` calls are serialized per session and each returns its
+  own connection. `TcpProxyService.Dispose` waits through the handler exit window when handler sessions are open.
+  `Handler` keys use the HTTP hook key rule (1 to 64 of `A-Z a-z 0-9 _ - . :`). Tests: `V71Int_ReviewFixes`,
+  `V71Unit_ReviewFixes`.
 
 ### E9. Inbound PROXY protocol v2 on TCP listeners
 
@@ -1491,3 +1511,12 @@ Record each departure here with the item ID, the date, and the reason.
   `/config/validate` ran moved into `ConfigurationValidator` with a `callbacks` argument, so `ApplyConfigurationAsync`
   returns the same `HookHandlerNotRegistered` warnings as the route (response shape unchanged). E2's projection
   carries the `Hooks` policy (E3, E4, E7) and `TcpEndpoint.Handler` (E8).
+- 2026-12-08, review fixes (`feature/v7.1-review-fixes`): Q4 is extended. Besides transforms, a `Continue` decision
+  that rewrites the request (`RewritePath`, `RewriteQuery`, `SetHeaders`, `RemoveHeaders`, `ReplaceBody`) bypasses
+  the cache, since the key is the client's URL and the rewrite may differ per caller; the new
+  `GatewayDecision.CacheVaryKey` (at most 256 characters) opts back in by partitioning the key. HEAD with a
+  `Buffered` transform keeps the origin's `Content-Length` (documented rather than recomputed). Hook keys share one
+  rule, 1 to 64 of `A-Z a-z 0-9 _ - . :` (the HTTP keys allowed 128, the TCP key any non-space 64).
+  `ConfigurationReloadService.ReplaceAsync` returns a post-commit reload failure, surfaced as the
+  `ConfigurationReloadPending` warning. The decision hook gains outcome `cancelled` for a client that left.
+  `TcpProxyService.Dispose` can take up to about 9 s with a handler that ignores its token.

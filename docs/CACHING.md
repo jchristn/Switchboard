@@ -28,6 +28,7 @@ learned affinity; it is configured separately and described in [Shared state sto
 - [Quick start](#quick-start)
 - [Turning caching on for an endpoint](#turning-caching-on-for-an-endpoint)
 - [What is cached](#what-is-cached)
+  - [Decision hooks that rewrite requests](#decision-hooks-that-rewrite-requests)
 - [How a request is answered](#how-a-request-is-answered)
 - [Serving stale entries](#serving-stale-entries)
 - [Invalidation and purging](#invalidation-and-purging)
@@ -148,7 +149,52 @@ and [Redis](#redis)).
 application, a request whose [decision hook](POLICIES.md#hooks) asks for a
 [response transform](POLICIES.md#response-transforms) (`ResponseMode` other than `None`) also bypasses the cache:
 it is not answered from the cache, and its response, transformed or not, is not stored, so one client's
-transformed response is never served to another.
+transformed response is never served to another. So does a request whose decision rewrites what the origin is
+sent, unless the decision names a cache partition; see [Decision hooks that rewrite requests](#decision-hooks-that-rewrite-requests).
+
+### Decision hooks that rewrite requests
+
+The cache key is the URL the client sent (see [Keys and what the store holds](#keys-and-what-the-store-holds)). A
+[decision hook](POLICIES.md#hooks) in an embedding application can change what the origin is sent, per caller:
+`RewritePath`, `RewriteQuery`, `SetHeaders`, `RemoveHeaders`, or `ReplaceBody`. Two tenants can then send the same
+URL (`GET /v1/projects/mine`) and get different answers (`/v1/projects/p-acme` and `/v1/projects/p-globex` at the
+origin). If those answers were stored under the client's URL, the second tenant would be served the first tenant's
+data.
+
+So a `Continue` decision that sets any of those five rewrites bypasses the cache for that request
+(`X-Cache: BYPASS`):
+
+- the request is not looked up, so it is never answered from another request's entry;
+- its response is not stored;
+- it never joins miss coalescing and never starts a stale-while-revalidate refresh, which would otherwise replay
+  one caller's rewritten request into an entry other callers read.
+
+A decision that changes only the identity, claims, history tags, or body capture is not a rewrite and is cached as
+before (with `CacheAuthenticated` deciding for authenticated requests, as usual).
+
+To cache rewritten requests safely, the decision sets `GatewayDecision.CacheVaryKey` (1 to 256 characters, no
+control characters; an invalid key fails the request closed with 500 like any invalid decision). The request is then
+looked up and stored under the URL's key plus that key, so it shares entries only with requests whose decision gave
+the same `CacheVaryKey`:
+
+```csharp
+GatewayDecision d = GatewayDecision.Continue();
+d.RewritePath = "/v1/projects/p-" + tenant;
+d.CacheVaryKey = "tenant:" + tenant;   // one cache partition per tenant
+return d;
+```
+
+Rules for the key:
+
+- **It must determine the rewrite.** Two requests with the same URL and the same `CacheVaryKey` may be answered from
+  the same entry, and a stale-while-revalidate refresh sends whichever request triggered it. Use the value the
+  rewrite depends on (the tenant, the plan), never something broader.
+- **It is part of the cache key, not a secret store.** It is never logged, but it is written to the cache store in
+  the key (`...|vary={key}|#{hash}`); do not put tokens or personal data in it.
+- **Partitions follow the URL.** Purging the URL, its path prefix, or the endpoint, and the invalidation after an
+  unsafe request, remove every partition of that URL.
+- A decision may also set `CacheVaryKey` without a rewrite, to keep its callers' entries apart.
+- A decision that asks for a response transform still bypasses the cache, whatever `CacheVaryKey` says.
 
 ---
 
@@ -623,6 +669,10 @@ Each URL has one small **vary record** and one **entry** per variant:
 {endpoint}|{path and query}|{scheme}://{host}|#{hash}  entry: one variant (hash of the vary header values)
 ```
 
+A request whose decision hook set `CacheVaryKey` uses `{endpoint}|{path and query}|{scheme}://{host}|vary={key}|`
+in place of the URL's prefix, with the same `~` and `#{hash}` suffixes (see
+[Decision hooks that rewrite requests](#decision-hooks-that-rewrite-requests)).
+
 `%` and `|` inside a part are escaped, so a purge by path or prefix is a key prefix delete. The vary record
 is kept at least an hour. The `Redis` store adds `KeyPrefix` in front; the `PepperX` store uses the key as the
 object key in its container.
@@ -757,7 +807,7 @@ restart Switchboard.
 | Symptom | Likely cause |
 |---|---|
 | Every response is `X-Cache: MISS` | The response is not storable: check `switchboard_cache_not_stored_total` by reason (often `not_fresh`: no `max-age` and `DefaultTtlSeconds` is `0`, or `set_cookie`) |
-| `BYPASS` on every request | An `Authorization` header or an `Authenticated` route without `CacheAuthenticated`, the client sends `Cache-Control: no-store`, or an embedding application's decision hook asks for a response transform |
+| `BYPASS` on every request | An `Authorization` header or an `Authenticated` route without `CacheAuthenticated`, the client sends `Cache-Control: no-store`, or an embedding application's decision hook asks for a response transform or rewrites the request without a `CacheVaryKey` |
 | `store_failed` rising, `MISS` after a while | The store is full and refuses writes: set an eviction policy (PepperX Memory mode, Redis `maxmemory-policy`) |
 | `store_failed` and a warning every minute | The store is unreachable or slower than `TimeoutMs`: check the address from inside the Switchboard container |
 | Hits on one instance only | `Memory` store, or instances pointing at different containers, key prefixes, or databases |
