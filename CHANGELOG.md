@@ -34,6 +34,18 @@ v7.1.0
   with `Retry-After: 1` under `Reject503`) and learned affinity outcome `local_fallback`. See
   [EMBEDDING.md](docs/EMBEDDING.md#shared-state-from-the-host) and
   [POLICIES.md](docs/POLICIES.md#learned-affinity).
+- **Learned affinity in process** (plan item SB-3). `SwitchboardDaemon.LearnedAffinity` (`SwitchboardLearnedAffinity`)
+  lets a host that ends, revokes, or creates sessions itself look up (`LookupAsync`), record (`RecordAsync`, for the
+  endpoint's `LearnedTtlSeconds` or a given time-to-live of 1 second to 7 days), and forget (`ForgetAsync`) the
+  origin a session value routes to, and read this instance's own session counts by origin (`CountSessionsByOrigin`,
+  the `AffinitySessions` gauge view). Endpoints and origins are addressed by GUID or identifier (DNS instances by
+  `origin@address`), as the drain API does. Values are digested exactly as the gateway digests them
+  (`SharedStateKeys.Affinity`) and written to the learned affinity store, so a change applies on every instance
+  sharing that store, and they are never logged. No entry names a draining origin (`RecordAsync` returns false); an
+  unknown endpoint or an origin the endpoint cannot select throws `KeyNotFoundException`, recording on an endpoint
+  that does not learn throws `InvalidOperationException`, and so does every member before `StartAsync`. Store
+  failures return null or false and never throw. See
+  [EMBEDDING.md](docs/EMBEDDING.md#learned-affinity-in-process).
 
 #### Behavior changes and notes
 

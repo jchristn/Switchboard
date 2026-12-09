@@ -134,6 +134,17 @@
         }
 
         /// <summary>
+        /// Learned affinity in process (7.2.0): look up, record, and forget the origin a session value routes to on an
+        /// endpoint that learns affinity (<c>Affinity.LearnFromResponseHeader</c>), in the store the gateway uses, so a
+        /// change applies on every instance sharing that store. Never null after construction; its members throw
+        /// <see cref="InvalidOperationException"/> until the daemon has started (the store is attached at start).
+        /// </summary>
+        public SwitchboardLearnedAffinity LearnedAffinity
+        {
+            get => _LearnedAffinity;
+        }
+
+        /// <summary>
         /// New identifiers of running listeners renamed since startup through <c>PUT /settings</c>. The gateway and the TCP
         /// proxy let a renamed listener answer to its new identifier until a restart binds it under that identifier.
         /// Never null.
@@ -330,6 +341,7 @@
         private IDatabaseDriver _DatabaseDriver = null;
         private SwitchboardClient _Client = null;
         private SwitchboardOrigins _Origins = null;
+        private SwitchboardLearnedAffinity _LearnedAffinity = null;
         private ManagementService _ManagementService = null;
         private RequestHistoryCaptureService _RequestHistoryService = null;
         private ManagementHistoryCaptureService _ManagementHistoryService = null;
@@ -1088,6 +1100,7 @@
 
             _Client = SwitchboardClient.CreateAsync(_DatabaseDriver).GetAwaiter().GetResult();
             _Origins = new SwitchboardOrigins(_Settings, _Client, () => _Logging);
+            _LearnedAffinity = new SwitchboardLearnedAffinity(_Settings, () => IsStarted ? _GatewayService?.LearnedAffinity : null, () => _Logging);
 
             // Analytics (F1, F2, F7): the recorder is created even when Analytics.Enable is off, so it can be switched
             // on without a restart; off, every record call is one volatile read.

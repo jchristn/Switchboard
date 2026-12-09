@@ -342,9 +342,11 @@ namespace Switchboard.Core.Services
 
         #endregion
 
-        #region Private-Methods
+        #region Internal-Methods
 
-        private static List<OriginBinding> ResolveBindings(ApiEndpoint endpoint)
+        // The endpoint's origin bindings: OriginBindings when set, otherwise OriginServers as default bindings. Also used
+        // by SwitchboardLearnedAffinity to check that a recorded origin is one this endpoint can select.
+        internal static List<OriginBinding> ResolveBindings(ApiEndpoint endpoint)
         {
             if (endpoint.OriginBindings != null && endpoint.OriginBindings.Count > 0)
                 return endpoint.OriginBindings;
@@ -357,6 +359,10 @@ namespace Switchboard.Core.Services
             }
             return defaults;
         }
+
+        #endregion
+
+        #region Private-Methods
 
         private static bool CanaryMatches(OriginBinding binding, NameValueCollection? headers)
         {

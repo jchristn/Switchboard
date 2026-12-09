@@ -731,6 +731,8 @@ back to them, for example an MCP server's `Mcp-Session-Id`. With `LearnFromRespo
   request counts as outcome `origin_unavailable`.
 - A `DELETE` carrying the value removes the entry once it has been proxied (MCP ends a session with
   `DELETE`).
+- An embedding application can look up, record, and forget entries itself (7.2.0): `daemon.LearnedAffinity`, see
+  [EMBEDDING.md](EMBEDDING.md#learned-affinity-in-process).
 - Learned affinity is consulted after pinning rules and before the canary header, priority tiers, the affinity
   cookie, and sticky hashing. It works without `StickySessionEnabled`.
 

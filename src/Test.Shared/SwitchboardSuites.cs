@@ -161,6 +161,7 @@ namespace Test.Shared
                 suites.AddRange(V72KeyedTransformsSuites.Integration);
                 suites.AddRange(V72SharedStateHostSuites.Unit);
                 suites.AddRange(V72SharedStateHostSuites.Integration);
+                suites.AddRange(V72LearnedAffinityApiSuites.Integration);
                 return suites;
             }
         }
