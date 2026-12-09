@@ -670,6 +670,7 @@
     "restartPending": "Modifications en attente de redémarrage",
     "loadError": "Échec du chargement des paramètres",
     "saveError": "Échec de l'enregistrement des paramètres",
+    "settingsFileDisabled": "Cette instance s'exécute dans une autre application sans fichier de paramètres : les paramètres ne peuvent donc pas être enregistrés ici. L'application les définit dans son propre code.",
     "restartPendingBody": "Certaines modifications enregistrées ne prennent effet qu'après le redémarrage du serveur.",
     "restartTimeout": "Le serveur n'est pas revenu en ligne. Vérifiez le serveur et réessayez.",
     "readOnly": "Vous disposez d'un accès en lecture seule. Les paramètres ne peuvent pas être modifiés.",

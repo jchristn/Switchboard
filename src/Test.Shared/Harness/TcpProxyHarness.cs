@@ -49,6 +49,7 @@ namespace Test.Shared.Harness
         private readonly bool _EnableManagement;
         private readonly Action<SwitchboardSettings>? _Configure;
         private readonly Action<TcpTestOrigin>? _ConfigureOrigin;
+        private readonly SwitchboardHostOptions? _HostOptions;
         private readonly string _DbPath = Path.Combine(Path.GetTempPath(), "switchboard_tcp_" + Guid.NewGuid().ToString("N") + ".db");
 
         #endregion
@@ -62,8 +63,12 @@ namespace Test.Shared.Harness
         /// <param name="enableManagement">True to run the management API.</param>
         /// <param name="configure">Changes to the settings before the daemon starts; may be null.</param>
         /// <param name="configureOrigin">Changes to each origin (for example its handler) before the daemon starts; may be null.</param>
-        public TcpProxyHarness(int originCount, bool enableManagement = false, Action<SwitchboardSettings>? configure = null, Action<TcpTestOrigin>? configureOrigin = null)
+        /// <param name="hostOptions">Host options for the daemon; null uses the 7.0.1 constructor's defaults. With
+        /// <see cref="SwitchboardHostOptions.AutoStart"/> false, <see cref="Start"/> only constructs the daemon and the test
+        /// calls <see cref="SwitchboardDaemon.StartAsync"/>.</param>
+        public TcpProxyHarness(int originCount, bool enableManagement = false, Action<SwitchboardSettings>? configure = null, Action<TcpTestOrigin>? configureOrigin = null, SwitchboardHostOptions? hostOptions = null)
         {
+            _HostOptions = hostOptions;
             _OriginCount = originCount;
             _EnableManagement = enableManagement;
             _Configure = configure;
@@ -141,7 +146,7 @@ namespace Test.Shared.Harness
 
             _Configure?.Invoke(settings);
             Settings = settings;
-            Daemon = new SwitchboardDaemon(settings);
+            Daemon = _HostOptions != null ? new SwitchboardDaemon(settings, _HostOptions) : new SwitchboardDaemon(settings);
             foreach (OriginServer o in Settings.Origins) o.Healthy = true;
         }
 

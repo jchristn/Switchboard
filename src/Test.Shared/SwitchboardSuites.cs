@@ -131,6 +131,11 @@ namespace Test.Shared
                 suites.AddRange(V7StorageSuites.Unit);
                 suites.AddRange(V7StorageSuites.Integration);
                 suites.AddRange(CompatSuites.All);
+                suites.AddRange(V71EmbeddingSuites.Unit);
+                suites.AddRange(V71EmbeddingSuites.Integration);
+                suites.AddRange(V71ConfigurationSuites.Unit);
+                suites.AddRange(V71ConfigurationSuites.Integration);
+                suites.AddRange(V71OriginsSuites.Integration);
                 suites.AddRange(V71DecisionHookSuites.Unit);
                 suites.AddRange(V71DecisionHookSuites.Integration);
                 suites.AddRange(V71ProxyProtocolSuites.Unit);
@@ -145,6 +150,7 @@ namespace Test.Shared
                 suites.AddRange(V71DecisionBodySuites.Integration);
                 suites.AddRange(V71ResponseTransformSuites.Unit);
                 suites.AddRange(V71ResponseTransformSuites.Integration);
+                suites.AddRange(V71EmbeddedHooksSuites.Integration);
                 suites.AddRange(V71FixesSuites.Unit);
                 suites.AddRange(V71FixesSuites.Integration);
                 return suites;
@@ -212,6 +218,8 @@ namespace Test.Shared
                     .Concat(V7AnalyticsApiSuites.Unit)
                     .Concat(V7AnalyticsCounterSuites.Unit)
                     .Concat(V7StorageSuites.Unit)
+                    .Concat(V71EmbeddingSuites.Unit)
+                    .Concat(V71ConfigurationSuites.Unit)
                     .Concat(V71DecisionHookSuites.Unit)
                     .Concat(V71ProxyProtocolSuites.Unit)
                     .Concat(V71TcpHandlerSuites.Unit)

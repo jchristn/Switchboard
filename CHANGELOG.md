@@ -8,6 +8,43 @@ in v7.0.1.
 
 ### New features
 
+- **Embedded host lifecycle** (plan item E1). `new SwitchboardDaemon(settings, SwitchboardHostOptions)` lets an
+  application that embeds the library decide what the daemon does on its behalf. `AutoStart = false` makes the
+  constructor validate, open the database, seed, and import, and stop there: nothing listens and no background
+  loop runs until `StartAsync`, so callbacks assigned in between handle the very first request. `StartAsync` runs
+  once (a second call, or a call after `StopAsync`, throws `InvalidOperationException`; after `Dispose`,
+  `ObjectDisposedException`), and `IsStarted` reports the state. `SeedDefaultAdmin = false` creates no default
+  user, credential, or token; with it, a management API left on with no `Management.AdminToken` or with the
+  default `sbadmin` stops construction with `ManagementConfigurationException` (`AdminTokenRequired`).
+  `PersistGeneratedSecrets = false` keeps a generated `Management.SecretEncryptionKey` in memory.
+  `SettingsFilePath = null` turns off every settings-file read and write; on such an instance `PUT /settings`
+  answers `409 SettingsFileDisabled` and changes nothing, and the dashboard explains why. The old constructor is
+  unchanged: it is the new one with every option at its default. The TCP proxy holds the same callbacks instance
+  as the gateway (`TcpProxyService.Callbacks`), from which TCP session handlers and the TCP completion callback
+  are read. See
+  [docs/EMBEDDING.md](docs/EMBEDDING.md); `src/SampleApplication` uses all of it.
+- **Configuration without a database server** (plan item E2). `"Database": { "Type": "Sqlite", "Filename": ":memory:" }`
+  keeps everything in a private in-memory database for the life of the daemon; two daemons in one process never
+  share one, and nothing reaches disk. The daemon logs the choice at startup, as a warning when the management API
+  is on, since API changes then do not survive a restart. `SwitchboardDaemon.ApplyConfigurationAsync` replaces the
+  running origins, endpoints (with their `Hooks` policies), TCP endpoints (with their `Handler` keys), and blocked
+  headers with a `SwitchboardConfiguration` built in code. It validates first with the `POST /config/validate`
+  checks (plus `IdentifierRequired`, `DuplicateIdentifier`, and `InvalidRewritePattern`) and throws `SwitchboardConfigurationException`, with every `ConfigurationIssue`, before
+  changing anything. A valid configuration is written in one transaction and goes live in the same step, so no
+  later reload restores what it removed. Origins that stay keep their health, ejection, drain, and DNS instances.
+  Applied resources are reported and protected like settings-file resources. `ReloadConfigurationAsync` reads the
+  stored configuration at once. See [docs/EMBEDDING.md](docs/EMBEDDING.md#configuration-in-code).
+- **History and analytics loops run only when they are on** (plan item E2). With `Analytics.Enable` false the
+  analytics flush, janitor, and gauge sampler do not start, and no `analytics_instances` row is written, even at
+  shutdown. The TCP session and management history writers and cleanup start when their history is on, and storage
+  measurement when analytics or any history is. Switching one on through `PUT /settings` starts its loops. A kind
+  that was off at startup gets no retention cleanup until it is switched on, as request history already behaved.
+- **Origin status and drain in process** (plan item E10). `SwitchboardDaemon.Origins` lists origins and DNS
+  instances with health, drain state, requests in flight, and TCP connections, and drains, undrains, and waits for
+  an origin to go idle (`WaitForIdleAsync`, which honors cancellation), by GUID or identifier as the API accepts.
+  The management API's drain routes now call the same methods; their responses are unchanged. A drain made in
+  process is stored like an API drain. See [docs/EMBEDDING.md](docs/EMBEDDING.md#origins-and-drain) and
+  [docs/HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md).
 - **Request decision hook** (plan item E3). An application that embeds Switchboard can assign
   `Callbacks.DecideRequest` and name a handler key in an endpoint's new `Hooks` policy
   (`Hooks.DecisionHandler`). The hook runs after the IP filter, maintenance, the HTTP/1.0 block, and
@@ -54,8 +91,9 @@ in v7.0.1.
   (`GET /history?tags=tenant:acme`) or `Tags` (`POST /history/enumerate`). They are deleted with their records by
   retention, `MaxRecords`, the cleanup route, and single deletes. A decision can also keep one request's bodies
   out of history (`CaptureBodies = false`).
-- **`HookHandlerNotRegistered`** warning from `POST /config/validate`, at startup, and when `Callbacks` is
-  assigned, for an endpoint whose handler key the running process cannot resolve. The warning carries `endpoint`,
+- **`HookHandlerNotRegistered`** warning from `POST /config/validate` and `ApplyConfigurationAsync`, when the
+  daemon starts (`StartAsync`, or the constructor with `AutoStart`), and when `Callbacks` is assigned after that, for
+  an endpoint whose handler key the running process cannot resolve. The warning carries `endpoint`,
   `handler`, and `hook` (`Decision`, `WebSocket` for `Hooks.WebSocketInterceptor`, or `TcpSession` for a TCP
   endpoint's `Handler`; see below). The dashboard shows it on the overview.
 - **Analytics response source `Hook`** for answers produced by the hook. Only answers with a status of 400 or more

@@ -670,6 +670,7 @@
     "restartPending": "Perubahan menunggu mula semula",
     "loadError": "Gagal memuatkan tetapan",
     "saveError": "Gagal menyimpan tetapan",
+    "settingsFileDisabled": "Instans ini berjalan di dalam aplikasi lain tanpa fail tetapan, jadi tetapan tidak boleh disimpan di sini. Aplikasi menetapkannya dalam kodnya sendiri.",
     "restartPendingBody": "Sesetengah perubahan yang disimpan hanya berkuat kuasa selepas pelayan dimulakan semula.",
     "restartTimeout": "Pelayan tidak kembali dalam talian. Semak pelayan dan cuba lagi.",
     "readOnly": "Anda mempunyai akses baca sahaja. Tetapan tidak boleh diubah.",

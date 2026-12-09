@@ -33,6 +33,8 @@ namespace Test.Shared.Harness
         private readonly string _DbPath;
         private TestDatabaseLease? _Database;
         private readonly bool _OwnsDatabase;
+        private readonly SwitchboardHostOptions? _HostOptions;
+        private readonly Func<SwitchboardDaemon, Task>? _BeforeStart;
         private readonly SemaphoreSlim _StartLock = new SemaphoreSlim(1, 1);
         private readonly List<OriginHost> _Origins = new List<OriginHost>();
 
@@ -55,6 +57,12 @@ namespace Test.Shared.Harness
         /// <param name="database">Database to use, owned by the caller and not disposed by the harness, for cases where
         /// two harnesses share a database or a database outlives a harness. Null (the default) to create a database on the
         /// selected provider (<see cref="TestDatabaseProvider"/>) when the harness starts and remove it on dispose.</param>
+        /// <param name="hostOptions">Host options for the daemon (7.1.0); null (the default) uses the 7.0.1 constructor.
+        /// With <see cref="SwitchboardHostOptions.AutoStart"/> false the harness calls
+        /// <see cref="SwitchboardDaemon.StartAsync"/> itself, after <paramref name="beforeStart"/>.</param>
+        /// <param name="beforeStart">Runs after the daemon is constructed and the harness callbacks are assigned, before the
+        /// harness starts it (when it is not started yet); may be null. Use it to inspect an unstarted daemon or to assign
+        /// callbacks before the first request.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="originNames"/> is null.</exception>
         public ProxyHarness(
             IReadOnlyList<string> originNames,
@@ -63,8 +71,12 @@ namespace Test.Shared.Harness
             bool enableManagement = false,
             Action<SwitchboardSettings>? configure = null,
             bool waitForHealthy = true,
-            TestDatabaseLease? database = null)
+            TestDatabaseLease? database = null,
+            SwitchboardHostOptions? hostOptions = null,
+            Func<SwitchboardDaemon, Task>? beforeStart = null)
         {
+            _HostOptions = hostOptions;
+            _BeforeStart = beforeStart;
             _WaitForHealthy = waitForHealthy;
             _OriginNames = originNames ?? throw new ArgumentNullException(nameof(originNames));
             _MaxParallelRequests = maxParallelRequests;
@@ -208,8 +220,10 @@ namespace Test.Shared.Harness
                     _Origins.Add(origin);
                 }
 
-                _Daemon = new SwitchboardDaemon(_Settings);
+                _Daemon = _HostOptions == null ? new SwitchboardDaemon(_Settings) : new SwitchboardDaemon(_Settings, _HostOptions);
                 _Daemon.Callbacks.AuthenticateAndAuthorize = AuthCallbacks.AuthenticateAndAuthorize;
+                if (_BeforeStart != null) await _BeforeStart(_Daemon).ConfigureAwait(false);
+                if (!_Daemon.IsStarted) await _Daemon.StartAsync(token).ConfigureAwait(false);
 
                 if (_WaitForHealthy) await WaitForAllHealthyAsync(TimeSpan.FromSeconds(30), token).ConfigureAwait(false);
 

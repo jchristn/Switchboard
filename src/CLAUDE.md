@@ -138,7 +138,44 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
   and the management listener (`ManagementWebserver`), and stops them on dispose. `StopAsync` is the graceful
   shutdown: `InstanceReadiness.BeginShutdown`, wait `Shutdown.ReadinessGraceMs`, `StopAccepting` on every
   gateway listener and every `Drainables` entry, then wait up to `Shutdown.DrainTimeoutMs` for them to be idle.
-  `Dispose` does the same without the grace period. `Switchboard.Server` calls `StopAsync` on SIGTERM and Ctrl+C
+  `Dispose` does the same without the grace period. `Switchboard.Server` calls `StopAsync` on SIGTERM and Ctrl+C.
+  Lifecycle (7.1.0 E1): `SwitchboardDaemon(settings)` is `SwitchboardDaemon(settings, new SwitchboardHostOptions())`.
+  The constructor runs `InitializeGlobals` (logging, the E1.5 `AdminTokenRequired` check, listener validation and
+  port probe, database and schema, analytics recorder and flush objects, the secret key, default admin, settings
+  import, `ConfigurationReloadService` and its first reload, endpoint and TCP endpoint warnings, the
+  `OriginExpansion` object). With `AutoStart` (default) it then runs `StartServicesAsync`; otherwise `StartAsync`
+  does (once; it probes the ports again first). `StartServicesAsync` is everything that binds or runs in the
+  background, in the 7.0.1 order: analytics flush start (only when `Analytics.Enable`), telemetry, health checks, reload monitor, gateway (then `ApplyCallbacks`, the `HookHandlerNotRegistered` check, and the gateway's `Completion`), DNS
+  expansion pass and loop, response cache, shared state, OpenAPI, request history, management service and history,
+  ACME, HTTP listeners, TCP session writer, TCP proxy (its `Completion`, then `ApplyCallbacks`) and listeners, analytics query, management listener,
+  healthcheck file, ACME listener and loop, gauge sampler and storage, then `_Started` and `Readiness.MarkStarted`.
+  A new service with a background loop or a socket goes in `StartServicesAsync`; one the host must reach before
+  `StartAsync` goes in `InitializeGlobals` and must not start anything. `StartAsync` failing disposes the daemon.
+  Host options: `SeedDefaultAdmin`, `PersistGeneratedSecrets` (the path given to `SecretEncryptionKeyLoader`), and
+  `SettingsFilePath` (passed to `ManagementService`; null sets `ManagementService.SettingsFileDisabled`, so
+  `PUT /settings` is `409 SettingsFileDisabled`). `SettingsImportService` still runs with a null path: it copies the
+  settings object, not a file. Tests: `V71Unit_Embedding`, `V71Int_Embedding` (`ProxyHarness` takes `hostOptions`
+  and `beforeStart`)
+- **Configuration in code (7.1.0 E2)**: `SwitchboardDaemon.ApplyConfigurationAsync(SwitchboardConfiguration)` projects
+  the configuration to rows (`ConfigurationProjection.ToRows`, the same mapping as `SettingsImportService`), checks it
+  (`ConfigurationProjection.CheckIdentifiers` plus `ConfigurationValidator.Validate`, the code behind
+  `POST /config/validate`; each `ConfigurationIssue` keeps the route's item in `Detail`, so that response is
+  unchanged), throws `SwitchboardConfigurationException` on any error, then calls
+  `ConfigurationReloadService.ReplaceAsync`: `IDatabaseDriver.ReplaceConfigurationAsync` (one transaction in
+  `DatabaseDriverBase`, per-driver `ConfigurationColumnValues`; origins keep `created_utc` and their drain; every row
+  marked `settings_file`) and then the baseline swap (kept origins reuse their runtime object) and a reload, all under
+  `_ReloadGate`, which `ReloadAsync` also takes. Applied resources are the new baseline, so `IsSettingsFile*` reports
+  them as settings-file resources. In memory: `Database.Filename` `:memory:` (`DatabaseSettings.InMemoryFilename`);
+  `SqliteDatabaseDriver` renames it to a private shared-cache memory database `sb-<guid>` held open by the driver's
+  one connection (`IsInMemory`). Loops of what is off do not run (`SwitchboardDaemon.StartLoopsInUse`, at start and
+  from `ManagementService.SettingsApplied` after `PUT /settings`): analytics flush and sampler only with
+  `Analytics.Enable`, storage measurement with analytics or any history on, TCP session and management history
+  writers and cleanup lazily (`EnsureStarted`, also on the first `Submit`); each service has `IsRunning`. Tests:
+  `V71Unit_Configuration`, `V71Int_Configuration`
+- **SwitchboardOrigins (7.1.0 E10)**: `SwitchboardDaemon.Origins`, created in `InitializeGlobals`: `List`,
+  `GetDrainStatusAsync`, `DrainAsync`, `UndrainAsync`, `WaitForIdleAsync`. `ManagementService.Drain.cs` resolves
+  `{guid}` and calls its internal `FindTargetAsync`, `SetDrainAsync`, and `Describe` (the daemon assigns
+  `ManagementService.Origins`), so the routes and the methods cannot diverge. Tests: `V71Int_Origins`
 - **InstanceReadiness** (`Services/InstanceReadiness.cs`): `Starting`, `Ready`, `Drained`, `ShuttingDown`
   (`InstanceStateEnum`); answers `/_sb/ready` (`Constants.ReadinessPath`) on every listener. Drain and undrain via
   `ManagementService.Listeners.cs` (`/instance`, `/instance/drain`, `/instance/undrain`)
@@ -156,10 +193,14 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **ListenerValidator** (`Settings/ListenerValidator.cs`): listener and management-port rules (one code per rule,
   `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
 - **SwitchboardSettings**: Configuration object containing endpoints, TCP endpoints, origin servers, listeners, and the management listener settings
-- **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing. Since 7.1.0: `DecideRequest` (the decision hook, run for endpoints whose `Hooks.DecisionHandler` names a key), `DecideUnmatchedRequests`, `LegacyDenialStatus`, `HookTimeoutMs`, `WebSocketInterceptors` (factories by `Hooks.WebSocketInterceptor` key; an unresolved key answers the upgrade with 503), `TcpSessionHandlers` (TCP session handler factories by key, for TCP endpoints whose `Handler` names the key), `RequestCompleted` and `TcpSessionCompleted` (completion callbacks with `GatewayRequestSummary` and `TcpSessionSummary`, off the request path through a bounded queue), `CompletionQueueCapacity`. Endpoints name hooks by key in the `Hooks` policy (`EndpointHooksPolicy`); a key the process cannot resolve answers 503 and is reported as `HookHandlerNotRegistered` (`HookHandlerValidator`) at startup, on `Callbacks` assignment, and by `/config/validate`. See `docs/EMBEDDING.md`.
-  `SwitchboardDaemon.Callbacks` can be replaced after construction: the setter calls
-  `GatewayService.SetCallbacks`, and the gateway reads `_Callbacks` once per use into a local. Null installs an
-  empty instance. Library code never writes to standard output (the first-start admin notice is one log warning
+- **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing. Since 7.1.0: `DecideRequest` (the decision hook, run for endpoints whose `Hooks.DecisionHandler` names a key), `DecideUnmatchedRequests`, `LegacyDenialStatus`, `TransformResponse` and `TransformEvent` (response transforms a decision asks for with `ResponseMode`), `HookTimeoutMs`, `WebSocketInterceptors` (factories by `Hooks.WebSocketInterceptor` key; an unresolved key answers the upgrade with 503), `TcpSessionHandlers` (TCP session handler factories by key, for TCP endpoints whose `Handler` names the key), `RequestCompleted` and `TcpSessionCompleted` (completion callbacks with `GatewayRequestSummary` and `TcpSessionSummary`, off the request path through a bounded queue), `CompletionQueueCapacity`. Endpoints name hooks by key in the `Hooks` policy (`EndpointHooksPolicy`); a key the process cannot resolve answers 503 and is reported as `HookHandlerNotRegistered` (`HookHandlerValidator`) in the start step (`StartServicesAsync`, `WarnUnresolvedHooks`: decision handlers, WebSocket interceptors, TCP keys), on `Callbacks` assignment after the start, and by `ConfigurationValidator` (`/config/validate` and `ApplyConfigurationAsync`). See `docs/EMBEDDING.md`.
+  `SwitchboardDaemon.Callbacks` can be replaced after construction: the setter (under `_CallbacksLock`) calls
+  `ApplyCallbacks`, which pushes the instance to `GatewayService.SetCallbacks` (HTTP and WebSocket upgrades) and
+  `TcpProxyService.Callbacks` (TCP session handlers and the TCP completion callback). The start path calls
+  `ApplyCallbacks` again right after it creates the gateway and the TCP proxy, so callbacks assigned before
+  `StartAsync` reach both. Consumers read it once per use into a local, so an assignment applies to requests and
+  connections that start after it. Null installs an empty instance. Library code never writes to standard output (the
+  first-start admin notice is one log warning
   without the password or token; `V7Int_Embedding` checks it)
 - **ApiEndpoint**: Defines API routes with authentication requirements and URL rewriting rules
 - **OriginServer**: Backend server configuration with health checking and rate limiting
@@ -845,11 +886,14 @@ and `RecordRejectedLimit` for `MaxConnections` refusals) also queues a `TcpSessi
 
 Completion queue (E6): `Services/CompletionDispatcher` is one bounded `Channel` (capacity
 `Callbacks.CompletionQueueCapacity`, read when the first summary creates it) with one consumer task, shared by the
-gateway and the TCP proxy (`GatewayService.Completion`, `TcpProxyService.Completion`; the daemon's `_Completion`).
+gateway and the TCP proxy (`GatewayService.Completion`, `TcpProxyService.Completion`; the daemon's `_Completion`, a
+field created with the daemon and handed to each consumer in `StartServicesAsync` next to its construction).
 A full queue, or a summary after disposal, is dropped and counted (`switchboard_completion_dropped_total{kind}`); a
 callback exception is logged with the ID and type only and counted under `hook` `request_completed` or
-`tcp_session_completed`, never retried. `StopListenersAsync` drains it for up to `Shutdown.DrainTimeoutMs` after the
-listeners drain; `Dispose` disposes it after the TCP proxy with the same budget and counts what is left as dropped.
+`tcp_session_completed`, never retried. `StopListenersAsync` stops accepting, closes intercepted WebSockets with
+1001 (E7), waits for idle, then drains it for up to `Shutdown.DrainTimeoutMs`; `Dispose` disposes it after the TCP
+proxy with the same budget and counts what is left as dropped. A daemon that never started has no queue, so both
+return at once.
 Tests: `V71CompletionSuites.cs` (`V71Unit_Completion`) and `V71CompletionSuites.Integration.cs` (`V71Int_Completion`,
 including `AcceptanceLoad`, whose length is `SWITCHBOARD_TEST_COMPLETION_LOAD_SECONDS`, default 5).
 

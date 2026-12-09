@@ -141,9 +141,10 @@ namespace Switchboard.Core.Tcp
 
         /// <summary>
         /// The embedding application's callbacks, read once per accepted connection for its TCP session handler
-        /// (<see cref="SwitchboardCallbacks.TcpSessionHandlers"/>, v7.1, E8). <see cref="SwitchboardDaemon"/> sets it at
-        /// construction and whenever <see cref="SwitchboardDaemon.Callbacks"/> is assigned, so an assignment applies to
-        /// connections accepted afterwards. Null resolves no handler. Default is null. Thread-safe.
+        /// (<see cref="SwitchboardCallbacks.TcpSessionHandlers"/>, v7.1, E8) and its completion summary
+        /// (<see cref="SwitchboardCallbacks.TcpSessionCompleted"/>, E6). <see cref="SwitchboardDaemon"/> sets it to its own
+        /// <see cref="SwitchboardDaemon.Callbacks"/> when it creates the proxy (at start) and whenever that is assigned, so
+        /// an assignment applies to connections accepted afterwards. Null resolves no handler. Default is null. Thread-safe.
         /// </summary>
         public SwitchboardCallbacks? Callbacks
         {

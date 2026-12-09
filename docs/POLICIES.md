@@ -1690,7 +1690,7 @@ client may use HTTP/1.1 or HTTP/2, in any combination.
 | `POST`/`PUT /endpoints`, `POST`/`PUT /origins` | `400 BadRequest`, description `Invalid endpoint policies: ...` / `Invalid origin policies: ...` (problems joined with `; `) |
 | `PUT /settings` | `400 BadRequest`, description `Invalid settings: ...` (forwarding, global CORS, error templates) |
 | `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store; warning `HookHandlerNotRegistered` for an endpoint whose `Hooks.DecisionHandler` or `Hooks.WebSocketInterceptor` this process cannot resolve |
-| Startup and configuration reload | Logged as warnings. `HookHandlerNotRegistered` is also logged at startup and each time `SwitchboardDaemon.Callbacks` is assigned |
+| Startup and configuration reload | Logged as warnings. `HookHandlerNotRegistered` is also logged when the daemon starts (`StartAsync`, or the constructor with `AutoStart`), for decision handlers, WebSocket interceptors, and TCP session handlers, and each time `SwitchboardDaemon.Callbacks` is assigned after that; `ApplyConfigurationAsync` returns it like `POST /config/validate` |
 
 Checks performed:
 

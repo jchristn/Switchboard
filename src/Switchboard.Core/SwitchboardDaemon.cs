@@ -32,9 +32,20 @@
 
         /// <summary>
         /// Switchboard callbacks.  Attach handlers to these methods to integrate your application logic into Switchboard.
-        /// Assigning a new instance takes effect for requests and TCP connections that start after the assignment (the TCP
-        /// proxy reads <see cref="SwitchboardCallbacks.TcpSessionHandlers"/> once per accepted connection). Assigning null installs
-        /// an empty instance. Default is an empty instance.
+        /// Default is an empty instance; never null (assigning null installs an empty instance).
+        /// <para>
+        /// Assignment rule: every part of the daemon that consults callbacks (the HTTP gateway, which also handles
+        /// WebSocket upgrades, and the TCP proxy) reads this one current instance, and reads it once per use into a
+        /// local. Assigning a new instance therefore applies to requests and connections that start after the
+        /// assignment; one already in progress keeps the instance it read, so it never sees half of one set and half of
+        /// another. Changing a delegate on the current instance (for example
+        /// <c>daemon.Callbacks.AuthenticateAndAuthorize = ...</c>) takes effect at that delegate's next read. To have
+        /// callbacks in place before the first connection can arrive, construct with
+        /// <see cref="SwitchboardHostOptions.AutoStart"/> false, assign them, then call <see cref="StartAsync"/>. The
+        /// start step logs a <c>HookHandlerNotRegistered</c> warning for every decision handler, WebSocket interceptor,
+        /// and TCP session handler key the callbacks cannot resolve, and an assignment after the start checks again.
+        /// </para>
+        /// Thread safe.
         /// </summary>
         public SwitchboardCallbacks Callbacks
         {
@@ -44,14 +55,29 @@
             }
             set
             {
-                // Null resets to an empty instance. The gateway is rebound so an assignment made after construction
-                // takes effect on the next request instead of being silently ignored.
-                SwitchboardCallbacks callbacks = value ?? new SwitchboardCallbacks();
-                _Callbacks = callbacks;
-                _GatewayService?.SetCallbacks(callbacks);
-                if (_TcpProxy != null) _TcpProxy.Callbacks = callbacks;
+                // Null resets to an empty instance. Every consumer is rebound so an assignment made after construction
+                // takes effect on the next request or connection instead of being silently ignored.
+                SwitchboardCallbacks callbacks;
+                lock (_CallbacksLock)
+                {
+                    _Callbacks = value ?? new SwitchboardCallbacks();
+                    ApplyCallbacks();
+                    callbacks = _Callbacks;
+                }
+
+                // Once started, check the new set's keys (D2); before that, the start step checks them.
                 if (_GatewayService != null) WarnUnresolvedHooks(callbacks);
             }
+        }
+
+        /// <summary>
+        /// Whether the listeners have been started: true once the constructor (with
+        /// <see cref="SwitchboardHostOptions.AutoStart"/> true) or <see cref="StartAsync"/> has bound them and readiness
+        /// reports ready. Stays true after <see cref="StopAsync"/> and disposal.
+        /// </summary>
+        public bool IsStarted
+        {
+            get => Volatile.Read(ref _Started) == 1;
         }
 
         /// <summary>
@@ -90,6 +116,17 @@
         }
 
         /// <summary>
+        /// Origin status and drain in process (7.1.0): list origins and DNS instances with health, drain state, and
+        /// activity; drain, undrain, and wait for an origin to go idle. The management API's drain routes use this same
+        /// object. Never null after construction; usable before <see cref="StartAsync"/> (health and activity are
+        /// reported once started).
+        /// </summary>
+        public SwitchboardOrigins Origins
+        {
+            get => _Origins;
+        }
+
+        /// <summary>
         /// New identifiers of running listeners renamed since startup through <c>PUT /settings</c>. The gateway and the TCP
         /// proxy let a renamed listener answer to its new identifier until a restart binds it under that identifier.
         /// Never null.
@@ -100,7 +137,8 @@
         }
 
         /// <summary>
-        /// The TCP proxy (v7): relays connections accepted on the TCP listeners. Never null after construction.
+        /// The TCP proxy (v7): relays connections accepted on the TCP listeners. Null until the listeners are started
+        /// (<see cref="IsStarted"/>), then never null.
         /// </summary>
         public Switchboard.Core.Tcp.TcpProxyService TcpProxy
         {
@@ -117,9 +155,10 @@
 
         /// <summary>
         /// The instance's readiness, answered on <see cref="Constants.ReadinessPath"/> on every listener:
-        /// <see cref="InstanceStateEnum.Starting"/> until the constructor finishes, then ready unless drained through the
-        /// management API, and <see cref="InstanceStateEnum.ShuttingDown"/> from <see cref="StopAsync"/> or disposal
-        /// on. Never null.
+        /// <see cref="InstanceStateEnum.Starting"/> until every listener is started (by the constructor, or by
+        /// <see cref="StartAsync"/> when <see cref="SwitchboardHostOptions.AutoStart"/> is false), then ready unless
+        /// drained through the management API, and <see cref="InstanceStateEnum.ShuttingDown"/> from
+        /// <see cref="StopAsync"/> or disposal on. Never null.
         /// </summary>
         public InstanceReadiness Readiness
         {
@@ -197,8 +236,9 @@
         }
 
         /// <summary>
-        /// Management service. Null when the management API is disabled.
-        /// Exposed so hosts and tests can access management-service seams (for example the restart action).
+        /// Management service. Null when the management API is disabled, and until the listeners are started
+        /// (<see cref="IsStarted"/>). Exposed so hosts and tests can access management-service seams (for example the
+        /// restart action).
         /// </summary>
         public ManagementService ManagementService
         {
@@ -206,7 +246,8 @@
         }
 
         /// <summary>
-        /// Management API history recorder. Null when the management API is disabled. Exposed so hosts and tests can
+        /// Management API history recorder. Null when the management API is disabled, and until the listeners are started
+        /// (<see cref="IsStarted"/>). Exposed so hosts and tests can
         /// read its counters and wait for queued records (<see cref="ManagementHistoryCaptureService.FlushAsync"/>).
         /// </summary>
         public ManagementHistoryCaptureService ManagementHistoryService
@@ -258,7 +299,12 @@
         private static string _Header = "[SwitchboardDaemon] ";
         private static int _ProcessId = Environment.ProcessId;
         private SwitchboardSettings _Settings = null;
-        private SwitchboardCallbacks _Callbacks = new SwitchboardCallbacks();
+        private volatile SwitchboardCallbacks _Callbacks = new SwitchboardCallbacks();
+        private readonly object _CallbacksLock = new object();
+        private readonly object _LoopsLock = new object();
+        private readonly SwitchboardHostOptions _Options;
+        private int _StartRequested = 0;
+        private int _Started = 0;
         private Serializer _Serializer = new Serializer();
         private LoggingModule _Logging = null;
         private TelemetryService _TelemetryService = null;
@@ -276,6 +322,7 @@
 
         private IDatabaseDriver _DatabaseDriver = null;
         private SwitchboardClient _Client = null;
+        private SwitchboardOrigins _Origins = null;
         private ManagementService _ManagementService = null;
         private RequestHistoryCaptureService _RequestHistoryService = null;
         private ManagementHistoryCaptureService _ManagementHistoryService = null;
@@ -306,7 +353,10 @@
         #region Constructors-and-Factories
 
         /// <summary>
-        /// Instantiate.
+        /// Instantiate and start: validate the settings, open the database, seed the default administrator when there
+        /// are no users, import the settings' resources, then bind every listener and start every background service.
+        /// The same as <see cref="SwitchboardDaemon(SwitchboardSettings, SwitchboardHostOptions)"/> with default
+        /// <see cref="SwitchboardHostOptions"/>.
         /// </summary>
         /// <param name="settings">Settings.</param>
         /// <exception cref="ArgumentNullException">Thrown when settings is null.</exception>
@@ -314,22 +364,61 @@
         /// endpoints with no <c>Listeners.Http</c>, or the management port shared with a listener), or when a listener
         /// cannot bind. Nothing is left running.</exception>
         public SwitchboardDaemon(SwitchboardSettings settings)
+            : this(settings, new SwitchboardHostOptions())
+        {
+        }
+
+        /// <summary>
+        /// Instantiate for an embedding host (7.1.0). The constructor validates the settings, opens the database, seeds
+        /// the default administrator when <see cref="SwitchboardHostOptions.SeedDefaultAdmin"/> is true and there are no
+        /// users, and imports the settings' origins, endpoints, TCP endpoints, and blocked headers. With
+        /// <see cref="SwitchboardHostOptions.AutoStart"/> true it then binds every listener and starts every background
+        /// service, as <see cref="SwitchboardDaemon(SwitchboardSettings)"/> does. With it false nothing listens and no
+        /// background loop runs (health checks, configuration reload, DNS expansion, analytics flush and sampling,
+        /// history writers and cleanup, ACME, the shared state store, telemetry export) until <see cref="StartAsync"/>.
+        /// </summary>
+        /// <param name="settings">Settings.</param>
+        /// <param name="options">Host options; copied, so later changes to the instance have no effect.</param>
+        /// <exception cref="ArgumentNullException">Thrown when settings or options is null.</exception>
+        /// <exception cref="ManagementConfigurationException">Thrown when <see cref="SwitchboardHostOptions.SeedDefaultAdmin"/>
+        /// is false, <c>Management.Enable</c> is true, and <c>Management.AdminToken</c> is null, empty, or
+        /// <see cref="Constants.DefaultAdminToken"/>. Thrown before the database is opened; nothing is left running.</exception>
+        /// <exception cref="ListenerConfigurationException">Thrown when the listener configuration is invalid (for example
+        /// endpoints with no <c>Listeners.Http</c>, or the management port shared with a listener), or, with
+        /// <see cref="SwitchboardHostOptions.AutoStart"/> true, when a listener cannot bind. Nothing is left running.</exception>
+        public SwitchboardDaemon(SwitchboardSettings settings, SwitchboardHostOptions options)
         {
             _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
+            ArgumentNullException.ThrowIfNull(options);
+            _Options = new SwitchboardHostOptions
+            {
+                AutoStart = options.AutoStart,
+                SeedDefaultAdmin = options.SeedDefaultAdmin,
+                PersistGeneratedSecrets = options.PersistGeneratedSecrets,
+                SettingsFilePath = options.SettingsFilePath
+            };
             _HistoryCleanupPacer.PressureSource = HistoryWriterQueueFill;
 
             try
             {
                 InitializeGlobals();
+                if (_Options.AutoStart)
+                {
+                    Interlocked.Exchange(ref _StartRequested, 1);
+                    StartServicesAsync(false, CancellationToken.None).GetAwaiter().GetResult();
+                }
             }
-            catch (ListenerConfigurationException e)
+            catch (Exception e) when (e is ListenerConfigurationException || e is ManagementConfigurationException)
             {
                 _Logging?.Alert(_Header + e.Message);
                 Dispose();
                 throw;
             }
 
-            _Logging.Info(_Header + "Switchboard Server started using process ID " + _ProcessId);
+            if (_Options.AutoStart)
+                _Logging.Info(_Header + "Switchboard Server started using process ID " + _ProcessId);
+            else
+                _Logging.Info(_Header + "Switchboard prepared using process ID " + _ProcessId + "; listeners start when the host calls StartAsync");
         }
 
         #endregion
@@ -448,6 +537,48 @@
         }
 
         /// <summary>
+        /// Start a daemon constructed with <see cref="SwitchboardHostOptions.AutoStart"/> false (7.1.0): start the
+        /// background services, bind every HTTP listener, every TCP listener, and the management listener, and mark
+        /// readiness ready, so <see cref="Constants.ReadinessPath"/> answers 200 from then on. Callbacks assigned before
+        /// this call are in place for the first request and the first connection. Must not run concurrently with
+        /// <see cref="Dispose()"/> or <see cref="StopAsync"/>.
+        /// </summary>
+        /// <param name="token">Cancellation token, checked before each step that binds or waits (the first DNS expansion
+        /// and the ACME certificate load). Cancelling throws <see cref="OperationCanceledException"/>.</param>
+        /// <returns>Task that completes when every listener is started.</returns>
+        /// <exception cref="ObjectDisposedException">Thrown after <see cref="Dispose()"/>.</exception>
+        /// <exception cref="InvalidOperationException">Thrown when the daemon was already started (by this method, or by the
+        /// constructor with <see cref="SwitchboardHostOptions.AutoStart"/> true), or when <see cref="StopAsync"/> was
+        /// called first.</exception>
+        /// <exception cref="ListenerConfigurationException">Thrown when a listener cannot bind, including a port that
+        /// another process took since construction.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
+        /// <remarks>When this method throws for any reason other than being called at the wrong time, whatever it started
+        /// is stopped and the daemon is disposed; build a new one to try again.</remarks>
+        public async Task StartAsync(CancellationToken token = default)
+        {
+            ObjectDisposedException.ThrowIf(_IsDisposed, this);
+            if (Volatile.Read(ref _StopStarted) == 1)
+                throw new InvalidOperationException("The daemon was stopped; construct a new SwitchboardDaemon to start again.");
+            if (Interlocked.Exchange(ref _StartRequested, 1) == 1)
+                throw new InvalidOperationException("The daemon is already started; StartAsync runs once, and not at all when SwitchboardHostOptions.AutoStart is true.");
+
+            try
+            {
+                await StartServicesAsync(true, token).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                // Nothing is left half running: the listeners and services that did start are stopped with the rest.
+                _Logging?.Alert(_Header + "start failed: " + e.Message);
+                Dispose();
+                throw;
+            }
+
+            _Logging.Info(_Header + "Switchboard Server started using process ID " + _ProcessId);
+        }
+
+        /// <summary>
         /// Shut down gracefully: report not ready on <see cref="Constants.ReadinessPath"/>, keep serving for
         /// <c>Shutdown.ReadinessGraceMs</c> so load balancers stop sending traffic, stop accepting on every listener (and
         /// every registered <see cref="Drainables"/> entry), then wait up to <c>Shutdown.DrainTimeoutMs</c> for HTTP
@@ -508,21 +639,136 @@
             return gateway == null ? new List<IWebSocketConnectionHandle>() : gateway.GetWebSocketConnections(endpointIdentifier);
         }
 
+        /// <summary>
+        /// Replace the whole running configuration with one defined in code (7.1.0): origins, HTTP endpoints, TCP
+        /// endpoints, and blocked headers. The configuration is validated first with the checks behind
+        /// <c>POST /config/validate</c>; any error throws <see cref="SwitchboardConfigurationException"/> and nothing
+        /// changes. Otherwise the database rows are replaced in one transaction and the running configuration follows in
+        /// the same step, so a later reload never brings back a removed resource. Warnings are logged.
+        /// Applied resources count as the host's own configuration, like settings-file resources: the management API
+        /// lists them with <c>Source</c> <c>SettingsFile</c> and refuses to change or delete them (409); drain and undrain
+        /// still work. An origin whose identifier was already running keeps its health, ejection, drain, and DNS-expanded
+        /// instances, so requests in flight and the next ones are not disturbed. A new origin takes traffic once its first
+        /// health check passes (as at startup), so to move traffic to a new origin with no gap, apply it first and route to
+        /// it in a later apply. Callable before <see cref="StartAsync"/>; the health checks follow once started.
+        /// Thread safe: applies, and the background reload, run one at a time.
+        /// </summary>
+        /// <param name="configuration">The whole configuration. Cannot be null; null entries in its lists are ignored.</param>
+        /// <param name="token">Cancellation token, honored until the rows are committed.</param>
+        /// <returns>Every warning found; empty when there were none. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="configuration"/> is null.</exception>
+        /// <exception cref="ObjectDisposedException">Thrown after <see cref="Dispose()"/>.</exception>
+        /// <exception cref="SwitchboardConfigurationException">Thrown when the configuration has an error; nothing changed.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled before the commit.</exception>
+        public async Task<List<ConfigurationIssue>> ApplyConfigurationAsync(SwitchboardConfiguration configuration, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(configuration);
+            ConfigurationReloadService reload = _ConfigurationReloadService;
+            ObjectDisposedException.ThrowIf(_IsDisposed || reload == null, this);
+            token.ThrowIfCancellationRequested();
+
+            ConfigurationReplacement rows = ConfigurationProjection.ToRows(configuration, DateTime.UtcNow);
+            List<ConfigurationIssue> issues = ConfigurationProjection.CheckIdentifiers(configuration);
+            issues.AddRange(ConfigurationValidator.Validate(rows.Endpoints, rows.Origins, rows.Routes, rows.Mappings, rows.TcpEndpoints, _Settings, _Callbacks));
+            if (issues.Any(i => !i.IsWarning))
+            {
+                _Logging?.Warn(_Header + "configuration not applied: " + issues.Count(i => !i.IsWarning) + " error(s)");
+                throw new SwitchboardConfigurationException(issues);
+            }
+
+            List<ConfigurationIssue> warnings = issues.Where(i => i.IsWarning).ToList();
+            foreach (ConfigurationIssue warning in warnings)
+                _Logging?.Warn(_Header + "configuration warning " + warning.Code + ": " + warning.Message);
+
+            await reload.ReplaceAsync(rows, token).ConfigureAwait(false);
+            _Logging?.Info(_Header + "configuration applied: "
+                + rows.Origins.Count + " origin(s), "
+                + rows.Endpoints.Count + " endpoint(s), "
+                + rows.TcpEndpoints.Count + " TCP endpoint(s), "
+                + rows.BlockedHeaders.Count + " blocked header(s)");
+            return warnings;
+        }
+
+        /// <summary>
+        /// Read the stored configuration now instead of at the next poll (7.1.0), for a host that changed the database
+        /// through the management API or from another instance and wants the change live at once. Waits for an apply in
+        /// progress. Callable before <see cref="StartAsync"/>.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>True when the configuration changed; false when it matched what was running.</returns>
+        /// <exception cref="ObjectDisposedException">Thrown after <see cref="Dispose()"/>.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
+        public async Task<bool> ReloadConfigurationAsync(CancellationToken token = default)
+        {
+            ConfigurationReloadService reload = _ConfigurationReloadService;
+            ObjectDisposedException.ThrowIf(_IsDisposed || reload == null, this);
+            return await reload.ReloadAsync(token).ConfigureAwait(false);
+        }
+
         #endregion
 
         #region Private-Methods
 
-        // Log a warning for every endpoint whose Hooks policy names a key the given callbacks cannot resolve (D2).
+        // Log a warning for every HTTP endpoint whose Hooks policy names a decision handler or WebSocket interceptor, and
+        // every TCP endpoint whose Handler names a key, that the given callbacks cannot resolve (D2). Runs in the start
+        // step, before any listener accepts, and again whenever Callbacks is assigned after that.
         private void WarnUnresolvedHooks(SwitchboardCallbacks callbacks)
         {
-            if (_Settings?.Endpoints == null || _Logging == null) return;
-            foreach (ApiEndpoint endpoint in _Settings.Endpoints.ToList())
+            SwitchboardSettings settings = _Settings;
+            LoggingModule logging = _Logging;
+            if (settings == null || logging == null) return;
+            if (settings.Endpoints != null)
             {
-                if (endpoint == null) continue;
-                string key = HookHandlerValidator.UnresolvedDecisionHandler(callbacks, endpoint);
-                if (key != null) _Logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.DecisionMessage(endpoint.Identifier, key));
-                string interceptor = HookHandlerValidator.UnresolvedWebSocketInterceptor(callbacks, endpoint);
-                if (interceptor != null) _Logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.WebSocketMessage(endpoint.Identifier, interceptor));
+                foreach (ApiEndpoint endpoint in settings.Endpoints.ToList())
+                {
+                    if (endpoint == null) continue;
+                    string key = HookHandlerValidator.UnresolvedDecisionHandler(callbacks, endpoint);
+                    if (key != null) logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.DecisionMessage(endpoint.Identifier, key));
+                    string interceptor = HookHandlerValidator.UnresolvedWebSocketInterceptor(callbacks, endpoint);
+                    if (interceptor != null) logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.WebSocketMessage(endpoint.Identifier, interceptor));
+                }
+            }
+            if (settings.TcpEndpoints != null)
+            {
+                foreach (TcpEndpoint tcpEndpoint in settings.TcpEndpoints.ToList())
+                {
+                    if (tcpEndpoint == null) continue;
+                    string handler = HookHandlerValidator.UnresolvedTcpSessionHandler(callbacks, tcpEndpoint);
+                    if (handler != null) logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.TcpSessionMessage(tcpEndpoint.Identifier, handler));
+                }
+            }
+        }
+
+        // Pushes the current callbacks into every service that consults them. Called with _CallbacksLock held, from the
+        // Callbacks setter and right after the start path creates each consumer, so an assignment that races with
+        // StartAsync is never lost.
+        private void ApplyCallbacks()
+        {
+            SwitchboardCallbacks callbacks = _Callbacks;
+            _GatewayService?.SetCallbacks(callbacks);
+            Switchboard.Core.Tcp.TcpProxyService tcpProxy = _TcpProxy;
+            if (tcpProxy != null) tcpProxy.Callbacks = callbacks;
+        }
+
+        // E2.4: start the background loops of what is switched on now. Each start is idempotent, so this runs at start and
+        // again after every settings change; a loop that was started keeps running when its setting is switched off.
+        private void StartLoopsInUse()
+        {
+            SwitchboardSettings settings = _Settings;
+            if (settings == null) return;
+            lock (_LoopsLock)
+            {
+                bool analytics = settings.Analytics.Enable;
+                bool histories = settings.RequestHistory.Enable || settings.TcpSessionHistory.Enable
+                    || (settings.Management.Enable && settings.ManagementHistory.Enable);
+                if (analytics)
+                {
+                    _AnalyticsFlush?.Start();
+                    _AnalyticsSampler?.Start();
+                }
+                if (analytics || histories) _AnalyticsStorage?.Start();
+                if (settings.TcpSessionHistory.Enable) _TcpSessionService?.EnsureStarted();
+                if (settings.ManagementHistory.Enable) _ManagementHistoryService?.EnsureStarted();
             }
         }
 
@@ -720,6 +966,23 @@
 
             #endregion
 
+            #region Management-Validation
+
+            // E1.5: a host that turns default seeding off must not leave the management API open to the documented
+            // default token. AdminToken defaults to that token, so an explicit choice cannot be told from the default.
+            if (!_Options.SeedDefaultAdmin && _Settings.Management.Enable
+                && (String.IsNullOrEmpty(_Settings.Management.AdminToken)
+                    || String.Equals(_Settings.Management.AdminToken, Constants.DefaultAdminToken, StringComparison.Ordinal)))
+            {
+                throw new ManagementConfigurationException(
+                    ManagementConfigurationException.CodeAdminTokenRequired,
+                    ManagementConfigurationException.CodeAdminTokenRequired + ": SeedDefaultAdmin is false and Management.Enable is true, but Management.AdminToken is "
+                        + (String.IsNullOrEmpty(_Settings.Management.AdminToken) ? "not set" : "the documented default")
+                        + ". Set Management.AdminToken to a secret of your own, or set Management.Enable to false.");
+            }
+
+            #endregion
+
             #region Listener-Validation
 
             // A Webserver section from v6 now sets only the management listener's bind settings.
@@ -742,6 +1005,16 @@
 
             _Logging.Info(_Header + "initializing database (" + _Settings.Database.Type + ")");
 
+            // E2.1: an in-memory store is private to this daemon and lost when it ends; with the management API on, changes
+            // made through it look saved but do not survive a restart, so that case is a warning.
+            if (_Settings.Database.IsInMemory())
+            {
+                string memory = "the database is in memory (Database.Filename " + DatabaseSettings.InMemoryFilename
+                    + "): configuration, users, credentials, history, and analytics are lost when this daemon is disposed or the process exits";
+                if (_Settings.Management.Enable) _Logging.Warn(_Header + memory + "; changes made through the management API do not survive a restart");
+                else _Logging.Info(_Header + memory);
+            }
+
             _DatabaseDriver = DatabaseDriverFactory.Create(_Settings.Database.Type, _Settings.Database.BuildConnectionString());
             _DatabaseDriver.OpenAsync().GetAwaiter().GetResult();
             _DatabaseDriver.InitializeSchemaAsync().GetAwaiter().GetResult();
@@ -749,6 +1022,7 @@
                 _Logging.Warn(_Header + "removed " + kvp.Value + " orphan row(s) from " + kvp.Key + " whose endpoint, origin, or user no longer exists");
 
             _Client = SwitchboardClient.CreateAsync(_DatabaseDriver).GetAwaiter().GetResult();
+            _Origins = new SwitchboardOrigins(_Settings, _Client, () => _Logging);
 
             // Analytics (F1, F2, F7): the recorder is created even when Analytics.Enable is off, so it can be switched
             // on without a restart; off, every record call is one volatile read.
@@ -761,19 +1035,20 @@
                 Constants.SoftwareVersion,
                 _Logging);
             _AnalyticsReader = new Switchboard.Core.Analytics.AnalyticsReader(_DatabaseDriver, _AnalyticsFlush);
-            _AnalyticsFlush.Start();
             Switchboard.Core.Telemetry.AnalyticsTelemetry.SetSource(_AnalyticsFlush);
             _Logging.Info(_Header + "analytics instance " + _AnalyticsFlush.InstanceId + (_Settings.Analytics.Enable ? "" : " (recording off)"));
 
             // Key for storing credential tokens encrypted at rest so administrators can reveal them. When the management
-            // API is enabled and no key is configured, one is generated and saved to the settings file.
-            // ACME needs one as well, for the account key and the certificate's private key.
-            _Client.TokenCipher = Switchboard.Core.Security.SecretEncryptionKeyLoader.Resolve(_Settings.Management, Constants.SettingsFile, _Logging, _Settings.Management.Enable || _Settings.Acme.Enable);
+            // API is enabled and no key is configured, one is generated and saved to the settings file (unless the host
+            // turned that off or has no settings file). ACME needs one as well, for the account key and the certificate's
+            // private key.
+            string keyFilePath = _Options.PersistGeneratedSecrets ? _Options.SettingsFilePath : null;
+            _Client.TokenCipher = Switchboard.Core.Security.SecretEncryptionKeyLoader.Resolve(_Settings.Management, keyFilePath, _Logging, _Settings.Management.Enable || _Settings.Acme.Enable);
 
             _Logging.Info(_Header + "database initialized successfully");
 
-            // Check if this is first startup (no users exist)
-            CreateDefaultAdminIfNeeded();
+            // Check if this is first startup (no users exist). An embedding host can turn seeding off (E1.5).
+            if (_Options.SeedDefaultAdmin) CreateDefaultAdminIfNeeded();
             WarnIfDefaultAdminPassword();
 
             // Import configuration from settings file to database
@@ -810,11 +1085,27 @@
                 foreach (ListenerValidationIssue issue in TcpEndpointValidator.Validate(tcpEndpoint, _Settings.Listeners, originTypes, _Settings.TcpEndpoints, true))
                     _Logging.Warn(_Header + issue.Code + ": " + issue.Message);
 
-            // Hook keys this process cannot resolve yet (D2). An embedding application assigns Callbacks after
-            // construction; the assignment checks again (see Callbacks).
-            WarnUnresolvedHooks(_Callbacks);
-
             #endregion
+
+            // Created here so a host can replace its Resolver before StartAsync; it resolves nothing until started.
+            _OriginExpansion = new OriginAddressExpansionService(_Settings, _Logging);
+            _OriginExpansion.Analytics = _AnalyticsRecorder;
+        }
+
+        // The start path: everything that binds a socket or runs in the background. Runs once, from the constructor when
+        // AutoStart is true (deferred false, exactly the 7.0.1 order), or from StartAsync (deferred true: the ports are
+        // probed again, since another process may have taken one since construction).
+        private async Task StartServicesAsync(bool deferred, CancellationToken token)
+        {
+            if (deferred)
+            {
+                token.ThrowIfCancellationRequested();
+                CheckPortsNotInUse();
+            }
+
+            // E2.4: loops for analytics and the histories run only while they are on; StartLoopsInUse (at the end of
+            // this method, and after PUT /settings) starts the ones switched on later.
+            if (_Settings.Analytics.Enable) _AnalyticsFlush.Start();
 
             #region Services
 
@@ -842,11 +1133,21 @@
             _ConfigurationReloadService.HealthCheckService = _HealthCheckService;
             _ConfigurationReloadService.StartMonitor();
 
-            _GatewayService = new GatewayService(
-                _Settings,
-                _Callbacks,
-                _Logging,
-                _Serializer);
+            lock (_CallbacksLock)
+            {
+                _GatewayService = new GatewayService(
+                    _Settings,
+                    _Callbacks,
+                    _Logging,
+                    _Serializer);
+                ApplyCallbacks();
+            }
+
+            // Hook keys this process cannot resolve (D2): HTTP decision handlers, WebSocket interceptors, and TCP session
+            // handlers. Checked here, before any listener accepts, so a host that constructs with AutoStart false and
+            // assigns callbacks before StartAsync is checked against them; assigning Callbacks later checks again.
+            WarnUnresolvedHooks(_Callbacks);
+
             _GatewayService.Analytics = _AnalyticsRecorder;
             _GatewayService.AnalyticsInstanceId = _AnalyticsFlush.InstanceId;
             _Completion.Logging = _Logging;
@@ -854,17 +1155,16 @@
             _GatewayService.ListenerAliases = _ListenerAliases;
 
             // Origins expanded from DNS (Connection.ExpandAddresses): one instance per address, refreshed in the background.
-            _OriginExpansion = new OriginAddressExpansionService(_Settings, _Logging);
-            _OriginExpansion.Analytics = _AnalyticsRecorder;
             _OriginExpansion.HealthCheckService = _HealthCheckService;
             GatewayService gatewayForExpansion = _GatewayService;
             _OriginExpansion.InstanceRemoved = id => gatewayForExpansion.HttpClients.Remove(id);
             if (_Settings.Origins.Exists(o => o != null && o.Connection.ExpandAddresses))
             {
-                using (CancellationTokenSource firstResolve = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+                using (CancellationTokenSource firstResolve = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
-                    try { _OriginExpansion.PassAsync(firstResolve.Token).GetAwaiter().GetResult(); }
-                    catch (OperationCanceledException) { _Logging.Warn(_Header + "DNS expansion of origins did not finish within 5 seconds; it continues in the background"); }
+                    firstResolve.CancelAfter(TimeSpan.FromSeconds(5));
+                    try { await _OriginExpansion.PassAsync(firstResolve.Token).ConfigureAwait(false); }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested) { _Logging.Warn(_Header + "DNS expansion of origins did not finish within 5 seconds; it continues in the background"); }
                 }
             }
             _OriginExpansion.Start();
@@ -877,7 +1177,7 @@
             if (_Client != null)
             {
                 SwitchboardClient client = _Client;
-                _GatewayService.CredentialLookup = (key, token) => client.Credentials.ValidateBearerTokenAsync(key, token);
+                _GatewayService.CredentialLookup = (key, lookupToken) => client.Credentials.ValidateBearerTokenAsync(key, lookupToken);
             }
 
             foreach (string problem in PolicyValidator.ValidateGlobal(_Settings.Forwarding, _Settings.Cors, _Settings.ErrorResponses))
@@ -916,7 +1216,10 @@
                         _Client,
                         _Logging,
                         _Settings,
-                        Constants.SettingsFile);
+                        _Options.SettingsFilePath);
+                    // A host without a settings file refuses PUT /settings (409 SettingsFileDisabled) instead of
+                    // applying changes that a restart would silently drop.
+                    _ManagementService.SettingsFileDisabled = _Options.SettingsFilePath == null;
                     _ManagementService.ResponseCache = _ResponseCache;
                     _ManagementService.AnalyticsRecorder = _AnalyticsRecorder;
                     _ManagementService.AnalyticsReader = _AnalyticsReader;
@@ -926,6 +1229,7 @@
                     _ManagementService.Readiness = _Readiness;
                     _ManagementService.ListenerSource = DescribeListeners;
                     _ManagementService.ListenerAliases = _ListenerAliases;
+                    _ManagementService.Origins = _Origins;
                     _ManagementService.IsSettingsFileEndpoint = _ConfigurationReloadService.IsSettingsFileEndpoint;
                     _ManagementService.IsSettingsFileOrigin = _ConfigurationReloadService.IsSettingsFileOrigin;
                     _ManagementService.IsSettingsFileTcpEndpoint = _ConfigurationReloadService.IsSettingsFileTcpEndpoint;
@@ -958,7 +1262,7 @@
                     _Logging.Info(_Header + "ACME is enabled; listener '" + l.Id + "' keeps its own Ssl.PfxCertificateFile");
                 _AcmeService = new AcmeCertificateService(_Settings, new AcmeStore(_Client.AcmeRecords, _Client.TokenCipher), _Logging);
                 _AcmeService.Analytics = _AnalyticsRecorder;
-                _AcmeService.InitializeAsync().GetAwaiter().GetResult();
+                await _AcmeService.InitializeAsync(token).ConfigureAwait(false);
                 if (_ManagementService != null) _ManagementService.Acme = _AcmeService;
             }
 
@@ -990,8 +1294,10 @@
                 _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging, _TcpSessionService);
                 _TcpProxy.Analytics = _AnalyticsRecorder;
                 _TcpProxy.ListenerAliases = _ListenerAliases;
-                _TcpProxy.Callbacks = _Callbacks;
                 _TcpProxy.Completion = _Completion;
+                // Before the first TCP listener accepts, so its first connection sees the callbacks assigned so far
+                // (TCP session handlers, E8, and the TCP completion callback, E6).
+                lock (_CallbacksLock) ApplyCallbacks();
                 foreach (TcpListenerSettings tcpSettings in _Settings.Listeners.Tcp.Where(t => t != null))
                 {
                     Switchboard.Core.Tcp.TcpListenerHost tcpListener = new Switchboard.Core.Tcp.TcpListenerHost(tcpSettings, _TcpProxy, _Logging);
@@ -1066,10 +1372,10 @@
             if (learned != null) collector.AffinitySessions = () => AffinitySessionsByOrigin(learned.CountSessionsByOrigin(), _Settings.Origins);
             _AnalyticsSampler = new Switchboard.Core.Analytics.AnalyticsGaugeSampler(
                 _Settings, _DatabaseDriver, _AnalyticsFlush.InstanceId, collector.Collect, _Logging);
-            _AnalyticsSampler.Start();
             Switchboard.Core.Analytics.AnalyticsGaugeSampler storageSampler = _AnalyticsSampler;
             storage.MeasureInBackground = () => storageSampler.IsSharedSampler;
-            storage.Start();
+            if (_ManagementService != null) _ManagementService.SettingsApplied = StartLoopsInUse;
+            StartLoopsInUse();
             if (_AnalyticsQuery != null)
             {
                 _AnalyticsQuery.GaugeSamples = _AnalyticsReader.ReadGaugeSamplesAsync;
@@ -1078,6 +1384,7 @@
             }
 
             // Every listener is up: readiness answers 200 from now on (unless drained).
+            Volatile.Write(ref _Started, 1);
             _Readiness.MarkStarted();
         }
 

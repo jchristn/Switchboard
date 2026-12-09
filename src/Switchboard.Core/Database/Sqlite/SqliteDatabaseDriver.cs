@@ -29,6 +29,13 @@ namespace Switchboard.Core.Database.Sqlite
         /// <inheritdoc />
         public override DatabaseTypeEnum DatabaseType => DatabaseTypeEnum.Sqlite;
 
+        /// <summary>
+        /// True when the data source is <see cref="Settings.DatabaseSettings.InMemoryFilename"/> (<c>:memory:</c>):
+        /// the database lives in this process's memory, private to this driver, and is gone when the driver closes
+        /// (7.1.0). Nothing is written to disk.
+        /// </summary>
+        public bool IsInMemory => _InMemoryName != null;
+
         #endregion
 
         #region Private-Members
@@ -36,13 +43,18 @@ namespace Switchboard.Core.Database.Sqlite
         private SqliteConnection? _Connection = null;
         private readonly SemaphoreSlim _Gate = new SemaphoreSlim(1, 1);
         private readonly string _DatabasePath;
+        private readonly string? _InMemoryName = null;
 
         #endregion
 
         #region Constructors-and-Factories
 
         /// <summary>
-        /// Instantiate SQLite database driver.
+        /// Instantiate SQLite database driver. A data source of <c>:memory:</c> (as the path, or as the
+        /// <c>Data Source</c> of a connection string) opens a private in-memory database: it gets a name of its own
+        /// (<c>sb-</c> and a GUID) in shared-cache memory mode, so two drivers in one process never share one, and it
+        /// lives while this driver's connection is open (the driver holds one connection from <see cref="OpenAsync"/>
+        /// until it is closed or disposed).
         /// </summary>
         /// <param name="databasePathOrConnectionString">Path to the SQLite database file, or a connection string.</param>
         public SqliteDatabaseDriver(string databasePathOrConnectionString)
@@ -72,6 +84,22 @@ namespace Switchboard.Core.Database.Sqlite
                 // Input is a plain file path
                 _DatabasePath = databasePathOrConnectionString;
                 ConnectionString = $"Data Source={databasePathOrConnectionString};Cache=Shared";
+            }
+
+            // E2.1: every shared-cache connection to ":memory:" in a process reaches the same database, so two daemons
+            // would share one store. A unique name in memory mode keeps each driver's database its own; it is freed when
+            // the last connection to it (this driver's) closes.
+            if (String.Equals(_DatabasePath, Settings.DatabaseSettings.InMemoryFilename, StringComparison.OrdinalIgnoreCase))
+            {
+                _InMemoryName = "sb-" + Guid.NewGuid().ToString("N");
+                SqliteConnectionStringBuilder builder = new SqliteConnectionStringBuilder(ConnectionString)
+                {
+                    DataSource = _InMemoryName,
+                    Mode = SqliteOpenMode.Memory,
+                    Cache = SqliteCacheMode.Shared
+                };
+                ConnectionString = builder.ToString();
+                _DatabasePath = _InMemoryName;
             }
         }
 
@@ -120,7 +148,7 @@ namespace Switchboard.Core.Database.Sqlite
 
             if (IsOpen) return;
 
-            CreateDatabaseDirectory(_DatabasePath);
+            if (_InMemoryName == null) CreateDatabaseDirectory(_DatabasePath);
             _Connection = new SqliteConnection(ConnectionString);
             await _Connection.OpenAsync(token).ConfigureAwait(false);
 
@@ -786,6 +814,13 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_dimension_counts') WHERE name='success_count'", "ALTER TABLE analytics_dimension_counts ADD COLUMN success_count INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_dimension_counts') WHERE name='client_error_count'", "ALTER TABLE analytics_dimension_counts ADD COLUMN client_error_count INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('analytics_dimension_counts') WHERE name='server_error_count'", "ALTER TABLE analytics_dimension_counts ADD COLUMN server_error_count INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
+        protected override Dictionary<string, object?> ConfigurationColumnValues(object record)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            return GetColumnValues(record);
         }
 
         /// <inheritdoc />

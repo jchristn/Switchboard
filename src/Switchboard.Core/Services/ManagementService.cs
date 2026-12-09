@@ -77,6 +77,7 @@ namespace Switchboard.Core.Services
 
         private readonly ManagementSettings _Settings;
         private readonly SwitchboardClient _Client;
+        private SwitchboardOrigins? _Origins = null;
         private LoggingModule _Logging;
         private readonly SwitchboardSettings? _SwitchboardSettings;
         private readonly string? _SettingsFilePath;
@@ -203,6 +204,30 @@ namespace Switchboard.Core.Services
         public Func<SwitchboardCallbacks?>? CallbacksSource { get; set; } = null;
 
         /// <summary>
+        /// Called after <c>PUT /settings</c> applied new settings (7.1.0). The daemon uses it to start the background loops
+        /// a setting switched on (analytics flush and sampling, TCP session and management history writers). May be null;
+        /// it must not throw.
+        /// </summary>
+        public Action? SettingsApplied { get; set; } = null;
+
+        /// <summary>
+        /// Origin status and drain, shared by the drain routes and in-process callers (7.1.0). The daemon assigns its
+        /// <see cref="SwitchboardDaemon.Origins"/>; by default the service builds its own from its client and settings on
+        /// first use. Assigning null restores the default.
+        /// </summary>
+        public SwitchboardOrigins Origins
+        {
+            get
+            {
+                SwitchboardOrigins? origins = _Origins;
+                if (origins != null) return origins;
+                origins = new SwitchboardOrigins(_SwitchboardSettings, _Client, () => _Logging);
+                return Interlocked.CompareExchange(ref _Origins, origins, null) ?? origins;
+            }
+            set => _Origins = value;
+        }
+
+        /// <summary>
         /// Tells whether an endpoint identifier names an endpoint from this instance's settings file. Set by the daemon
         /// (<see cref="ConfigurationReloadService.IsSettingsFileEndpoint"/>). Such endpoints are reported with
         /// <see cref="ApiEndpointConfig.Source"/> <see cref="ConfigurationSourceEnum.SettingsFile"/>, and updating or
@@ -237,6 +262,14 @@ namespace Switchboard.Core.Services
         /// treated as a database blocked header.
         /// </summary>
         public Func<string, bool>? IsSettingsFileBlockedHeader { get; set; } = null;
+
+        /// <summary>
+        /// True when the daemon was built with no settings file (<see cref="SwitchboardHostOptions.SettingsFilePath"/>
+        /// null, 7.1.0): <c>PUT /settings</c> is then refused with 409 <see cref="ApiErrorEnum.SettingsFileDisabled"/>
+        /// before anything changes, because a restart would drop every change it made. <c>GET /settings</c> still answers.
+        /// Default false: without a settings file on disk, changes apply live and are not persisted, as before 7.1.0.
+        /// </summary>
+        public bool SettingsFileDisabled { get; set; } = false;
 
         private static readonly JsonSerializerOptions _JsonOptions = new JsonSerializerOptions
         {
@@ -2108,6 +2141,14 @@ namespace Switchboard.Core.Services
                     return;
                 }
 
+                if (SettingsFileDisabled)
+                {
+                    await SendError(ctx, 409, ApiErrorEnum.SettingsFileDisabled,
+                        "This instance runs embedded with no settings file (SwitchboardHostOptions.SettingsFilePath is null), so settings cannot be saved "
+                            + "through the API: a restart would discard them. The embedding application sets them in code.").ConfigureAwait(false);
+                    return;
+                }
+
                 SwitchboardSettings? incoming = await ReadBody<SwitchboardSettings>(ctx).ConfigureAwait(false);
                 if (incoming == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
 
@@ -2229,6 +2270,7 @@ namespace Switchboard.Core.Services
                 }
 
                 _Logging.Info(_Header + "settings updated");
+                SettingsApplied?.Invoke();
 
                 SettingsResponse view = BuildSettingsView();
                 if (renamed != null) view.ListenerRenames = renamed;
@@ -2754,283 +2796,11 @@ namespace Switchboard.Core.Services
                     tcpEndpoints = await LoadAllAsync<EnumerationQuery, TcpEndpointConfig>(_Client.TcpEndpoints.EnumerateAsync, ctx.Token).ConfigureAwait(false);
                 }
 
-                List<object> errors = new List<object>();
-                List<object> warnings = new List<object>();
-
-                HashSet<string> originIds = new HashSet<string>(
-                    origins.Select(o => o.Identifier), StringComparer.OrdinalIgnoreCase);
-
-                // Every mapping's origin must reference an existing origin.
-                foreach (EndpointOriginMapping mapping in mappings)
-                {
-                    if (!originIds.Contains(mapping.OriginIdentifier))
-                    {
-                        errors.Add(new
-                        {
-                            code = "OriginNotFound",
-                            message = "Endpoint '" + mapping.EndpointIdentifier + "' references origin '"
-                                + mapping.OriginIdentifier + "' which does not exist.",
-                            endpoint = mapping.EndpointIdentifier,
-                            origin = mapping.OriginIdentifier
-                        });
-                    }
-                }
-
-                // Every route pattern must parse; an invalid pattern (for example a catch-all that is
-                // not the last segment) never matches a request.
-                foreach (EndpointRoute route in routes)
-                {
-                    if (!RouteMatcher.TryParsePattern(route.UrlPattern, out _, out string patternError))
-                    {
-                        errors.Add(new
-                        {
-                            code = "InvalidRoutePattern",
-                            message = "Endpoint '" + route.EndpointIdentifier + "' route " + route.HttpMethod + " '"
-                                + route.UrlPattern + "' is invalid: " + patternError,
-                            endpoint = route.EndpointIdentifier,
-                            pattern = route.UrlPattern
-                        });
-                    }
-                }
-
-                // Every endpoint must have at least one route.
-                HashSet<string> endpointsWithRoutes = new HashSet<string>(
-                    routes.Select(r => r.EndpointIdentifier), StringComparer.OrdinalIgnoreCase);
-
-                foreach (ApiEndpointConfig endpoint in endpoints)
-                {
-                    if (!endpointsWithRoutes.Contains(endpoint.Identifier))
-                    {
-                        errors.Add(new
-                        {
-                            code = "NoRoutes",
-                            message = "Endpoint '" + endpoint.Identifier + "' has no routes defined.",
-                            endpoint = endpoint.Identifier
-                        });
-                    }
-                }
-
-                // Endpoint and origin policies must be valid (CIDRs, regexes, templates, JWT and API key settings).
-                foreach (ApiEndpointConfig endpoint in endpoints)
-                {
-                    List<string> bound = mappings
-                        .Where(m => String.Equals(m.EndpointIdentifier, endpoint.Identifier, StringComparison.OrdinalIgnoreCase))
-                        .Select(m => m.OriginIdentifier)
-                        .ToList();
-                    foreach (string problem in PolicyValidator.ValidateEndpoint(endpoint, bound))
-                    {
-                        errors.Add(new
-                        {
-                            code = "InvalidEndpointPolicy",
-                            message = "Endpoint '" + endpoint.Identifier + "': " + problem,
-                            endpoint = endpoint.Identifier
-                        });
-                    }
-                }
-
-                foreach (OriginServerConfig origin in origins)
-                {
-                    foreach (string problem in PolicyValidator.ValidateOrigin(origin, origin.Ssl, origin.Type))
-                    {
-                        errors.Add(new
-                        {
-                            code = "InvalidOriginPolicy",
-                            message = "Origin '" + origin.Identifier + "': " + problem,
-                            origin = origin.Identifier
-                        });
-                    }
-                }
-
-                // Origin Type against the HTTP endpoints that map it, HealthFrom, and Labels.
-                Dictionary<string, OriginServerConfig> originsById = new Dictionary<string, OriginServerConfig>(StringComparer.Ordinal);
-                Dictionary<string, string?> healthFromById = new Dictionary<string, string?>(StringComparer.Ordinal);
-                foreach (OriginServerConfig origin in origins)
-                {
-                    originsById[origin.Identifier] = origin;
-                    healthFromById[origin.Identifier] = origin.HealthFrom;
-                }
-
-                foreach (EndpointOriginMapping mapping in mappings)
-                {
-                    if (!originsById.TryGetValue(mapping.OriginIdentifier, out OriginServerConfig? mapped)) continue;
-                    if (!OriginValidator.CheckEndpointOrigin(OriginTypeEnum.Http, mapping.EndpointIdentifier, mapped.Identifier, mapped.Type, out string? typeCode, out string? typeMessage))
-                    {
-                        errors.Add(new
-                        {
-                            code = typeCode,
-                            message = typeMessage,
-                            endpoint = mapping.EndpointIdentifier,
-                            origin = mapped.Identifier
-                        });
-                    }
-                }
-
-                foreach (OriginServerConfig origin in origins)
-                {
-                    foreach (string problem in OriginValidator.ValidateHealthFrom(origin.Identifier, origin.HealthFrom, healthFromById))
-                    {
-                        errors.Add(new
-                        {
-                            code = OriginValidator.InvalidHealthFromCode,
-                            message = "Origin '" + origin.Identifier + "': " + problem,
-                            origin = origin.Identifier
-                        });
-                    }
-
-                    foreach (string problem in OriginValidator.ValidateLabels(origin.Labels))
-                    {
-                        errors.Add(new
-                        {
-                            code = OriginValidator.InvalidOriginLabelsCode,
-                            message = "Origin '" + origin.Identifier + "': " + problem,
-                            origin = origin.Identifier
-                        });
-                    }
-                }
-
-                // Learned affinity and shared rate limits share nothing between instances with the Memory store (D22).
-                Switchboard.Core.Settings.SharedStateStoreEnum sharedStore = _SwitchboardSettings?.SharedState.Store ?? Switchboard.Core.Settings.SharedStateStoreEnum.Memory;
-                foreach (ApiEndpointConfig endpoint in endpoints)
-                {
-                    foreach (string warning in Switchboard.Core.SharedState.SharedStateValidator.Warnings(sharedStore, endpoint))
-                    {
-                        warnings.Add(new
-                        {
-                            code = Switchboard.Core.SharedState.SharedStateValidator.WarningCode,
-                            message = "Endpoint '" + endpoint.Identifier + "': " + warning,
-                            endpoint = endpoint.Identifier
-                        });
-                    }
-                }
-
-                // Hook keys the running process cannot resolve fail closed (D2): an unresolved decision handler answers
-                // requests with 503, an unresolved WebSocket interceptor answers upgrades with 503.
-                SwitchboardCallbacks? callbacks = CallbacksSource?.Invoke();
-                foreach (ApiEndpointConfig endpoint in endpoints)
-                {
-                    string? unresolved = Switchboard.Core.Policies.HookHandlerValidator.UnresolvedDecisionHandler(callbacks, endpoint);
-                    if (unresolved != null)
-                    {
-                        warnings.Add(new
-                        {
-                            code = Switchboard.Core.Policies.HookHandlerValidator.WarningCode,
-                            message = Switchboard.Core.Policies.HookHandlerValidator.DecisionMessage(endpoint.Identifier, unresolved),
-                            endpoint = endpoint.Identifier,
-                            handler = unresolved,
-                            hook = Switchboard.Core.Policies.HookHandlerValidator.DecisionHook
-                        });
-                    }
-
-                    string? interceptor = Switchboard.Core.Policies.HookHandlerValidator.UnresolvedWebSocketInterceptor(callbacks, endpoint);
-                    if (interceptor != null)
-                    {
-                        warnings.Add(new
-                        {
-                            code = Switchboard.Core.Policies.HookHandlerValidator.WarningCode,
-                            message = Switchboard.Core.Policies.HookHandlerValidator.WebSocketMessage(endpoint.Identifier, interceptor),
-                            endpoint = endpoint.Identifier,
-                            handler = interceptor,
-                            hook = Switchboard.Core.Policies.HookHandlerValidator.WebSocketHook
-                        });
-                    }
-                }
-
-                // D2: a TCP session handler key the running process cannot resolve closes every connection at accept.
-                foreach (TcpEndpointConfig tcpEndpoint in tcpEndpoints.Where(t => t != null))
-                {
-                    string? unresolved = Switchboard.Core.Policies.HookHandlerValidator.UnresolvedTcpSessionHandler(callbacks, tcpEndpoint);
-                    if (unresolved == null) continue;
-                    warnings.Add(new
-                    {
-                        code = Switchboard.Core.Policies.HookHandlerValidator.WarningCode,
-                        message = Switchboard.Core.Policies.HookHandlerValidator.TcpSessionMessage(tcpEndpoint.Identifier, unresolved),
-                        endpoint = tcpEndpoint.Identifier,
-                        field = "Handler",
-                        handler = unresolved,
-                        hook = Switchboard.Core.Policies.HookHandlerValidator.TcpSessionHook
-                    });
-                }
-
-                // No two origins may share hostname+port with different identifiers.
-                foreach (IGrouping<string, OriginServerConfig> group in origins.GroupBy(
-                    o => o.Hostname.ToLowerInvariant() + ":" + o.Port))
-                {
-                    List<string> distinctIds = group.Select(o => o.Identifier).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                    if (distinctIds.Count > 1)
-                    {
-                        List<string> listed = distinctIds.Take(MaxValidationIssueOrigins).ToList();
-                        string more = distinctIds.Count > listed.Count ? " and " + (distinctIds.Count - listed.Count) + " more" : "";
-                        warnings.Add(new
-                        {
-                            code = "DuplicateOriginAddress",
-                            message = "Origins " + String.Join(", ", listed) + more + " share the same address '"
-                                + group.Key + "'.",
-                            address = group.Key,
-                            originCount = distinctIds.Count,
-                            origins = listed
-                        });
-                    }
-                }
-
-                // Endpoint listener lists must be well formed.
-                foreach (ApiEndpointConfig endpoint in endpoints)
-                {
-                    foreach (string problem in PolicyValidator.ValidateEndpointListeners(endpoint.Listeners))
-                    {
-                        errors.Add(new
-                        {
-                            code = "InvalidEndpointListeners",
-                            message = "Endpoint '" + endpoint.Identifier + "': " + problem,
-                            endpoint = endpoint.Identifier
-                        });
-                    }
-                }
-
-                // TCP endpoints (v7): listener, one endpoint per listener, Tcp origins, modes, IP filter. A listener this
-                // instance does not have is a warning (D15: instances sharing a database can run different listeners).
-                Dictionary<string, OriginTypeEnum> tcpOriginTypes = new Dictionary<string, OriginTypeEnum>(StringComparer.Ordinal);
-                foreach (OriginServerConfig origin in origins) tcpOriginTypes[origin.Identifier] = origin.Type;
-                foreach (TcpEndpointConfig tcpEndpoint in tcpEndpoints.Where(t => t != null))
-                {
-                    List<ListenerValidationIssue> tcpIssues = TcpEndpointValidator.Validate(tcpEndpoint, _SwitchboardSettings?.Listeners, tcpOriginTypes, tcpEndpoints, true);
-                    foreach (ListenerValidationIssue issue in tcpIssues)
-                    {
-                        object item = new
-                        {
-                            code = issue.Code,
-                            message = issue.Message,
-                            listener = issue.ListenerId,
-                            field = issue.Field,
-                            endpoint = issue.EndpointId
-                        };
-                        if (issue.IsWarning) warnings.Add(item);
-                        else errors.Add(item);
-                    }
-                }
-
-                // The listeners this instance runs (from its settings file) and the management listener.
-                if (_SwitchboardSettings != null)
-                {
-                    List<ListenerValidationIssue> listenerIssues = ListenerValidator.Validate(_SwitchboardSettings.Listeners, _SwitchboardSettings.Management);
-                    ListenerValidationIssue? noListeners = ListenerValidator.CheckHttpListenersPresent(_SwitchboardSettings.Listeners, endpoints.Count);
-                    if (noListeners != null) listenerIssues.Add(noListeners);
-                    listenerIssues.AddRange(ListenerValidator.EndpointWarnings(
-                        _SwitchboardSettings.Listeners,
-                        endpoints.Select(e => new KeyValuePair<string, List<string>>(e.Identifier, e.Listeners))));
-                    foreach (ListenerValidationIssue issue in listenerIssues)
-                    {
-                        object item = new
-                        {
-                            code = issue.Code,
-                            message = issue.Message,
-                            listener = issue.ListenerId,
-                            field = issue.Field,
-                            endpoint = issue.EndpointId
-                        };
-                        if (issue.IsWarning) warnings.Add(item);
-                        else errors.Add(item);
-                    }
-                }
+                // The checks live in ConfigurationValidator, shared with SwitchboardDaemon.ApplyConfigurationAsync (7.1.0);
+                // each issue carries the item this route has always returned.
+                List<ConfigurationIssue> issues = ConfigurationValidator.Validate(endpoints, origins, routes, mappings, tcpEndpoints, _SwitchboardSettings, CallbacksSource?.Invoke());
+                List<object> errors = issues.Where(i => !i.IsWarning).Select(i => i.Detail).ToList();
+                List<object> warnings = issues.Where(i => i.IsWarning).Select(i => i.Detail).ToList();
 
                 // Each list is capped; the counts are the full counts.
                 int errorCount = errors.Count;

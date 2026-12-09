@@ -670,6 +670,7 @@
     "restartPending": "Änderungen erfordern Neustart",
     "loadError": "Fehler beim Laden der Einstellungen",
     "saveError": "Fehler beim Speichern der Einstellungen",
+    "settingsFileDisabled": "Diese Instanz läuft eingebettet in einer anderen Anwendung ohne Einstellungsdatei, daher können Einstellungen hier nicht gespeichert werden. Die Anwendung legt sie in ihrem eigenen Code fest.",
     "restartPendingBody": "Einige gespeicherte Änderungen werden erst nach einem Neustart des Servers wirksam.",
     "restartTimeout": "Der Server ist nicht wieder online gegangen. Überprüfen Sie den Server und versuchen Sie es erneut.",
     "readOnly": "Sie haben nur Lesezugriff. Einstellungen können nicht geändert werden.",

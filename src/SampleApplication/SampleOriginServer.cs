@@ -183,6 +183,15 @@ namespace SampleApplication
                 return;
             }
 
+            // Authenticated route demonstration. Switchboard only forwards a request here after the sample's
+            // AuthenticateAndAuthorize callback accepted its bearer token.
+            if (method == HttpMethod.GET && path == "/private")
+            {
+                ctx.Response.StatusCode = 200;
+                await ctx.Response.Send("Hello from the private route, served by node " + _NodeNumber + ". The gateway accepted your token.").ConfigureAwait(false);
+                return;
+            }
+
             if (method == HttpMethod.POST && path == "/echo")
             {
                 string body = ctx.Request.DataAsString ?? String.Empty;

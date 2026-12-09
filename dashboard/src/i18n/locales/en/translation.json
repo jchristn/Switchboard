@@ -670,6 +670,7 @@
     "restartPending": "Changes pending restart",
     "loadError": "Failed to load settings",
     "saveError": "Failed to save settings",
+    "settingsFileDisabled": "This instance runs inside another application without a settings file, so settings cannot be saved here. The application sets them in its own code.",
     "restartPendingBody": "Some saved changes take effect only after the server restarts.",
     "restartTimeout": "The server did not come back online. Check the server and retry.",
     "readOnly": "You have read-only access. Settings cannot be changed.",

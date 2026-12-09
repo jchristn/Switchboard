@@ -3790,7 +3790,7 @@
                                 }
                             }
                         },
-                        "description": "Replace the sections in the body. Runtime-editable fields apply at once; Listeners and the Management bind settings take effect at the next restart. A masked secret keeps its stored value. Needs write access."
+                        "description": "Replace the sections in the body. Runtime-editable fields apply at once; Listeners and the Management bind settings take effect at the next restart. A masked secret keeps its stored value. Needs write access. An instance embedded with no settings file (SwitchboardHostOptions.SettingsFilePath null) answers 409 SettingsFileDisabled and changes nothing."
                     }
                 },
                 {

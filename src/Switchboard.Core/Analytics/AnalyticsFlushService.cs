@@ -154,6 +154,11 @@ namespace Switchboard.Core.Analytics
         #region Public-Methods
 
         /// <summary>
+        /// True once the flush and janitor loop has been started (<see cref="Start"/>). The daemon starts it only while <c>Analytics.Enable</c> is true, or once it is switched on (7.1.0).
+        /// </summary>
+        public bool IsRunning => Volatile.Read(ref _Loop) != null;
+
+        /// <summary>
         /// Start the flush and janitor loop. Idempotent.
         /// </summary>
         public void Start()
@@ -333,6 +338,9 @@ namespace Switchboard.Core.Analytics
             {
                 try { await _Loop.ConfigureAwait(false); } catch (OperationCanceledException) { }
             }
+
+            // Never started and analytics off: nothing was recorded, so nothing (not even this instance's row) is written.
+            if (_Loop == null && !_Settings.Analytics.Enable) return;
             try
             {
                 await FlushAsync(CancellationToken.None).ConfigureAwait(false);

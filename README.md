@@ -595,10 +595,19 @@ settings.Origins.Add(new OriginServer
     RateLimitRequestsThreshold = 50
 });
 
-// Start Switchboard
-using (SwitchboardDaemon sb = new SwitchboardDaemon(settings))
+// This application keeps its configuration in code and needs no management API, so it asks for no default
+// administrator and no settings file, and builds the daemon without starting it.
+settings.Management.Enable = false;
+SwitchboardHostOptions options = new SwitchboardHostOptions
 {
-    // Define authentication callback
+    AutoStart = false,        // nothing listens until StartAsync
+    SeedDefaultAdmin = false, // no admin/password user and no sbadmin token in the database
+    SettingsFilePath = null   // no sb.json is read or written
+};
+
+using (SwitchboardDaemon sb = new SwitchboardDaemon(settings, options))
+{
+    // Define authentication callback before the first request can arrive
     sb.Callbacks.AuthenticateAndAuthorize = async (ctx) =>
     {
         // Custom authentication logic (e.g., JWT validation)
@@ -631,15 +640,23 @@ using (SwitchboardDaemon sb = new SwitchboardDaemon(settings))
         };
     };
 
+    await sb.StartAsync();
     Console.WriteLine("Switchboard is running on http://localhost:8000");
     Console.ReadLine();
+    await sb.StopAsync();
 }
 ```
 
+`new SwitchboardDaemon(settings)` still works and still starts everything in the constructor, exactly as in
+v7.0.x. The options constructor exists for applications that need their callbacks in place before the first
+connection, or that must not inherit the default administrator or have a `sb.json` written next to them.
+[docs/EMBEDDING.md](docs/EMBEDDING.md) covers the lifecycle, every host option, and the checklist an embedding
+application should go through before it ships.
+
 An embedding application can also decide each request itself. Name a handler in an endpoint's `Hooks` policy
-(`"Hooks": { "DecisionHandler": "tenant-gate" }`) and assign `sb.Callbacks.DecideRequest`. The hook can answer the
-request on the spot with any status, or let it through with a rewritten path, query, and headers, an identity for
-rate limits and affinity, and tags for request history:
+(`"Hooks": { "DecisionHandler": "tenant-gate" }`) and assign `sb.Callbacks.DecideRequest` before `StartAsync`. The
+hook can answer the request on the spot with any status, or let it through with a rewritten path, query, and
+headers, an identity for rate limits and affinity, and tags for request history:
 
 ```csharp
 sb.Callbacks.DecideRequest = (ctx, token) =>
@@ -2310,7 +2327,14 @@ or PostgreSQL before upgrading.
 | Database | Configuration |
 |----------|---------------|
 | **SQLite** (default) | `"Type": "Sqlite", "Filename": "switchboard.db"` |
+| **SQLite in memory** (7.1.0) | `"Type": "Sqlite", "Filename": ":memory:"` |
 | **PostgreSQL** | `"Type": "Postgres", "Hostname": "...", "Port": 5432, ...` |
+
+With `"Filename": ":memory:"` nothing is written to disk and nothing survives a restart: configuration, users,
+credentials, history, and analytics are all gone when the process exits. It suits an application that embeds
+Switchboard and defines its configuration in code ([docs/EMBEDDING.md](docs/EMBEDDING.md#configuration-in-code)),
+and a throwaway test server. On a standalone server with the management API on, the server logs a warning at
+startup, because changes made through the API or the dashboard look saved and are lost at the next start.
 
 Example PostgreSQL configuration:
 

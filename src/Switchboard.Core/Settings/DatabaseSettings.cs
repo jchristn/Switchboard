@@ -26,7 +26,10 @@ namespace Switchboard.Core.Settings
 
         /// <summary>
         /// Database file path (for SQLite only).
-        /// Default is "sb.db".
+        /// Default is "sb.db". <see cref="InMemoryFilename"/> (<c>:memory:</c>) keeps the whole database in this process's
+        /// memory (7.1.0): nothing is written to disk, every daemon gets a database of its own, and everything in it
+        /// (configuration, users, credentials, history, analytics) is gone when the daemon is disposed or the process
+        /// exits.
         /// </summary>
         public string Filename
         {
@@ -76,6 +79,11 @@ namespace Switchboard.Core.Settings
         /// </summary>
         public bool TrustServerCertificate { get; set; } = false;
 
+        /// <summary>
+        /// The SQLite file name that selects an in-memory database: <c>:memory:</c> (7.1.0). See <see cref="Filename"/>.
+        /// </summary>
+        public const string InMemoryFilename = ":memory:";
+
         #endregion
 
         #region Private-Members
@@ -96,6 +104,26 @@ namespace Switchboard.Core.Settings
         #endregion
 
         #region Public-Methods
+
+        /// <summary>
+        /// True when these settings select a SQLite database kept in memory: <see cref="Type"/> is
+        /// <see cref="DatabaseTypeEnum.Sqlite"/> and the data source (<see cref="ConnectionString"/> when set, otherwise
+        /// <see cref="Filename"/>) is <see cref="InMemoryFilename"/>. A method rather than a property, so it is never
+        /// written to a settings file or returned by <c>GET /settings</c>.
+        /// </summary>
+        /// <returns>True for an in-memory SQLite database.</returns>
+        public bool IsInMemory()
+        {
+            if (Type != DatabaseTypeEnum.Sqlite) return false;
+            if (String.IsNullOrWhiteSpace(ConnectionString)) return String.Equals(Filename.Trim(), InMemoryFilename, StringComparison.OrdinalIgnoreCase);
+            foreach (string part in ConnectionString.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string trimmed = part.Trim();
+                if (trimmed.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase))
+                    return String.Equals(trimmed.Substring("Data Source=".Length).Trim(), InMemoryFilename, StringComparison.OrdinalIgnoreCase);
+            }
+            return String.Equals(ConnectionString.Trim(), InMemoryFilename, StringComparison.OrdinalIgnoreCase);
+        }
 
         /// <summary>
         /// Build connection string from settings.

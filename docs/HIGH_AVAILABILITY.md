@@ -207,6 +207,12 @@ instance of an origin expanded from DNS (`origin@address`, below): instances are
 holds on the Switchboard instance that received the call only. With several Switchboard instances, drain it on
 each.
 
+An application that embeds Switchboard can do all of this without the management API, through
+`SwitchboardDaemon.Origins` (7.1.0): `DrainAsync`, `UndrainAsync`, `GetDrainStatusAsync`, and `WaitForIdleAsync`,
+which returns once nothing is in flight on the origin. The drain routes call the same methods, and a drain made in
+process is stored like one made through the API, so the other instances on the database follow it. See
+[EMBEDDING.md](EMBEDDING.md#origins-and-drain).
+
 ### Backends that scale: origins expanded from DNS
 
 When a backend runs as several replicas behind one DNS name (a Docker Compose service with `--scale`, a

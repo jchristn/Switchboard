@@ -57,6 +57,8 @@
                         return "You must change your password before making this request.";
                     case ApiErrorEnum.SettingsFileBlockedHeader:
                         return "The specified blocked header is hard-coded in the system's configuration file and cannot be edited via the API.";
+                    case ApiErrorEnum.SettingsFileDisabled:
+                        return "This instance has no settings file, so settings cannot be saved through the API.";
                     case ApiErrorEnum.SettingsFileEndpoint:
                         return "The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.";
                     case ApiErrorEnum.SettingsFileMapping:
@@ -126,6 +128,7 @@
                     case ApiErrorEnum.PasswordChangeRequired:
                         return 403;
                     case ApiErrorEnum.SettingsFileBlockedHeader:
+                    case ApiErrorEnum.SettingsFileDisabled:
                     case ApiErrorEnum.SettingsFileEndpoint:
                     case ApiErrorEnum.SettingsFileMapping:
                     case ApiErrorEnum.SettingsFileOrigin:

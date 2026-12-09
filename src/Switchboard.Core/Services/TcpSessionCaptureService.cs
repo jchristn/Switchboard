@@ -21,7 +21,9 @@ namespace Switchboard.Core.Services
     /// run on the relay path. When the queue is full, records are dropped. The batch sizes, the queue capacity, and the
     /// cleanup interval are those of <see cref="SwitchboardSettings.RequestHistory"/> (read at startup);
     /// <see cref="TcpSessionHistorySettings.Enable"/> and <see cref="TcpSessionHistorySettings.RetentionDays"/> are read
-    /// live. Thread-safe.
+    /// live. The writer and the retention cleanup run only while TCP session history is in use: they start with the
+    /// service when <see cref="TcpSessionHistorySettings.Enable"/> is true, and otherwise with the first record submitted
+    /// after it is switched on (7.1.0), so a daemon with TCP session history off runs no loop for it. Thread-safe.
     /// </summary>
     public class TcpSessionCaptureService : IDisposable
     {
@@ -100,6 +102,13 @@ namespace Switchboard.Core.Services
         public bool Enabled => !_Disposed && (_Settings.TcpSessionHistory?.Enable ?? false);
 
         /// <summary>
+        /// True once the background writer and the retention cleanup are running (7.1.0): from construction when
+        /// <see cref="TcpSessionHistorySettings.Enable"/> was true then, otherwise from the first record submitted while it
+        /// is true. Stays true until disposal.
+        /// </summary>
+        public bool IsRunning => Volatile.Read(ref _LoopsStarted) == 1;
+
+        /// <summary>
         /// Analytics recorder for the history counters (<c>HistoryWritten</c>, <c>HistorySampledOut</c>,
         /// <c>HistoryDisabled</c>, <c>HistoryDropped</c>) by listener and TCP endpoint (ANALYTICS.md, Counters); null
         /// counts nothing.
@@ -115,9 +124,10 @@ namespace Switchboard.Core.Services
         private readonly LoggingModule _Logging;
         private readonly string _Header = "[TcpSessionCaptureService] ";
         private readonly CancellationTokenSource _TokenSource;
-        private readonly Task _CleanupTask;
+        private Task? _CleanupTask = null;
         private readonly Channel<TcpSessionRecord> _Queue;
-        private readonly Task _WriterTask;
+        private Task? _WriterTask = null;
+        private int _LoopsStarted = 0;
         private readonly int _BatchSize;
         private readonly int _BatchMaxWaitMs;
         private readonly int _CleanupIntervalSeconds;
@@ -167,10 +177,8 @@ namespace Switchboard.Core.Services
                 SingleWriter = false
             });
 
-            TimeSpan firstCleanupDelay = HistoryCleanupSchedule.FirstDelay(TimeSpan.FromSeconds(_CleanupIntervalSeconds));
-            _Logging.Info(_Header + "starting cleanup task: first run in " + (int)firstCleanupDelay.TotalSeconds + " seconds, then every " + _CleanupIntervalSeconds + " seconds");
-            _CleanupTask = Task.Run(() => CleanupLoopAsync(firstCleanupDelay, _TokenSource.Token));
-            _WriterTask = Task.Run(() => WriterLoopAsync(_TokenSource.Token));
+            if (Enabled) EnsureStarted();
+            else _Logging.Info(_Header + "TCP session history is off; the writer and the cleanup start when it is switched on");
         }
 
         #endregion
@@ -204,6 +212,7 @@ namespace Switchboard.Core.Services
                 return false;
             }
 
+            if (Volatile.Read(ref _LoopsStarted) == 0) EnsureStarted();
             record.InstanceId = InstanceId;
             Interlocked.Increment(ref _Pending);
             if (_Queue.Writer.TryWrite(record)) return true;
@@ -212,6 +221,20 @@ namespace Switchboard.Core.Services
             Interlocked.Increment(ref _Dropped);
             CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, record, 1);
             return false;
+        }
+
+        /// <summary>
+        /// Start the writer and the retention cleanup once; later calls do nothing. Called at construction when TCP session
+        /// history is on, by <see cref="Submit"/>, and by the daemon when settings change.
+        /// </summary>
+        internal void EnsureStarted()
+        {
+            if (_Disposed) return;
+            if (Interlocked.Exchange(ref _LoopsStarted, 1) == 1) return;
+            TimeSpan firstCleanupDelay = HistoryCleanupSchedule.FirstDelay(TimeSpan.FromSeconds(_CleanupIntervalSeconds));
+            _Logging.Info(_Header + "starting cleanup task: first run in " + (int)firstCleanupDelay.TotalSeconds + " seconds, then every " + _CleanupIntervalSeconds + " seconds");
+            _CleanupTask = Task.Run(() => CleanupLoopAsync(firstCleanupDelay, _TokenSource.Token));
+            _WriterTask = Task.Run(() => WriterLoopAsync(_TokenSource.Token));
         }
 
         /// <summary>
@@ -411,7 +434,7 @@ namespace Switchboard.Core.Services
                     _Queue.Writer.TryComplete();
                     try
                     {
-                        _WriterTask.Wait(TimeSpan.FromSeconds(5));
+                        _WriterTask?.Wait(TimeSpan.FromSeconds(5));
                     }
                     catch
                     {
@@ -420,7 +443,7 @@ namespace Switchboard.Core.Services
                     _TokenSource.Cancel();
                     try
                     {
-                        _CleanupTask.Wait(TimeSpan.FromSeconds(5));
+                        _CleanupTask?.Wait(TimeSpan.FromSeconds(5));
                     }
                     catch
                     {

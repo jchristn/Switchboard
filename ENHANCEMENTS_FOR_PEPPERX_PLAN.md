@@ -1,7 +1,8 @@
 # Switchboard Enhancements: Programmable Gateway Hooks and Embedding
 
-Status: **In progress** (drafted 2026-12-08, revised 2026-12-08). E0 is done. E1.4 and part of E1.3 shipped early in
-v7.0.1 (see [Already shipped](#already-shipped-in-v701)).
+Status: **In progress** (drafted 2026-12-08, revised 2026-12-08). E0 to E10 are done and merged on
+`feature/v7.1-integ`; E11 to E13 remain. E1.4 and part of E1.3 shipped early in v7.0.1 (see
+[Already shipped](#already-shipped-in-v701)).
 
 ## Release and branch
 
@@ -89,8 +90,8 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | ID | Item | Serves | Depends on | Status |
 |---|---|---|---|---|
 | E0 | Compatibility contract and baseline | all | | Done |
-| E1 | Embedded host lifecycle | every embedder | E0 | In progress (E1.4 and part of E1.3 shipped) |
-| E2 | Configuration without a database server | embedders that keep their own config | E1 | Not started |
+| E1 | Embedded host lifecycle | every embedder | E0 | Done |
+| E2 | Configuration without a database server | embedders that keep their own config | E1 | Done |
 | E3 | Request decision hook | custom auth, policy engines, multi-tenant gateways | E0 | Done (HTTP/3 not covered by tests) |
 | E4 | Bounded request body access in the decision hook | JSON and RPC APIs whose body decides the action | E3 | Done (HTTP/3 not covered by tests) |
 | E5 | Response transform hook | facades, redaction, name mapping | E3 | Done (HTTP/3 not covered by tests) |
@@ -98,7 +99,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | E7 | WebSocket message interception | per-message authorization | E3 | Done |
 | E8 | TCP session handlers | protocol-aware TCP gateways | E0 | Done (branch `feature/v7.1-tcp`) |
 | E9 | Inbound PROXY protocol v2 on TCP listeners | layered deployments, anyone behind an L4 balancer | E0 | Done (branch `feature/v7.1-tcp`) |
-| E10 | Programmatic origin status and drain | embedders without the management API | E1 | Not started |
+| E10 | Programmatic origin status and drain | embedders without the management API | E1 | Done |
 | E11 | Sample application and embedding guide | every embedder | E1 to E10 | Not started |
 | E12 | Benchmarks for hook overhead | all | E3 to E9 | Not started |
 | E13 | Release | all | E0 to E12 | Not started |
@@ -420,32 +421,32 @@ Log:
 
 ### E1. Embedded host lifecycle
 
-Status: In progress · Serves: every embedder · Depends on: E0
+Status: Done · Serves: every embedder · Depends on: E0
 
 An embedding host must assign its hooks before the first byte arrives, must not inherit a default admin it never
 asked for, and must not have files written behind its back.
 
-- [ ] E1.1 Add `SwitchboardHostOptions` with `AutoStart` (default true, the 7.0.1 behavior), `SeedDefaultAdmin`
+- [x] E1.1 (claude, 2026-12-08) Add `SwitchboardHostOptions` with `AutoStart` (default true, the 7.0.1 behavior), `SeedDefaultAdmin`
       (default true), `PersistGeneratedSecrets` (default true; controls writing a generated
       `Management.SecretEncryptionKey` to the settings file, today done by `SecretEncryptionKeyLoader.Resolve`),
       and `SettingsFilePath` (default `Constants.SettingsFile`; null disables every settings-file read and write,
       including `SettingsImportService` and `PUT /settings` persistence).
-- [ ] E1.2 Add `SwitchboardDaemon(SwitchboardSettings settings, SwitchboardHostOptions options)`. With
+- [x] E1.2 (claude, 2026-12-08) Add `SwitchboardDaemon(SwitchboardSettings settings, SwitchboardHostOptions options)`. With
       `AutoStart = false` the constructor validates settings, opens storage, and builds services, but binds no
       listener and starts no background service (health checks, reload monitor, DNS expansion, analytics flush and
       sampler, history writers and cleanup, ACME, shared state). `Task StartAsync(CancellationToken token)` binds
       listeners and starts them, and marks readiness `Ready`. Calling it twice throws `InvalidOperationException`;
       calling it after `Dispose` throws `ObjectDisposedException`. `/_sb/ready` answers 503 until it completes.
-- [~] E1.3 Callbacks assignment. Done: the setter rebinds the gateway, null installs an empty instance, the gateway
+- [x] E1.3 (claude, 2026-12-08) Callbacks assignment. Done: the setter rebinds the gateway, null installs an empty instance, the gateway
       reads the instance once per use. Remaining: the WebSocket path and the TCP proxy read hooks through the same
       current instance; document that an assignment applies to requests and connections that start after it.
 - [x] E1.4 Remove `Console.WriteLine` from `Switchboard.Core`, including the first-start credential banner. Done in
       v7.0.1: one log warning, never the password or the token.
-- [ ] E1.5 With `SeedDefaultAdmin = false`, no user, credential, or admin token is created. Because
+- [x] E1.5 (claude, 2026-12-08) With `SeedDefaultAdmin = false`, no user, credential, or admin token is created. Because
       `Management.AdminToken` defaults to `sbadmin`, the daemon cannot tell an explicit token from the default:
       with seeding off it refuses to start (`ManagementConfigurationException`) when `Management.Enable` is true and
       `AdminToken` is null, empty, or equal to `Constants.DefaultAdminToken`.
-- [ ] E1.6 Tests: an embedded daemon with `AutoStart = false` refuses connections until `StartAsync`; a request
+- [x] E1.6 (claude, 2026-12-08) Tests: an embedded daemon with `AutoStart = false` refuses connections until `StartAsync`; a request
       sent right after `StartAsync` reaches the decision hook assigned before it; no settings file is created or
       modified in the working directory when `SettingsFilePath` is null or `PersistGeneratedSecrets` is false; no
       default admin exists when seeding is off; the E1.5 refusal; `StartAsync` twice and after dispose.
@@ -453,48 +454,141 @@ asked for, and must not have files written behind its back.
 Product surface: library; server (keeps today's constructor, so behavior is unchanged); docs (`docs/EMBEDDING.md`,
 README embedding section, `src/CLAUDE.md`); changelog; tests.
 
+- [x] Library: `SwitchboardHostOptions`, the options constructor, `StartAsync`, `IsStarted`,
+      `Settings/ManagementConfigurationException`, `TcpProxyService.Callbacks`, `GatewayService.Callbacks` (read
+      accessor), `ManagementService.SettingsFileDisabled`, `ApiErrorEnum.SettingsFileDisabled`; XML docs.
+- [x] Server: unchanged (`SwitchboardServer` uses `new SwitchboardDaemon(settings)`, which is the options constructor
+      with defaults). No new warnings to wire.
+- [x] Management API: `PUT /settings` answers `409 SettingsFileDisabled` when `SettingsFilePath` is null (only reachable
+      in an embedded host with management on). No new validation or `/config/validate` codes.
+- [x] OpenAPI: the 409 description of `PUT /settings` names `SettingsFileDisabled`; `check-api-docs.py` passes (118
+      routes, 0 gaps). `PolicySchemaBuilder`: N/A (no policy field).
+- [x] Database: N/A (no schema change).
+- [x] Settings file: N/A for `SwitchboardSettings` (host options are code, not configuration); `SettingsImportService`
+      and `SettingsFileComposer` unchanged (see Log).
+- [x] Dashboard: the settings page shows a translated explanation for `SettingsFileDisabled` (14 locales, key
+      `settings.settingsFileDisabled`), Vitest case in `PolicyViews.test.jsx`; lint clean, 929 tests pass.
+- [x] Postman: the "Update settings" description mentions the 409.
+- [x] Telemetry, analytics, benchmarks: N/A (no new metric, span, or hot-path code; the gateway hot path is unchanged).
+- [x] Tests: `V71Unit_Embedding` (5, also in the unit list), `V71Int_Embedding` (10), SQLite and PostgreSQL.
+- [x] Docs: `docs/EMBEDDING.md` (created: Lifecycle, Host options, Default administrator and secrets with the security
+      checklist start), README integrated example, `docs/REST_API.md` (error table and Update Settings),
+      `src/CLAUDE.md`, `src/SampleApplication/README.md`. `docs/MIGRATION.md`: N/A until E13 (nothing to do on upgrade).
+- [x] Changelog: `## [Unreleased]` created with the E1 entry.
+
 Acceptance criteria: `src/SampleApplication` starts an embedded daemon with every hook assigned before
 `StartAsync`, with management disabled, and the Compat suite still passes.
 
 Log: 2026-12-08: E1.4 and the first half of E1.3 shipped in v7.0.1.
 
+2026-12-08 (claude): E1 implemented on `feature/v7.1-embed`.
+- Split: `InitializeGlobals` (constructor) does logging, the E1.5 check, listener validation and the port probe, the
+  database, the analytics recorder/flush/reader objects (flush not started), the key, seeding, the import, the first
+  configuration reload, startup warnings, and creates `OriginExpansion` (so a resolver can be assigned before start).
+  `StartServicesAsync` holds everything that binds or loops, in the 7.0.1 order; the old constructor runs it inline, so
+  its sequence is unchanged apart from the analytics flush loop starting a few steps later in the same constructor.
+  `StartAsync` probes the ports again first. A failing `StartAsync` disposes the daemon (documented).
+- `StopAsync` before `StartAsync` puts readiness in `ShuttingDown`; a later `StartAsync` throws
+  `InvalidOperationException`.
+- E1.3: the WebSocket path is in `GatewayService`, which already reads the one current instance. The TCP proxy now
+  holds it too (`TcpProxyService.Callbacks`, set by the daemon's `ApplyCallbacks` under `_CallbacksLock` before the
+  first TCP listener accepts and on every assignment); nothing in the TCP relay reads it yet, deliberately minimal.
+  E7 and E8 read `GatewayService`'s `_Callbacks` and `TcpProxyService.Callbacks` once per connection.
+- E1.6 "reaches the decision hook assigned before it": `DecideRequest` does not exist until E3, so the test uses
+  `AuthenticateAndAuthorize` assigned in the `beforeStart` window and a request sent before the origin is healthy.
+  E3 should add a `DecideRequest` variant of `CallbacksAssignedBeforeStartSeeFirstRequest`.
+- `SettingsFilePath = null` refuses `PUT /settings` as a whole (409 `SettingsFileDisabled`, before the body is read)
+  rather than applying live and skipping persistence; a non-null path whose file is missing keeps the 7.0.1 behavior
+  (applied live, not persisted).
+- `ProxyHarness` gained `hostOptions` and `beforeStart` (default path unchanged).
+
 ### E2. Configuration without a database server
 
-Status: Not started · Serves: embedders that keep their own configuration · Depends on: E1
+Status: Done · Serves: embedders that keep their own configuration · Depends on: E1
 
 Many embedders keep configuration in their own store and build `SwitchboardSettings` in code. Each replica then
 needs a Switchboard configuration store that is private to the process and leaves nothing on disk.
 
-- [ ] E2.1 Support `Database.Type = Sqlite` with `Filename = ":memory:"`. The SQLite driver today builds
+- [x] E2.1 Support `Database.Type = Sqlite` with `Filename = ":memory:"`. The SQLite driver today builds
       `Data Source={file};Cache=Shared`, and every shared-cache connection in a process that opens `:memory:` gets
       the same database, so two daemons in one process would share one store. Instead, map `:memory:` to a
       unique URI per driver instance (`Data Source=file:sb-{guid}?mode=memory&cache=shared`), hold one connection
       open for the daemon's lifetime (the database is freed when the last connection closes), and run the existing
       schema creation. Document that the store vanishes with the process. (Q2 decides whether a dedicated in-memory
-      driver replaces this.)
-- [ ] E2.2 Add `SwitchboardConfiguration` (origins, endpoints with routes, mappings, and rewrites, TCP endpoints,
+      driver replaces this.) (claude, 2026-12-08)
+- [x] E2.2 Add `SwitchboardConfiguration` (origins, endpoints with routes, mappings, and rewrites, TCP endpoints,
       blocked headers) and `Task ApplyConfigurationAsync(SwitchboardConfiguration configuration, CancellationToken token)`.
       It replaces those resources in one transaction, validates them first with the same validators as the
       management API (a failure throws `SwitchboardConfigurationException` with the issue codes and changes
       nothing), and triggers an immediate reload, keeping origin health, ejection, and drain state for origins
-      whose identifier survives.
-- [ ] E2.3 Add `Task ReloadConfigurationAsync(CancellationToken token)`, which runs the `ConfigurationReloadService`
-      now instead of waiting for its 3000 ms poll.
-- [ ] E2.4 With `RequestHistory.Enable`, `Analytics.Enable`, `ManagementHistory.Enable`, and
+      whose identifier survives. (claude, 2026-12-08)
+- [x] E2.3 Add `Task ReloadConfigurationAsync(CancellationToken token)`, which runs the `ConfigurationReloadService`
+      now instead of waiting for its 3000 ms poll. (claude, 2026-12-08)
+- [x] E2.4 With `RequestHistory.Enable`, `Analytics.Enable`, `ManagementHistory.Enable`, and
       `TcpSessionHistory.Enable` all false, no history or analytics rows are written and no cleanup or flush loop
-      runs. (Analytics can be switched on live, so its tables are still created.)
-- [ ] E2.5 Tests: in-memory store round trip; two daemons in one process with separate stores; `ApplyConfigurationAsync`
+      runs. (Analytics can be switched on live, so its tables are still created.) (claude, 2026-12-08)
+- [x] E2.5 Tests: in-memory store round trip; two daemons in one process with separate stores; `ApplyConfigurationAsync`
       swaps endpoints under load with no failed request; origin health survives an apply; a failed validation
-      changes nothing; nothing is written to disk (the working directory and temp directory are unchanged).
+      changes nothing; nothing is written to disk (the working directory and temp directory are unchanged). (claude, 2026-12-08)
 
 Product surface: library; management API (none, but `PUT /settings` must refuse to persist with
 `SettingsFilePath` null and say why); docs (`docs/EMBEDDING.md`, README database section); changelog; tests on
 both providers (in-memory cases are SQLite only, marked with `TestDatabaseProvider.SqliteOnly`).
 
+- [x] Library: `SwitchboardConfiguration`, `SwitchboardDaemon.ApplyConfigurationAsync` and `ReloadConfigurationAsync`,
+      `Settings/SwitchboardConfigurationException`, `Models/ConfigurationIssue`, `Database/ConfigurationReplacement`,
+      `IDatabaseDriver.ReplaceConfigurationAsync` (default interface method throws `NotSupportedException`; both
+      built-in drivers implement it through `DatabaseDriverBase`), `DatabaseSettings.InMemoryFilename` and
+      `IsInMemory()`, `SqliteDatabaseDriver.IsInMemory`, `IsRunning` on the history and analytics services; XML docs.
+- [x] Server: N/A in code. `:memory:` is allowed on a standalone server (a throwaway test server is a fair use); the
+      daemon logs it at startup, as a warning when the management API is on. Documented in the README.
+- [x] Management API: `PUT /settings` refusal shipped in E1. `POST /config/validate` now runs through
+      `ConfigurationValidator`, shared with the apply; its response is unchanged (each issue keeps the route's item).
+      No new route, code, or response field.
+- [x] OpenAPI: N/A (no route or schema change); `check-api-docs.py` passes (118 routes, 0 gaps).
+- [x] Database: no schema change. `ReplaceConfigurationAsync` runs on both drivers (tested on SQLite and PostgreSQL).
+- [x] Settings file: N/A (`SwitchboardSettings` unchanged; the apply reuses `SettingsImportService`'s mappers).
+- [x] Dashboard: N/A (no API response or route changed; applied resources show as settings-file resources, which the
+      dashboard already handles).
+- [x] Postman: N/A (no API change).
+- [x] Telemetry, benchmarks: N/A (no metric or span; the request hot path is unchanged: the only per-record cost is
+      one `Volatile.Read` in the TCP session and management history `Submit`). Analytics: loops start only when on.
+- [x] Tests: `V71Unit_Configuration` (7, also in the unit list), `V71Int_Configuration` (8; 3 SQLite only).
+- [x] Docs: `docs/EMBEDDING.md` "Configuration in code", README "Database Configuration" (in-memory row and note),
+      `src/CLAUDE.md`. `docs/REST_API.md`: N/A (nothing changed).
+- [x] Changelog: two entries under `## [Unreleased]`.
+
 Acceptance criteria: two embedded daemons in one test process, each with its own in-memory store, serve different
 configurations without interfering.
 
 Log:
+
+2026-12-08 (claude): E2 implemented on `feature/v7.1-embed`.
+- E2.1: Q2 default taken (SQLite in memory). `SqliteDatabaseDriver` maps `:memory:` (as `Filename` or as a connection
+  string Data Source) to `Data Source=sb-{guid};Mode=Memory;Cache=Shared`, the builder form of the plan's URI. The
+  driver already holds one connection for its lifetime, so the database lives exactly as long as the daemon.
+- E2.2: applied resources become the new baseline in `ConfigurationReloadService` (in place of the settings object's
+  resources) and are marked `settings_file` in the database, so they are reported and protected exactly like
+  settings-file resources (consistent with E1's import). The rows and the baseline change together under a new
+  `_ReloadGate` that the poll also takes; `RemovedStaysRemoved` proves no reload restores a removed resource, including
+  an origin created earlier through the API. Kept origins reuse their runtime object (health, ejection, drain, DNS
+  instances, in-flight requests); the stored drain is kept by the row update. A new origin starts unhealthy until its
+  first passing check (documented: apply it first, route to it in a second apply). Validation extracts the
+  `/config/validate` checks into `ConfigurationValidator` (byte-identical route output; `V6Int_*` and `V7Int_*` config
+  validate tests pass) and adds `IdentifierRequired`, `DuplicateIdentifier`, `InvalidRewritePattern`.
+- E2.4: per loop. Request history: the service exists only when enabled at start (unchanged). TCP session history and
+  management history: writer and cleanup start at construction when enabled, otherwise on the first `Submit` or when
+  switched on. Analytics flush and janitor, and the gauge sampler: started only with `Analytics.Enable`, or when
+  `PUT /settings` switches it on (`ManagementService.SettingsApplied` calls `StartLoopsInUse`); the final flush at
+  dispose is skipped when the loop never ran and analytics is off, so no `analytics_instances` row appears. Storage
+  measurement: started when analytics or any history is on. Behavior change, documented: a kind off from startup gets
+  no retention cleanup until switched on (request history already behaved so). `NoRowsNoLoopsWhenOff` counts every
+  history and analytics table after disposal and checks each `IsRunning`.
+- E2.5 disk check: the working directory is compared recursively (paths and write times). The temp directory is shared
+  with other processes, so only new top-level names the daemon could create count (`etilqs_*`, `sb-*`, `switchboard*`,
+  `logs*`, `*.db`, `*-wal`, `*-shm`, `*-journal`, `*.log`, `sb.json`). The daemon runs with `SettingsFilePath` null,
+  `Logging.LogFilename` and `LogDirectory` empty, and all history and analytics off.
+- Test runs: see the E10 log.
 
 ## Phase 2: HTTP decisions and transforms
 
@@ -1113,27 +1207,59 @@ Log:
 
 ### E10. Programmatic origin status and drain
 
-Status: Not started · Serves: embedders that disable the management API · Depends on: E1
+Status: Done · Serves: embedders that disable the management API · Depends on: E1
 
 An embedder that disables Switchboard's management API and exposes its own needs in-process access to what the
 management API offers for origins.
 
-- [ ] E10.1 `daemon.Origins` (`SwitchboardOrigins`): list origins and expanded instances with health, ejection,
+- [x] E10.1 `daemon.Origins` (`SwitchboardOrigins`): list origins and expanded instances with health, ejection,
       drain state, in-flight requests, and open TCP connections; drain and undrain an origin or instance (by GUID or
-      identifier, as the API accepts); wait for an origin to become idle.
-- [ ] E10.2 The management API's drain routes (`ManagementService.Drain.cs`) call the same methods, so behavior
+      identifier, as the API accepts); wait for an origin to become idle. (claude, 2026-12-08)
+- [x] E10.2 The management API's drain routes (`ManagementService.Drain.cs`) call the same methods, so behavior
       cannot diverge. Drain changes made in process are stored like API drains, so other instances on the database
-      see them.
-- [ ] E10.3 Tests: drain through the method and through the API produce identical states; the list reflects DNS
-      expansion changes; `WaitForIdleAsync` honors cancellation.
+      see them. (claude, 2026-12-08)
+- [x] E10.3 Tests: drain through the method and through the API produce identical states; the list reflects DNS
+      expansion changes; `WaitForIdleAsync` honors cancellation. (claude, 2026-12-08)
 
 Product surface: library; management API (refactor only, responses unchanged); docs (`docs/EMBEDDING.md`,
 `docs/HIGH_AVAILABILITY.md`); changelog; tests.
+
+- [x] Library: `SwitchboardOrigins` (`List`, `GetDrainStatusAsync`, `DrainAsync`, `UndrainAsync`, `WaitForIdleAsync`,
+      `IdlePollIntervalMs`), `Models/OriginStatus`, `SwitchboardDaemon.Origins`, `ManagementService.Origins`; XML docs.
+- [x] Management API: `ManagementService.Drain.cs` resolves `{guid}` and calls `SwitchboardOrigins`. Responses unchanged
+      (see Log). OpenAPI: N/A, `check-api-docs.py` passes.
+- [x] Database, settings file, telemetry, analytics: N/A (drain storage unchanged).
+- [x] Dashboard and Postman: N/A (no route or response changed).
+- [x] Tests: `V71Int_Origins` (5), SQLite and PostgreSQL.
+- [x] Docs: `docs/EMBEDDING.md` "Origins and drain", `docs/HIGH_AVAILABILITY.md` (in-process drain paragraph),
+      `src/CLAUDE.md`.
+- [x] Changelog: entry under `## [Unreleased]`.
 
 Acceptance criteria: a drain, wait-for-idle, restart, undrain sequence run in a test against the in-process methods
 moves traffic off a node with no failed requests.
 
 Log:
+
+2026-12-08 (claude): E10 implemented on `feature/v7.1-embed`.
+- `SwitchboardOrigins` is created in `InitializeGlobals` from the settings, the client, and a logging accessor; it needs
+  neither the TCP proxy nor the expansion service (instances and TCP counts live on `OriginServer`), so no delegates.
+  `List()` returns `OriginStatus` (the health snapshot and the drain snapshot `GET /origins/health/{id}` and
+  `GET /origins/{id}/drain` return). Unknown ids: `GetDrainStatusAsync` returns null, the others throw
+  `KeyNotFoundException`. `WaitForIdleAsync` resolves the origin once and polls its drain status.
+- Responses unchanged: `MethodAndApiAgree` deep-compares each `GET /origins/{id}/drain` body with the method's result
+  serialized with the management API's JSON options. Before/after: the same suite and `V7Int_Drain` were run with the
+  pre-change `ManagementService.Drain.cs` restored over the new code, and passed (13/13), so the old routes, the new
+  routes, and the methods produce the same bodies. Only the drain log line's prefix changed (`[SwitchboardOrigins]`,
+  cause `management API` or `in process`).
+- Acceptance: `DrainRestartUndrainUnderLoad` (4 workers on pooled connections; drain, `WaitForIdleAsync`, stop the
+  origin for 2.5 s and start it on the same port, wait for healthy, undrain; 0 failed requests).
+- Test runs (E2 and E10 together), whole suite. SQLite: 3349 cases, 3335 passed, 11 skipped, 3 failed, all
+  passing on rerun: the known `V7Int_Drain` "A drained origin gets no new requests" flake, `V7Int_TcpSessions`
+  "DnsError" (the resolver answered once instead of failing; 23/23 on rerun), and `NothingWrittenToDisk`, which
+  counted another harness's `switchboard_harness_*.db-wal` in the shared temp directory (those test-harness names are
+  now excluded; 8/8 on rerun). PostgreSQL: 3349 cases, 3325 passed, 23 skipped (SQLite-only cases), 1 failed (the
+  same `V7Int_Drain` flake; `V7Int_Drain`, `V71Unit_Configuration`, `V71Int_Configuration`, `V71Int_Origins` then
+  28 run, 25 passed, 3 skipped). Build: 0 warnings, 0 errors. Dashboard and Postman untouched.
 
 ## Phase 4: Proof and release
 
@@ -1339,3 +1465,29 @@ Record each departure here with the item ID, the date, and the reason.
   analytics' `BytesOut` are the bytes sent to the client (`EventRelayProgress.BytesSent`), not the bytes read
   from the origin. HEAD keeps the origin's `Content-Length` (the fix branch's HEAD send) and gets `HeadersOnly`
   from a transform. Compat passes on the merged code, which E4's note above could not check.
+- 2026-12-08, E1.1: `SettingsFilePath = null` does not skip `SettingsImportService`. The import reads no file; it copies
+  the `SwitchboardSettings` object's origins, endpoints, TCP endpoints, and blocked headers into the database. Skipping
+  it would leave code-defined origins without database rows, which breaks drain (the drain routes and E10 update the
+  stored row) and hides them from the API and dashboard. Every actual file read and write is off: the generated-key
+  write, `PUT /settings` persistence (refused), and with it the listener-rename file update.
+- 2026-12-08, E1.2: added `SwitchboardDaemon.IsStarted` (not in the Target API) so hosts and the test harness can tell
+  the two states apart. `TcpProxy`, `ManagementService`, `ManagementHistoryService`, and the analytics query, sampler,
+  and storage services are null until start when `AutoStart` is false (documented on each property).
+- 2026-12-08, E2.2 and E2.3: `ApplyConfigurationAsync` returns `Task<List<ConfigurationIssue>>` (the warnings) and
+  `ReloadConfigurationAsync` returns `Task<bool>` (whether anything changed), instead of `Task`. Applied resources are
+  treated as the host's own (`Source` `SettingsFile`, 409 on API edits), not as database resources, so the API cannot
+  drift them away from the host's configuration.
+- 2026-12-08, E2.4: loops of a disabled history or analytics kind no longer start; a kind disabled from startup gets no
+  retention cleanup until it is switched on.
+- 2026-12-08, E10.1: `SwitchboardOrigins.List()` returns `OriginStatus` (health plus drain snapshots) rather than a new
+  flattened type, so the in-process view is exactly what the two API routes return.
+- 2026-12-08, integration (E1 + E2 + E10 merged into `feature/v7.1-integ`): `TcpProxyService` keeps E8's one
+  `Callbacks` property (nullable, `Volatile`); E1's `ApplyCallbacks` sets it, and the start path calls it right after
+  it creates the TCP proxy (and the gateway), so TCP session handlers and TCP completion summaries work with
+  `AutoStart` false and `StartAsync`. The completion queue is a daemon field handed to the gateway and the TCP proxy
+  next to their construction in `StartServicesAsync`. The construction-time `HookHandlerNotRegistered` check (E3)
+  moved into the start step, before any listener accepts, and now covers TCP session handler keys too (superseding
+  E8.2's "not warned at startup"); an assignment after the start still checks. The unified hook check that
+  `/config/validate` ran moved into `ConfigurationValidator` with a `callbacks` argument, so `ApplyConfigurationAsync`
+  returns the same `HookHandlerNotRegistered` warnings as the route (response shape unchanged). E2's projection
+  carries the `Hooks` policy (E3, E4, E7) and `TcpEndpoint.Handler` (E8).

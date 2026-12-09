@@ -23,7 +23,9 @@ namespace Switchboard.Core.Services
     /// run on the request path. When the queue (<see cref="QueueCapacity"/>) is full, records are dropped. A second
     /// task deletes records older than <see cref="ManagementHistorySettings.RetentionDays"/> shortly after startup
     /// (<see cref="HistoryCleanupSchedule"/>), then every <see cref="CleanupIntervalSeconds"/>. Settings are read on each call, so changes apply without a restart.
-    /// Thread-safe.
+    /// The writer and the cleanup run only while management history is in use (7.1.0): they start with the service when
+    /// <see cref="ManagementHistorySettings.Enable"/> is true, and otherwise with the first record submitted after it is
+    /// switched on. Thread-safe.
     /// </summary>
     public class ManagementHistoryCaptureService : IDisposable
     {
@@ -154,10 +156,11 @@ namespace Switchboard.Core.Services
         private LoggingModule _Logging;
         private readonly string _Header = "[ManagementHistoryCaptureService] ";
         private readonly CancellationTokenSource _TokenSource;
-        private readonly Task _CleanupTask;
+        private Task? _CleanupTask = null;
+        private int _LoopsStarted = 0;
         private readonly Channel<ManagementHistoryRecord> _Queue;
         private HistoryCleanupPacer _CleanupPacer = new HistoryCleanupPacer();
-        private readonly Task _WriterTask;
+        private Task? _WriterTask = null;
         private long _Written = 0;
         private long _Excluded = 0;
         private long _Dropped = 0;
@@ -201,9 +204,8 @@ namespace Switchboard.Core.Services
                 SingleWriter = false
             });
 
-            _Logging.Info(_Header + "starting; retention " + _Settings.RetentionDays + " days");
-            _CleanupTask = Task.Run(() => CleanupLoopAsync(HistoryCleanupSchedule.FirstDelay(TimeSpan.FromSeconds(CleanupIntervalSeconds)), _TokenSource.Token));
-            _WriterTask = Task.Run(() => WriterLoopAsync(_TokenSource.Token));
+            if (_Settings.Enable) EnsureStarted();
+            else _Logging.Info(_Header + "management history is off; the writer and the cleanup start when it is switched on");
         }
 
         #endregion
@@ -245,6 +247,7 @@ namespace Switchboard.Core.Services
                 return false;
             }
 
+            if (Volatile.Read(ref _LoopsStarted) == 0) EnsureStarted();
             if (String.IsNullOrEmpty(record.InstanceId)) record.InstanceId = _InstanceId;
             Interlocked.Increment(ref _Pending);
             if (_Queue.Writer.TryWrite(record)) return true;
@@ -253,6 +256,25 @@ namespace Switchboard.Core.Services
             Interlocked.Increment(ref _Dropped);
             CountHistory(Switchboard.Core.Analytics.AnalyticsCounterNames.HistoryDropped, 1);
             return false;
+        }
+
+        /// <summary>
+        /// True once the background writer and the retention cleanup are running (7.1.0): from construction when
+        /// <see cref="ManagementHistorySettings.Enable"/> was true then, otherwise from the first record submitted while it
+        /// is true. Stays true until disposal.
+        /// </summary>
+        public bool IsRunning => Volatile.Read(ref _LoopsStarted) == 1;
+
+        /// <summary>
+        /// Start the writer and the retention cleanup once; later calls do nothing.
+        /// </summary>
+        internal void EnsureStarted()
+        {
+            if (_Disposed) return;
+            if (Interlocked.Exchange(ref _LoopsStarted, 1) == 1) return;
+            _Logging.Info(_Header + "starting; retention " + _Settings.RetentionDays + " days");
+            _CleanupTask = Task.Run(() => CleanupLoopAsync(HistoryCleanupSchedule.FirstDelay(TimeSpan.FromSeconds(CleanupIntervalSeconds)), _TokenSource.Token));
+            _WriterTask = Task.Run(() => WriterLoopAsync(_TokenSource.Token));
         }
 
         /// <summary>
@@ -471,7 +493,7 @@ namespace Switchboard.Core.Services
                     _Queue.Writer.TryComplete();
                     try
                     {
-                        _WriterTask.Wait(TimeSpan.FromSeconds(5));
+                        _WriterTask?.Wait(TimeSpan.FromSeconds(5));
                     }
                     catch
                     {
@@ -480,7 +502,7 @@ namespace Switchboard.Core.Services
                     _TokenSource.Cancel();
                     try
                     {
-                        _CleanupTask.Wait(TimeSpan.FromSeconds(5));
+                        _CleanupTask?.Wait(TimeSpan.FromSeconds(5));
                     }
                     catch
                     {

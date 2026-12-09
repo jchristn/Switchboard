@@ -243,6 +243,15 @@
         #region Public-Methods
 
         /// <summary>
+        /// The callbacks requests consult: one current instance for every HTTP request, WebSocket upgrades included, read
+        /// once per use into a local. Replaced through <see cref="SetCallbacks"/>. Never null. Thread safe.
+        /// </summary>
+        public SwitchboardCallbacks Callbacks
+        {
+            get => _Callbacks;
+        }
+
+        /// <summary>
         /// Replace the callbacks consulted by requests that start after this call. Thread safe.
         /// </summary>
         /// <param name="callbacks">Callbacks.</param>
