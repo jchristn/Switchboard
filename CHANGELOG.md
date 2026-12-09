@@ -78,6 +78,23 @@ Work toward v7.1.0. A configuration without hooks behaves as it did in v7.0.1.
     and a TCP session handlers row on the Grafana TCP overview dashboard.
   - Dashboard: the TCP endpoint form and view show the handler key read-only ("Set by the embedding
     application"), and TCP sessions label the new close reasons.
+- **Completion callbacks (embedding).** `Callbacks.RequestCompleted` receives a `GatewayRequestSummary` once per
+  HTTP request after it ended: proxied requests, `Respond` answers, policy refusals, timeouts, client aborts,
+  unmatched requests, CORS preflights Switchboard answered, and WebSocket upgrades once the tunnel closed (with the
+  tunnel's duration). `Callbacks.TcpSessionCompleted` receives a `TcpSessionSummary` once per TCP connection,
+  including handler sessions (with the session's `State`) and connections closed at accept. Summaries carry the
+  request or connection ID, listener, endpoint, origin, paths as received and as sent, status or close reason,
+  timings, bytes, the client address (the PROXY header's on TCP), the response source and an error category, and
+  the decision's `State` and history tags; never headers, bodies, or query strings. See
+  [docs/EMBEDDING.md](docs/EMBEDDING.md#completion-callbacks).
+  - The callbacks run off the request path on one background consumer behind a bounded queue
+    (`Callbacks.CompletionQueueCapacity`, default 10,000). A full queue drops the summary and counts it on the new
+    `switchboard_completion_dropped_total` (`kind`), so each request yields one summary or one counted drop. A
+    callback that throws is logged with the ID only, counted on the shared hook metrics (`hook`
+    `request_completed` or `tcp_session_completed`), and not retried. `StopAsync` and `Dispose` drain the queue for
+    up to `Shutdown.DrainTimeoutMs`.
+  - With neither callback assigned nothing is built or queued.
+  - A "Completion callbacks" row on the "33 Policies and security" Grafana dashboard (drops, calls, errors).
 
 ## Current Version
 

@@ -232,7 +232,7 @@ field by field in **[POLICIES.md](docs/POLICIES.md)**. v6.0.1 fixed large reques
 - ✅ **Maintenance and Error Pages**: Per-endpoint maintenance mode and templated error bodies ([details](docs/POLICIES.md))
 - ✅ **Logging**: Built-in syslog integration with multiple severity levels
 - ✅ **Docker Ready**: Server and Dashboard available on Docker Hub ([switchboard](https://hub.docker.com/r/jchristn77/switchboard), [switchboard-ui](https://hub.docker.com/r/jchristn77/switchboard-ui))
-- ✅ **Embeddable**: Integrate directly into your application via NuGet, with a request decision hook for custom authentication, policy engines, and multi-tenant routing ([details](docs/EMBEDDING.md))
+- ✅ **Embeddable**: Integrate directly into your application via NuGet, with a request decision hook for custom authentication, policy engines, and multi-tenant routing, and completion callbacks with one summary per request and TCP session for metering and audit ([details](docs/EMBEDDING.md))
 - ✅ **OpenAPI Support**: Auto-generate OpenAPI 3.0.3 docs with Swagger UI
 - ✅ **Management API**: RESTful API for runtime configuration changes
 - ✅ **Web Dashboard**: React-based UI for configuration and monitoring

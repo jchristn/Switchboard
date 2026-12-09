@@ -109,6 +109,7 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
 | 17 | [Compression](#compression) of the response body, when the client accepts it | |
 | 18 | Write request history as the endpoint's [History](#history) policy allows (`SampleRate`, with errors kept by default) | |
+| 19 | Queue the request's summary for `Callbacks.RequestCompleted` when the embedding application assigned one (v7.1.0); the callback runs later, off the request path. Every request from step 3 on gets one, including CORS preflights answered in step 2 and WebSocket upgrades once the tunnel closes ([EMBEDDING.md](EMBEDDING.md#completion-callbacks)) | |
 
 Consequences worth knowing:
 
