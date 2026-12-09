@@ -87,7 +87,7 @@ namespace Test.Shared
                 Case("PostContentLength", "POST with a binary Content-Length body arrives byte for byte", PostContentLengthAsync),
                 Case("PostChunked", "POST with a chunked body is streamed to the origin chunked", PostChunkedAsync),
                 Case("Methods", "PUT, PATCH, and DELETE", MethodsAsync),
-                Case("Head", "HEAD answers the origin's headers and no body", HeadAsync),
+                Case("Head", "HEAD answers the origin's headers, its Content-Length, and no body", HeadAsync),
                 Case("ChunkedResponse", "A chunked origin response is relayed chunked", ChunkedResponseAsync),
                 Case("ServerSentEvents", "Server-sent events are relayed byte for byte", ServerSentEventsAsync),
                 Case("WebSocket", "A WebSocket upgrade and one message each way through the tunnel", WebSocketAsync),

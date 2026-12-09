@@ -112,7 +112,8 @@ this document explains how caching behaves.
 ## What is cached
 
 `GET` responses with status 200, 203, 204, 300, 301, 308, 404, 405, 410, 414, or 501 and a known size up to
-`MaxEntryBytes`. `HEAD` is answered from a `GET`'s entry. The stored body is the origin's, uncompressed;
+`MaxEntryBytes`. `HEAD` is answered from a `GET`'s entry, with that entry's `Content-Length` and no body; a `HEAD`
+miss goes to the origin as `HEAD` and is not stored. The stored body is the origin's, uncompressed;
 [Compression](POLICIES.md#compression) is applied each time an entry is sent, so one entry serves every
 `Accept-Encoding`.
 

@@ -66,12 +66,23 @@ namespace Test.Shared.Harness
         #region Constructors-and-Factories
 
         /// <summary>
+        /// Start on a free test port. The web server's stock <c>Access-Control-*</c> default headers are sent on every
+        /// response, as in 7.0.1 (the Compat suite's gRPC golden records them relayed by the gateway).
+        /// </summary>
+        public GrpcTestOrigin() : this(true)
+        {
+        }
+
+        /// <summary>
         /// Start on a free test port.
         /// </summary>
-        public GrpcTestOrigin()
+        /// <param name="stockCorsHeaders">True to send the web server's stock <c>Access-Control-*</c> default headers on
+        /// every response; false for an origin that sends no CORS headers of its own.</param>
+        public GrpcTestOrigin(bool stockCorsHeaders)
         {
             Port = TestPorts.Next();
             WebserverSettings settings = new WebserverSettings { Hostname = "127.0.0.1", Port = Port };
+            if (!stockCorsHeaders) Switchboard.Core.SwitchboardDaemon.RemoveDefaultCorsHeaders(settings);
             settings.Protocols.EnableHttp2 = true;
             settings.Protocols.EnableHttp2Cleartext = true;
             settings.Protocols.StreamRequestBodies = true;
