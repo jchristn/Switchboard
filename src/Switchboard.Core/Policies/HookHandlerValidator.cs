@@ -44,7 +44,9 @@ namespace Switchboard.Core.Policies
 
         /// <summary>
         /// The decision handler key of an endpoint that this process cannot resolve: the endpoint names
-        /// <c>Hooks.DecisionHandler</c> and <see cref="SwitchboardCallbacks.DecideRequest"/> is not assigned.
+        /// <c>Hooks.DecisionHandler</c>, <see cref="SwitchboardCallbacks.DecisionHandlers"/> has no delegate under that key
+        /// (keys are compared ordinally), and <see cref="SwitchboardCallbacks.DecideRequest"/> is not assigned. Transforms
+        /// are not checked: a decision may never ask for one.
         /// </summary>
         /// <param name="callbacks">The process's callbacks; null counts as none assigned.</param>
         /// <param name="policies">The endpoint's policies; null returns null.</param>
@@ -53,7 +55,7 @@ namespace Switchboard.Core.Policies
         {
             string? key = policies?.Hooks?.DecisionHandler;
             if (String.IsNullOrEmpty(key)) return null;
-            return callbacks?.DecideRequest == null ? key : null;
+            return callbacks?.ResolveDecision(key) == null ? key : null;
         }
 
         /// <summary>
@@ -64,8 +66,9 @@ namespace Switchboard.Core.Policies
         /// <returns>Message.</returns>
         public static string DecisionMessage(string? endpoint, string key)
         {
-            return "Endpoint '" + endpoint + "' names decision handler '" + key + "', but this process has no "
-                + "Callbacks.DecideRequest assigned; its requests are answered with 503 until the embedding application assigns one.";
+            return "Endpoint '" + endpoint + "' names decision handler '" + key + "', but this process has no delegate "
+                + "registered under that key in Callbacks.DecisionHandlers and no Callbacks.DecideRequest assigned; its requests "
+                + "are answered with 503 until the embedding application registers one.";
         }
 
         /// <summary>

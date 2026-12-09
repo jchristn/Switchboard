@@ -48,11 +48,13 @@ namespace Switchboard.Core.Policies
         public const int MaxDecisionTimeoutMs = 60000;
 
         /// <summary>
-        /// Key of the decision handler for this endpoint's requests. When set and the application assigned
-        /// <see cref="SwitchboardCallbacks.DecideRequest"/>, the decision hook runs for every route of the endpoint
-        /// (authenticated and unauthenticated groups alike) and receives this key in
-        /// <see cref="GatewayDecisionContext.HandlerKey"/>, so one delegate can serve several endpoints. When set and no
-        /// <c>DecideRequest</c> is assigned, the endpoint's requests are answered with 503 (fail closed). Null (the
+        /// Key of the decision handler for this endpoint's requests. When set and the application registered a delegate
+        /// under this key in <see cref="SwitchboardCallbacks.DecisionHandlers"/> or assigned
+        /// <see cref="SwitchboardCallbacks.DecideRequest"/>, the decision hook (the keyed entry first) runs for every route
+        /// of the endpoint (authenticated and unauthenticated groups alike) and receives this key in
+        /// <see cref="GatewayDecisionContext.HandlerKey"/>; the same key selects the endpoint's entries in
+        /// <see cref="SwitchboardCallbacks.ResponseTransforms"/> and <see cref="SwitchboardCallbacks.EventTransforms"/>.
+        /// When set and neither is registered, the endpoint's requests are answered with 503 (fail closed). Null (the
         /// default) runs no decision hook. Keys follow <see cref="HookKeyRules"/> (1 to 64 characters of letters, digits,
         /// <c>_</c>, <c>-</c>, <c>.</c>, and <c>:</c>, the same rule as TCP session handler keys);
         /// <see cref="PolicyValidator"/> rejects others. Leading and trailing white space is removed, and

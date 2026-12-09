@@ -9,7 +9,8 @@ namespace Switchboard.Core.Services
     /// <summary>
     /// The response transform a request's decision asked for (plan item E5), fixed when the decision is accepted: the mode,
     /// the buffer limit, what to do with a response that cannot be buffered, and the transform delegates and timeout read
-    /// once from the current <see cref="SwitchboardCallbacks"/>, so a later reassignment never half-applies. Exists only
+    /// once from the current <see cref="SwitchboardCallbacks"/>, so a later reassignment never half-applies. Each delegate
+    /// is resolved by the endpoint's handler key (plan item SB-4): the keyed registry entry, else the single delegate. Exists only
     /// for a request whose decision set a <see cref="GatewayDecision.ResponseMode"/> other than
     /// <see cref="GatewayResponseModeEnum.None"/>. Not thread-safe; one per request.
     /// </summary>

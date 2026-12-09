@@ -394,10 +394,11 @@ private SwitchboardCallbacks BuildCallbacks()
 {
     SwitchboardCallbacks callbacks = new SwitchboardCallbacks();
     callbacks.HookTimeoutMs = 5000;
-    callbacks.DecideRequest = _Gate.DecideAsync;
-    callbacks.DecideUnmatchedRequests = true;   // AdminRoutes answers /admin/...
-    callbacks.TransformResponse = TenantResponseTransforms.TransformResponseAsync;
-    callbacks.TransformEvent = TenantResponseTransforms.TransformEventAsync;
+    callbacks.DecisionHandlers[TenantGate.HandlerKey] = _Gate.DecideAsync;
+    callbacks.ResponseTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformResponseAsync;
+    callbacks.EventTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformEventAsync;
+    callbacks.DecideRequest = _Admin.HandleAsync;   // no key: requests that match no endpoint...
+    callbacks.DecideUnmatchedRequests = true;       // ...are handed to it, and AdminRoutes answers /admin/...
     callbacks.WebSocketInterceptors[ProjectSocketInterceptorFactory.Key] = new ProjectSocketInterceptorFactory();
     callbacks.TcpSessionHandlers[PasswordGateFactory.Key] = new PasswordGateFactory();
     callbacks.RequestCompleted = Usage.OnRequestCompleted;
@@ -412,10 +413,13 @@ Every member is optional. With none assigned, Switchboard behaves exactly like t
 |---|---|---|---|
 | `AuthenticateAndAuthorize` | `Func<HttpContextBase, Task<AuthContext>>` | `null` | The legacy authentication callback, for routes in an endpoint's `Authenticated` group. Unchanged since 7.0 |
 | `LegacyDenialStatus` | `LegacyDenialStatusEnum` | `AlwaysUnauthorized` | How a denial from `AuthenticateAndAuthorize` is answered; see [Telling 401 from 403](#telling-401-from-403-in-the-legacy-callback) |
-| `DecideRequest` | `Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>` | `null` | The [decision hook](#the-decision-hook), for endpoints whose `Hooks.DecisionHandler` names a key |
+| `DecideRequest` | `Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>` | `null` | The [decision hook](#the-decision-hook), for endpoints whose `Hooks.DecisionHandler` names a key with no `DecisionHandlers` entry, and for unmatched requests |
+| `DecisionHandlers` | `IDictionary<string, Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>>` | empty | Decision hooks by key (v7.2.0); the entry under an endpoint's `Hooks.DecisionHandler` runs instead of `DecideRequest` |
 | `DecideUnmatchedRequests` | bool | `false` | Also hand requests that match no endpoint to `DecideRequest` |
-| `TransformResponse` | `Func<GatewayResponseContext, CancellationToken, Task>` | `null` | The [response transform](#response-transforms) for `HeadersOnly` and `Buffered` decisions, and the head of an `EventStream` response |
-| `TransformEvent` | `Func<GatewayEventStreamContext, CancellationToken, Task>` | `null` | The [event transform](#transforming-server-sent-events), once per server-sent event of an `EventStream` decision |
+| `TransformResponse` | `Func<GatewayResponseContext, CancellationToken, Task>` | `null` | The [response transform](#response-transforms) for `HeadersOnly` and `Buffered` decisions, and the head of an `EventStream` response, for keys with no `ResponseTransforms` entry |
+| `ResponseTransforms` | `IDictionary<string, Func<GatewayResponseContext, CancellationToken, Task>>` | empty | Response transforms by key (v7.2.0); the entry under the endpoint's key is used instead of `TransformResponse` |
+| `TransformEvent` | `Func<GatewayEventStreamContext, CancellationToken, Task>` | `null` | The [event transform](#transforming-server-sent-events), once per server-sent event of an `EventStream` decision, for keys with no `EventTransforms` entry |
+| `EventTransforms` | `IDictionary<string, Func<GatewayEventStreamContext, CancellationToken, Task>>` | empty | Event transforms by key (v7.2.0); the entry under the endpoint's key is used instead of `TransformEvent` |
 | `HookTimeoutMs` | int | `5000` | Time the decision hook gets per request (an endpoint can override it), a WebSocket interceptor per message, the response transform per response, and the event transform per event; 100 to 60,000, clamped |
 | `WebSocketInterceptors` | `IDictionary<string, IWebSocketInterceptorFactory>` | empty | [WebSocket interceptor](#websocket-interception) factories by key, for endpoints whose `Hooks.WebSocketInterceptor` names the key |
 | `TcpSessionHandlers` | `IDictionary<string, ITcpSessionHandlerFactory>` | empty | [TCP session handler](#tcp-session-handlers) factories by key, for TCP endpoints whose `Handler` names the key |
@@ -423,14 +427,30 @@ Every member is optional. With none assigned, Switchboard behaves exactly like t
 | `TcpSessionCompleted` | `Action<TcpSessionSummary>` | `null` | Called once per TCP connection after it closed |
 | `CompletionQueueCapacity` | int | `10000` | Summaries that may wait for the two completion callbacks; 100 to 1,000,000 |
 
-The two dictionaries are thread safe with case-sensitive keys, so factories can be added, replaced, and removed
-while the gateway runs; each upgrade or connection reads its factory once. Every key, in `Hooks.DecisionHandler`,
-`Hooks.WebSocketInterceptor`, or a TCP endpoint's `Handler`, is 1 to 64 ASCII letters, digits, `_`, `-`, `.`, or
-`:`, case-sensitive (`InvalidEndpointPolicy` or `TcpEndpointHandlerInvalid` otherwise). One `DecideRequest` delegate
-serves every endpoint and reads the key from `GatewayDecisionContext.HandlerKey`, so an application with several
-policies switches on it. The full `Hooks` policy is in [POLICIES.md, Hooks](POLICIES.md#hooks).
+The dictionaries are thread safe with case-sensitive keys, so entries can be added, replaced, and removed while
+the gateway runs; each request reads its decision hook once, each accepted decision reads its transforms once, and
+each upgrade or connection reads its factory once, so a change applies to the next one. Every key, in
+`Hooks.DecisionHandler`, `Hooks.WebSocketInterceptor`, or a TCP endpoint's `Handler`, is 1 to 64 ASCII letters,
+digits, `_`, `-`, `.`, or `:`, case-sensitive (`InvalidEndpointPolicy` or `TcpEndpointHandlerInvalid` otherwise).
+The full `Hooks` policy is in [POLICIES.md, Hooks](POLICIES.md#hooks).
 
-A key nobody registered fails closed. An endpoint whose `DecisionHandler` has no `DecideRequest` answers `503`; a
+An endpoint's `Hooks.DecisionHandler` key selects three delegates, each resolved the same way: the entry under the
+key in `DecisionHandlers`, `ResponseTransforms`, or `EventTransforms` when there is one, else the single delegate
+(`DecideRequest`, `TransformResponse`, or `TransformEvent`). So an application with several policies registers one
+delegate per key and writes no dispatcher of its own, while one that prefers a single delegate still reads the key
+from `GatewayDecisionContext.HandlerKey` (or `GatewayResponseContext.HandlerKey`) and switches on it. The two styles
+mix: the sample registers its tenant policy by key and keeps `DecideRequest` for requests that match no endpoint,
+which have no key and only ever reach `DecideRequest`. Because `DecideRequest` also serves any key without an entry,
+the sample's `AdminRoutes.HandleAsync` refuses every request that matched an endpoint:
+
+<!-- example: decision-fallback -->
+```csharp
+// DecideRequest also runs for an endpoint whose key has no DecisionHandlers entry: fail closed there.
+if (ctx.EndpointId != null) return Error(503, "no handler registered for " + ctx.HandlerKey);
+```
+
+A key nobody registered fails closed. An endpoint whose `DecisionHandler` has neither a `DecisionHandlers` entry
+nor a `DecideRequest` answers `503`; a
 WebSocket upgrade whose interceptor key has no factory gets `503` before the origin is contacted; a TCP connection
 whose handler key has no factory is reset at accept. This is also what happens when a standalone server loads a
 configuration written for an embedded one. Switchboard reports each such key as `HookHandlerNotRegistered`: in a
@@ -491,9 +511,6 @@ the bearer token into a tenant and refuses what it must:
 
 <!-- example: decision-authenticate -->
 ```csharp
-// Requests that match no endpoint arrive here because Callbacks.DecideUnmatchedRequests is true.
-if (ctx.EndpointId == null) return _Admin.HandleAsync(ctx, token);
-
 // Browsers cannot set headers on a WebSocket, so an upgrade may carry the token as ?access_token=.
 string? presented = TenantDirectory.BearerToken(ctx.Headers) ?? (ctx.IsWebSocketUpgrade ? ctx.Query["access_token"] : null);
 Tenant? tenant = TenantDirectory.FindByToken(presented);
@@ -652,7 +669,7 @@ The hook fails closed, so a broken hook never lets a request through.
 | The hook returned null, or a decision that failed validation | `500` `InternalError` | `invalid_decision` |
 | The decision asked for a transform whose delegate is not assigned | `500` `InternalError`, before the origin is contacted | `invalid_decision` |
 | The hook ran past its timeout (`Hooks.DecisionTimeoutMs`, else `HookTimeoutMs`) | `504` `GatewayTimeout` | `timeout` |
-| The endpoint names a handler and `DecideRequest` is unassigned | `503` `ServiceUnavailable` | `not_registered` |
+| The endpoint names a handler with no `DecisionHandlers` entry and `DecideRequest` is unassigned | `503` `ServiceUnavailable` | `not_registered` |
 | The client went away while the hook ran | Nothing reaches the client. The hook's token is cancelled and the request ends as a client disconnect: `499` in history and analytics, `ErrorCategory` `client_disconnected` in the summary | none; outcome `cancelled`, not counted as an error |
 
 The error bodies use the gateway's error templates. The log line names the request ID and endpoint, plus the
@@ -739,9 +756,11 @@ The decision hook chooses per request, on a `Continue` decision:
 | `ResponseBufferLimitBytes` | 1 MiB | Largest body (`Buffered`) or single event (`EventStream`) held in memory, from 1 KiB to 64 MiB; clamped |
 | `OnUnbufferableResponse` | `PassThrough` | What happens to a response `Buffered` cannot hold: `PassThrough` relays it untouched with `HeadersOnly` semantics; `Fail502` answers `502` `BadGateway` |
 
-The matching delegate must be assigned: `TransformResponse` for `HeadersOnly` and `Buffered`, `TransformEvent` for
-`EventStream`. The decision's `State` reaches every transform of the request. A transform gets
-`Callbacks.HookTimeoutMs` per response or per event; `Hooks.DecisionTimeoutMs` applies to the decision hook only.
+The matching delegate must be registered: an entry under the endpoint's key in `ResponseTransforms`, or else
+`TransformResponse`, for `HeadersOnly` and `Buffered`; an entry in `EventTransforms`, or else `TransformEvent`, for
+`EventStream`. Both are read once, when the decision is accepted. The decision's `State` reaches every transform
+of the request. A transform gets `Callbacks.HookTimeoutMs` per response or per event; `Hooks.DecisionTimeoutMs`
+applies to the decision hook only.
 The sample asks for `Buffered` with `Fail502` on its JSON routes, because a body it could not rename must never
 reach a tenant.
 
