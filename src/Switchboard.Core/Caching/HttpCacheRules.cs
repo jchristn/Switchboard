@@ -387,6 +387,24 @@ namespace Switchboard.Core.Caching
         }
 
         /// <summary>
+        /// The key prefix of a URL's entries in the partition a decision hook chose with
+        /// <see cref="GatewayDecision.CacheVaryKey"/>: <see cref="BaseKey(string, string, string, string)"/> followed by
+        /// <c>vary={key}|</c>. It starts with the URL's key, so purging the URL or the endpoint (and invalidation after an
+        /// unsafe request) removes every partition, and it never equals or prefixes an entry of the shared partition.
+        /// </summary>
+        /// <param name="endpointIdentifier">Endpoint identifier.</param>
+        /// <param name="pathAndQuery">Request path and query, as received.</param>
+        /// <param name="scheme">Client-facing scheme.</param>
+        /// <param name="host">Client-facing host (with port when not the default).</param>
+        /// <param name="varyKey">The decision's cache vary key; null returns the shared key.</param>
+        /// <returns>Key prefix.</returns>
+        public static string BaseKey(string endpointIdentifier, string pathAndQuery, string? scheme, string? host, string? varyKey)
+        {
+            string baseKey = BaseKey(endpointIdentifier, pathAndQuery, scheme, host);
+            return varyKey == null ? baseKey : baseKey + "vary=" + KeyPart(varyKey) + "|";
+        }
+
+        /// <summary>
         /// The prefix that matches every entry of an endpoint for one exact path and query.
         /// </summary>
         /// <param name="endpointIdentifier">Endpoint identifier.</param>

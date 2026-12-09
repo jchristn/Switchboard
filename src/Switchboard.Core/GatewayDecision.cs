@@ -13,7 +13,8 @@ namespace Switchboard.Core
     /// What the decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/>) tells the gateway to do with one request:
     /// answer it now (<see cref="Respond(int, string, byte[], NameValueCollection)"/>), or proxy it
     /// (<see cref="Continue"/>), optionally with a rewritten path, query, and headers, an identity for rate limits and
-    /// affinity, an opaque <see cref="State"/> for later hooks, and request history tags.
+    /// affinity, an opaque <see cref="State"/> for later hooks, and request history tags. A decision that rewrites the
+    /// request bypasses the response cache unless it sets <see cref="CacheVaryKey"/>.
     /// <para>
     /// The gateway checks the decision with <see cref="Validate"/> before using it; a decision with problems fails closed
     /// with 500, as a hook exception does. Messages never contain the values that failed, so they are safe to log.
@@ -51,6 +52,11 @@ namespace Switchboard.Core
         /// Longest <see cref="Identity"/>, in characters.
         /// </summary>
         public const int MaxIdentityLength = 1024;
+
+        /// <summary>
+        /// Longest <see cref="CacheVaryKey"/>, in characters.
+        /// </summary>
+        public const int MaxCacheVaryKeyLength = 256;
 
         /// <summary>
         /// Default <see cref="ResponseBufferLimitBytes"/>: 1 MiB.
@@ -164,7 +170,7 @@ namespace Switchboard.Core
         /// How the response transforms see the origin's response (see <see cref="GatewayResponseModeEnum"/>). Default is
         /// <see cref="GatewayResponseModeEnum.None"/>, which runs no transform. Any other value on a
         /// <see cref="GatewayDecisionKindEnum.Continue"/> decision also bypasses the response cache for this request
-        /// (lookup and store), and needs the matching delegate: <see cref="SwitchboardCallbacks.TransformResponse"/> for
+        /// (lookup and store, whatever <see cref="CacheVaryKey"/> says), and needs the matching delegate: <see cref="SwitchboardCallbacks.TransformResponse"/> for
         /// <c>HeadersOnly</c> and <c>Buffered</c>, <see cref="SwitchboardCallbacks.TransformEvent"/> for
         /// <c>EventStream</c>; a decision without it fails closed with 500. Ignored on a
         /// <see cref="GatewayDecisionKindEnum.Respond"/> decision, a WebSocket upgrade, and a gRPC call.
@@ -205,6 +211,36 @@ namespace Switchboard.Core
         /// settings; true or null (the default) keeps the endpoint's capture settings.
         /// </summary>
         public bool? CaptureBodies { get; set; } = null;
+
+        /// <summary>
+        /// The response cache partition for this request, on an endpoint whose <c>Cache</c> policy is enabled. The
+        /// response cache is keyed by the URL the client sent, so a <see cref="GatewayDecisionKindEnum.Continue"/> decision
+        /// that changes what the origin is sent (<see cref="RewritePath"/>, <see cref="RewriteQuery"/>,
+        /// <see cref="SetHeaders"/>, <see cref="RemoveHeaders"/>, or <see cref="ReplaceBody"/>) bypasses the cache for that
+        /// request (lookup and store, <c>X-Cache: BYPASS</c>, no stale-while-revalidate refresh), because one caller's
+        /// answer could otherwise be served to another. Setting this key opts such a request back in: it is looked up
+        /// and stored under the URL plus this key, so only requests whose decision gives the same key share entries. Use
+        /// a key that determines everything the rewrite depends on (for example the tenant), because a request with the
+        /// same URL and key may be answered from an entry another caller's request filled, and a stale-while-revalidate
+        /// refresh sends that later request's rewritten form. Also partitions a request that rewrites nothing. A decision
+        /// that asks for a response transform (<see cref="ResponseMode"/>) still bypasses the cache. The endpoint's other
+        /// cache rules still apply (for example authenticated requests are cached only with <c>CacheAuthenticated</c>).
+        /// 1 to 256 characters with no control characters; it is part of a cache key and is never logged. Null (the
+        /// default) for none.
+        /// </summary>
+        public string? CacheVaryKey { get; set; } = null;
+
+        /// <summary>
+        /// True when the decision changes what the origin is sent: <see cref="RewritePath"/>, <see cref="RewriteQuery"/>,
+        /// <see cref="SetHeaders"/>, <see cref="RemoveHeaders"/>, or <see cref="ReplacementBody"/> is set (a non-empty
+        /// collection for the headers).
+        /// </summary>
+        internal bool RewritesRequest =>
+            RewritePath != null
+            || RewriteQuery != null
+            || (SetHeaders != null && SetHeaders.Count > 0)
+            || (RemoveHeaders != null && RemoveHeaders.Count > 0)
+            || ReplacementBody != null;
 
         #endregion
 
@@ -371,6 +407,9 @@ namespace Switchboard.Core
 
             if (ReplacementContentType != null && HasControlCharacters(ReplacementContentType))
                 problems.Add("ReplacementContentType must not contain control characters.");
+
+            if (CacheVaryKey != null && (CacheVaryKey.Length == 0 || CacheVaryKey.Length > MaxCacheVaryKeyLength || HasControlCharacters(CacheVaryKey)))
+                problems.Add("CacheVaryKey must be 1 to " + MaxCacheVaryKeyLength + " characters with no control characters.");
 
             if (Identity != null && (Identity.Length > MaxIdentityLength || HasControlCharacters(Identity)))
                 problems.Add("Identity must be at most " + MaxIdentityLength + " characters with no control characters.");

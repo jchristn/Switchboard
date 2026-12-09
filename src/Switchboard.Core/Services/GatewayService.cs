@@ -600,7 +600,7 @@
 
                 if (match.AuthRequired)
                 {
-                    authContext = await AuthenticateAsync(ctx, facts, match, captureContext).ConfigureAwait(false);
+                    authContext = await AuthenticateAsync(ctx, facts, match, captureContext, callbacks).ConfigureAwait(false);
                     if (authContext == null) return;
 
                     if (!String.IsNullOrEmpty(authContext.Identity)) facts.Identity = authContext.Identity;
@@ -703,10 +703,14 @@
 
                 if (endpoint.Cache.Enabled && ResponseCache != null)
                 {
-                    // Q4: a request whose decision asks for a response transform neither reads nor fills the cache.
-                    if (facts.ResponseTransform != null)
+                    // Q4: a request whose decision asks for a response transform neither reads nor fills the cache. Nor
+                    // does one whose decision rewrites what the origin is sent (path, query, headers, body), since the key
+                    // is the client's URL and the answer may differ per caller, unless the decision names the partition
+                    // to cache in (CacheVaryKey). A bypassed request never starts a stale-while-revalidate refresh.
+                    GatewayDecision cacheDecision = facts.Decision;
+                    if (facts.ResponseTransform != null || (cacheDecision != null && cacheDecision.CacheVaryKey == null && cacheDecision.RewritesRequest))
                         state.Cache = new CacheRequestState { Policy = endpoint.Cache, Bypass = true };
-                    else if (await TryServeFromCacheAsync(ctx, facts, endpoint, authContext, captureContext, requestGuid, state).ConfigureAwait(false))
+                    else if (await TryServeFromCacheAsync(ctx, facts, endpoint, authContext, captureContext, requestGuid, state, cacheDecision?.CacheVaryKey).ConfigureAwait(false))
                         return;
                 }
 
@@ -1209,7 +1213,7 @@
             }
         }
 
-        private async Task<AuthContext> AuthenticateAsync(HttpContextBase ctx, RequestFacts facts, MatchingApiEndpoint match, RequestCaptureContext captureContext)
+        private async Task<AuthContext> AuthenticateAsync(HttpContextBase ctx, RequestFacts facts, MatchingApiEndpoint match, RequestCaptureContext captureContext, SwitchboardCallbacks callbacks)
         {
             ApiEndpoint endpoint = match.Endpoint;
             EndpointAuthenticationPolicy policy = endpoint.Authentication;
@@ -1274,7 +1278,8 @@
                     Claims = success.Claims
                 };
 
-                SwitchboardCallbacks builtInCallbacks = _Callbacks;
+                // The request's snapshot of the callbacks (read once in the request handler), not the field again.
+                SwitchboardCallbacks builtInCallbacks = callbacks;
                 Func<HttpContextBase, Task<AuthContext>> afterBuiltIn = builtInCallbacks?.AuthenticateAndAuthorize;
                 if (!policy.InvokeCallback || afterBuiltIn == null) return builtIn;
 
@@ -1291,7 +1296,6 @@
                 return fromCallback;
             }
 
-            SwitchboardCallbacks callbacks = _Callbacks;
             Func<HttpContextBase, Task<AuthContext>> authenticate = callbacks?.AuthenticateAndAuthorize;
             if (authenticate == null)
             {
@@ -2298,9 +2302,10 @@
         /// Look the request up in the response cache. Answers it from a fresh entry (or with 504 for
         /// <c>only-if-cached</c>) and returns true; otherwise sets <see cref="ProxyAttemptState.Cache"/> for the trip to
         /// the origin and returns false. With coalescing, a request that finds another request already fetching the
-        /// same URL waits for it and then looks again.
+        /// same URL waits for it and then looks again. A decision's <see cref="GatewayDecision.CacheVaryKey"/>
+        /// (<paramref name="varyKey"/>) keeps the request to that key's own entries.
         /// </summary>
-        private async Task<bool> TryServeFromCacheAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, AuthContext authContext, RequestCaptureContext captureContext, Guid requestGuid, ProxyAttemptState state)
+        private async Task<bool> TryServeFromCacheAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, AuthContext authContext, RequestCaptureContext captureContext, Guid requestGuid, ProxyAttemptState state, string varyKey)
         {
             HttpMethod method = ctx.Request.Method;
             if (method != HttpMethod.GET && method != HttpMethod.HEAD) return false;
@@ -2316,7 +2321,7 @@
                 return false;
             }
 
-            string baseKey = HttpCacheRules.BaseKey(endpoint.Identifier, ctx.Request.Url.RawWithQuery, facts.Scheme, facts.Host);
+            string baseKey = HttpCacheRules.BaseKey(endpoint.Identifier, ctx.Request.Url.RawWithQuery, facts.Scheme, facts.Host, varyKey);
             CachedResponse entry = await ResponseCache.LookupAsync(baseKey, ctx.Request.Headers).ConfigureAwait(false);
             if (Servable(entry, intent))
             {

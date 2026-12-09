@@ -24,7 +24,7 @@ namespace Switchboard.Core.Policies
         /// <summary>
         /// Bytes held for the event not yet complete.
         /// </summary>
-        internal int PendingBytes => _Count;
+        internal int PendingBytes => _End - _Start;
 
         #endregion
 
@@ -34,7 +34,10 @@ namespace Switchboard.Core.Policies
 
         private readonly long _MaxEventBytes;
         private byte[] _Buffer;
-        private int _Count = 0;
+        // Unconsumed bytes are _Buffer[_Start.._End). Blocks are taken by moving _Start; the rest moves to the front once
+        // per Append, so a read holding many events costs one copy, not one per event.
+        private int _Start = 0;
+        private int _End = 0;
         private int _Scan = 0;
         private int _LineStart = 0;
         private bool _Ended = false;
@@ -65,15 +68,16 @@ namespace Switchboard.Core.Policies
         internal void Append(ReadOnlySpan<byte> data)
         {
             if (TooLarge || data.Length == 0) return;
-            int needed = _Count + data.Length;
+            Compact();
+            int needed = _End + data.Length;
             if (needed > _Buffer.Length)
             {
                 int size = _Buffer.Length;
                 while (size < needed) size = size > Int32.MaxValue / 2 ? Int32.MaxValue : size * 2;
                 Array.Resize(ref _Buffer, size);
             }
-            data.CopyTo(new Span<byte>(_Buffer, _Count, data.Length));
-            _Count += data.Length;
+            data.CopyTo(new Span<byte>(_Buffer, _End, data.Length));
+            _End += data.Length;
         }
 
         /// <summary>
@@ -99,9 +103,10 @@ namespace Switchboard.Core.Policies
 
             if (!_BomChecked)
             {
-                if (_Count < _Bom.Length && !_Ended && StartsWithPartialBom()) return false;
+                int count = _End - _Start;
+                if (count < _Bom.Length && !_Ended && StartsWithPartialBom()) return false;
                 _BomChecked = true;
-                if (_Count >= _Bom.Length && _Buffer[0] == _Bom[0] && _Buffer[1] == _Bom[1] && _Buffer[2] == _Bom[2])
+                if (count >= _Bom.Length && _Buffer[_Start] == _Bom[0] && _Buffer[_Start + 1] == _Bom[1] && _Buffer[_Start + 2] == _Bom[2])
                 {
                     block = Take(_Bom.Length);
                     isBom = true;
@@ -110,7 +115,7 @@ namespace Switchboard.Core.Policies
             }
 
             int i = _Scan;
-            while (i < _Count)
+            while (i < _End)
             {
                 byte b = _Buffer[i];
                 if (b != (byte)'\r' && b != (byte)'\n')
@@ -122,8 +127,8 @@ namespace Switchboard.Core.Policies
                 int end;
                 if (b == (byte)'\r')
                 {
-                    if (i + 1 >= _Count && !_Ended) break;
-                    end = i + 1 < _Count && _Buffer[i + 1] == (byte)'\n' ? i + 2 : i + 1;
+                    if (i + 1 >= _End && !_Ended) break;
+                    end = i + 1 < _End && _Buffer[i + 1] == (byte)'\n' ? i + 2 : i + 1;
                 }
                 else
                 {
@@ -135,17 +140,17 @@ namespace Switchboard.Core.Policies
                 _LineStart = end;
                 if (!blank) continue;
 
-                if (end > _MaxEventBytes)
+                if (end - _Start > _MaxEventBytes)
                 {
                     TooLarge = true;
                     return false;
                 }
-                block = Take(end);
+                block = Take(end - _Start);
                 return true;
             }
 
             _Scan = i;
-            if (_Count > _MaxEventBytes) TooLarge = true;
+            if (_End - _Start > _MaxEventBytes) TooLarge = true;
             return false;
         }
 
@@ -155,9 +160,9 @@ namespace Switchboard.Core.Policies
 
         private bool StartsWithPartialBom()
         {
-            for (int i = 0; i < _Count; i++)
+            for (int i = 0; i < _End - _Start; i++)
             {
-                if (_Buffer[i] != _Bom[i]) return false;
+                if (_Buffer[_Start + i] != _Bom[i]) return false;
             }
             return true;
         }
@@ -165,12 +170,28 @@ namespace Switchboard.Core.Policies
         private byte[] Take(int length)
         {
             byte[] block = new byte[length];
-            Buffer.BlockCopy(_Buffer, 0, block, 0, length);
-            _Count -= length;
-            if (_Count > 0) Buffer.BlockCopy(_Buffer, length, _Buffer, 0, _Count);
-            _Scan = 0;
-            _LineStart = 0;
+            Buffer.BlockCopy(_Buffer, _Start, block, 0, length);
+            _Start += length;
+            if (_Start == _End)
+            {
+                _Start = 0;
+                _End = 0;
+            }
+            _Scan = _Start;
+            _LineStart = _Start;
             return block;
+        }
+
+        // Move the unconsumed bytes to the front of the buffer, keeping the scan positions relative to them.
+        private void Compact()
+        {
+            if (_Start == 0) return;
+            int count = _End - _Start;
+            if (count > 0) Buffer.BlockCopy(_Buffer, _Start, _Buffer, 0, count);
+            _Scan -= _Start;
+            _LineStart -= _Start;
+            _Start = 0;
+            _End = count;
         }
 
         #endregion

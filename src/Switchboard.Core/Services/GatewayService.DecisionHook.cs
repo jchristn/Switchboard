@@ -120,6 +120,22 @@ namespace Switchboard.Core.Services
                 }
             }
 
+            if (failure == HookTelemetry.Reason.Cancelled)
+            {
+                // The client went away while the hook ran: nobody is left to answer. Recorded like any other client
+                // disconnect (499, error category client_disconnected), not as a hook failure or a 500.
+                HookTelemetry.End(activity, HookTelemetry.HookName.Decision, HookTelemetry.Outcome.Cancelled, seconds, null);
+                _Logging.Debug(_Header + "client went away while the decision hook ran for request " + facts.RequestId + " on endpoint " + (endpointId ?? "(none)"));
+                facts.AnalyticsMarks.ClientAbortStatus = 499;
+                if (captureContext != null)
+                {
+                    captureContext.StatusCode = 499;
+                    captureContext.ErrorMessage = "Client disconnected";
+                }
+                AbortClientConnection(ctx);
+                return null;
+            }
+
             if (failure != null)
             {
                 bool timedOut = failure == HookTelemetry.Reason.Timeout;
