@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.0.0 to v7.0.1](#upgrading-from-v700-to-v701)
 - [Upgrading from v6 to v7](#upgrading-from-v6-to-v7)
 - [Upgrading from v6.0.0 to v6.0.1](#upgrading-from-v600-to-v601)
 - [Migrating from v5.x to v6.0.0](#migrating-from-v5x-to-v600)
@@ -25,9 +26,28 @@ upgrading across several versions, start with the oldest section that applies an
 
 ---
 
+## Upgrading from v7.0.0 to v7.0.1
+
+v7.0.1 is a fix release. Settings files, the database schema, the management API, and the dashboard are
+unchanged; pull the `v7.0.1` images (or update the `SwitchboardApplicationProxy` NuGet package to 7.0.1) and
+restart.
+
+What changes in behavior:
+
+- On a first start (an empty database), Switchboard no longer prints a banner with the default administrator's
+  password and bearer token to standard output. It logs one warning that names the account instead. The default
+  credentials are the same as before (see "Default credentials" in the README). If a script read the banner to
+  learn the token, use the documented default `sbadmin`, or better, set your own `Management.AdminToken`.
+
+For code that embeds Switchboard: assigning a new `SwitchboardCallbacks` to `SwitchboardDaemon.Callbacks` after
+construction now takes effect for requests that start after the assignment (in v7.0.0 it was ignored), and
+assigning null installs an empty instance instead of leaving the property null.
+
+---
+
 ## Upgrading from v6 to v7
 
-v7 (in progress on `feature/v7.0`) moves gateway traffic from `Webserver` to a new `Listeners` section and puts
+v7 moves gateway traffic from `Webserver` to a new `Listeners` section and puts
 the management API on a port of its own (9000 by default). A v6 settings file with endpoints does not start
 under v7 until it has a listener. The upgrade has its own guide:
 [V6_TO_V7_MIGRATION.md](V6_TO_V7_MIGRATION.md).

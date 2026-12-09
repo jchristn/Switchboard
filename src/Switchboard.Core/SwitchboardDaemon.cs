@@ -32,6 +32,8 @@
 
         /// <summary>
         /// Switchboard callbacks.  Attach handlers to these methods to integrate your application logic into Switchboard.
+        /// Assigning a new instance takes effect for requests that start after the assignment. Assigning null installs
+        /// an empty instance. Default is an empty instance.
         /// </summary>
         public SwitchboardCallbacks Callbacks
         {
@@ -41,8 +43,11 @@
             }
             set
             {
-                if (value == null) _Callbacks = new SwitchboardCallbacks();
-                _Callbacks = value;
+                // Null resets to an empty instance. The gateway is rebound so an assignment made after construction
+                // takes effect on the next request instead of being silently ignored.
+                SwitchboardCallbacks callbacks = value ?? new SwitchboardCallbacks();
+                _Callbacks = callbacks;
+                _GatewayService?.SetCallbacks(callbacks);
             }
         }
 
@@ -559,26 +564,10 @@
 
             adminCredential = _Client.Credentials.CreateAsync(adminCredential).GetAwaiter().GetResult();
 
-            Console.WriteLine();
-            Console.WriteLine("================================================================================");
-            Console.WriteLine("  DEFAULT ADMINISTRATOR ACCOUNT CREATED");
-            Console.WriteLine("================================================================================");
-            Console.WriteLine();
-            Console.WriteLine("  A default administrator account has been created for first-time setup.");
-            Console.WriteLine();
-            Console.WriteLine("  Username:     " + adminUser.Username);
-            Console.WriteLine("  Email:        " + adminUser.Email);
-            Console.WriteLine("  Password:     " + Constants.DefaultAdminPassword);
-            Console.WriteLine("  User GUID:    " + adminUser.GUID);
-            Console.WriteLine("  Bearer Token: " + bearerToken);
-            Console.WriteLine();
-            Console.WriteLine("  These are well-known defaults with full administrative access. Change the");
-            Console.WriteLine("  password and replace the credential before running in production.");
-            Console.WriteLine();
-            Console.WriteLine("================================================================================");
-            Console.WriteLine();
-
-            _Logging.Info(_Header + "default administrator account created successfully");
+            // The password and bearer token are never written to standard output or the log: they are the documented
+            // defaults (README, "Default credentials"), and library code must not print secrets on behalf of its host.
+            _Logging.Warn(_Header + "created default administrator '" + adminUser.Username + "' (" + adminUser.Email + ", user " + adminUser.GUID
+                + ") and credential " + adminCredential.GUID + " with the documented default password and bearer token; change both before exposing Switchboard");
         }
 
         private void WarnIfDefaultAdminPassword()

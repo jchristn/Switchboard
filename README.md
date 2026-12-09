@@ -25,6 +25,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 ## Table of Contents
 
 - [What is Switchboard?](#what-is-switchboard)
+- [New in v7.0.1](#new-in-v701)
 - [New in v7.0.0](#new-in-v700)
 - [Key Features](#key-features)
 - [How Switchboard Compares](#how-switchboard-compares)
@@ -159,6 +160,15 @@ bearer token.
 </details>
 
 ---
+
+## New in v7.0.1
+
+v7.0.1 is a fix release; nothing to change when upgrading from v7.0.0
+([upgrade notes](docs/MIGRATION.md#upgrading-from-v700-to-v701)):
+
+- The first start no longer prints the default administrator's password and bearer token to standard output. One
+  log warning names the account instead.
+- For embedding applications, assigning a new `SwitchboardDaemon.Callbacks` after construction now takes effect.
 
 ## New in v7.0.0
 
@@ -316,7 +326,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 
 This table reflects the publicly documented capabilities of each project as of late 2026 and is meant as a
 starting point. Check each project's documentation for your version. Switchboard's own column lists only
-what ships in v7.0.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
+what ships in v7.0.1; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
 
 ---
 
@@ -378,7 +388,7 @@ Switchboard provides:
 
 ## What It Doesn't Do
 
-Switchboard is **intentionally lightweight**. As of v7.0.0 it does not include:
+Switchboard is **intentionally lightweight**. As of v7.0.1 it does not include:
 
 - ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](docs/POLICIES.md#grpc-proxying))
 - ❌ Request or response **body** transformation (headers and URLs can be rewritten; bodies pass through unchanged)
@@ -458,10 +468,10 @@ Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v7.0.0
+docker pull jchristn77/switchboard:v7.0.1
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v7.0.0
+docker pull jchristn77/switchboard-ui:v7.0.1
 ```
 
 Docker images:
@@ -713,7 +723,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.0.0
+Switchboard Server v7.0.1
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/
@@ -928,7 +938,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v7.0.0
+  jchristn77/switchboard:v7.0.1
 ```
 
 #### Container Health Check
@@ -2075,7 +2085,8 @@ Every management call sends `Authorization: Bearer <token>`, where the token is 
 with email `admin@switchboard`, password `password`, and a credential with the bearer token `sbadmin`
 (also the default `Management.AdminToken`). These defaults are public: change the password and the admin
 token, and regenerate or delete the default credential, before exposing Switchboard. The server logs a
-warning at startup while `admin` still has the password `password`.
+warning at startup while `admin` still has the password `password`. The first start logs one warning naming the
+account; Switchboard never writes the password or the token to standard output or to its log.
 
 **Password sign-in.** Other users have no password until an administrator sets one. Set one with the admin
 token, then sign in:

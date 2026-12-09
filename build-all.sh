@@ -3,7 +3,7 @@ set -e
 
 if [ -z "$1" ]; then
     echo "Usage: ./build-all.sh [version-tag]"
-    echo "Example: ./build-all.sh v7.0.0"
+    echo "Example: ./build-all.sh v7.0.1"
     exit 1
 fi
 

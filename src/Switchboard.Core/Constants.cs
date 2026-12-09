@@ -12,7 +12,7 @@ namespace Switchboard.Core
         /// <summary>
         /// Current software version.
         /// </summary>
-        public const string SoftwareVersion = "7.0.0";
+        public const string SoftwareVersion = "7.0.1";
 
         /// <summary>
         /// Liveness route on the gateway listener: <c>GET</c> or <c>HEAD</c> answers <c>200</c> from Switchboard itself

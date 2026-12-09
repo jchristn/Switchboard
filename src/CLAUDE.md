@@ -144,7 +144,11 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **ListenerValidator** (`Settings/ListenerValidator.cs`): listener and management-port rules (one code per rule,
   `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
 - **SwitchboardSettings**: Configuration object containing endpoints, TCP endpoints, origin servers, listeners, and the management listener settings
-- **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing
+- **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing.
+  `SwitchboardDaemon.Callbacks` can be replaced after construction: the setter calls
+  `GatewayService.SetCallbacks`, and the gateway reads `_Callbacks` once per use into a local. Null installs an
+  empty instance. Library code never writes to standard output (the first-start admin notice is one log warning
+  without the password or token; `V7Int_Embedding` checks it)
 - **ApiEndpoint**: Defines API routes with authentication requirements and URL rewriting rules
 - **OriginServer**: Backend server configuration with health checking and rate limiting
 - **GatewayService**: The request pipeline (`DefaultRoute`, `OptionsRoute`, `ProxyRequest`, `ProxyWebSocketAsync`)
@@ -195,7 +199,7 @@ Gateway traffic and the management API are served by separate sockets. `README.m
 
 ### Policies (`Switchboard.Core/Policies`, namespace `Switchboard.Core.Policies`)
 
-v6 request policies. The source files are the spec; `POLICIES.md` at the repo root documents every field.
+v6 request policies. The source files are the spec; `docs/POLICIES.md` documents every field.
 
 - Endpoint policy surface: `IEndpointPolicies` (implemented by `ApiEndpoint` and `ApiEndpointConfig`):
   `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors` (null inherits `SwitchboardSettings.Cors`),
@@ -268,8 +272,8 @@ v6 request policies. The source files are the spec; `POLICIES.md` at the repo ro
 ### Response cache (`Switchboard.Core/Caching`, namespace `Switchboard.Core.Caching`)
 
 RFC 9111 shared cache for endpoints with `Cache.Enabled` (`CachePolicy`); the store is global
-`SwitchboardSettings.ResponseCache` (`Memory`, `PepperX`, or `Redis`), created once at startup. `CACHING.md` at
-the repo root documents it end to end.
+`SwitchboardSettings.ResponseCache` (`Memory`, `PepperX`, or `Redis`), created once at startup. `docs/CACHING.md`
+documents it end to end.
 
 - `HttpCacheRules` (static): Cache-Control parsing, freshness, age, what may be stored (`DecideStore`, with
   the `not_stored` reason labels), conditional matching, vary hashing, and the key layout:
@@ -425,7 +429,7 @@ Passive ejection and EWMA latency are recorded in `GatewayService.RecordProxyOut
 state owner's `Lock`): ejection with backoff (`MaxEjectionDurationMs`, `EjectionBackoffWindowMs`), and early return,
 which `HealthCheckService` triggers after `HealthyThreshold` passing checks begun after the ejection (K1); retries/failover
 (with `RetryPolicy` backoff, `Retry-After`, and the `RetryBudget`) live in `DefaultRoute`. New DB columns require the three-location change in each of the two drivers (SQLite and PostgreSQL) plus a guarded
-`ALTER TABLE` startup migration. See `LOAD_BALANCING.md` for the full design.
+`ALTER TABLE` startup migration. See `docs/LOAD_BALANCING.md` for the full design.
 
 ### Health Checking
 
@@ -562,7 +566,7 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
 ### Analytics (`Switchboard.Core/Analytics`, v7)
 
 Built-in analytics for every listener, protocol, endpoint, TCP endpoint, and origin, stored in the configuration
-database. `ANALYTICS.md` at the repo root is the contract (what is recorded, tiers, the REST API, storage sizing);
+database. `docs/ANALYTICS.md` is the contract (what is recorded, tiers, the REST API, storage sizing);
 `archive/V7_ANALYTICS_PLAN.md` is the finished plan with the F and AN item IDs used in comments.
 
 - Recording: `AnalyticsRecorder` (`SwitchboardDaemon.AnalyticsRecorder`, set on `GatewayService.Analytics` and the

@@ -24,6 +24,9 @@ standalone binary, or as these containers.
 
 ## What's inside
 
+v7.0.1 is a fix release: the first start no longer prints the default administrator's password and bearer
+token to standard output.
+
 New in v7.0.0:
 
 - Several HTTP listeners (`Listeners.Http`), each with its own port, TLS, and protocol options. Endpoints name
@@ -95,7 +98,7 @@ Run the server on its own:
 ```bash
 docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
-  jchristn77/switchboard:v7.0.0
+  jchristn77/switchboard:v7.0.1
 ```
 
 Port 8000 is the gateway (the HTTP listener in `Listeners.Http`). Port 9000 is the management API, OpenAPI,
@@ -181,6 +184,7 @@ so adding or changing one needs a restart.
 
 ## Tags
 
+- `v7.0.1`: fix release (the first start no longer prints the default password and bearer token to standard output)
 - `v7.0.0`: listeners, the TCP proxy, the management port, shared state, and analytics (see the upgrade guide)
 - `v6.0.1`: previous release (fix: large request and response bodies are streamed instead of held in memory)
 - `latest`: most recent build

@@ -98,6 +98,7 @@ namespace Test.Shared
                 suites.AddRange(V7DnsExpansionSuites.Integration);
                 suites.AddRange(V7ListenerApiSuites.Unit);
                 suites.AddRange(V7ListenerApiSuites.Integration);
+                suites.AddRange(V7EmbeddingSuites.Integration);
                 suites.AddRange(V7ListenerRenameSuites.Unit);
                 suites.AddRange(V7ListenerRenameSuites.Integration);
                 suites.AddRange(V7ReadinessSuites.Unit);

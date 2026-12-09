@@ -2,11 +2,33 @@
 
 ## Current Version
 
-v7.0.0
+v7.0.1
+
+### Changes in v7.0.1
+
+A fix release for applications that embed the library and for anyone who collects standard output. Settings files,
+the database schema, the management API, and the dashboard are unchanged. See
+[Upgrading from v7.0.0 to v7.0.1](docs/MIGRATION.md#upgrading-from-v700-to-v701).
+
+#### Fixes
+
+- **First start printed secrets.** When the database had no users, `SwitchboardDaemon` printed a banner to
+  standard output with the default administrator's password and bearer token, through
+  `Console.WriteLine` in library code. An application embedding the library could not suppress it, and a log
+  collector reading standard output stored both values. The banner is gone. One warning through the logging
+  module names the account, its email, and the GUIDs of the user and the credential, and says the documented
+  defaults are in use; it never contains the password or the token. The defaults themselves are unchanged and
+  documented under "Default credentials" in the README and in `docs/REST_API.md`.
+- **Replacing `SwitchboardDaemon.Callbacks` had no effect.** An instance assigned after the daemon was
+  constructed was ignored, because the gateway kept the instance it was given at startup. The gateway now uses the new instance for requests that
+  start after the assignment. Assigning null used to leave the property null; it now installs an empty
+  `SwitchboardCallbacks`.
+
+### Changes in v7.0.0
 
 Upgrade steps: [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md).
 
-### Breaking changes in v7.0.0
+#### Breaking changes in v7.0.0
 
 Each change is described in full, with the startup error or symptom and the fix, in
 [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md#breaking-changes).
@@ -76,7 +98,7 @@ Each change is described in full, with the startup error or symptom and the fix,
   - `new HttpListenerSettings(...)` starts with `IO.EnableKeepAlive` true; assigning a new Watson `IOSettings`
     to `IO` brings back Watson's `false`.
 
-### New features and changes
+#### New features and changes
 
 #### Listeners and the management listener
 
@@ -1087,7 +1109,7 @@ limits); the new count fields are additions, and a client that reads only the li
 - `docs/HIGH_AVAILABILITY.md`: running several Switchboard instances on one database, what must match across
   them, draining before a restart, active and standby with keepalived, and Kubernetes.
 
-### Fixes
+#### Fixes
 
 - SQLite: a database `Filename` in a folder that does not exist yet (for example `./data/sb.db` on a first run)
   stopped startup with an unhandled `SQLite Error 14: unable to open database file`. The driver now creates the

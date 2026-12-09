@@ -9,7 +9,7 @@ share a database. Clients also need one address that keeps working when an insta
 is outside Switchboard: you put a floating IP managed by keepalived, a Kubernetes Service, or a cloud load
 balancer in front of it.
 
-This guide describes v7.0.0. The parts that v6 did not have are the shared state store (`SharedState`), the
+This guide describes v7.0.1. The parts that v6 did not have are the shared state store (`SharedState`), the
 management listener on its own port, readiness and graceful shutdown, instance and origin draining, origins
 expanded from DNS, and the refresh of settings-file resources at every start. The upgrade guide,
 [V6_TO_V7_MIGRATION.md](V6_TO_V7_MIGRATION.md), covers moving an existing deployment.
@@ -371,7 +371,7 @@ spec:
       terminationGracePeriodSeconds: 75
       containers:
         - name: switchboard
-          image: jchristn77/switchboard:v7.0.0
+          image: jchristn77/switchboard:v7.0.1
           ports:
             - name: http
               containerPort: 8000

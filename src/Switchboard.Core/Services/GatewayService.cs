@@ -180,7 +180,7 @@
         private long _WebSocketTunnelsOpen = 0;
         private long _SseStreamsOpen = 0;
         private SwitchboardSettings _Settings = null;
-        private SwitchboardCallbacks _Callbacks = null;
+        private volatile SwitchboardCallbacks _Callbacks = null;
         private LoggingModule _Logging = null;
         private Serializer _Serializer = null;
         private Random _Random = new Random(Guid.NewGuid().GetHashCode());
@@ -241,6 +241,16 @@
         #endregion
 
         #region Public-Methods
+
+        /// <summary>
+        /// Replace the callbacks consulted by requests that start after this call. Thread safe.
+        /// </summary>
+        /// <param name="callbacks">Callbacks.</param>
+        /// <exception cref="ArgumentNullException">Thrown when callbacks is null.</exception>
+        public void SetCallbacks(SwitchboardCallbacks callbacks)
+        {
+            _Callbacks = callbacks ?? throw new ArgumentNullException(nameof(callbacks));
+        }
 
         /// <summary>
         /// Dispose.
@@ -1237,9 +1247,10 @@
                     Claims = success.Claims
                 };
 
-                if (!policy.InvokeCallback || _Callbacks?.AuthenticateAndAuthorize == null) return builtIn;
+                Func<HttpContextBase, Task<AuthContext>> afterBuiltIn = _Callbacks?.AuthenticateAndAuthorize;
+                if (!policy.InvokeCallback || afterBuiltIn == null) return builtIn;
 
-                AuthContext fromCallback = await _Callbacks.AuthenticateAndAuthorize(ctx).ConfigureAwait(false);
+                AuthContext fromCallback = await afterBuiltIn(ctx).ConfigureAwait(false);
                 if (!CallbackSucceeded(fromCallback))
                 {
                     await SendCallbackFailureAsync(ctx, facts, endpoint, fromCallback, captureContext).ConfigureAwait(false);
@@ -1252,14 +1263,15 @@
                 return fromCallback;
             }
 
-            if (_Callbacks == null || _Callbacks.AuthenticateAndAuthorize == null)
+            Func<HttpContextBase, Task<AuthContext>> authenticate = _Callbacks?.AuthenticateAndAuthorize;
+            if (authenticate == null)
             {
                 _Logging.Warn(_Header + "API endpoint " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " requires auth but no auth callback set");
                 await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.AuthenticationFailed, null, captureContext, captureMessage: "Authentication required but no callback set", policy: TelemetryLabels.Policy.Auth).ConfigureAwait(false);
                 return null;
             }
 
-            AuthContext authContext = await _Callbacks.AuthenticateAndAuthorize(ctx).ConfigureAwait(false);
+            AuthContext authContext = await authenticate(ctx).ConfigureAwait(false);
             if (!CallbackSucceeded(authContext))
             {
                 await SendCallbackFailureAsync(ctx, facts, endpoint, authContext, captureContext).ConfigureAwait(false);

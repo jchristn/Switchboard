@@ -20,7 +20,7 @@ services:
 
   switchboard:
     container_name: 'switchboard'
-    image: 'jchristn77/switchboard:v7.0.0'
+    image: 'jchristn77/switchboard:v7.0.1'
     ports:
       - "8000:8000"
       - "9000:9000"
@@ -48,7 +48,7 @@ services:
 
   switchboard-ui:
     container_name: 'switchboard-ui'
-    image: 'jchristn77/switchboard-ui:v7.0.0'
+    image: 'jchristn77/switchboard-ui:v7.0.1'
     ports:
       - "3000:80"
     depends_on:

@@ -1,6 +1,6 @@
 # Switchboard Dashboard
 
-Version 7.0.0. The management console for a Switchboard server. It talks to the management API under
+Version 7.0.1. The management console for a Switchboard server. It talks to the management API under
 `/_sb/v1.0` with a bearer token you provide on the connect screen, or with the session token returned by a
 username and password sign-in (`POST /login`), and it never persists anything
 server-side of its own: everything it shows comes from the API. The user guide is
@@ -55,7 +55,7 @@ which lists horizontal page scrolling, a pager that is not above its table, and 
 To build the Docker image (nginx serving `dist/`):
 
 ```bash
-docker build -t jchristn77/switchboard-ui:v7.0.0 .
+docker build -t jchristn77/switchboard-ui:v7.0.1 .
 ```
 
 The dev server proxies the management API, so point a Switchboard server's management listener at `localhost:9000` (the default `Management.Port`; or

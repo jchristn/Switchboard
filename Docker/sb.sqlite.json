@@ -39,7 +39,7 @@
     "DocumentPath": "/openapi.json",
     "SwaggerUiPath": "/swagger",
     "Title": "Switchboard API",
-    "Version": "7.0.0"
+    "Version": "7.0.1"
   },
   "Endpoints": [],
   "Origins": [],

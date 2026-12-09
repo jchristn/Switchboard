@@ -498,7 +498,7 @@ function envelope(window, scenario, now) {
             InstanceId: instanceId,
             LastFlushUtc: new Date(Math.floor(now / 15000) * 15000 - index * 15000).toISOString(),
             IsAlive: true,
-            Version: '7.0.0',
+            Version: '7.0.1',
           })),
   };
 }

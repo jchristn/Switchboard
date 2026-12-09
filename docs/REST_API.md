@@ -101,7 +101,8 @@ On first startup (an empty database), Switchboard creates a default administrato
 | Bearer token | `sbadmin` | Dashboard **Access token** sign-in, `Authorization: Bearer` on any management call |
 
 The bearer token is both `Management.AdminToken` and the token of the "Default Admin Credential" created for
-the `admin` user. The administrator has full access: it can create, update, and delete resources.
+the `admin` user. The administrator has full access: it can create, update, and delete resources. Switchboard logs one
+warning when it creates the account and never writes the password or the token to standard output or to its log.
 
 **These defaults are public. Change them before exposing Switchboard beyond your own machine:** change the
 password on the dashboard's **Users** page or with `PUT /me/password`, set a new `Management.AdminToken`,
@@ -581,7 +582,7 @@ Returns the health status of the Switchboard instance. Response fields are **cam
 {
   "status": "healthy",
   "timestamp": "2026-07-29T10:30:00.0000000Z",
-  "version": "7.0.0"
+  "version": "7.0.1"
 }
 ```
 

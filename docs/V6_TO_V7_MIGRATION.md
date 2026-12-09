@@ -5,8 +5,8 @@ v7 splits Switchboard's one web server in two. Proxied traffic now arrives on li
 of their own (9000 by default). Almost every v6 installation needs a settings file change before v7 will start,
 and every script or dashboard that talks to the management API needs a new port.
 
-v7.0.0 is not released yet. This guide covers what has merged on `feature/v7.0`, including the TCP proxy (its
-settings are under [TCP proxy](#tcp-proxy)). The upgrade steps were checked against real v6.0.1 Docker
+v7.0.0 was released on 2026-12-08, and v7.0.1 (a fix release) is the current version; upgrade straight to v7.0.1.
+This guide includes the TCP proxy (its settings are under [TCP proxy](#tcp-proxy)). The upgrade steps were checked against real v6.0.1 Docker
 installations, on SQLite and on PostgreSQL, upgraded to a v7 image.
 
 If you only read one section, read [Breaking changes](#breaking-changes) and then follow
@@ -573,11 +573,10 @@ Do these in order. Steps 1 and 2 are what make a rollback quick.
      `"IO": { "EnableKeepAlive": false }` on that listener (see
      [Keep-alive is on by default](#keep-alive-is-on-by-default)).
 4. **Docker.** Change both `image:` tags in your compose file (or the image in your `docker run` commands) to
-   `v7.0.0`: `jchristn77/switchboard:v7.0.0` for the server and `jchristn77/switchboard-ui:v7.0.0` for the
+   `v7.0.1`: `jchristn77/switchboard:v7.0.1` for the server and `jchristn77/switchboard-ui:v7.0.1` for the
    dashboard. The v6 compose files pin `v6.0.1`, so without this change `docker compose up -d` starts v6 again.
    Add `- "9000:9000"` under the server's `ports` (or `-p 9000:9000`), then run `docker compose pull`. An
-   untagged pull (`docker pull jchristn77/switchboard`) gets `latest`, which is `v7.0.0` only once v7.0.0 is
-   released; until then it is v6. A v6 health check in your compose file keeps working. If you raised `Shutdown.DrainTimeoutMs` or set
+   untagged pull (`docker pull jchristn77/switchboard`) gets `latest`, which is the newest v7 release. A v6 health check in your compose file keeps working. If you raised `Shutdown.DrainTimeoutMs` or set
    `ReadinessGraceMs`, raise `stop_grace_period` to match.
 5. **Firewall.** Open the management port to administrators only. The gateway port no longer carries the
    management API, so rules that let administrators reach it for management can go.
