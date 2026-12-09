@@ -138,7 +138,7 @@ client differently.
 | Listener rename aliases | Yes | Until that instance restarts; see above. |
 | In-memory response cache | Yes | Use a Redis or PepperX `ResponseCache` store to share it. |
 | Learned affinity with the `Memory` store | Yes | Use a shared `SharedState` store. |
-| Hooks registered by an embedding application | Yes | Code, not configuration: each process registers its own. Every instance that shares the database must register every handler key its endpoints name, or the instance missing one answers that endpoint's requests with 503. `POST /config/validate` on each instance reports a missing key as `HookHandlerNotRegistered` (v7.1.0; see [EMBEDDING.md](EMBEDDING.md)). |
+| Hooks registered by an embedding application | Yes | Code, not configuration: each process registers its own. Every instance that shares the database must register every handler key its endpoints name (decision handlers and WebSocket interceptors), or the instance missing one answers that endpoint's requests, or its WebSocket upgrades, with 503. `POST /config/validate` on each instance reports a missing key as `HookHandlerNotRegistered` (v7.1.0; see [EMBEDDING.md](EMBEDDING.md)). |
 
 Sticky sessions based on a key (`StickySessionEnabled` with `Affinity.KeySource`) need no shared state at all.
 The key is mapped to an origin with rendezvous hashing over the origin identifiers and weights, so every

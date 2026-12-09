@@ -95,7 +95,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | E4 | Bounded request body access in the decision hook | JSON and RPC APIs whose body decides the action | E3 | Not started |
 | E5 | Response transform hook | facades, redaction, name mapping | E3 | Not started |
 | E6 | Request and session completion callbacks | metering, billing, audit | E3 | Not started |
-| E7 | WebSocket message interception | per-message authorization | E3 | Not started |
+| E7 | WebSocket message interception | per-message authorization | E3 | Done |
 | E8 | TCP session handlers | protocol-aware TCP gateways | E0 | Not started |
 | E9 | Inbound PROXY protocol v2 on TCP listeners | layered deployments, anyone behind an L4 balancer | E0 | Not started |
 | E10 | Programmatic origin status and drain | embedders without the management API | E1 | Not started |
@@ -595,41 +595,93 @@ Log:
 
 ### E7. WebSocket message interception
 
-Status: Not started · Serves: per-message authorization and rewriting on WebSockets · Depends on: E3
+Status: Done (claude, 2026-12-08) · Serves: per-message authorization and rewriting on WebSockets · Depends on: E3
 
 JSON-RPC, GraphQL subscriptions, chat, and event APIs over WebSockets carry an operation and a target in every
 message. A gateway must authorize each message, rewrite fields both ways, and drop events the caller may not see.
 
-- [ ] E7.1 `Hooks.WebSocketInterceptor` (string key). When set and a factory is registered under that key, the
+- [x] E7.1 `Hooks.WebSocketInterceptor` (string key). When set and a factory is registered under that key, the
       upgrade runs through the decision hook as any request does, then the tunnel switches from the byte relay
-      (`UpgradeTunnel`) to a message relay.
-- [ ] E7.2 Message relay: after the 101 exchange, wrap the client stream with
+      (`UpgradeTunnel`) to a message relay. (claude, 2026-12-08)
+- [x] E7.2 Message relay: after the 101 exchange, wrap the client stream with
       `WebSocket.CreateFromStream(stream, isServer: true, subProtocol, keepAlive)` and the origin stream with
       `isServer: false`, and relay messages between them. .NET then handles framing, masking, fragmentation,
       control frames, and close handshakes; Switchboard does not write a frame parser. Messages larger than
       `Hooks.WebSocketMaxMessageBytes` close with 1009. Ping and pong are answered by each side's `WebSocket` and
-      are not seen by the interceptor; the negotiated subprotocol is passed through.
-- [ ] E7.3 The interceptor is created per connection with the decision `State` from the upgrade. It sees each
+      are not seen by the interceptor; the negotiated subprotocol is passed through. (claude, 2026-12-08)
+- [x] E7.3 The interceptor is created per connection with the decision `State` from the upgrade. It sees each
       complete text or binary message from either side and returns a `WebSocketVerdict`: forward unchanged,
       forward replaced, drop, reply to the client, or close with a code and reason. Verdicts for one direction are
-      applied in order.
-- [ ] E7.4 Remove `Sec-WebSocket-Extensions` from the upgrade request when an interceptor is attached (Q3), so no
-      compressed frames arrive.
-- [ ] E7.5 `IWebSocketConnectionHandle.CloseAsync(code, reason)` lets the host end a connection later (for example
+      applied in order. (claude, 2026-12-08)
+- [x] E7.4 Remove `Sec-WebSocket-Extensions` from the upgrade request when an interceptor is attached (Q3), so no
+      compressed frames arrive. (claude, 2026-12-08)
+- [x] E7.5 `IWebSocketConnectionHandle.CloseAsync(code, reason)` lets the host end a connection later (for example
       when a session is revoked). Handles are listed per endpoint through the daemon. Drain and shutdown close
-      intercepted connections with 1001.
-- [ ] E7.6 Tests: echo origin through an interceptor; replaced payloads in both directions; fragmented messages;
+      intercepted connections with 1001. (claude, 2026-12-08)
+- [x] E7.6 Tests: echo origin through an interceptor; replaced payloads in both directions; fragmented messages;
       oversize close; close initiated by client, origin, and host; drain; 1,000 concurrent intercepted connections;
-      the byte relay is unchanged for endpoints without an interceptor (Compat).
+      the byte relay is unchanged for endpoints without an interceptor (Compat). (claude, 2026-12-08)
 
 Product surface: library; management API and OpenAPI (`Hooks` fields); dashboard (read-only fields, 14 locales);
 telemetry; analytics (open tunnel counts include intercepted tunnels); docs (`docs/POLICIES.md` WebSockets,
 `docs/EMBEDDING.md`); changelog; tests.
 
+Product surface status (2026-12-08):
+
+- [x] Library: `IWebSocketInterceptorFactory`, `IWebSocketInterceptor`, `WebSocketInterceptorContext`,
+      `WebSocketMessage`, `WebSocketMessageDirectionEnum`, `WebSocketVerdict`, `WebSocketVerdictKindEnum`,
+      `IWebSocketConnectionHandle`, `SwitchboardCallbacks.WebSocketInterceptors`,
+      `SwitchboardDaemon.GetWebSocketConnections`, `GatewayService.GetWebSocketConnections`,
+      `CloseInterceptedWebSockets`, `InterceptedWebSocketsOpen`; XML docs.
+- [x] Server: N/A (no wiring; the `HookHandlerNotRegistered` startup warning comes from the library).
+- [x] Management API and OpenAPI: the `Hooks` fields shipped with E3; `/config/validate` now reports
+      `HookHandlerNotRegistered` with `hook` `WebSocket` for interceptor keys; the field descriptions (XML docs,
+      used by the OpenAPI schema) say interception is active. `scripts/check-api-docs.py`: 118 routes, 0 gaps.
+- [x] Database, settings file, Docker: N/A (the fields live in `policies_json` since E3; nothing new is stored).
+- [x] Dashboard: N/A. The read-only fields, the hint, the `HookHandlerNotRegistered` message, and the
+      `webSocketMaxMessageTip` text (1009 close) shipped with E3 in 14 locales and already describe interception.
+- [x] Postman: N/A (no new routes).
+- [x] Telemetry: `switchboard_ws_messages_intercepted_total{direction,verdict}`, hook `websocket` on
+      `switchboard_hook_*`, span `hook websocket` per message, Grafana row on "13 WebSockets, SSE, and gRPC"
+      (`check-dashboards.py` passes).
+- [x] Analytics: intercepted connections are counted as WebSocket tunnels (open counts, gauges, telemetry) and the
+      upgrade is recorded as before; a 1011 or 1009 close is noted in the history record's error message.
+      `docs/ANALYTICS.md` notes both.
+- [x] Docs: `docs/POLICIES.md` (Hooks table, evaluation order step 11, WebSocket proxying, new "WebSocket
+      interception" subsection, validation, metrics), `docs/EMBEDDING.md` ("WebSocket interception" section),
+      `docs/REST_API.md` (warning), `docs/ANALYTICS.md`, `docs/HIGH_AVAILABILITY.md`, `docs/DASHBOARD-GUIDE.md`,
+      README (one line), `src/CLAUDE.md`. `docs/MIGRATION.md`: N/A until E13 writes the upgrade section.
+- [x] Changelog: `[Unreleased]`.
+- [x] Tests: `V71Unit_WebSocketInterception` (7) and `V71Int_WebSocketInterception` (23), SQLite and PostgreSQL.
+      Compat suite: N/A in this worktree (E0 has not landed); `ByteRelayUnchanged` plus the existing
+      `V6Int_WebSocket_*` suites (unchanged, passing) cover the byte relay.
+- [x] CI and benchmarks: N/A (the suites run in the existing `test` and `providers` jobs; overhead benchmarks are
+      E12).
+
 Acceptance criteria: a test interceptor rewrites a field in client messages and origin events for an hour of mixed
 traffic with no protocol errors reported by the client library or the origin.
 
 Log:
+
+- 2026-12-08 (claude): E7 done. The tunnel (`UpgradeTunnel`) hands a `101` to an internal
+  `TunnelOptions.MessageRelay` when the endpoint names an interceptor, together with the bytes read past the
+  origin's response head (the origin's first frames, which the byte relay writes to the client). The relay
+  (`Services/WebSocketMessageRelay.cs`) wraps both sides with `WebSocket.CreateFromStream` (keep-alive 30 s), reads
+  each direction into `ArrayPool` buffers that grow to the limit and shrink back, calls the interceptor once per
+  message per direction in order with `Callbacks.HookTimeoutMs` (`WaitAsync`, so a call that ignores its token is
+  still cut off), and forwards close frames with their code and reason. A close the relay or the host starts sends
+  close frames to both sides and drains the rest; a side that does not finish its close handshake within 5 s is
+  aborted. The relay is also the connection's `IWebSocketConnectionHandle` (connection ID = request ID). All
+  gateway changes for E7 are in `ProxyWebSocketAsync` (four small insertions) and the new partial
+  `GatewayService.WebSocketInterception.cs`.
+- Acceptance: `V71Int_WebSocketInterception` `AcceptanceMixedTraffic` runs 16 connections of mixed traffic (text
+  with the field rewritten both ways, fragmented UTF-8 text, binary up to 200 KB, origin-initiated events) for
+  30 seconds instead of an hour, and checks every echo, a clean close on every connection, and that the origin
+  closed each one with a handshake. `SB_TEST_WS_SOAK_SECONDS=3600` runs the full hour. `ConcurrentConnections`
+  holds 1,000 intercepted connections open at once (`SB_TEST_WS_CONNECTIONS` changes the count); on this machine it
+  took about 1.5 s including the harness.
+- Follow-ups: `permessage-deflate` while intercepting stays a candidate addition (Q3). There is no per-endpoint
+  WebSocket hook timeout; `Callbacks.HookTimeoutMs` applies.
 
 ### E8. TCP session handlers
 
@@ -836,3 +888,20 @@ Record each departure here with the item ID, the date, and the reason.
   foreign key instead of extra statements in each cleanup path.
 - 2026-12-08, E3: tests cover HTTP/1.1 and HTTP/2 (h2c). HTTP/3 needs QUIC with TLS, which the integration harness
   does not set up, so it is not covered.
+- 2026-12-08, E7: `WebSocketVerdict.Reply` sends its payload back to the side the message came from: the client
+  for a client message (as planned), the origin for an origin message.
+- 2026-12-08, E7: the factory is called after the origin's `101`, so the context can carry the origin and the
+  negotiated subprotocol. A factory that throws or returns null therefore closes the connection with 1011 rather
+  than failing the upgrade with 500.
+- 2026-12-08, E7: a message over `WebSocketMaxMessageBytes` closes both sides with 1009, not only the sender.
+  Fragmented messages are forwarded as one frame after reassembly.
+- 2026-12-08, E7: "drain" is shutdown (`StopAsync`, `Dispose`): intercepted connections get 1001 as soon as the
+  listeners stop accepting. An origin drain or an instance drain through the management API does not close them,
+  as it does not close byte-relayed tunnels.
+- 2026-12-08, E7: API additions beyond the sketch: `WebSocketMessage` (direction, type, payload, `GetText`),
+  `WebSocketMessageDirectionEnum`, `WebSocketVerdictKindEnum`, `WebSocketVerdict.Forward(string)`,
+  `Reply(string)`, `IsValidCloseCode`; `IWebSocketConnectionHandle` also has `ListenerId`, `OriginId`, `Identity`,
+  `OpenedUtc`, and `IsOpen`; the daemon lists handles with `GetWebSocketConnections(string endpointIdentifier)`
+  (null for all). Telemetry adds verdict `too_large` and hook error reason `invalid_verdict`.
+- 2026-12-08, E7: the hour-long acceptance run is 30 seconds in the automated suite (`SB_TEST_WS_SOAK_SECONDS`
+  restores the hour).

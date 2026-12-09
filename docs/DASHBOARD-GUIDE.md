@@ -172,7 +172,7 @@ The Overview page provides a live summary of your gateway:
 - **Attention** - A drained instance (readiness 503 on every listener), draining origins and draining addresses of DNS-expanded origins, issues from the configuration check (`POST /config/validate`: for example an endpoint inactive here because none of its listeners runs on this instance, or a listener that serves no endpoint; at most five, the rest counted), unhealthy origins, failed requests in the selected window, and storage warnings (low free disk on the database volume, or a history kept with no limit)
 - **Quick Actions** - Add an origin, create an endpoint, open the API Explorer, view failures
 
-The `HookHandlerNotRegistered` warning reads, for example, "Endpoint api names hook handler tenant-auth, which this Switchboard process has not registered". The endpoint's Hooks policy names a decision handler key, and the process you are connected to has no handler for it. Switchboard fails closed, so every request to that endpoint gets `503` until the embedding application registers the handler or the key is cleared. Click the item to open API Endpoints.
+The `HookHandlerNotRegistered` warning reads, for example, "Endpoint api names hook handler tenant-auth, which this Switchboard process has not registered". The endpoint's Hooks policy names a decision handler or WebSocket interceptor key, and the process you are connected to has no handler for it. Switchboard fails closed, so every request to that endpoint (for an interceptor, every WebSocket upgrade) gets `503` until the embedding application registers the handler or the key is cleared. Click the item to open API Endpoints.
 
 ### Analytics
 
