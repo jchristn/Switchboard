@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.1.x to v7.2.0](#upgrading-from-v71x-to-v720)
 - [Upgrading from v7.0.x to v7.1.0](#upgrading-from-v70x-to-v710)
 - [Upgrading from v7.0.0 to v7.0.1](#upgrading-from-v700-to-v701)
 - [Upgrading from v6 to v7](#upgrading-from-v6-to-v7)
@@ -24,6 +25,28 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.1.x to v7.2.0
+
+No action is required. Settings files, the management API, and the dashboard from v7.1.x keep working. Everything
+new in v7.2.0 is off until you configure it.
+
+For code that embeds Switchboard:
+
+- **Delegates keyed by handler key.** `SwitchboardCallbacks.DecisionHandlers`, `ResponseTransforms`, and
+  `EventTransforms` hold a decision hook, response transform, and event transform per `Hooks.DecisionHandler` key.
+  The entry under an endpoint's key wins over `DecideRequest`, `TransformResponse`, or `TransformEvent`, which still
+  serve every key without an entry, so code that assigns only the single delegates behaves as in v7.1.x. A host
+  that wrote its own dispatcher on `HandlerKey` can register one delegate per key instead; keep `DecideRequest` for
+  requests that match no endpoint (they have no key), and note that it also serves any key without an entry, so
+  refuse those there if you want them to fail closed. See
+  [EMBEDDING.md, Callbacks and handler keys](EMBEDDING.md#callbacks-and-handler-keys).
+- `HookHandlerNotRegistered` counts a decision handler key as resolved when `DecisionHandlers` has a delegate under
+  it, as well as when `DecideRequest` is assigned.
+
+The [change log](../CHANGELOG.md) lists every addition.
 
 ---
 

@@ -1207,7 +1207,7 @@ accept it like any other policy.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `DecisionHandler` | string | `null` | 1-64 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, `Callbacks.DecideRequest` runs for every route of the endpoint and receives the key |
+| `DecisionHandler` | string | `null` | 1-64 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, the delegate registered under the key in `Callbacks.DecisionHandlers` (v7.2.0), else `Callbacks.DecideRequest`, runs for every route of the endpoint and receives the key. The key also selects the endpoint's entries in `Callbacks.ResponseTransforms` and `Callbacks.EventTransforms` |
 | `DecisionTimeoutMs` | int | `null` | 100-60,000 | Time the hook gets per request; `null` uses `Callbacks.HookTimeoutMs` (default 5000) |
 | `DecisionBodyLimitBytes` | long | `0` | 0-16 MiB | Largest request body read into memory so the hook can see and replace it. `0` reads nothing for the hook. See [Request bodies in the hook](#request-bodies-in-the-hook) |
 | `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are read for the hook; empty means every route. Methods match without regard to case |
@@ -1260,7 +1260,7 @@ and `CaptureBodies = false`, which keeps that request's bodies out of history.
 
 The hook fails closed. An exception, a null result, or a decision that fails validation (for example a
 `RewritePath` with a `..` segment, or a `SetHeaders` entry for `Host`) answers `500`; a timeout answers `504`. An
-endpoint that names a handler while `DecideRequest` is unassigned answers `503`. The log line carries the request
+endpoint that names a handler with no `DecisionHandlers` entry while `DecideRequest` is unassigned answers `503`. The log line carries the request
 ID and never the headers, body, or state. A client that goes away while the hook runs cancels the hook's token and
 ends the request as a client disconnect, like one that leaves while the origin answers: status `499` in history,
 analytics, and the completion summary (error category `client_disconnected`), hook outcome `cancelled`, and no
@@ -1303,7 +1303,8 @@ Notes:
 
 A decision can ask for the origin's response to pass through the application on its way back (v7.1.0), by setting
 `ResponseMode` on a `Continue` decision. Nothing here is configured on the endpoint; the decision chooses per
-request.
+request. Each callback below is the entry under the endpoint's handler key in `ResponseTransforms` or
+`EventTransforms` when there is one (v7.2.0), else the single delegate named.
 
 | `ResponseMode` | What the application sees | Callback |
 |---|---|---|

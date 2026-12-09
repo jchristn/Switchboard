@@ -9,10 +9,11 @@ namespace SampleGateway
     using Switchboard.Core;
 
     /// <summary>
-    /// The sample's decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/>). It authenticates the bearer
-    /// token, answers 401 and 403 itself, maps the tenant's public project name to the origin's internal name in the
-    /// path, the query, or the JSON body, and asks for the response transforms that map the names back. Requests
-    /// that match no endpoint go to <see cref="AdminRoutes"/>. Thread safe.
+    /// The sample's decision hook for the <see cref="HandlerKey"/> endpoint, registered in
+    /// <see cref="SwitchboardCallbacks.DecisionHandlers"/>. It authenticates the bearer token, answers 401 and 403
+    /// itself, maps the tenant's public project name to the origin's internal name in the path, the query, or the JSON
+    /// body, and asks for the response transforms that map the names back (registered under the same key). Requests
+    /// that match no endpoint go to <see cref="AdminRoutes"/> instead. Thread safe (no state).
     /// </summary>
     public sealed class TenantGate
     {
@@ -25,22 +26,13 @@ namespace SampleGateway
 
         #endregion
 
-        #region Private-Members
-
-        private readonly AdminRoutes _Admin;
-
-        #endregion
-
         #region Constructors-and-Factories
 
         /// <summary>
         /// Instantiate.
         /// </summary>
-        /// <param name="admin">Routes for requests that match no endpoint.</param>
-        /// <exception cref="ArgumentNullException">Thrown when <paramref name="admin"/> is null.</exception>
-        public TenantGate(AdminRoutes admin)
+        public TenantGate()
         {
-            _Admin = admin ?? throw new ArgumentNullException(nameof(admin));
         }
 
         #endregion
@@ -48,7 +40,8 @@ namespace SampleGateway
         #region Public-Methods
 
         /// <summary>
-        /// Decide one request. Assign this method to <see cref="SwitchboardCallbacks.DecideRequest"/>.
+        /// Decide one request. Register this method in <see cref="SwitchboardCallbacks.DecisionHandlers"/> under
+        /// <see cref="HandlerKey"/>.
         /// </summary>
         /// <param name="ctx">The request.</param>
         /// <param name="token">The request's cancellation token, linked to the hook timeout.</param>
@@ -56,9 +49,6 @@ namespace SampleGateway
         public Task<GatewayDecision> DecideAsync(GatewayDecisionContext ctx, CancellationToken token)
         {
             // guide:begin decision-authenticate
-            // Requests that match no endpoint arrive here because Callbacks.DecideUnmatchedRequests is true.
-            if (ctx.EndpointId == null) return _Admin.HandleAsync(ctx, token);
-
             // Browsers cannot set headers on a WebSocket, so an upgrade may carry the token as ?access_token=.
             string? presented = TenantDirectory.BearerToken(ctx.Headers) ?? (ctx.IsWebSocketUpgrade ? ctx.Query["access_token"] : null);
             Tenant? tenant = TenantDirectory.FindByToken(presented);

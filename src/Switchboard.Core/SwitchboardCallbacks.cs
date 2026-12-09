@@ -48,7 +48,9 @@
         /// tags. The token is the request's, linked to the hook timeout (<see cref="HookTimeoutMs"/>, or the endpoint's
         /// <c>Hooks.DecisionTimeoutMs</c>). An exception, an invalid decision, or a null result ends the request with
         /// 500; a timeout ends it with 504. Called concurrently for concurrent requests, so it must be thread-safe.
-        /// Null (the default) runs no decision hook; an endpoint that names a key then answers 503.
+        /// Null (the default) runs no decision hook; an endpoint that names a key then answers 503. Since 7.2.0 an entry
+        /// in <see cref="DecisionHandlers"/> under the endpoint's key runs instead, so this delegate serves the keys that
+        /// have no entry there and the requests that match no endpoint.
         /// </summary>
         public Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>? DecideRequest { get; set; } = null;
 
@@ -70,7 +72,8 @@
         /// The token is the request's, linked to <see cref="HookTimeoutMs"/>. An exception or an invalid result ends the
         /// request with 500 and a timeout with 504, before any byte of the response is sent. Called concurrently for
         /// concurrent requests, so it must be thread-safe. Null (the default) runs none; a decision that asks for
-        /// <c>HeadersOnly</c> or <c>Buffered</c> without it fails closed with 500.
+        /// <c>HeadersOnly</c> or <c>Buffered</c> without it (and without an entry in <see cref="ResponseTransforms"/> under
+        /// the endpoint's key, which since 7.2.0 runs instead) fails closed with 500.
         /// </summary>
         public Func<GatewayResponseContext, CancellationToken, Task>? TransformResponse { get; set; } = null;
 
@@ -83,14 +86,50 @@
         /// <see cref="HookTimeoutMs"/> for each event. An exception, an invalid event, or a timeout before any byte was
         /// sent ends the request with 500 (504 for a timeout); after bytes were sent, the stream is closed. Calls for one
         /// stream never overlap, but streams run concurrently, so it must be thread-safe. Null (the default) runs none; a
-        /// decision that asks for <c>EventStream</c> without it fails closed with 500.
+        /// decision that asks for <c>EventStream</c> without it (and without an entry in <see cref="EventTransforms"/> under
+        /// the endpoint's key, which since 7.2.0 runs instead) fails closed with 500.
         /// </summary>
         public Func<GatewayEventStreamContext, CancellationToken, Task>? TransformEvent { get; set; } = null;
 
         /// <summary>
+        /// Decision hooks by the key an endpoint names in <c>Hooks.DecisionHandler</c> (added in 7.2.0; keys compare
+        /// ordinally, case-sensitive). For a request on such an endpoint the entry under its key runs; with no entry (or a
+        /// null one) <see cref="DecideRequest"/> runs, and with neither the request is answered with 503, as in 7.1.0. Each
+        /// entry follows the contract of <see cref="DecideRequest"/> (timeout, fail-closed results, called concurrently).
+        /// Requests that match no endpoint have no key and go to <see cref="DecideRequest"/> only. Each request reads its
+        /// delegate once, so adding, replacing, or removing an entry applies to the next request. A key with an entry here
+        /// is not reported as <c>HookHandlerNotRegistered</c>. Thread-safe (a concurrent dictionary). Empty by default;
+        /// never null.
+        /// </summary>
+        public IDictionary<string, Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>> DecisionHandlers { get; } = new ConcurrentDictionary<string, Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Response transforms by the key an endpoint names in <c>Hooks.DecisionHandler</c> (added in 7.2.0; keys compare
+        /// ordinally, case-sensitive). When a decision asks for a response mode, the entry under the endpoint's key is
+        /// used; with no entry (or a null one) <see cref="TransformResponse"/> is used, and with neither a decision that
+        /// asks for <c>HeadersOnly</c> or <c>Buffered</c> fails closed with 500, as in 7.1.0. Each entry follows the
+        /// contract of <see cref="TransformResponse"/>. The delegate is read once, when the decision is accepted, so a
+        /// change applies to requests decided afterwards. Thread-safe (a concurrent dictionary). Empty by default; never
+        /// null.
+        /// </summary>
+        public IDictionary<string, Func<GatewayResponseContext, CancellationToken, Task>> ResponseTransforms { get; } = new ConcurrentDictionary<string, Func<GatewayResponseContext, CancellationToken, Task>>(StringComparer.Ordinal);
+
+        /// <summary>
+        /// Event transforms by the key an endpoint names in <c>Hooks.DecisionHandler</c> (added in 7.2.0; keys compare
+        /// ordinally, case-sensitive). When a decision asks for <c>EventStream</c>, the entry under the endpoint's key is
+        /// used; with no entry (or a null one) <see cref="TransformEvent"/> is used, and with neither the decision fails
+        /// closed with 500, as in 7.1.0. Each entry follows the contract of <see cref="TransformEvent"/>. The delegate is
+        /// read once, when the decision is accepted, so a change applies to requests decided afterwards. Thread-safe (a
+        /// concurrent dictionary). Empty by default; never null.
+        /// </summary>
+        public IDictionary<string, Func<GatewayEventStreamContext, CancellationToken, Task>> EventTransforms { get; } = new ConcurrentDictionary<string, Func<GatewayEventStreamContext, CancellationToken, Task>>(StringComparer.Ordinal);
+
+        /// <summary>
         /// Time a hook may take for one request, in milliseconds, unless the endpoint's <c>Hooks.DecisionTimeoutMs</c>
-        /// says otherwise (for the decision hook). Also the time a WebSocket interceptor may take for one message,
-        /// <see cref="TransformResponse"/> for one response, and <see cref="TransformEvent"/> for one event. Default is 5000. Minimum is 100. Maximum is 60,000. Values are
+        /// says otherwise (for the decision hook). Also the time a WebSocket interceptor may take for one message, a
+        /// response transform (<see cref="TransformResponse"/> or a <see cref="ResponseTransforms"/> entry) for one
+        /// response, and an event transform (<see cref="TransformEvent"/> or an <see cref="EventTransforms"/> entry) for
+        /// one event. Default is 5000. Minimum is 100. Maximum is 60,000. Values are
         /// clamped.
         /// </summary>
         public int HookTimeoutMs
@@ -183,6 +222,61 @@
         #endregion
 
         #region Public-Methods
+
+        #endregion
+
+        #region Internal-Methods
+
+#nullable enable
+
+        /// <summary>
+        /// The decision hook for a handler key: the <see cref="DecisionHandlers"/> entry, else <see cref="DecideRequest"/>.
+        /// </summary>
+        /// <param name="handlerKey">The endpoint's <c>Hooks.DecisionHandler</c>; null or empty (a request that matches no
+        /// endpoint) uses <see cref="DecideRequest"/>.</param>
+        /// <returns>The delegate, or null when neither is set.</returns>
+        internal Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>? ResolveDecision(string? handlerKey)
+        {
+            return ResolveKeyed(DecisionHandlers, handlerKey, DecideRequest);
+        }
+
+        /// <summary>
+        /// The response transform for a handler key: the <see cref="ResponseTransforms"/> entry, else
+        /// <see cref="TransformResponse"/>.
+        /// </summary>
+        /// <param name="handlerKey">The endpoint's <c>Hooks.DecisionHandler</c>.</param>
+        /// <returns>The delegate, or null when neither is set.</returns>
+        internal Func<GatewayResponseContext, CancellationToken, Task>? ResolveResponseTransform(string? handlerKey)
+        {
+            return ResolveKeyed(ResponseTransforms, handlerKey, TransformResponse);
+        }
+
+        /// <summary>
+        /// The event transform for a handler key: the <see cref="EventTransforms"/> entry, else <see cref="TransformEvent"/>.
+        /// </summary>
+        /// <param name="handlerKey">The endpoint's <c>Hooks.DecisionHandler</c>.</param>
+        /// <returns>The delegate, or null when neither is set.</returns>
+        internal Func<GatewayEventStreamContext, CancellationToken, Task>? ResolveEventTransform(string? handlerKey)
+        {
+            return ResolveKeyed(EventTransforms, handlerKey, TransformEvent);
+        }
+
+        /// <summary>
+        /// The one resolution rule every keyed registry follows: a non-null entry under the key wins, else the single
+        /// delegate (which may be null). A registry added later resolves through this method too.
+        /// </summary>
+        /// <typeparam name="T">Delegate type.</typeparam>
+        /// <param name="registry">The registry.</param>
+        /// <param name="handlerKey">The key; null or empty skips the registry.</param>
+        /// <param name="single">The single delegate.</param>
+        /// <returns>The delegate, or null.</returns>
+        internal static T? ResolveKeyed<T>(IDictionary<string, T> registry, string? handlerKey, T? single) where T : class
+        {
+            if (!String.IsNullOrEmpty(handlerKey) && registry.TryGetValue(handlerKey, out T? keyed) && keyed != null) return keyed;
+            return single;
+        }
+
+#nullable restore
 
         #endregion
 

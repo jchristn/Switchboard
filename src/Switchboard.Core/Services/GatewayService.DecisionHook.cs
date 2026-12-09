@@ -16,7 +16,8 @@ namespace Switchboard.Core.Services
     using SwitchboardAuthorizationResultEnum = Switchboard.Core.AuthorizationResultEnum;
 
     /// <summary>
-    /// The decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/>, plan items E3 and E4): reading the request
+    /// The decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/> or a <see cref="SwitchboardCallbacks.DecisionHandlers"/>
+    /// entry, plan items E3, E4, and SB-4): reading the request
     /// body for the hook when the endpoint opts in, running the hook with a timeout, failing closed, answering
     /// <see cref="GatewayDecisionKindEnum.Respond"/> decisions, and applying <see cref="GatewayDecisionKindEnum.Continue"/>
     /// decisions to the request sent to the origin.
@@ -44,12 +45,13 @@ namespace Switchboard.Core.Services
             ProxyAttemptState state)
         {
             string endpointId = endpoint?.Identifier;
-            Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>> decide = callbacks?.DecideRequest;
+            // SB-4: the DecisionHandlers entry under the endpoint's key, else DecideRequest; read once for this request.
+            Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>> decide = callbacks?.ResolveDecision(handlerKey);
 
             if (decide == null)
             {
                 // D2: the endpoint names a handler this process does not have.
-                _Logging.Warn(_Header + "endpoint " + endpointId + " names decision handler '" + handlerKey + "' but no DecideRequest callback is assigned; answering 503 for request " + facts.RequestId);
+                _Logging.Warn(_Header + "endpoint " + endpointId + " names decision handler '" + handlerKey + "' but no DecisionHandlers entry or DecideRequest callback is assigned; answering 503 for request " + facts.RequestId);
                 HookTelemetry.End(null, HookTelemetry.HookName.Decision, HookTelemetry.Outcome.NotRegistered, -1, HookTelemetry.Reason.NotRegistered);
                 await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "The request handler for this endpoint is not available", captureContext, captureMessage: "Decision handler not registered", policy: TelemetryLabels.Policy.HookNotRegistered).ConfigureAwait(false);
                 return null;
@@ -95,7 +97,9 @@ namespace Switchboard.Core.Services
 
             double seconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
 
-            // E5: the transforms a decision asks for are read once, now, with the rest of this callback set.
+            // E5: the transforms a decision asks for are read once, now, with the rest of this callback set. SB-4: each is
+            // resolved by the endpoint's handler key (the keyed entry, else the single delegate); a keyed registry added
+            // later resolves here the same way and is carried in ResponseTransformPlan.
             Func<GatewayResponseContext, CancellationToken, Task> transformResponse = null;
             Func<GatewayEventStreamContext, CancellationToken, Task> transformEvent = null;
 
@@ -106,12 +110,12 @@ namespace Switchboard.Core.Services
                     problems.Add("ReplaceBody needs a request body the hook saw (BodyState Buffered).");
                 if (decision != null && decision.Kind == GatewayDecisionKindEnum.Continue && decision.ResponseMode != GatewayResponseModeEnum.None)
                 {
-                    transformResponse = callbacks.TransformResponse;
-                    transformEvent = callbacks.TransformEvent;
+                    transformResponse = callbacks.ResolveResponseTransform(handlerKey);
+                    transformEvent = callbacks.ResolveEventTransform(handlerKey);
                     if ((decision.ResponseMode == GatewayResponseModeEnum.HeadersOnly || decision.ResponseMode == GatewayResponseModeEnum.Buffered) && transformResponse == null)
-                        problems.Add("ResponseMode " + decision.ResponseMode + " needs Callbacks.TransformResponse, which is not assigned.");
+                        problems.Add("ResponseMode " + decision.ResponseMode + " needs Callbacks.TransformResponse or a Callbacks.ResponseTransforms entry for the handler key, and neither is assigned.");
                     if (decision.ResponseMode == GatewayResponseModeEnum.EventStream && transformEvent == null)
-                        problems.Add("ResponseMode EventStream needs Callbacks.TransformEvent, which is not assigned.");
+                        problems.Add("ResponseMode EventStream needs Callbacks.TransformEvent or a Callbacks.EventTransforms entry for the handler key, and neither is assigned.");
                 }
                 if (problems.Count > 0)
                 {

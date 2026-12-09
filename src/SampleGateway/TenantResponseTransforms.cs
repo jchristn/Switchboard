@@ -7,8 +7,8 @@ namespace SampleGateway
     using Switchboard.Core;
 
     /// <summary>
-    /// The sample's response transforms (<see cref="SwitchboardCallbacks.TransformResponse"/> and
-    /// <see cref="SwitchboardCallbacks.TransformEvent"/>): every internal project name in a JSON body or in the JSON
+    /// The sample's response transforms, registered in <see cref="SwitchboardCallbacks.ResponseTransforms"/> and
+    /// <see cref="SwitchboardCallbacks.EventTransforms"/> under <see cref="TenantGate.HandlerKey"/>: every internal project name in a JSON body or in the JSON
     /// data of a server-sent event goes back to the tenant's public name, and <c>ping</c> events are dropped. Thread
     /// safe (no state).
     /// </summary>

@@ -4,6 +4,29 @@
 
 v7.1.0
 
+## [Unreleased]
+
+#### New features
+
+- **Decision and transform delegates keyed by handler key** (plan item SB-4). `SwitchboardCallbacks` gains three
+  registries keyed by an endpoint's `Hooks.DecisionHandler`: `DecisionHandlers`, `ResponseTransforms`, and
+  `EventTransforms` (concurrent dictionaries with ordinal, case-sensitive keys; empty by default and never null).
+  For each request the entry under the endpoint's key wins, else the single delegate (`DecideRequest`,
+  `TransformResponse`, or `TransformEvent`), else the 7.1.0 outcome: `503` for a decision, `500` for a transform the
+  decision needs. A host with several endpoints registers one delegate per key and writes no dispatcher of its
+  own. The decision hook is read once per request and the transforms once when the decision is accepted, so an
+  entry added, replaced, or removed after `StartAsync` applies to the next request. Requests that match no
+  endpoint have no key and still go to `DecideRequest` only. `HookHandlerNotRegistered` (at start, on every
+  `Callbacks` assignment, from `ApplyConfigurationAsync`, and from `POST /config/validate`) treats a decision key as
+  resolved when `DecisionHandlers` has it or `DecideRequest` is assigned; transforms are not part of that warning.
+  `src/SampleGateway` registers its tenant policy by key and keeps `DecideRequest` for its admin routes. See
+  [docs/EMBEDDING.md](docs/EMBEDDING.md#callbacks-and-handler-keys).
+
+#### Behavior changes and notes
+
+- Empty registries change nothing. The `HookHandlerNotRegistered` message and the log lines for a missing decision
+  handler or transform now name the registries as well as the single delegates.
+
 ### Changes in v7.1.0
 
 Released 2026-12-09. Hooks, a lifecycle, and configuration in code for applications that embed the library, plus

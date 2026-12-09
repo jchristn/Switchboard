@@ -71,7 +71,7 @@ namespace SampleGateway
         {
             Options = options ?? new SampleGatewayOptions();
             _Admin = new AdminRoutes(Usage);
-            _Gate = new TenantGate(_Admin);
+            _Gate = new TenantGate();
         }
 
         #endregion
@@ -235,10 +235,11 @@ namespace SampleGateway
         {
             SwitchboardCallbacks callbacks = new SwitchboardCallbacks();
             callbacks.HookTimeoutMs = 5000;
-            callbacks.DecideRequest = _Gate.DecideAsync;
-            callbacks.DecideUnmatchedRequests = true;   // AdminRoutes answers /admin/...
-            callbacks.TransformResponse = TenantResponseTransforms.TransformResponseAsync;
-            callbacks.TransformEvent = TenantResponseTransforms.TransformEventAsync;
+            callbacks.DecisionHandlers[TenantGate.HandlerKey] = _Gate.DecideAsync;
+            callbacks.ResponseTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformResponseAsync;
+            callbacks.EventTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformEventAsync;
+            callbacks.DecideRequest = _Admin.HandleAsync;   // no key: requests that match no endpoint...
+            callbacks.DecideUnmatchedRequests = true;       // ...are handed to it, and AdminRoutes answers /admin/...
             callbacks.WebSocketInterceptors[ProjectSocketInterceptorFactory.Key] = new ProjectSocketInterceptorFactory();
             callbacks.TcpSessionHandlers[PasswordGateFactory.Key] = new PasswordGateFactory();
             callbacks.RequestCompleted = Usage.OnRequestCompleted;

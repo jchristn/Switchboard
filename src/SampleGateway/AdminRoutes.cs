@@ -63,12 +63,20 @@ namespace SampleGateway
 
         /// <summary>
         /// Answer a request that matched no endpoint. Paths outside <c>/admin/</c> continue to Switchboard's own 400.
+        /// Assigned to <see cref="SwitchboardCallbacks.DecideRequest"/>, which also serves an endpoint whose handler key
+        /// has no <see cref="SwitchboardCallbacks.DecisionHandlers"/> entry; such a request is refused with 503, as it
+        /// would be with no delegate at all.
         /// </summary>
         /// <param name="ctx">The request.</param>
         /// <param name="token">Cancellation token, linked to the hook timeout.</param>
         /// <returns>The decision.</returns>
         public async Task<GatewayDecision> HandleAsync(GatewayDecisionContext ctx, CancellationToken token)
         {
+            // guide:begin decision-fallback
+            // DecideRequest also runs for an endpoint whose key has no DecisionHandlers entry: fail closed there.
+            if (ctx.EndpointId != null) return Error(503, "no handler registered for " + ctx.HandlerKey);
+            // guide:end decision-fallback
+
             if (!ctx.Path.StartsWith("/admin/", StringComparison.Ordinal)) return GatewayDecision.Continue();
             if (TenantDirectory.BearerToken(ctx.Headers) != AdminToken) return Error(401, "admin token required");
 
