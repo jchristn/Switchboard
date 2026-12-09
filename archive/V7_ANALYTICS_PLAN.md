@@ -1,7 +1,7 @@
 # Switchboard v7 Analytics Plan
 
 Status: **planned on `feature/v7.0`** (written 2026-12-07). Part of the v7.0.0 release; tracked as item `AN` in
-[`V7_PLAN.md`](../V7_PLAN.md).
+[`V7_PLAN.md`](V7_PLAN.md).
 
 v7 makes Switchboard a multiprotocol gateway: several HTTP listeners carrying REST, S3, WebSockets, server-sent
 events, and gRPC over HTTP/1.1, HTTP/2, and HTTP/3, plus raw TCP listeners with optional PROXY protocol v2. The
@@ -26,7 +26,7 @@ The plan has two parts:
   foundations exist). The [scored table](#surfaces-ranked-by-total-score) is ordered by total score, highest
   first. Ties are broken by value.
 
-To record progress, follow the rules in [`V7_PLAN.md`](../V7_PLAN.md#how-to-use-this-plan): change the status in the
+To record progress, follow the rules in [`V7_PLAN.md`](V7_PLAN.md#how-to-use-this-plan): change the status in the
 [status board](#status-board), tick tasks as they land (`- [x] F1.2 ... (name, date, commit)`), and add notes
 under each item's **Log**. Strike out planned text that turned out wrong (`~~text~~`) and say why. Scores may be
 revised; record the old and new score and the reason in the log.

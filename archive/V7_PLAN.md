@@ -1,8 +1,8 @@
 # Switchboard v7 Plan
 
-Status: **v7.0.0 released 2026-12-08** (started 2026-12-07; tag `v7.0.0` on `main` at b463074). Open after the release: B1
-(repeat runs and TCP measurements on a quiet machine) and P1.5 (blocked on PepperX accepting PROXY v2). The plan
-moves to `archive/` when those close.
+Status: **v7.0.0 released 2026-12-08** (started 2026-12-07; tag `v7.0.0` on `main` at b463074). Plan closed and archived 2026-12-08 at the
+maintainer's instruction. B1 (repeat runs and TCP measurements) and P1.5 (PepperX accepting PROXY v2) were left
+open and are not tracked further here.
 
 v7 turns Switchboard into an application delivery controller that can front a multiprotocol service such as
 PepperX (`~/Code/PepperX`, see its `HA_PLAN.md`). PepperX exposes four HTTP surfaces and two raw TCP surfaces on
@@ -70,7 +70,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | U1 | Dashboard data table compliance | | | Done (2026-12-07; U1.5 4444911) |
 | K1 | Defaults from benchmark round 0 | E1, E6 | B1 | Done (2026-12-07; acceptance in B1 round 1) |
 | C2 | Enumeration compliance audit | | | Done (2026-12-07; C2.10 2aea2c9) |
-| AN | Analytics across every listener and protocol ([`archive/V7_ANALYTICS_PLAN.md`](archive/V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Done (a5ac01d); plan archived 2026-12-08 |
+| AN | Analytics across every listener and protocol ([`archive/V7_ANALYTICS_PLAN.md`](V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Done (a5ac01d); plan archived 2026-12-08 |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: rounds 1 and 2 recorded; failure evidence harness merged (3dcd8de); repeat runs and TCP measurements next |
 | R4 | Simulated user testing | | R1, R2 | Done (2026-12-08; report 3d9dc9a, fixes merged) |
 | R5 | Version and artifacts | | all | Done (2026-12-08; v7.0.0 released) |

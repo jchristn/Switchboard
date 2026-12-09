@@ -2,7 +2,7 @@
 
 Status: **round 0 recorded 2026-12-08** for HTTP. TCP scenarios are implemented and in the CI gate; the TCP
 measurement round is not recorded yet.
-This plan follows `~/Code/Agents/requirements/BENCHMARKING.md` and is item B1 of [`V7_PLAN.md`](../V7_PLAN.md).
+This plan follows `~/Code/Agents/requirements/BENCHMARKING.md` and is item B1 of [`V7_PLAN.md`](../archive/V7_PLAN.md).
 How to run the suite is in [`benchmarks/README.md`](../benchmarks/README.md); the curated numbers are in
 [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md); the changes they point to are in
 [`IMPROVEMENTS.md`](IMPROVEMENTS.md).
