@@ -59,7 +59,7 @@ namespace Test.Benchmark.Runners
             List<string> scenarios = RunnerSupport.Names(a.GetString("scenarios", tcp ? "connect,persistent" : "retry,noretry"));
             int thinkMs = tcp ? a.GetInt("think-ms", 0, 0, 60000) : 0;
             bool scrub = a.GetBool("scrub", false);
-            if (protocol.Length == 0 || !RunnerSupport.UsageOk(context)) return ExitCodes.Usage;
+            if (protocol.Length == 0 || !RunnerSupport.UsageOk(context) || !RunnerSupport.InboundProxyOk(stackOptions, "failover")) return ExitCodes.Usage;
             string[] known = tcp ? new string[] { "connect", "persistent" } : new string[] { "retry", "noretry" };
             foreach (string s in scenarios.Where(s => !known.Contains(s)))
             {

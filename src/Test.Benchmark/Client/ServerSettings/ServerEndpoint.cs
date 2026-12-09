@@ -1,6 +1,7 @@
 namespace Test.Benchmark.Client.ServerSettings
 {
     using System.Collections.Generic;
+    using System.Text.Json.Serialization;
 
     /// <summary>
     /// One HTTP endpoint (<c>Endpoints[]</c>) in <c>sb.json</c>.
@@ -46,5 +47,12 @@ namespace Test.Benchmark.Client.ServerSettings
         /// Request timeout in milliseconds.
         /// </summary>
         public int TimeoutMs { get; set; } = 30000;
+
+        /// <summary>
+        /// The endpoint's <c>Hooks</c> policy, for the hook arms (<c>--hooks</c>). Null leaves it out of the file, as
+        /// every run before 7.1.0 did.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ServerHooksSection? Hooks { get; set; } = null;
     }
 }

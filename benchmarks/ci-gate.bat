@@ -1,10 +1,12 @@
 @echo off
 rem Switchboard benchmark CI gate (../docs/BENCHMARKING.md, "CI gate").
 rem
-rem Builds Switchboard.Server and the harness, then runs the deterministic subset: correct routes across every HTTP
+rem Builds Switchboard.Server, the benchmark host, and the harness, then runs the deterministic subset: correct routes across every HTTP
 rem listener and payload integrity (buffered and streamed bodies, both directions), then the same for every TCP
 rem listener (greeting route, PROXY v2 header, echo, upload, and download), each compared against its committed
-rem baseline in benchmarks\baselines\. Any failed probe fails the gate.
+rem baseline in benchmarks\baselines\. Then the no-hook arm: the same probes through Switchboard.BenchmarkHost (the
+rem daemon embedded with AutoStart false and no hook assigned, --hooks none) against the same baselines
+rem (--no-hook-arm false skips it). Any failed probe fails the gate.
 rem
 rem Usage:
 rem   benchmarks\ci-gate.bat                              compare against the committed baseline
@@ -20,6 +22,8 @@ set "ROOT=%~dp0.."
 if "%BENCH_CONFIGURATION%"=="" (set "CONFIGURATION=Release") else (set "CONFIGURATION=%BENCH_CONFIGURATION%")
 
 dotnet build "%ROOT%\src\Switchboard.Server\Switchboard.Server.csproj" -c %CONFIGURATION% --nologo -v q
+if errorlevel 1 exit /b 1
+dotnet build "%ROOT%\src\Test.BenchmarkHost\Test.BenchmarkHost.csproj" -c %CONFIGURATION% --nologo -v q
 if errorlevel 1 exit /b 1
 dotnet build "%ROOT%\src\Test.Benchmark\Test.Benchmark.csproj" -c %CONFIGURATION% --nologo -v q
 if errorlevel 1 exit /b 1

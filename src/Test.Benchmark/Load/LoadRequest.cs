@@ -18,7 +18,7 @@ namespace Test.Benchmark.Load
         #region Public-Methods
 
         /// <summary>
-        /// Send a request.
+        /// Send a request: a GET, or a POST when the target has a body.
         /// </summary>
         /// <param name="client">Pooled HTTP client.</param>
         /// <param name="target">Target.</param>
@@ -29,23 +29,27 @@ namespace Test.Benchmark.Load
             LoadResponse result = new LoadResponse();
             try
             {
-                using (HttpResponseMessage response = await client.GetAsync(target.Url, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
+                using (HttpRequestMessage request = new HttpRequestMessage(target.Body == null ? HttpMethod.Get : HttpMethod.Post, target.Url))
                 {
-                    long bytes = 0;
-                    using (Stream body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
+                    if (target.Body != null) request.Content = new ByteArrayContent(target.Body);
+                    using (HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false))
                     {
-                        byte[] buffer = new byte[16384];
-                        int read;
-                        while ((read = await body.ReadAsync(buffer, token).ConfigureAwait(false)) > 0) bytes += read;
+                        long bytes = 0;
+                        using (Stream body = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false))
+                        {
+                            byte[] buffer = new byte[16384];
+                            int read;
+                            while ((read = await body.ReadAsync(buffer, token).ConfigureAwait(false)) > 0) bytes += read;
+                        }
+
+                        result.StubId = response.Headers.TryGetValues(StubProtocol.StubIdHeader, out IEnumerable<string>? ids) ? ids.FirstOrDefault() : null;
+                        string? group = response.Headers.TryGetValues(StubProtocol.StubGroupHeader, out IEnumerable<string>? groups) ? groups.FirstOrDefault() : null;
+
+                        int status = (int)response.StatusCode;
+                        if (status != 200) result.Error = "status-" + status;
+                        else if (!String.Equals(group, target.ExpectedGroup, StringComparison.Ordinal)) result.Error = "misroute";
+                        else if (bytes != target.ExpectedBytes) result.Error = "short-body";
                     }
-
-                    result.StubId = response.Headers.TryGetValues(StubProtocol.StubIdHeader, out IEnumerable<string>? ids) ? ids.FirstOrDefault() : null;
-                    string? group = response.Headers.TryGetValues(StubProtocol.StubGroupHeader, out IEnumerable<string>? groups) ? groups.FirstOrDefault() : null;
-
-                    int status = (int)response.StatusCode;
-                    if (status != 200) result.Error = "status-" + status;
-                    else if (!String.Equals(group, target.ExpectedGroup, StringComparison.Ordinal)) result.Error = "misroute";
-                    else if (bytes != target.ExpectedBytes) result.Error = "short-body";
                 }
             }
             catch (HttpRequestException e)

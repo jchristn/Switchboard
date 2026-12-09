@@ -14,7 +14,10 @@ namespace Test.Benchmark.Runners
     /// in <c>benchmarks/baselines/</c> (<c>routing-multilistener</c> and <c>routing-multilistener-tcp</c>); any failed probe
     /// fails the gate. <c>--tcp-listeners 0</c> skips the TCP part. With <c>--latency-tolerance</c>, also a short
     /// closed-loop load run compared against a baseline from this machine kept in <c>benchmarks/.run/baselines/</c>
-    /// (never committed). <c>--update</c> writes new baselines instead of comparing.
+    /// (never committed). <c>--update</c> writes new baselines instead of comparing. Then, unless
+    /// <c>--no-hook-arm false</c>, the no-hook arm: the same HTTP and TCP probes through <c>Switchboard.BenchmarkHost</c>
+    /// with no hook assigned, against the same baselines, so the embedded start path and the 7.1.0 hook checks on the
+    /// request path cannot change a routed byte.
     /// </summary>
     public class GateRunner : ICommandRunner
     {
@@ -29,13 +32,23 @@ namespace Test.Benchmark.Runners
         /// <inheritdoc />
         public string Description
         {
-            get { return "CI gate: HTTP and TCP routing and integrity against the committed baselines; optional same-machine latency check."; }
+            get { return "CI gate: HTTP and TCP routing and integrity against the committed baselines, through the server and the no-hook embedded arm; optional same-machine latency check."; }
         }
 
         /// <summary>
         /// Label of every report the gate writes.
         /// </summary>
         public const string GateLabel = "gate";
+
+        /// <summary>
+        /// The hook arm of the gate's no-hook pass.
+        /// </summary>
+        public const string NoHookArm = "none";
+
+        /// <summary>
+        /// Label of the no-hook pass's reports. Ends in <see cref="GateLabel"/>, so the next gate run deletes them too.
+        /// </summary>
+        public const string NoHookLabel = "hooks-none-" + GateLabel;
 
         #endregion
 
@@ -49,7 +62,8 @@ namespace Test.Benchmark.Runners
             bool update = a.GetBool("update", false);
             double latencyTolerance = a.GetDouble("latency-tolerance", 0);
             int repeat = a.GetInt("repeat", 2, 1, 100);
-            if (!RunnerSupport.UsageOk(context)) return ExitCodes.Usage;
+            bool noHookArm = a.GetBool("no-hook-arm", true);
+            if (!RunnerSupport.UsageOk(context) || !RunnerSupport.InboundProxyOk(stackOptions, "gate")) return ExitCodes.Usage;
 
             CleanPreviousGateOutputs(context);
 
@@ -73,6 +87,13 @@ namespace Test.Benchmark.Runners
             }
             if (exit != ExitCodes.Success && update) return Finish(exit);
 
+            if (noHookArm && !stackOptions.UsesBenchmarkHost)
+            {
+                int hookExit = await NoHookArmAsync(context, stackOptions.ForHooks(context, NoHookArm), topology, repeat, httpBase).ConfigureAwait(false);
+                if (hookExit == ExitCodes.Incomplete) return Finish(hookExit);
+                if (hookExit != ExitCodes.Success) exit = hookExit;
+            }
+
             if (latencyTolerance > 0 || (update && a.Has("latency-tolerance")))
             {
                 int latencyExit = await LatencyGateAsync(context, stackOptions, update, latencyTolerance).ConfigureAwait(false);
@@ -85,6 +106,24 @@ namespace Test.Benchmark.Runners
         #endregion
 
         #region Private-Methods
+
+        /// <summary>
+        /// The no-hook arm: the same routing and integrity probes through <c>Switchboard.BenchmarkHost</c> with nothing
+        /// assigned (an embedded daemon, started with <c>AutoStart</c> false and <c>StartAsync</c>), compared against the
+        /// same committed baselines. It never writes a baseline: with <c>--update</c> it only has to pass.
+        /// </summary>
+        private static async Task<int> NoHookArmAsync(BenchmarkContext context, StackOptions hookOptions, BenchTopology topology, int repeat, string httpBase)
+        {
+            Console.WriteLine("No-hook arm: the same probes through the embedded daemon (--hooks " + NoHookArm + ").");
+            BenchReport routing = await RoutingRunner.ExecuteAsync(context, hookOptions, NoHookLabel, repeat, true).ConfigureAwait(false);
+            int exit = await CheckRoutingAsync(context, routing, httpBase, false, "routing-" + NoHookLabel).ConfigureAwait(false);
+            if (exit == ExitCodes.Incomplete || topology.TcpListeners.Count == 0) return exit;
+
+            string tcpBase = Path.Combine(context.BaselinesDirectory, "routing-" + RunnerSupport.TcpDatasetName(topology));
+            BenchReport tcpRouting = await RoutingRunner.ExecuteTcpAsync(context, hookOptions, NoHookLabel, repeat, true).ConfigureAwait(false);
+            int tcpExit = await CheckRoutingAsync(context, tcpRouting, tcpBase, false, "routing-tcp-" + NoHookLabel).ConfigureAwait(false);
+            return tcpExit != ExitCodes.Success ? tcpExit : exit;
+        }
 
         private static async Task<int> CheckRoutingAsync(BenchmarkContext context, BenchReport routing, string committedBase, bool update, string compareName)
         {

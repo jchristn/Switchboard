@@ -20,6 +20,7 @@ namespace Test.Benchmark.Load
         private readonly byte[] _Payload;
         private readonly byte[] _OnceMessage;
         private readonly byte[] _EchoMessage;
+        private readonly byte[]? _Preamble;
 
         #endregion
 
@@ -30,10 +31,13 @@ namespace Test.Benchmark.Load
         /// </summary>
         /// <param name="expectedGroup">Group that must greet.</param>
         /// <param name="size">Bytes echoed. Minimum 1.</param>
+        /// <param name="preamble">Bytes written before the greeting is read, for example an inbound PROXY v2 header for a
+        /// listener that requires one. Null for none.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="expectedGroup"/> is null.</exception>
         /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="size"/> is below 1.</exception>
-        public TcpEchoExchange(string expectedGroup, int size)
+        public TcpEchoExchange(string expectedGroup, int size, byte[]? preamble = null)
         {
+            _Preamble = preamble;
             _ExpectedGroup = expectedGroup ?? throw new ArgumentNullException(nameof(expectedGroup));
             if (size < 1) throw new ArgumentOutOfRangeException(nameof(size));
             _Payload = PayloadGenerator.Generate(size, PayloadGenerator.Fnv1a("tcp-connect"));
@@ -48,6 +52,7 @@ namespace Test.Benchmark.Load
         /// <inheritdoc />
         public async Task<string?> ExchangeAsync(Stream stream, bool keepOpen, CancellationToken token)
         {
+            if (_Preamble != null) await stream.WriteAsync(_Preamble, token).ConfigureAwait(false);
             TcpLineReader reader = new TcpLineReader(TcpStubProtocol.MaxLineBytes, TcpStubProtocol.MaxLineBytes);
             string? line = await reader.ReadLineAsync(stream, token).ConfigureAwait(false);
             if (line == null) return "closed-before-greeting";

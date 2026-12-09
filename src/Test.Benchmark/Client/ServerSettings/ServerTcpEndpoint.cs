@@ -1,6 +1,7 @@
 namespace Test.Benchmark.Client.ServerSettings
 {
     using System.Collections.Generic;
+    using System.Text.Json.Serialization;
 
     /// <summary>
     /// One TCP endpoint (<c>TcpEndpoints[]</c>) in <c>sb.json</c>. Switchboard's defaults apply to the fields not set
@@ -42,5 +43,11 @@ namespace Test.Benchmark.Client.ServerSettings
         /// <c>None</c> or <c>V2</c> (send a PROXY protocol v2 header to the origin). Never null.
         /// </summary>
         public string ProxyProtocol { get; set; } = "None";
+
+        /// <summary>
+        /// TCP session handler key (<c>--hooks tcp-handler</c>). Null leaves it out of the file (the byte relay).
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Handler { get; set; } = null;
     }
 }

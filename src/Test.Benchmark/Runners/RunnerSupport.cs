@@ -85,19 +85,40 @@ namespace Test.Benchmark.Runners
         }
 
         /// <summary>
-        /// Read <c>--protocol</c>: <c>http</c> (default) or <c>tcp</c>. Anything else is a usage error.
+        /// Read <c>--protocol</c>: <c>http</c> (default) or <c>tcp</c>, and <c>websocket</c> where the command allows it.
+        /// Anything else is a usage error.
         /// </summary>
         /// <param name="context">Context.</param>
-        /// <returns><see cref="ProtocolHttp"/> or <see cref="ProtocolTcp"/>. Never null.</returns>
-        public static string Protocol(BenchmarkContext context)
+        /// <param name="allowWebSocket">True when the command accepts <see cref="ProtocolWebSocket"/> (<c>load</c>).</param>
+        /// <returns><see cref="ProtocolHttp"/>, <see cref="ProtocolTcp"/>, or <see cref="ProtocolWebSocket"/>; empty after a
+        /// usage error. Never null.</returns>
+        public static string Protocol(BenchmarkContext context, bool allowWebSocket = false)
         {
             string protocol = (context.Arguments.GetString("protocol", ProtocolHttp) ?? ProtocolHttp).ToLowerInvariant();
-            if (protocol != ProtocolHttp && protocol != ProtocolTcp)
+            if (protocol != ProtocolHttp && protocol != ProtocolTcp && !(allowWebSocket && protocol == ProtocolWebSocket))
             {
-                Console.Error.WriteLine("Usage error: --protocol expects http or tcp, got '" + protocol + "'.");
+                Console.Error.WriteLine("Usage error: --protocol expects http or tcp" + (allowWebSocket ? " or websocket" : "") + ", got '" + protocol + "'.");
                 return "";
             }
             return protocol;
+        }
+
+        /// <summary>
+        /// The WebSocket protocol name for <c>--protocol</c> (<c>load</c> only).
+        /// </summary>
+        public const string ProtocolWebSocket = "websocket";
+
+        /// <summary>
+        /// Refuse <c>--inbound-proxy-v2</c> in a command that does not write PROXY headers on its TCP connections.
+        /// </summary>
+        /// <param name="stackOptions">Stack options.</param>
+        /// <param name="command">Command name, for the message.</param>
+        /// <returns>True when the options are usable.</returns>
+        public static bool InboundProxyOk(StackOptions stackOptions, string command)
+        {
+            if (!stackOptions.InboundProxyV2) return true;
+            Console.Error.WriteLine("Usage error: --inbound-proxy-v2 is supported by load and connect only, not " + command + ".");
+            return false;
         }
 
         /// <summary>

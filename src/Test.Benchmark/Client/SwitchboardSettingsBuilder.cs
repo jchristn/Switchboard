@@ -21,9 +21,31 @@ namespace Test.Benchmark.Client
     /// Each TCP listener with a group gets a TCP endpoint of the same identifier relaying to that group's <c>Tcp</c>
     /// origins round robin (<c>ProxyProtocol</c> <c>V2</c> on the PROXY v2 listener); the listener with no group gets no
     /// endpoint.
+    /// The hook arms (<see cref="StackOptions.Hooks"/>) add the endpoint <c>Hooks</c> policy or the TCP endpoint
+    /// <c>Handler</c> their hooks need, all with the key <see cref="HandlerKey"/>; <see cref="StackOptions.InboundProxyV2"/>
+    /// makes the plain TCP listeners require a PROXY v2 header from 127.0.0.1.
     /// </remarks>
     public static class SwitchboardSettingsBuilder
     {
+        #region Public-Members
+
+        /// <summary>
+        /// The key the benchmark host registers every hook under (<c>Test.BenchmarkHost.HookArms.Key</c>).
+        /// </summary>
+        public const string HandlerKey = "bench";
+
+        /// <summary>
+        /// <c>Hooks.DecisionBodyLimitBytes</c> of the <c>body-transform</c> arm: 4 KiB, the body size it is measured at.
+        /// </summary>
+        public const long BodyTransformLimitBytes = 4096;
+
+        /// <summary>
+        /// The <c>--hooks</c> arm whose TCP endpoints name a session handler.
+        /// </summary>
+        public const string TcpHandlerArm = "tcp-handler";
+
+        #endregion
+
         #region Public-Methods
 
         /// <summary>
@@ -53,17 +75,17 @@ namespace Test.Benchmark.Client
                 TopologyGroup group = topology.Group(listener.GroupId);
                 List<string> origins = group.Origins.Select(o => o.Id).ToList();
 
-                ServerEndpoint main = NewEndpoint("bench-" + group.Id, group.ListenerIds, origins, options.MaxRetries);
+                ServerEndpoint main = NewEndpoint("bench-" + group.Id, group.ListenerIds, origins, options.MaxRetries, options.Hooks);
                 AddRoutes(main, new string[] { "GET", "HEAD", "POST", "PUT" }, new string[] { "/api/{*path}", "/" + group.Id + "/{*path}" });
                 doc.Endpoints.Add(main);
 
-                ServerEndpoint noRetry = NewEndpoint("bench-" + group.Id + "-noretry", group.ListenerIds, origins, 0);
+                ServerEndpoint noRetry = NewEndpoint("bench-" + group.Id + "-noretry", group.ListenerIds, origins, 0, options.Hooks);
                 AddRoutes(noRetry, new string[] { "GET" }, new string[] { "/noretry/{*path}" });
                 doc.Endpoints.Add(noRetry);
             }
 
             TopologyGroup shared = topology.Group(BenchTopology.SharedGroupId);
-            ServerEndpoint sharedEndpoint = NewEndpoint("bench-" + shared.Id, shared.ListenerIds, shared.Origins.Select(o => o.Id).ToList(), options.MaxRetries);
+            ServerEndpoint sharedEndpoint = NewEndpoint("bench-" + shared.Id, shared.ListenerIds, shared.Origins.Select(o => o.Id).ToList(), options.MaxRetries, options.Hooks);
             AddRoutes(sharedEndpoint, new string[] { "GET", "HEAD", "POST", "PUT" }, new string[] { "/" + shared.Id + "/{*path}" });
             doc.Endpoints.Add(sharedEndpoint);
 
@@ -81,7 +103,13 @@ namespace Test.Benchmark.Client
 
             foreach (TopologyTcpListener listener in topology.TcpListeners)
             {
-                doc.Listeners.Tcp.Add(new ServerTcpListener { Id = listener.Id, Port = listener.Port, CaptureSni = options.CaptureSni });
+                ServerTcpListener tcpListener = new ServerTcpListener { Id = listener.Id, Port = listener.Port, CaptureSni = options.CaptureSni };
+                if (options.InboundProxyV2 && listener.HasEndpoint && !listener.ProxyProtocolV2)
+                {
+                    tcpListener.AcceptProxyProtocol = "V2";
+                    tcpListener.TrustedProxies = new List<string> { "127.0.0.1/32" };
+                }
+                doc.Listeners.Tcp.Add(tcpListener);
                 if (!listener.HasEndpoint) continue;
 
                 TopologyGroup group = topology.TcpGroup(listener.GroupId);
@@ -92,7 +120,8 @@ namespace Test.Benchmark.Client
                     Listener = listener.Id,
                     OriginServers = group.Origins.Select(o => o.Id).ToList(),
                     DrainTimeoutMs = options.TcpDrainTimeoutMs,
-                    ProxyProtocol = listener.ProxyProtocolV2 ? "V2" : "None"
+                    ProxyProtocol = listener.ProxyProtocolV2 ? "V2" : "None",
+                    Handler = options.Hooks == TcpHandlerArm ? HandlerKey : null
                 });
                 foreach (TopologyOrigin origin in group.Origins)
                 {
@@ -117,7 +146,7 @@ namespace Test.Benchmark.Client
 
         #region Private-Methods
 
-        private static ServerEndpoint NewEndpoint(string id, List<string> listeners, List<string> origins, int maxRetries)
+        private static ServerEndpoint NewEndpoint(string id, List<string> listeners, List<string> origins, int maxRetries, string hooks)
         {
             return new ServerEndpoint
             {
@@ -125,8 +154,24 @@ namespace Test.Benchmark.Client
                 Name = id,
                 Listeners = new List<string>(listeners),
                 OriginServers = new List<string>(origins),
-                MaxRetries = maxRetries
+                MaxRetries = maxRetries,
+                Hooks = HooksFor(hooks)
             };
+        }
+
+        private static ServerHooksSection? HooksFor(string hooks)
+        {
+            switch (hooks)
+            {
+                case "decision":
+                    return new ServerHooksSection { DecisionHandler = HandlerKey };
+                case "body-transform":
+                    return new ServerHooksSection { DecisionHandler = HandlerKey, DecisionBodyLimitBytes = BodyTransformLimitBytes };
+                case "websocket":
+                    return new ServerHooksSection { WebSocketInterceptor = HandlerKey };
+                default:
+                    return null;
+            }
         }
 
         private static void AddRoutes(ServerEndpoint endpoint, string[] methods, string[] patterns)

@@ -47,26 +47,36 @@ namespace Test.Benchmark.Runners
         {
             BenchmarkArguments a = context.Arguments;
             StackOptions stackOptions = StackOptions.FromArguments(context);
-            string protocol = RunnerSupport.Protocol(context);
+            string protocol = RunnerSupport.Protocol(context, true);
             bool tcp = protocol == RunnerSupport.ProtocolTcp;
+            bool ws = protocol == RunnerSupport.ProtocolWebSocket;
             string label = a.GetString("label", "") ?? "";
             List<int> concurrency = a.GetIntList("concurrency", "1,16,64");
             List<int> rates = a.GetIntList("rates", "1000,5000,10000");
-            List<string> modes = RunnerSupport.Names(a.GetString("modes", "closed,open"));
-            int size = a.GetInt("size", 1024, tcp ? 1 : 0, 64 * 1024 * 1024);
+            List<string> modes = RunnerSupport.Names(a.GetString("modes", ws ? "closed" : "closed,open"));
+            if (ws && modes.Contains("open")) a.AddError("--protocol websocket runs closed loop only (--modes closed).");
+            int size = a.GetInt("size", 1024, tcp || ws ? 1 : 0, 64 * 1024 * 1024);
+            bool post = false;
+            if (!tcp && !ws)
+            {
+                string method = (a.GetString("method", "GET") ?? "GET").ToUpperInvariant();
+                if (method != "GET" && method != "POST") a.AddError("Option --method expects GET or POST, got '" + method + "'.");
+                post = method == "POST";
+            }
             double duration = a.GetDouble("duration", 10);
             double warmup = a.GetDouble("warmup", 5);
             int maxOutstanding = a.GetInt("max-outstanding", 10000, 1, 1000000);
-            int connections = tcp ? 0 : a.GetInt("connections", 1024, 1, 100000);
+            int connections = tcp || ws ? 0 : a.GetInt("connections", 1024, 1, 100000);
             bool proxyV2 = tcp && a.GetBool("proxy-v2", true);
             bool direct = a.GetBool("direct", true);
-            bool diagnostics = !tcp && a.GetBool("diagnostics", true);
+            bool diagnostics = !tcp && !ws && a.GetBool("diagnostics", true);
             bool scrub = a.GetBool("scrub", false);
             if (protocol.Length == 0 || !RunnerSupport.UsageOk(context)) return ExitCodes.Usage;
 
-            BenchReport report = tcp
-                ? await ExecuteTcpAsync(context, stackOptions, label, concurrency, rates, modes, size, duration, warmup, maxOutstanding, direct, proxyV2).ConfigureAwait(false)
-                : await ExecuteAsync(context, stackOptions, label, concurrency, rates, modes, size, duration, warmup, maxOutstanding, connections, direct, diagnostics).ConfigureAwait(false);
+            BenchReport report;
+            if (tcp) report = await ExecuteTcpAsync(context, stackOptions, label, concurrency, rates, modes, size, duration, warmup, maxOutstanding, direct, proxyV2).ConfigureAwait(false);
+            else if (ws) report = await ExecuteWebSocketAsync(context, stackOptions, label, concurrency, size, duration, warmup, direct).ConfigureAwait(false);
+            else report = await ExecuteAsync(context, stackOptions, label, concurrency, rates, modes, size, duration, warmup, maxOutstanding, connections, direct, diagnostics, post).ConfigureAwait(false);
             await RunnerSupport.WriteAsync(context, report, scrub).ConfigureAwait(false);
             return report.Incomplete ? ExitCodes.Incomplete : (report.Passed ? ExitCodes.Success : ExitCodes.Failure);
         }
@@ -88,9 +98,11 @@ namespace Test.Benchmark.Runners
         /// <param name="direct">True to run the reference arm.</param>
         /// <param name="diagnostics">True to watch every level second by second (<see cref="LevelMonitor"/>) and keep the
         /// evidence of a level with errors (<see cref="EvidenceWriter"/>).</param>
+        /// <param name="post">True to POST a seeded body of <paramref name="size"/> bytes to the stub's echo operation
+        /// (<c>--method POST</c>) instead of a GET download of that size.</param>
         /// <returns>Report. Never null.</returns>
         public static async Task<BenchReport> ExecuteAsync(BenchmarkContext context, StackOptions stackOptions, string label, List<int> concurrency, List<int> rates,
-            List<string> modes, int size, double duration, double warmup, int maxOutstanding, int connections, bool direct, bool diagnostics)
+            List<string> modes, int size, double duration, double warmup, int maxOutstanding, int connections, bool direct, bool diagnostics, bool post = false)
         {
             const int timeoutSeconds = 30;
             using (HttpClient client = SwitchboardClient.CreateHttpClient(connections, timeoutSeconds))
@@ -111,7 +123,7 @@ namespace Test.Benchmark.Runners
 
                         foreach (ArmEnum arm in arms)
                         {
-                            List<LoadTarget> targets = Targets(stack.Topology, arm, size);
+                            List<LoadTarget> targets = Targets(stack.Topology, arm, size, post);
                             if (modes.Contains("closed"))
                             {
                                 foreach (int c in concurrency)
@@ -128,7 +140,9 @@ namespace Test.Benchmark.Runners
                     report.Passed = report.Load.All(l => l.Summary.Failed == 0);
                     if (!stackOptions.KeepAlive)
                         report.Notes.Add("Gateway listeners ran with IO.EnableKeepAlive false (--keepalive false, the v6 behavior; the shipped default is true since v7): Switchboard answers every request with Connection: close, so each request through the proxy opens a new connection (the direct arm keeps connections alive). Long runs at high rates can exhaust the client's ephemeral ports (transport errors 'Can't assign requested address'); see IMPROVEMENTS.md.");
-                    report.Notes.Add("Response body " + size + " bytes per request, spread round robin over every listener's /api/ route (direct arm: over every origin of those groups).");
+                    report.Notes.Add((post ? "POST of a seeded " + size + "-byte body to the stub's echo operation (the response is the same " + size + " bytes)" : "Response body " + size + " bytes")
+                        + " per request, spread round robin over every listener's /api/ route (direct arm: over every origin of those groups).");
+                    AddHookNotes(report, stackOptions);
                     report.Notes.Add("Server memory is the Switchboard process's resident set; the direct arm's columns show the idle server for reference.");
                     report.Notes.Add("Harness, stubs, and Switchboard share the machine; the direct arm carries the same harness and stub cost, so the difference between arms is the proxy's.");
                     if (diagnostics)
@@ -145,21 +159,23 @@ namespace Test.Benchmark.Runners
         /// <param name="topology">Topology.</param>
         /// <param name="arm">Arm.</param>
         /// <param name="size">Response body size.</param>
+        /// <param name="post">True for a POST of a seeded <paramref name="size"/>-byte body to the echo operation.</param>
         /// <returns>Targets. Never null.</returns>
-        public static List<LoadTarget> Targets(BenchTopology topology, ArmEnum arm, int size)
+        public static List<LoadTarget> Targets(BenchTopology topology, ArmEnum arm, int size, bool post = false)
         {
-            string query = StubProtocol.Query(StubProtocol.OpDownload, size, 1, false);
+            string query = post ? StubProtocol.Query(StubProtocol.OpEcho, 0, 0, false) : StubProtocol.Query(StubProtocol.OpDownload, size, 1, false);
+            byte[]? body = post ? PayloadGenerator.Generate(size, 1) : null;
             List<LoadTarget> targets = new List<LoadTarget>();
             foreach (TopologyListener listener in topology.HttpListeners)
             {
                 if (arm == ArmEnum.Switchboard)
                 {
-                    targets.Add(new LoadTarget { Url = SwitchboardClient.ListenerUrl(listener, SwitchboardClient.ApiPrefix, "load", query), ExpectedGroup = listener.GroupId, ExpectedBytes = size });
+                    targets.Add(new LoadTarget { Url = SwitchboardClient.ListenerUrl(listener, SwitchboardClient.ApiPrefix, "load", query), ExpectedGroup = listener.GroupId, ExpectedBytes = size, Body = body });
                 }
                 else
                 {
                     foreach (TopologyOrigin origin in topology.Group(listener.GroupId).Origins)
-                        targets.Add(new LoadTarget { Url = SwitchboardClient.DirectUrl(origin, SwitchboardClient.ApiPrefix, "load", query), ExpectedGroup = listener.GroupId, ExpectedBytes = size });
+                        targets.Add(new LoadTarget { Url = SwitchboardClient.DirectUrl(origin, SwitchboardClient.ApiPrefix, "load", query), ExpectedGroup = listener.GroupId, ExpectedBytes = size, Body = body });
                 }
             }
             return targets;
@@ -206,7 +222,7 @@ namespace Test.Benchmark.Runners
 
                         foreach (ArmEnum arm in arms)
                         {
-                            List<TcpLoadTarget> targets = TcpTargets(stack.Topology, arm);
+                            List<TcpLoadTarget> targets = TcpTargets(stack.Topology, arm, stackOptions.InboundProxyV2);
                             if (modes.Contains("closed"))
                             {
                                 foreach (int c in concurrency)
@@ -225,9 +241,116 @@ namespace Test.Benchmark.Runners
                     report.Notes.Add("Arms: switchboard spreads over the plain TCP listeners (" + String.Join(", ", stack.Topology.PlainTcpListeners().Select(l => l.Id))
                         + "); switchboard-pp2 uses " + BenchTopology.ProxyV2ListenerId + ", whose endpoint sends a PROXY v2 header once per connection (its cost per round trip is near zero; the connect command shows it per connection); direct goes straight to the plain listeners' stubs.");
                     report.Notes.Add("Server memory is the Switchboard process's resident set; the direct arm's columns show the idle server for reference.");
+                    if (stackOptions.InboundProxyV2)
+                        report.Notes.Add("Inbound PROXY v2 on (--inbound-proxy-v2): the plain TCP listeners require a PROXY v2 header from 127.0.0.1, and the switchboard arm writes one on every connection it opens (its source is the client socket).");
+                    AddHookNotes(report, stackOptions);
                     return report;
                 }
             }
+        }
+
+        /// <summary>
+        /// Run WebSocket message round trips (<see cref="WebSocketEchoDriver"/>, closed loop) and build the report (not
+        /// written). Arms: through Switchboard (one connection per worker on each listener's <c>/api/</c> route, spread over
+        /// the listeners) and straight to the stubs of those groups. The dataset is the topology name with <c>-ws</c>.
+        /// </summary>
+        /// <param name="context">Context.</param>
+        /// <param name="stackOptions">Stack options.</param>
+        /// <param name="label">Run label.</param>
+        /// <param name="concurrency">Closed-loop worker counts (one connection each).</param>
+        /// <param name="size">Message bytes. Minimum 1.</param>
+        /// <param name="duration">Measured seconds per level.</param>
+        /// <param name="warmup">Untimed warmup seconds before each level.</param>
+        /// <param name="direct">True to run the reference arm.</param>
+        /// <returns>Report. Never null.</returns>
+        public static async Task<BenchReport> ExecuteWebSocketAsync(BenchmarkContext context, StackOptions stackOptions, string label, List<int> concurrency, int size,
+            double duration, double warmup, bool direct)
+        {
+            using (HttpClient client = SwitchboardClient.CreateHttpClient(16, 30))
+            {
+                BenchStack stack = new BenchStack(stackOptions);
+                await using (stack.ConfigureAwait(false))
+                {
+                    BenchReport report = RunnerSupport.NewReport(context, "load", stack, label, "System.Net.WebSockets.ClientWebSocket, one connection per closed-loop worker, keep-alive pings off");
+                    report.Dataset = stack.Topology.Name + "-ws";
+                    report.Provenance.Dataset = report.Dataset;
+                    if (!await RunnerSupport.StartStackAsync(context, stack, client, report).ConfigureAwait(false)) return report;
+
+                    ServerProcess server = stack.Server!;
+                    MemorySampler sampler = new MemorySampler(server.ResidentBytes, 200);
+                    await using (sampler.ConfigureAwait(false))
+                    {
+                        sampler.Start();
+                        List<ArmEnum> arms = new List<ArmEnum> { ArmEnum.Switchboard };
+                        if (direct) arms.Add(ArmEnum.Direct);
+                        foreach (ArmEnum arm in arms)
+                        {
+                            List<WebSocketLoadTarget> targets = WebSocketTargets(stack.Topology, arm);
+                            foreach (int c in concurrency)
+                            {
+                                string armName = RunnerSupport.ArmName(arm);
+                                Console.Write(armName + " closed " + c + ": ");
+                                LoadLevelResult result = new LoadLevelResult { Arm = armName, Mode = "closed", Level = c };
+                                sampler.Reset();
+                                if (warmup > 0) await WebSocketEchoDriver.RunClosedAsync(targets, c, warmup, size, new LatencyRecorder(), context.Token).ConfigureAwait(false);
+                                result.ServerMemoryStartBytes = sampler.Sample();
+                                LatencyRecorder recorder = new LatencyRecorder();
+                                double seconds = await WebSocketEchoDriver.RunClosedAsync(targets, c, duration, size, recorder, context.Token).ConfigureAwait(false);
+                                result.ServerMemoryPeakBytes = Math.Max(sampler.PeakBytes, sampler.Sample());
+                                result.Summary = recorder.Summarize(seconds);
+                                result.Errors = recorder.ErrorsByKind();
+                                report.Load.Add(result);
+                                Console.WriteLine(MarkdownRenderer.F(result.Summary.PerSecond, "0") + " round trips/s, p50 " + MarkdownRenderer.F(result.Summary.P50Ms, "0.000") + " ms, p95 "
+                                    + MarkdownRenderer.F(result.Summary.P95Ms, "0.000") + " ms, p99 " + MarkdownRenderer.F(result.Summary.P99Ms, "0.000") + " ms, errors " + result.Summary.Failed);
+                            }
+                        }
+                    }
+
+                    report.Passed = report.Load.All(l => l.Summary.Failed == 0);
+                    report.Notes.Add("WebSocket echo: one operation is a binary message of " + size + " seeded bytes sent on an open connection and echoed whole by the stub, checked byte for byte; Req/s is round trips per second. Each worker holds one connection (on listener i % listeners); opening it is not timed. The 101 must carry the expected group's X-Stub-Group header.");
+                    report.Notes.Add("Server memory is the Switchboard process's resident set; the direct arm's columns show the idle server for reference.");
+                    AddHookNotes(report, stackOptions);
+                    return report;
+                }
+            }
+        }
+
+        /// <summary>
+        /// WebSocket targets for an arm: each listener's <c>/api/</c> route (through Switchboard) or every origin of those
+        /// groups (direct).
+        /// </summary>
+        /// <param name="topology">Topology.</param>
+        /// <param name="arm">Arm.</param>
+        /// <returns>Targets. Never null.</returns>
+        public static List<WebSocketLoadTarget> WebSocketTargets(BenchTopology topology, ArmEnum arm)
+        {
+            List<WebSocketLoadTarget> targets = new List<WebSocketLoadTarget>();
+            foreach (TopologyListener listener in topology.HttpListeners)
+            {
+                if (arm == ArmEnum.Direct)
+                {
+                    foreach (TopologyOrigin origin in topology.Group(listener.GroupId).Origins)
+                        targets.Add(new WebSocketLoadTarget { Url = WebSocketUrl(SwitchboardClient.DirectUrl(origin, SwitchboardClient.ApiPrefix, "ws", "")), ExpectedGroup = listener.GroupId });
+                }
+                else
+                {
+                    targets.Add(new WebSocketLoadTarget { Url = WebSocketUrl(SwitchboardClient.ListenerUrl(listener, SwitchboardClient.ApiPrefix, "ws", "")), ExpectedGroup = listener.GroupId });
+                }
+            }
+            return targets;
+        }
+
+        /// <summary>
+        /// Add the notes that say which hook arm ran (<c>--hooks</c>).
+        /// </summary>
+        /// <param name="report">Report.</param>
+        /// <param name="stackOptions">Stack options.</param>
+        public static void AddHookNotes(BenchReport report, StackOptions stackOptions)
+        {
+            ArgumentNullException.ThrowIfNull(report);
+            ArgumentNullException.ThrowIfNull(stackOptions);
+            if (!stackOptions.UsesBenchmarkHost) return;
+            report.Notes.Add("Hook arm " + stackOptions.Hooks + " (--hooks): the server is Switchboard.BenchmarkHost, which embeds SwitchboardDaemon and assigns this arm's hooks in code before the listeners start (docs/BENCHMARKING.md, Hook overhead). Every hook does nothing; the run measures what Switchboard spends calling it.");
         }
 
         /// <summary>
@@ -235,8 +358,10 @@ namespace Test.Benchmark.Runners
         /// </summary>
         /// <param name="topology">Topology.</param>
         /// <param name="arm">Arm.</param>
+        /// <param name="inboundProxyV2">True when the plain listeners require an inbound PROXY v2 header
+        /// (<see cref="StackOptions.InboundProxyV2"/>): the <see cref="ArmEnum.Switchboard"/> targets then write one.</param>
         /// <returns>Targets. Never null.</returns>
-        public static List<TcpLoadTarget> TcpTargets(BenchTopology topology, ArmEnum arm)
+        public static List<TcpLoadTarget> TcpTargets(BenchTopology topology, ArmEnum arm, bool inboundProxyV2 = false)
         {
             List<TcpLoadTarget> targets = new List<TcpLoadTarget>();
             List<TopologyTcpListener> listeners = arm == ArmEnum.SwitchboardProxyV2 ? topology.ProxyV2TcpListeners() : topology.PlainTcpListeners();
@@ -249,7 +374,12 @@ namespace Test.Benchmark.Runners
                 }
                 else
                 {
-                    targets.Add(new TcpLoadTarget { Endpoint = new IPEndPoint(IPAddress.Loopback, listener.Port), ExpectedGroup = listener.GroupId });
+                    targets.Add(new TcpLoadTarget
+                    {
+                        Endpoint = new IPEndPoint(IPAddress.Loopback, listener.Port),
+                        ExpectedGroup = listener.GroupId,
+                        ProxyV2ListenerId = inboundProxyV2 && arm == ArmEnum.Switchboard ? listener.Id : null
+                    });
                 }
             }
             return targets;
@@ -258,6 +388,11 @@ namespace Test.Benchmark.Runners
         #endregion
 
         #region Private-Methods
+
+        private static Uri WebSocketUrl(string httpUrl)
+        {
+            return new Uri("ws" + httpUrl.Substring(4));
+        }
 
         private static async Task<LoadLevelResult> RunLevelAsync(BenchmarkContext context, HttpClient client, List<LoadTarget> targets, ArmEnum arm, string mode, int level,
             double duration, double warmup, int maxOutstanding, MemorySampler sampler, BenchStack? monitored, BenchReport report)

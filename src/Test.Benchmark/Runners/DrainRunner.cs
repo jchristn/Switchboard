@@ -56,7 +56,7 @@ namespace Test.Benchmark.Runners
             int graceMs = a.GetInt("grace", 3000, 0, 600000);
             double recoveryTimeout = a.GetDouble("recovery-timeout", 30);
             bool scrub = a.GetBool("scrub", false);
-            if (!RunnerSupport.UsageOk(context)) return ExitCodes.Usage;
+            if (!RunnerSupport.UsageOk(context) || !RunnerSupport.InboundProxyOk(stackOptions, "drain")) return ExitCodes.Usage;
 
             using (HttpClient client = SwitchboardClient.CreateHttpClient(16, 30))
             {
