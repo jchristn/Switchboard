@@ -597,7 +597,9 @@
         /// <c>Shutdown.ReadinessGraceMs</c> so load balancers stop sending traffic, stop accepting on every listener (and
         /// every registered <see cref="Drainables"/> entry), then wait up to <c>Shutdown.DrainTimeoutMs</c> for HTTP
         /// requests and TCP connections in flight. Call <see cref="Dispose()"/> afterwards to release everything; it does
-        /// not wait again. Only the first call does the work; later calls return at once.
+        /// not drain again, but it does wait for a TCP session handler still running past the drain (through the handler's
+        /// exit window, about 9 seconds at most) so that session's record and summary are written before history and the
+        /// completion queue stop. Only the first call does the work; later calls return at once.
         /// </summary>
         /// <param name="token">Cancellation token. Cancelling ends the grace period and the drain wait early.</param>
         /// <returns>Task.</returns>

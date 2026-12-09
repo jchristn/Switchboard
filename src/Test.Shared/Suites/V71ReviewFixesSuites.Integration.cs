@@ -244,6 +244,63 @@ namespace Test.Shared
                     }
                 }),
 
+                new TestCaseDescriptor(s, "HandlerIgnoresTokenAtStopAsync", "Graceful shutdown (StopAsync, then Dispose) with a handler that ignores its token: the drain closes it, Dispose waits through its exit window, and its session row and summary are written", async ct =>
+                {
+                    string dbPath = Path.Combine(Path.GetTempPath(), "switchboard_reviewfix_" + Guid.NewGuid().ToString("N") + ".db");
+                    TaskCompletionSource started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    ConcurrentQueue<TcpSessionSummary> summaries = new ConcurrentQueue<TcpSessionSummary>();
+                    try
+                    {
+                        using (TcpProxyHarness h = new TcpProxyHarness(1, false, settings =>
+                        {
+                            settings.TcpEndpoints[0].Handler = "stubborn";
+                            settings.Database.Filename = dbPath;
+                            settings.Shutdown.ReadinessGraceMs = 0;
+                            settings.Shutdown.DrainTimeoutMs = 1000;
+                        }))
+                        {
+                            h.Start();
+                            h.Daemon.Callbacks.TcpSessionCompleted = summaries.Enqueue;
+                            h.Daemon.Callbacks.TcpSessionHandlers["stubborn"] = new DelegateTcpSessionHandler(async (ctx, token) =>
+                            {
+                                started.TrySetResult();
+                                await release.Task.ConfigureAwait(false);
+                            });
+
+                            using (Socket c = await h.ConnectAsync(ct).ConfigureAwait(false))
+                            {
+                                await started.Task.WaitAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+                                Stopwatch sw = Stopwatch.StartNew();
+                                await h.Daemon.StopAsync(ct).ConfigureAwait(false);
+                                Check.True(summaries.IsEmpty, "the handler is still running when StopAsync returns (drain 1 s, exit window longer)");
+                                h.Daemon.Dispose();
+                                sw.Stop();
+                                Check.True(sw.Elapsed >= TimeSpan.FromMilliseconds(TcpProxyService.HandlerExitGraceMs + TcpProxyService.HandlerAbandonMs - 500),
+                                    "StopAsync and Dispose waited through the handler's exit window (" + sw.ElapsedMilliseconds + " ms)");
+                                Check.True(summaries.Count == 1, "the summary was delivered before Dispose returned (" + summaries.Count + ")");
+                                Check.True(summaries.TryPeek(out TcpSessionSummary? summary) && summary!.CloseReason == TcpCloseReasonEnum.ShutDown, "closed by shutdown");
+                                Check.Equal("stubborn", summary!.HandlerKey, "handler key");
+                            }
+                        }
+
+                        using (SwitchboardClient client = await SwitchboardClient.CreateAsync(dbPath, ct).ConfigureAwait(false))
+                        {
+                            EnumerationResult<TcpSessionRecord> rows = await client.TcpSessions.EnumerateAsync(new TcpSessionEnumerationQuery { MaxResults = 100 }, ct).ConfigureAwait(false);
+                            Check.Equal(1, rows.Objects.Count, "the session row was written");
+                            Check.Equal(TcpCloseReasonEnum.ShutDown, rows.Objects[0].CloseReason, "row close reason");
+                        }
+                    }
+                    finally
+                    {
+                        release.TrySetResult();
+                        foreach (string suffix in new[] { "", "-wal", "-shm" })
+                        {
+                            try { if (File.Exists(dbPath + suffix)) File.Delete(dbPath + suffix); } catch (IOException) { }
+                        }
+                    }
+                }),
+
                 // ------------------------------------------------------------ 6. Health checks stop with the daemon
 
                 new TestCaseDescriptor(s, "HealthChecksStopAfterDispose", "Origins are no longer probed once the daemon is disposed", async ct =>

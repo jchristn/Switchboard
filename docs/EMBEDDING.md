@@ -151,8 +151,15 @@ listener is up, so `/_sb/ready` answers 200 from then on. Calls made at the wron
 listener, closes [intercepted WebSocket connections](#websocket-interception) with `1001`, waits up to
 `Shutdown.DrainTimeoutMs` for requests and TCP connections in flight, and finally delivers the
 [completion summaries](#completion-callbacks) still queued, with the same budget. `Dispose` does the same without
-the grace period, and works whether or not the daemon was started. `IsStarted` tells the host which state it is
-in. `StartAsync` must not run at the same time as `StopAsync` or `Dispose`.
+the grace period, and works whether or not the daemon was started. Both stop the origin health checks; no probe is
+sent after they return. `IsStarted` tells the host which state it is in. `StartAsync` must not run at the same time
+as `StopAsync` or `Dispose`.
+
+`Dispose` after `StopAsync` does not drain again, with one exception: a
+[TCP session handler](#tcp-session-handlers) still running after the drain. `Dispose` waits for such a session
+through the handler's whole exit window, and the graceful close after it, before it stops history, the completion
+queue, and the database, so the session still gets its history row and its `TcpSessionSummary`. With a handler that
+ignores its token, that can take about 9 seconds.
 
 The old constructor, `new SwitchboardDaemon(settings)`, is unchanged. It is the options constructor with every
 option at its default, so it still starts everything before it returns, seeds the default administrator, and
@@ -267,7 +274,7 @@ credentials, request and TCP session history, and analytics all live there too, 
 Request history with bodies grows with traffic until retention trims it, so a host that does not read history
 should turn it off. The daemon logs the in-memory choice when it starts, as a warning when the management API is
 on, because changes made through the API look saved and are gone at the next start. PostgreSQL has no in-memory
-mode; the setting applies to SQLite only.
+mode; the setting applies to SQLite only. `:memory:` is recognized in any case and with white space around it.
 
 Listeners stay in the settings: they are bound once, at the start, and a change needs a new daemon.
 
@@ -350,6 +357,14 @@ origin starts unhealthy and takes traffic after its first passing health check, 
 traffic onto a new origin with no gap, apply it first, wait until `daemon.Origins.List()` shows it healthy, then
 apply again with the endpoints pointing at it.
 
+One warning means something different. If the configuration was committed but the reload that makes it live
+failed (the database became unreachable for a moment, for example), `ApplyConfigurationAsync` does not throw and
+does not undo the commit. It logs the failure and returns a warning with code `ConfigurationReloadPending`
+(`SwitchboardDaemon.ConfigurationReloadPendingCode`), and the next reload, the periodic poll or
+`ReloadConfigurationAsync`, makes the committed configuration live. If your application needs the new
+configuration serving before it goes on, look for that code in the warnings and call `ReloadConfigurationAsync` to
+retry at once.
+
 `ApplyConfigurationAsync` works before `StartAsync`, which is the natural place to load a configuration; health
 checks begin once the daemon starts. `ReloadConfigurationAsync` reads the stored configuration at once instead of
 at the next poll, for a host that changed rows some other way. Both are thread safe and run one at a time.
@@ -408,9 +423,9 @@ Every member is optional. With none assigned, Switchboard behaves exactly like t
 | `CompletionQueueCapacity` | int | `10000` | Summaries that may wait for the two completion callbacks; 100 to 1,000,000 |
 
 The two dictionaries are thread safe with case-sensitive keys, so factories can be added, replaced, and removed
-while the gateway runs; each upgrade or connection reads its factory once. A key in `Hooks.DecisionHandler` or
-`Hooks.WebSocketInterceptor` is 1 to 128 ASCII letters, digits, `_`, `-`, `.`, or `:`. A TCP endpoint's `Handler`
-is up to 64 characters with no white space (`TcpEndpointHandlerInvalid` otherwise). One `DecideRequest` delegate
+while the gateway runs; each upgrade or connection reads its factory once. Every key, in `Hooks.DecisionHandler`,
+`Hooks.WebSocketInterceptor`, or a TCP endpoint's `Handler`, is 1 to 64 ASCII letters, digits, `_`, `-`, `.`, or
+`:`, case-sensitive (`InvalidEndpointPolicy` or `TcpEndpointHandlerInvalid` otherwise). One `DecideRequest` delegate
 serves every endpoint and reads the key from `GatewayDecisionContext.HandlerKey`, so an application with several
 policies switches on it. The full `Hooks` policy is in [POLICIES.md, Hooks](POLICIES.md#hooks).
 
@@ -555,6 +570,7 @@ private static GatewayDecision ContinueFor(Tenant tenant)
 | `SetHeaders`, `RemoveHeaders` (`SetHeader`, `RemoveHeader`) | Request headers for the origin. Removes run first, then sets, after the endpoint's request header rules. `Host` and the framing and hop-by-hop headers cannot be set; a header on the blocked headers list is never sent |
 | `Identity`, `Claims` | Replace the authenticated identity for `AuthIdentity` rate limits, sticky affinity, pinning, the `{identity}` template variable, and the auth context header. Up to 1,024 characters. The request counts as authenticated in history |
 | `ResponseMode`, `ResponseBufferLimitBytes`, `OnUnbufferableResponse` | Ask for a [response transform](#response-transforms) of the origin's response |
+| `CacheVaryKey` | Cache partition for a request the decision rewrites (1 to 256 characters, no control characters). Without it, a decision that sets `RewritePath`, `RewriteQuery`, `SetHeaders`, `RemoveHeaders`, or `ReplaceBody` bypasses the cache; see [Caching and compression](#caching-and-compression) |
 
 Both kinds can also carry:
 
@@ -636,7 +652,7 @@ The hook fails closed, so a broken hook never lets a request through.
 | The decision asked for a transform whose delegate is not assigned | `500` `InternalError`, before the origin is contacted | `invalid_decision` |
 | The hook ran past its timeout (`Hooks.DecisionTimeoutMs`, else `HookTimeoutMs`) | `504` `GatewayTimeout` | `timeout` |
 | The endpoint names a handler and `DecideRequest` is unassigned | `503` `ServiceUnavailable` | `not_registered` |
-| The client went away while the hook ran | Nothing reaches the client | `cancelled` |
+| The client went away while the hook ran | Nothing reaches the client. The hook's token is cancelled and the request ends as a client disconnect: `499` in history and analytics, `ErrorCategory` `client_disconnected` in the summary | none; outcome `cancelled`, not counted as an error |
 
 The error bodies use the gateway's error templates. The log line names the request ID and endpoint, plus the
 exception type or the names of the decision members that failed validation. It never includes headers, the body,
@@ -771,7 +787,10 @@ The rules:
   leaves, so a longer or shorter body needs no header changes. A response without a length, over the limit, or in
   an encoding Switchboard cannot decode follows `OnUnbufferableResponse`; under `PassThrough` the transform still
   runs, with `Mode` `HeadersOnly`.
-- A response without a body (`HEAD`, `204`, `304`) is `HeadersOnly` whatever the decision asked for.
+- A response without a body (`HEAD`, `204`, `304`) is `HeadersOnly` whatever the decision asked for (`Mode` is
+  `HeadersOnly`, `RequestedMode` is what the decision asked for). With a `Buffered` or `EventStream` transform, a
+  `HEAD` response keeps the origin's `Content-Length`, the length of the untransformed body. Use `GET` when the
+  transformed length matters.
 - `Headers` cannot be left holding `Content-Length`, `Transfer-Encoding`, `Connection` or another hop-by-hop
   header, or `Content-Type` (use `ContentType`), and values cannot contain CR, LF, or NUL. A response that fails
   these checks is answered `500`.
@@ -856,11 +875,28 @@ it started is recorded with the origin's status and an error message in request 
 
 ## Caching and compression
 
-The hooks and the response cache keep out of each other's way by one rule: a request whose decision sets any
-`ResponseMode` other than `None` bypasses the cache for both lookup and store (`X-Cache: BYPASS`). A response
-transformed for one tenant is never stored and served to another, and a cached response never skips a transform.
-A request whose decision has no transform uses the cache as usual, and a `Respond` answer is never cached.
-[CACHING.md](CACHING.md) has the cache side of the rule.
+The cache key is the URL the client sent, and a hook can make two callers with the same URL get different
+answers. Two rules keep one caller's response away from another:
+
+- A request whose decision sets any `ResponseMode` other than `None` bypasses the cache for both lookup and store
+  (`X-Cache: BYPASS`). A response transformed for one tenant is never stored and served to another, and a cached
+  response never skips a transform.
+- A `Continue` decision that rewrites the request (`RewritePath`, `RewriteQuery`, `SetHeaders`, `RemoveHeaders`,
+  or `ReplaceBody`) bypasses the cache the same way, with no lookup, no store, and no stale-while-revalidate
+  refresh, unless it sets `CacheVaryKey`.
+
+`CacheVaryKey` opts a rewritten request back in. Set it to the value the rewrite depends on, such as
+`"tenant:" + tenant.Id` next to a `RewritePath` built from the tenant's project. The request is then looked up and
+stored under its URL plus that key, so it shares entries only with requests whose decision gave the same key. The
+key is written into the cache store's keys, so keep tokens and personal data out of it. Purging the URL removes
+every partition, and a decision with a transform still bypasses the cache whatever the key says.
+
+A decision that changes only `Identity`, `Claims`, `State`, history tags, or `CaptureBodies` is cached as before,
+and a `Respond` answer is never cached. The sample has no cache policy on its endpoint, so none of this changes
+what it does; its `Continue` decisions all rewrite (they remove `Authorization` and set `X-Tenant-Id`), so they
+would bypass a cache added to that endpoint until they set `CacheVaryKey` to the tenant.
+[CACHING.md, Decision hooks that rewrite requests](CACHING.md#decision-hooks-that-rewrite-requests) has the cache
+side of the rules.
 
 Compression works around the transforms in both directions:
 
@@ -1051,8 +1087,11 @@ disposed after `RunAsync` ends.
 `token` is cancelled when the proxy closes the connection: the endpoint's `IdleTimeoutMs` (no byte in either
 direction on the client or any origin stream) or `MaxConnectionLifetimeMs`, a drain deadline, or shutdown. Return
 promptly when it is cancelled. A handler still running one second later has its sockets reset so its reads and
-writes fail, and after five more seconds the session is recorded without waiting for it. A factory that throws or
-returns null, and a handler that throws, reset the client with close reason `HandlerError`.
+writes fail, and after five more seconds the session is recorded without waiting for it. At shutdown,
+`SwitchboardDaemon.Dispose` waits through that whole window, plus the graceful close, before history and the
+completion queue stop, so a handler that ignores its token still gets its session row and `TcpSessionSummary`.
+With such a handler, `Dispose` can take about 9 seconds. A factory that throws or returns null, and a handler that
+throws, reset the client with close reason `HandlerError`.
 
 ### TcpSessionContext
 
@@ -1078,9 +1117,11 @@ returns null, and a handler that throws, reset the client with close reason `Han
 ejected, draining, and full (`MaxParallelRequests`) origins, `ConnectTimeoutMs` per origin with failover to the
 next, and passive ejection on failures. When the endpoint's `ProxyProtocol` is `V2`, the PROXY header (with the
 client from `ClientEndPoint`) is sent before the connection is returned. It may be called as many times as the
-handler needs, for example to reconnect after an origin stops. It returns a `TcpOriginConnection` (`Stream`,
+handler needs, for example to reconnect after an origin stops. Calls on one session may overlap; they run one at a
+time, and each returns its own connection. It returns a `TcpOriginConnection` (`Stream`,
 `OriginId`, `OriginEndPoint`, `IsClosed`); dispose it to close the origin connection and give back the origin's
-connection slot. Connections still open when the session ends are closed for the handler. When no origin can be
+connection slot; the session's other connections stay open. Connections still open when the session ends are
+closed for the handler. When no origin can be
 reached it throws `TcpOriginDialException`, whose `Reason` is the close reason (`ConnectRefused`,
 `ConnectTimeout`, `DnsError`, or `NoHealthyOrigin`); a handler that lets it escape ends the session with that
 reason. After the session ends, `DialOriginAsync` throws `ObjectDisposedException`.
@@ -1089,7 +1130,9 @@ reason. After the session ends, `DialOriginAsync` throws `ObjectDisposedExceptio
 plain relay uses: when one side finishes sending (FIN), the other side's sending is shut down and the opposite
 direction continues; a reset or error on either side aborts both. It returns `ClientFin` or `OriginFin`, the side
 that finished first, after a clean end, and throws `IOException` after a reset (`OperationCanceledException` when
-`token` is cancelled). It works on any pair of streams. On `ClientStream` and a `TcpOriginConnection.Stream`, the
+`token` is cancelled). If either stream throws something other than an I/O or socket error, both sides are reset,
+both directions are awaited and their buffers returned, and `PumpAsync` rethrows the original exception, with its
+type and stack trace. It works on any pair of streams. On `ClientStream` and a `TcpOriginConnection.Stream`, the
 session records the relay's end as its close reason.
 
 The sample's handler asks for a password line, `AUTH` and a tenant token, before it dials anything. It reads the
@@ -1338,9 +1381,9 @@ Every hook reports on three shared metrics, told apart by the `hook` label: `dec
 
 | Metric | Labels and values |
 |---|---|
-| `switchboard_hook_invocations_total{hook,outcome}` | `decision`: `continue`, `respond`, `error`, `timeout`, `not_registered`. `response`: `transform`, `unbufferable`, `error`, `timeout`. `event`: `forward`, `drop`, `error`, `timeout`. `websocket`: `forward`, `replace`, `drop`, `reply`, `close`, `error`, `timeout`. `tcp_session`: `ok`, `error`, `not_registered`. The completion callbacks: `ok`, `error` |
+| `switchboard_hook_invocations_total{hook,outcome}` | `decision`: `continue`, `respond`, `error`, `timeout`, `cancelled` (the client left; not an error), `not_registered`. `response`: `transform`, `unbufferable`, `error`, `timeout`. `event`: `forward`, `drop`, `error`, `timeout`. `websocket`: `forward`, `replace`, `drop`, `reply`, `close`, `error`, `timeout`. `tcp_session`: `ok`, `error`, `not_registered`. The completion callbacks: `ok`, `error` |
 | `switchboard_hook_duration_seconds{hook}` | Time spent in the hook per call. Not recorded for `tcp_session`, whose time is on `switchboard_tcp_connection_duration_seconds` |
-| `switchboard_hook_errors_total{hook,reason}` | `exception`, `timeout`, `invalid_decision`, `invalid_response`, `event_too_large`, `invalid_verdict`, `not_registered`, `cancelled`, as in each hook's failure table |
+| `switchboard_hook_errors_total{hook,reason}` | `exception`, `timeout`, `invalid_decision`, `invalid_response`, `event_too_large`, `invalid_verdict`, `not_registered`, `cancelled` (transforms and interceptors; the decision hook counts a client that left as outcome `cancelled` only), as in each hook's failure table |
 | `switchboard_gateway_rejections_total{policy}` | `hook_respond` (a `Respond` of 400 or more; a 2xx or 3xx answer is a completed request), `hook_error`, `hook_timeout`, `hook_not_registered`, `response_unbufferable` |
 | `switchboard_ws_messages_intercepted_total{direction,verdict}` | Verdicts `forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large` |
 | `switchboard_tcp_handler_sessions_total{outcome}` | `closed`, `error`, `reset`, `no_origin`, `stopped`, `not_registered` |
@@ -1362,9 +1405,17 @@ gRPC" for interception, and the TCP overview for session handlers.
 Go through this list before an embedding application ships. The sample follows every item.
 
 - Turn the management API off (`Management.Enable = false`), or set `Management.AdminToken` to a secret of your
-  own. With `SeedDefaultAdmin = false` the daemon enforces this.
+  own. With `SeedDefaultAdmin = false` the daemon enforces this; a token of only white space counts as not set.
 - Construct with `SeedDefaultAdmin = false` unless you want the `admin`/`password` user and the `sbadmin` token in
-  your database.
+  your database. The option only stops new seeding: a database that an earlier start seeded keeps both. The start
+  then warns that the default user still has the default password and that a credential still accepts the default
+  bearer token (the warnings name the account and the credential's GUID, never the secret). Delete them, or change
+  the password and revoke the credential.
+- Define endpoints that carry hooks in code (`ApplyConfigurationAsync`) or in the settings file, not through the
+  management API alone. Anyone with management access can change or remove the `Hooks` policy of an endpoint
+  created through the API, and so turn off a decision hook that enforces your tenant checks, or point the endpoint
+  at a different handler key; endpoints applied in code or loaded from the settings file are refused (`409`). If
+  the management API stays on, limit who holds admin credentials, and treat `Hooks` changes as security-relevant.
 - Construct with `SettingsFilePath = null` when your configuration lives in code, so nothing reads a stray
   `sb.json` from the working directory or writes one.
 - Provide `Management.SecretEncryptionKey` from your own secret store if credential tokens must stay revealable
@@ -1373,6 +1424,9 @@ Go through this list before an embedding application ships. The sample follows e
 - Assign every callback, and register every decision handler, WebSocket interceptor, and TCP session handler key
   your configuration names, before `StartAsync`. Treat a `HookHandlerNotRegistered` warning as a defect: such an
   endpoint answers 503, or resets TCP connections, until the key is registered.
+- If a decision hook rewrites requests on a cached endpoint, let those requests bypass the cache (the default) or
+  set `CacheVaryKey` to exactly what the rewrite depends on. A key broader than that would share one caller's
+  response with another.
 - Strip what the origin must not see. Remove the client's credentials with `RemoveHeader`, replace a query that
   carried a token with `RewriteQuery`, and remember that blocked headers win over `SetHeaders`.
 - Keep hooks fast and bounded. Each has a timeout (`HookTimeoutMs`, `Hooks.DecisionTimeoutMs`), a hook that fails

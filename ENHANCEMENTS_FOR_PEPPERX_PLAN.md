@@ -1137,6 +1137,11 @@ Log:
   own connection. `TcpProxyService.Dispose` waits through the handler exit window when handler sessions are open.
   `Handler` keys use the HTTP hook key rule (1 to 64 of `A-Z a-z 0-9 _ - . :`). Tests: `V71Int_ReviewFixes`,
   `V71Unit_ReviewFixes`.
+- 2026-12-08 (integration, review fixes merged): graceful shutdown (`StopAsync`, then `Dispose`) needed no change.
+  `StopAsync` disposes nothing; the drain closes a token-ignoring handler at its deadline but leaves it in the
+  proxy's connection table, and `Dispose` then reaches `TcpProxyService.Dispose`, which waits through the exit
+  window before history, the completion queue, and the database stop. Case `HandlerIgnoresTokenAtStopAsync` in
+  `V71Int_ReviewFixes` proves it; the `StopAsync` XML doc no longer says `Dispose` never waits again.
 
 ### E9. Inbound PROXY protocol v2 on TCP listeners
 
@@ -1357,6 +1362,16 @@ Log:
   Origins, DecisionHook, DecisionBody, ResponseTransform, WebSocketInterception, TcpHandlers, Completion, and
   EmbeddedHooks 183/183. PostgreSQL: `V71Unit_EmbeddingGuide`, `V71Int_EmbeddingGuide`, `Compat`, `V71Int_Origins`,
   `V71Int_Completion` 72/72. Build 0 warnings, 0 errors; `check-api-docs.py` 118 routes, 0 gaps.
+- 2026-12-08 (integration, review fixes merged): the review fixes folded into the guide: the one hook key rule
+  (1 to 64 of `A-Z a-z 0-9 _ - . :` for all three keys), rewriting decisions bypassing the cache and
+  `CacheVaryKey`, the 499 and outcome `cancelled` for a client that leaves during the decision hook, HEAD keeping
+  the origin's `Content-Length` under a transform, the `ConfigurationReloadPending` warning, `:memory:` matching,
+  health checks stopping with `StopAsync` and `Dispose`, `Dispose` waiting for handler sessions, overlapping
+  `DialOriginAsync` calls, `PumpAsync` rethrowing unexpected exceptions, and the checklist items (stale default
+  credentials, whitespace `AdminToken`, hook-bearing endpoints defined in code or the settings file, `CacheVaryKey`
+  scope). The sample's keys already follow the rule and its endpoint has no cache policy, so no sample region
+  changed; `CacheVaryKey` is explained in prose, with a note that the sample's decisions would bypass a cache added
+  to its endpoint.
 
 ### E12. Benchmarks for hook overhead
 
