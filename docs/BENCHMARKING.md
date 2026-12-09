@@ -301,6 +301,13 @@ The headline: with keep-alive on, Switchboard adds about 0.1 ms at p50 for one c
 req/s on this machine (the harness and stubs share it). With the shipped listener settings it closes every
 connection, which caps throughput near 14,000 req/s and exhausts a single client's ports under sustained load.
 
+## v7.0.1 baseline
+
+The 7.1.0 work (`ENHANCEMENTS_FOR_PEPPERX_PLAN.md`) is measured against a full `run-baseline` round of v7.0.1, HTTP
+and TCP, taken on 2026-12-09 on the round 0 machine. The reports are in `benchmarks/baselines/v7.0.1/` and the
+numbers in [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md#v701-baseline-v701-2026-12-09-utc). E12's no-hook arm
+must match it within noise.
+
 ## Analytics overhead budget
 
 Traffic analytics ([`ANALYTICS.md`](ANALYTICS.md)) records every request and TCP connection, so its cost is on the

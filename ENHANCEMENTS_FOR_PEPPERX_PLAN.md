@@ -1,7 +1,7 @@
 # Switchboard Enhancements: Programmable Gateway Hooks and Embedding
 
-Status: **Approved scope, not started** (drafted 2026-12-08, revised 2026-12-08). Nothing in this plan has started
-except E1.4 and part of E1.3, which shipped early in v7.0.1 (see [Already shipped](#already-shipped-in-v701)).
+Status: **In progress** (drafted 2026-12-08, revised 2026-12-08). E0 is done. E1.4 and part of E1.3 shipped early in
+v7.0.1 (see [Already shipped](#already-shipped-in-v701)).
 
 ## Release and branch
 
@@ -88,7 +88,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 
 | ID | Item | Serves | Depends on | Status |
 |---|---|---|---|---|
-| E0 | Compatibility contract and baseline | all | | Not started |
+| E0 | Compatibility contract and baseline | all | | Done |
 | E1 | Embedded host lifecycle | every embedder | E0 | In progress (E1.4 and part of E1.3 shipped) |
 | E2 | Configuration without a database server | embedders that keep their own config | E1 | Not started |
 | E3 | Request decision hook | custom auth, policy engines, multi-tenant gateways | E0 | Not started |
@@ -309,22 +309,96 @@ silence is not.
 
 ### E0. Compatibility contract and baseline
 
-Status: Not started · Serves: all · Depends on: none
+Status: Done · Serves: all · Depends on: none
 
-- [ ] E0.1 Record the 7.0.1 baseline: full test suite results on both providers, and benchmark round results for
-      HTTP and TCP from `benchmarks/run-baseline.sh`, stored under `benchmarks/baselines/`.
-- [ ] E0.2 Add a `Compat` suite that drives a 7.0.1 configuration (no new hooks, no new settings) through every
+- [x] E0.1 Record the 7.0.1 baseline: full test suite results on both providers, and benchmark round results for
+      HTTP and TCP from `benchmarks/run-baseline.sh`, stored under `benchmarks/baselines/`. (claude, 2026-12-08)
+- [x] E0.2 Add a `Compat` suite that drives a 7.0.1 configuration (no new hooks, no new settings) through every
       endpoint policy, WebSocket upgrades, SSE, gRPC, and a TCP endpoint, and asserts byte-identical requests at a
       recording origin and byte-identical responses at the client. This suite runs on every later item.
+      (claude, 2026-12-08)
 - [x] E0.3 Add a test that embeds `SwitchboardDaemon` and asserts library code writes nothing sensitive to standard
       output on first start (`V7Int_Embedding`, shipped in v7.0.1). Extend it in E1 to assert
-      nothing at all is written when console logging is off.
+      nothing at all is written when console logging is off. (Extension done early in E0, claude, 2026-12-08; see Log.)
 
-Product surface: tests, CI (`tests.yaml` runs `Compat` in `test` and `providers`), benchmarks.
+Product surface:
+
+- [x] Tests: `Compat` suite (31 cases) in `src/Test.Shared`, registered in `SwitchboardSuites.All` (not in
+      `UnitOnly`: it binds sockets); passes on SQLite and PostgreSQL.
+- [x] CI: `.github/workflows/tests.yaml` jobs `test` and `providers` run every registered suite with no filter, so
+      they run `Compat` with no workflow change (verified, not edited).
+- [x] Benchmarks: `benchmarks/baselines/v7.0.1/` (see E0.1 in the Log); `ci-gate` and its baselines unchanged.
+- [x] Docs: `benchmarks/README.md` (Release baselines), `benchmarks/RESULTS.md` (v7.0.1 baseline),
+      `docs/BENCHMARKING.md` (pointer), `src/CLAUDE.md` (test conventions: the `Compat` suite).
+- [x] Changelog: `CHANGELOG.md` `## [Unreleased]`, For contributors.
+- N/A: library, server, management API, OpenAPI, database, settings file, dashboard, Postman, SDKs, telemetry,
+  analytics, Docker (E0 changes no product code).
 
 Acceptance criteria: the Compat suite passes on 7.0.1 and is wired into `.github/workflows/tests.yaml`.
 
 Log:
+
+- 2026-12-08, E0.1. Baselines taken from a clean worktree at `a14299b` (the v7.0.1 release plus this plan; no
+  product change), Debug build for the tests and Release for the benchmarks, on the maintainer's machine (Apple M5
+  Max, macOS 26.6, .NET 10.0.14). Stored in `benchmarks/baselines/v7.0.1/`:
+  `tests-sqlite.json` and `tests-postgresql.json` (Touchstone results) and the scrubbed `run-baseline` reports.
+  - Tests, SQLite: 3,314 cases, 3,302 passed, 11 skipped, 1 failed: the known `V7Int_Drain` flake ("A drained origin
+    gets no new requests...", "the slow request is in flight: expected 1 but got 0"), which passed 8/8 when the suite
+    was run alone. Wall time 21 min 12 s.
+  - Tests, PostgreSQL 17: 3,314 cases, 3,293 passed, 20 skipped (SQLite-only cases), 1 failed: the same `V7Int_Drain`
+    case, 8/8 alone. Wall time 26 min 37 s.
+  - Benchmarks: `run-baseline.sh v7.0.1 --scrub` covers HTTP and TCP (routing, load, connect, failover, and
+    drain), so nothing was missing for TCP. Headline: HTTP closed 64 workers 34,924 req/s (p95 3.246 ms); TCP closed
+    64 connections 56,250 round trips/s (p50 1.136 ms); routing and integrity 1.0000 for both protocols; TCP drain
+    clean. Every command passed except one level of the first TCP `load`: the PROXY v2 arm at open 5,000/s had
+    33,243 connect errors (`AddressNotAvailable`, the client out of ephemeral ports), with the next level clean. The
+    TCP `load` rerun alone (`v7.0.1-rerun`) passed every level; both reports are kept. Full table in
+    `benchmarks/RESULTS.md` ("v7.0.1 baseline").
+- 2026-12-08, E0.2. Design:
+  - One shared daemon (`Harness/CompatHarness`, started on first use, released after the suite) built on
+    `ProxyHarness`, so the database comes from the selected provider and the legacy callback is the harness's
+    `AuthCallbacks`. Request history is on, as shipped. One endpoint per policy area on its own `/c/<area>/` prefix,
+    an h2c listener for gRPC, and TCP listeners `compat-tcp` and `compat-tcp-pp2` (PROXY v2).
+  - Origins: `CompatRecordingOrigin` (new, raw sockets, keep-alive) records each request as parsed from the wire
+    and answers fixed bytes by path; the gRPC case reuses `GrpcTestOrigin` and the TCP cases reuse `TcpTestOrigin`
+    with a recording handler. The client side is `CompatRawClient` (exact request bytes, response parsed as
+    received); gRPC uses `HttpClient` over h2c.
+  - Goldens (`Suites/CompatGoldens.cs`) were recorded from a 7.0.1 run and reviewed by hand. A head golden is the
+    start line and every header in wire order, case included; `{placeholders}` are filled from the inputs (ports,
+    nonces, the origin a balancer chose). Normalized, and only these: values of `Date`, `x-sb-request-id`,
+    `traceparent`, `tracestate`; chunk boundaries (bodies compared after transfer decoding); and per case the rate
+    limit wait (`RateLimit-Reset`, `Retry-After`, the number in the 429 body, and that response's `Content-Length`),
+    cache `Age`, the affinity cookie value (attributes compared), the gzip `Content-Length` (decoded body compared),
+    and the gRPC response header order (HPACK; sorted by name).
+  - Cases (31): GET with query, duplicate, hop-by-hop, and blocked headers; POST with `Content-Length` and chunked
+    bodies; PUT, PATCH, DELETE; HEAD; chunked response; SSE; WebSocket upgrade with one frame each way; 413; 400 for
+    no endpoint; `RewriteUrls`; `Hosts`; `MatchConditions`; `HeaderRules`; `RateLimit` (allowed and 429); `Cors`
+    (preflight and actual); `Affinity` cookie; `Authentication` API key, JWT, and the legacy callback (allowed and
+    401); `IpFilter`; `Maintenance`; `RetryPolicy` (the retry goes to the second origin, both attempts identical);
+    `Timeouts` (504); `Compression`; `Cache` (miss then hit, origin reached once); `PinningRules`; `History`; gRPC
+    unary (message, headers, trailers); TCP relay; TCP with PROXY v2 (the header built by hand from the inputs).
+  - Not covered: TLS listeners and origins, HTTP/3, shared stores, ACME, the management API (their own suites
+    cover them), and byte capture at the gRPC origin (Watson h2; the origin echoes `te` and its authority in
+    trailers instead).
+  - Stable: three runs in a row and one on PostgreSQL passed; a one-header change to a golden fails 24 cases with a
+    message that shows the first differing line and both heads.
+  - For later items: rerun with `--suite Compat`. E3, E5, E7, and E8 add their own suites; to prove the byte relay
+    is unchanged they need nothing more than this suite passing. A new 7.0.1-era area is one endpoint in
+    `CompatHarness.BuildEndpoints` plus a case. `CompatRecordingOrigin`, `CompatRawClient`, and `CompatWire`
+    (`AssertHead`, `AssertBytes`, `AssertBody`) can be reused by `V71Int_*` suites that need wire-exact checks.
+  - 7.0.1 behavior found and recorded as is (not changed here; raised with the maintainer per "Release and
+    branch"): HTTP/2 responses from a gateway listener carry Watson's default `access-control-allow-origin: *`,
+    `access-control-allow-methods`, `access-control-allow-headers: *`, and an empty `access-control-expose-headers`,
+    which HTTP/1.1 responses on the same listener do not (README and `src/CLAUDE.md` say gateway routes get no CORS
+    headers unless a policy is enabled). A proxied `HEAD` answers `Content-Length: 0` although the origin sent the
+    length of the GET body. Duplicate request headers reach the origin joined with a comma and no space
+    (`X-Custom: one,two`).
+- 2026-12-08, E0 verification on `feature/v7.1` with the E0 changes: full suite on SQLite 3,345 cases, 3,333
+  passed, 11 skipped, 1 failed (the known `V7Int_Drain` flake, 8/8 alone); `Compat` 31/31 and `V7Int_Embedding` 3/3
+  in that run. On PostgreSQL 17, `Compat` and `V7Int_Embedding` 34/34. Build 0 warnings, 0 errors.
+- 2026-12-08, E0.3. The `FirstStartWritesNoSecretsToStdout` case now also asserts the captured standard output is
+  empty (the harness turns console logging off). What remains for E1 is the same check for an embedded daemon
+  built with `SwitchboardHostOptions` and started with `StartAsync`.
 
 ## Phase 1: Embedding
 
@@ -805,3 +879,10 @@ Record each departure here with the item ID, the date, and the reason.
 
 - 2026-12-08, E1.3 and E1.4: shipped early in v7.0.1 instead of 7.1.0, because the banner exposed secrets and the
   ignored assignment was a defect.
+- 2026-12-08, E0.3: the "nothing at all on standard output" assertion planned for E1 was added in E0, because the
+  existing harness already runs with console logging off and the check was one line.
+- 2026-12-08, E0.2: "byte-identical" is applied with explicit normalization (listed in the E0 Log and in
+  `CompatSuites`): per-request values, chunk boundaries, and the gRPC header order. The gRPC origin is not a byte
+  recorder; the gRPC case checks the message, headers, and trailers at the client and what the origin reports in
+  trailers.
+- 2026-12-08, E0.2: no `tests.yaml` change: the `test` and `providers` jobs already run every registered suite.
