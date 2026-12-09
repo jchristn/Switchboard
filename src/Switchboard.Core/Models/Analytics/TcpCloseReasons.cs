@@ -24,6 +24,7 @@ namespace Switchboard.Core.Models.Analytics
             {
                 case TcpCloseReasonEnum.ClientFin:
                 case TcpCloseReasonEnum.OriginFin:
+                case TcpCloseReasonEnum.HandlerClosed:
                     return TcpOutcomeEnum.Clean;
                 case TcpCloseReasonEnum.ConnectRefused:
                 case TcpCloseReasonEnum.ConnectTimeout:
@@ -34,6 +35,7 @@ namespace Switchboard.Core.Models.Analytics
                 case TcpCloseReasonEnum.OriginRst:
                 case TcpCloseReasonEnum.IdleTimeout:
                 case TcpCloseReasonEnum.LifetimeExceeded:
+                case TcpCloseReasonEnum.HandlerError:
                     return TcpOutcomeEnum.ResetOrTimeout;
                 case TcpCloseReasonEnum.RejectedLimit:
                 case TcpCloseReasonEnum.RejectedFilter:
@@ -61,9 +63,9 @@ namespace Switchboard.Core.Models.Analytics
 
         /// <summary>
         /// The analytics status class of a close reason (ANALYTICS.md, TCP close reasons and outcomes): clean closes,
-        /// drains, and shutdowns are <see cref="StatusClassEnum.Success"/>; a client reset, an idle or lifetime limit, and
-        /// rejections at accept are <see cref="StatusClassEnum.ClientError"/>; an origin reset and dial failures are
-        /// <see cref="StatusClassEnum.ServerError"/>.
+        /// drains, shutdowns, and sessions a handler ended are <see cref="StatusClassEnum.Success"/>; a client reset, an
+        /// idle or lifetime limit, and rejections at accept are <see cref="StatusClassEnum.ClientError"/>; an origin
+        /// reset, dial failures, and handler errors are <see cref="StatusClassEnum.ServerError"/>.
         /// </summary>
         /// <param name="reason">Close reason.</param>
         /// <returns>Status class.</returns>
@@ -73,6 +75,7 @@ namespace Switchboard.Core.Models.Analytics
             {
                 case TcpCloseReasonEnum.ClientFin:
                 case TcpCloseReasonEnum.OriginFin:
+                case TcpCloseReasonEnum.HandlerClosed:
                 case TcpCloseReasonEnum.Drained:
                 case TcpCloseReasonEnum.ShutDown:
                     return StatusClassEnum.Success;
@@ -105,7 +108,8 @@ namespace Switchboard.Core.Models.Analytics
         /// The metric label value of a close reason: lower case with underscores (<c>client_fin</c>, <c>origin_fin</c>,
         /// <c>client_rst</c>, <c>origin_rst</c>, <c>idle_timeout</c>, <c>lifetime</c>, <c>connect_refused</c>,
         /// <c>connect_timeout</c>, <c>dns_error</c>, <c>no_healthy_origin</c>, <c>rejected_limit</c>,
-        /// <c>rejected_filter</c>, <c>no_endpoint</c>, <c>drained</c>, <c>shut_down</c>, <c>proxy_protocol_rejected</c>).
+        /// <c>rejected_filter</c>, <c>no_endpoint</c>, <c>drained</c>, <c>shut_down</c>, <c>proxy_protocol_rejected</c>,
+        /// <c>handler_closed</c>, <c>handler_error</c>).
         /// </summary>
         /// <param name="reason">Close reason.</param>
         /// <returns>Label value.</returns>
@@ -130,6 +134,8 @@ namespace Switchboard.Core.Models.Analytics
                 case TcpCloseReasonEnum.Drained: return "drained";
                 case TcpCloseReasonEnum.ShutDown: return "shut_down";
                 case TcpCloseReasonEnum.ProxyProtocolRejected: return "proxy_protocol_rejected";
+                case TcpCloseReasonEnum.HandlerClosed: return "handler_closed";
+                case TcpCloseReasonEnum.HandlerError: return "handler_error";
                 default:
                     throw new ArgumentOutOfRangeException(nameof(reason), reason, "Unknown TCP close reason.");
             }

@@ -32,7 +32,8 @@
 
         /// <summary>
         /// Switchboard callbacks.  Attach handlers to these methods to integrate your application logic into Switchboard.
-        /// Assigning a new instance takes effect for requests that start after the assignment. Assigning null installs
+        /// Assigning a new instance takes effect for requests and TCP connections that start after the assignment (the TCP
+        /// proxy reads <see cref="SwitchboardCallbacks.TcpSessionHandlers"/> once per accepted connection). Assigning null installs
         /// an empty instance. Default is an empty instance.
         /// </summary>
         public SwitchboardCallbacks Callbacks
@@ -48,6 +49,7 @@
                 SwitchboardCallbacks callbacks = value ?? new SwitchboardCallbacks();
                 _Callbacks = callbacks;
                 _GatewayService?.SetCallbacks(callbacks);
+                if (_TcpProxy != null) _TcpProxy.Callbacks = callbacks;
             }
         }
 
@@ -945,6 +947,7 @@
                 _TcpProxy = new Switchboard.Core.Tcp.TcpProxyService(_Settings, _Logging, _TcpSessionService);
                 _TcpProxy.Analytics = _AnalyticsRecorder;
                 _TcpProxy.ListenerAliases = _ListenerAliases;
+                _TcpProxy.Callbacks = _Callbacks;
                 foreach (TcpListenerSettings tcpSettings in _Settings.Listeners.Tcp.Where(t => t != null))
                 {
                     Switchboard.Core.Tcp.TcpListenerHost tcpListener = new Switchboard.Core.Tcp.TcpListenerHost(tcpSettings, _TcpProxy, _Logging);

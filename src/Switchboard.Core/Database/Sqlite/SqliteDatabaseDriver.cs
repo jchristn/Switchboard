@@ -358,6 +358,7 @@ namespace Switchboard.Core.Database.Sqlite
                     history_enabled INTEGER,
                     history_sample_rate REAL,
                     history_always_record_errors INTEGER,
+                    handler TEXT,
                     settings_file INTEGER NOT NULL DEFAULT 0,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
@@ -524,6 +525,8 @@ namespace Switchboard.Core.Database.Sqlite
             // (NULL and 0 for older rows).
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_session_history') WHERE name='peer_address'", "ALTER TABLE tcp_session_history ADD COLUMN peer_address TEXT", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_session_history') WHERE name='proxy_protocol_received'", "ALTER TABLE tcp_session_history ADD COLUMN proxy_protocol_received INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            // Schema migration (v7.1.0, E8): the key of the TCP endpoint's session handler (NULL relays bytes).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='handler'", "ALTER TABLE tcp_endpoints ADD COLUMN handler TEXT", token).ConfigureAwait(false);
             // Schema migrations (v7.0.0, F10): management API history. The indexes behind its time window, user, and route
             // filters are created with the other history indexes below.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='management_history'", ManagementHistoryTableSql, token).ConfigureAwait(false);
@@ -1502,6 +1505,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["history_enabled"] = t.History == null ? null : (t.History.Enabled ? 1 : 0);
                     values["history_sample_rate"] = t.History?.SampleRate;
                     values["history_always_record_errors"] = t.History == null ? null : (t.History.AlwaysRecordErrors ? 1 : 0);
+                    values["handler"] = t.Handler;
                     values["created_utc"] = NormalizeUtc(t.CreatedUtc).ToString("o");
                     values["modified_utc"] = NormalizeUtc(t.ModifiedUtc)?.ToString("o");
                     break;
@@ -1875,6 +1879,7 @@ namespace Switchboard.Core.Database.Sqlite
                     MaxConnectionLifetimeMs = reader.GetInt64(reader.GetOrdinal("max_connection_lifetime_ms")),
                     DrainTimeoutMs = reader.GetInt32(reader.GetOrdinal("drain_timeout_ms")),
                     ProxyProtocol = ParseProxyProtocol(reader.GetString(reader.GetOrdinal("proxy_protocol"))),
+                    Handler = ReadNullableString(reader, "handler"),
                     CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 t.IpFilter.Enabled = reader.GetInt32(reader.GetOrdinal("ip_filter_enabled")) == 1;

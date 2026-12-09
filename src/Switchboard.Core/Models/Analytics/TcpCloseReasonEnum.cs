@@ -94,6 +94,18 @@ namespace Switchboard.Core.Models.Analytics
         /// than 64 KiB, cut off, or not complete within <c>ProxyHeaderTimeoutMs</c>.
         /// </summary>
         [EnumMember(Value = "ProxyProtocolRejected")]
-        ProxyProtocolRejected
+        ProxyProtocolRejected,
+        /// <summary>
+        /// The TCP endpoint's session handler (<c>TcpEndpoint.Handler</c>, v7.1, E8) returned: the handler ended the
+        /// session. Both sockets close with a FIN.
+        /// </summary>
+        [EnumMember(Value = "HandlerClosed")]
+        HandlerClosed,
+        /// <summary>
+        /// The TCP endpoint's session handler (v7.1, E8) threw an exception, or the endpoint names a handler key with no
+        /// registered factory (the connection is closed at accept). Both sockets close with a reset.
+        /// </summary>
+        [EnumMember(Value = "HandlerError")]
+        HandlerError
     }
 }

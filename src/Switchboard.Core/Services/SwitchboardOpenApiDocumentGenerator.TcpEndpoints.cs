@@ -47,6 +47,7 @@ namespace Switchboard.Core.Services
                     ["nullable"] = true,
                     ["description"] = "TCP history policy for TCP session history records and the open and close log lines: Enabled false records and logs nothing, SampleRate keeps that fraction of connections (one roll per connection, shared by the record and both lines), AlwaysRecordErrors keeps every connection whose outcome is not Clean. Null (default) inherits Listeners.Tcp[].History, else every connection is recorded and logged."
                 },
+                ["Handler"] = Prop("string", "Key of the TCP session handler that serves each connection instead of the byte relay (v7.1). Handlers are registered in code by the application that embeds Switchboard (SwitchboardCallbacks.TcpSessionHandlers); configuration only names the key. A key with no registered handler closes every connection at accept (close reason HandlerError) and is reported by /config/validate as the warning HookHandlerNotRegistered. At most 64 characters, no white space. Null (default) relays bytes.", nullable: true),
                 ["CreatedUtc"] = Prop("string", "Creation time (UTC).", format: "date-time", readOnly: true),
                 ["ModifiedUtc"] = Prop("string", "Last change (UTC).", format: "date-time", nullable: true, readOnly: true)
             }, "Identifier", "Listener", "OriginServers");

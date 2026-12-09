@@ -13,7 +13,8 @@ namespace Switchboard.Core.Services
         private static readonly List<string> _TcpCloseReasons = new List<string>
         {
             "ClientFin", "OriginFin", "ClientRst", "OriginRst", "IdleTimeout", "LifetimeExceeded", "ConnectRefused", "ConnectTimeout",
-            "DnsError", "NoHealthyOrigin", "RejectedLimit", "RejectedFilter", "NoEndpoint", "Drained", "ShutDown", "ProxyProtocolRejected"
+            "DnsError", "NoHealthyOrigin", "RejectedLimit", "RejectedFilter", "NoEndpoint", "Drained", "ShutDown", "ProxyProtocolRejected",
+            "HandlerClosed", "HandlerError"
         };
 
         private static readonly List<string> _TcpOutcomes = new List<string> { "Clean", "DialFailure", "ResetOrTimeout", "Rejected", "Drained" };

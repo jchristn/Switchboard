@@ -132,6 +132,8 @@ namespace Test.Shared
                 suites.AddRange(V7StorageSuites.Integration);
                 suites.AddRange(V71ProxyProtocolSuites.Unit);
                 suites.AddRange(V71ProxyProtocolSuites.Integration);
+                suites.AddRange(V71TcpHandlerSuites.Unit);
+                suites.AddRange(V71TcpHandlerSuites.Integration);
                 return suites;
             }
         }
@@ -198,6 +200,7 @@ namespace Test.Shared
                     .Concat(V7AnalyticsCounterSuites.Unit)
                     .Concat(V7StorageSuites.Unit)
                     .Concat(V71ProxyProtocolSuites.Unit)
+                    .Concat(V71TcpHandlerSuites.Unit)
                     .ToList();
             }
         }

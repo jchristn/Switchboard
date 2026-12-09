@@ -304,6 +304,7 @@ namespace Switchboard.Core.Database.Postgres
                     history_enabled BOOLEAN,
                     history_sample_rate DOUBLE PRECISION,
                     history_always_record_errors BOOLEAN,
+                    handler VARCHAR(64),
                     settings_file BOOLEAN NOT NULL DEFAULT FALSE,
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP
@@ -482,6 +483,8 @@ namespace Switchboard.Core.Database.Postgres
             // Schema migrations (v7.1.0, E9): the load balancer's address and whether an inbound PROXY header was read.
             await AddColumnIfNotExistsAsync("tcp_session_history", "peer_address", "VARCHAR(45)", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("tcp_session_history", "proxy_protocol_received", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
+            // Schema migration (v7.1.0, E8): the key of the TCP endpoint's session handler (NULL relays bytes).
+            await AddColumnIfNotExistsAsync("tcp_endpoints", "handler", "VARCHAR(64)", token).ConfigureAwait(false);
 
             // v7.0.0 (F10): management API history. IF NOT EXISTS, so it runs on new and existing databases alike.
             using (NpgsqlCommand managementCmd = _DataSource!.CreateCommand())
@@ -1370,6 +1373,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["history_enabled"] = t.History?.Enabled;
                     values["history_sample_rate"] = t.History?.SampleRate;
                     values["history_always_record_errors"] = t.History?.AlwaysRecordErrors;
+                    values["handler"] = t.Handler;
                     values["created_utc"] = NormalizeUtc(t.CreatedUtc);
                     values["modified_utc"] = NormalizeUtc(t.ModifiedUtc);
                     break;
@@ -1729,6 +1733,7 @@ namespace Switchboard.Core.Database.Postgres
                     MaxConnectionLifetimeMs = reader.GetInt64(reader.GetOrdinal("max_connection_lifetime_ms")),
                     DrainTimeoutMs = reader.GetInt32(reader.GetOrdinal("drain_timeout_ms")),
                     ProxyProtocol = ParseProxyProtocol(reader.GetString(reader.GetOrdinal("proxy_protocol"))),
+                    Handler = ReadNullableString(reader, "handler"),
                     CreatedUtc = ReadUtc(reader, "created_utc")
                 };
                 t.IpFilter.Enabled = reader.GetBoolean(reader.GetOrdinal("ip_filter_enabled"));
