@@ -15,6 +15,11 @@ Work toward v7.1.0 on the `feature/v7.1` branch. The plan is
   `run-baseline` benchmark rounds for HTTP and TCP.
 - The `V7Int_Embedding` first-start case also checks that nothing at all is written to standard output when console
   logging is off.
+- Fixed a flaky `V7Int_Drain` case ("A drained origin gets no new requests..."). The gateway counted the request
+  in flight before the origin had read its artificial delay, and the test then set that delay to 0, so under load
+  the slow request could finish before the drain call. The test origin now has `RequestGate` and
+  `HeldRequestCount`, which hold a request at the origin until the test releases it. The drain case and the
+  `V7Int_Readiness` shutdown cases that slept and hoped a request was in flight now wait until the origin holds it.
 
 ## Current Version
 
