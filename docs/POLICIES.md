@@ -471,6 +471,10 @@ Rules:
   identifiers from clients.
 - Values must not contain line breaks.
 
+Request headers the client sends more than once (`X-Custom: one` and `X-Custom: two`) reach the origin as one
+header with the values joined by a comma and no space (`X-Custom: one,two`), which is the same field under
+RFC 9110 section 5.3.
+
 ```json
 "HeaderRules": [
   { "Phase": "Request", "Action": "Set", "Name": "x-client-ip", "Value": "{client_ip}" },
@@ -616,6 +620,9 @@ Behavior:
   origin adds `Access-Control-Allow-Origin` (`*` when `*` is listed without credentials, otherwise the
   request's origin echoed), plus credentials and expose headers. When the policy is disabled, the origin's
   CORS headers pass through untouched.
+- This holds on every client protocol: HTTP/1.1, HTTP/2, and HTTP/3 responses from a gateway listener carry
+  the same CORS headers. With no enabled policy, Switchboard adds none, so any `Access-Control-*` header the
+  client sees came from the origin.
 
 Simplest opt-in, equivalent to the v5 behavior for gateway routes:
 
@@ -1479,6 +1486,14 @@ On proxied responses:
 Content headers from the origin (`Content-Type` with its parameters, `Content-Encoding`, `Content-Range`,
 `Content-Disposition`, `Content-Language`, `Last-Modified`, `Expires`) are relayed as the origin sent them.
 Header values are relayed raw, so a value with spaces (`Server: BaseHTTP Python/3.15.2`) stays one header.
+
+**HEAD responses.** A proxied `HEAD` carries the `Content-Length` of the origin's `HEAD` response (the length
+of the body a `GET` would return, RFC 9110 section 9.3.2) and no body, on HTTP/1.1, HTTP/2, and HTTP/3. HEAD is
+never compressed, so with [Compression](#compression) on, a `HEAD` reports the origin's uncompressed length
+without `Content-Encoding`, while the matching `GET` may arrive compressed with another length (or chunked). An
+origin `HEAD` response without a `Content-Length` is answered with `Content-Length: 0`. A `HEAD` answered from
+the [Cache](#cache) carries the length of the stored `GET` body. (v7.0.1 and earlier answered every proxied
+`HEAD` with `Content-Length: 0`.)
 
 **Streaming responses.** A response that is server-sent events (`text/event-stream`), chunked, or has no
 `Content-Length` is relayed to the client as a chunked body: each read from the origin is sent on as soon as

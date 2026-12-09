@@ -399,6 +399,22 @@ Log:
 - 2026-12-08, E0.3. The `FirstStartWritesNoSecretsToStdout` case now also asserts the captured standard output is
   empty (the harness turns console logging off). What remains for E1 is the same check for an embedded daemon
   built with `SwitchboardHostOptions` and started with `StartAsync`.
+- 2026-12-08, fixes found by the Compat suite (resolved in `feature/v7.1-fixes`; suites `V71Unit_Fixes` and
+  `V71Int_Fixes`):
+  - `HEAD` `Content-Length`: fixed. `GatewayService.ProxyRequest` sends a `HEAD` whose origin response has a
+    `Content-Length` with `Send(length, KnownLengthRelayStream over Stream.Null)`, so the client gets the origin's
+    length and no body on HTTP/1.1 and HTTP/2 (tested) and HTTP/3 (same Watson code path, by reading; no QUIC in the
+    tests). Watson's `Send(long)` was not usable: its HTTP/2 and HTTP/3 responses reset the length to 0. `HEAD` is
+    never compressed, so it reports the origin's identity length; a cached `HEAD` already carried the entry's length.
+    Golden `HeadClient` changed from `Content-Length: 0` to `77`.
+  - HTTP/2 CORS headers: not a gateway defect. The four headers in `GrpcClient` are sent by `GrpcTestOrigin` (a
+    Watson server with its stock defaults) and relayed as documented when no policy is enabled. Watson's HTTP/1.1,
+    HTTP/2, and HTTP/3 responses share the listener's settings object, which `RemoveDefaultCorsHeaders` cleans.
+    Tests cover HTTP/2 buffered, chunked, gRPC (origin with and without its own CORS headers), gateway errors,
+    liveness, an enabled policy (actual and preflight), and the management listener's `*`. The `GrpcClient` golden
+    is unchanged; its comment now names the source. `GrpcTestOrigin(bool stockCorsHeaders)` was added for the tests.
+  - Duplicate request headers joined as `one,two`: kept (RFC 9110 list syntax); documented in `docs/POLICIES.md`
+    (HeaderRules section).
 
 ## Phase 1: Embedding
 
@@ -886,3 +902,6 @@ Record each departure here with the item ID, the date, and the reason.
   recorder; the gRPC case checks the message, headers, and trailers at the client and what the origin reports in
   trailers.
 - 2026-12-08, E0.2: no `tests.yaml` change: the `test` and `providers` jobs already run every registered suite.
+- 2026-12-08, E0 follow-up (`feature/v7.1-fixes`): one Compat golden changed (`HeadClient`, `Content-Length: 0` to
+  the origin's length) for an approved fix, a departure from "goldens stay as recorded from 7.0.1". The HTTP/2 CORS
+  finding needed no product change: the headers were the test origin's.

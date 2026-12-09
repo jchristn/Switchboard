@@ -5,6 +5,20 @@
 Work toward v7.1.0 on the `feature/v7.1` branch. The plan is
 [ENHANCEMENTS_FOR_PEPPERX_PLAN.md](ENHANCEMENTS_FOR_PEPPERX_PLAN.md).
 
+### Fixes
+
+- **A proxied `HEAD` answered `Content-Length: 0`.** The gateway now relays the `Content-Length` of the origin's
+  `HEAD` response (the length a `GET` would return, RFC 9110 section 9.3.2), with no body, over HTTP/1.1, HTTP/2,
+  and HTTP/3. `HEAD` is never compressed, so with `Compression` on it reports the origin's uncompressed length. An
+  origin `HEAD` response without a `Content-Length` is still answered with `Content-Length: 0`. `HEAD` answered from
+  the response cache already carried the stored entry's length and is unchanged.
+- **CORS over HTTP/2 (no change needed).** The `Compat` suite recorded `access-control-*` headers on a gRPC
+  response over HTTP/2 that HTTP/1.1 responses did not carry. They were the test gRPC origin's own headers, relayed
+  as documented when no CORS policy is enabled. New tests confirm that gateway responses over HTTP/2 carry no CORS
+  headers without a policy, exactly the policy's headers with one, and that the management listener keeps
+  `Access-Control-Allow-Origin: *`. `docs/POLICIES.md` now says this holds on every protocol, and that duplicate
+  request headers reach the origin joined with a comma (`X-Custom: one,two`).
+
 ### For contributors
 
 - New `Compat` test suite: a v7.0.1 configuration, with no new hook or setting, driven through every endpoint

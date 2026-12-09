@@ -280,6 +280,10 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
   when compressed). `KnownLengthRelayStream` reports `CanSeek` so Watson's HTTP/2 and HTTP/3 responses stream it
   instead of reading it in full, applies the idle timeout, fails on an early end, and records `OriginFailure`
   (Watson's HTTP/1.1 `Send` returns false for any failure).
+- HEAD (7.1.0 fix): a proxied `HEAD` whose origin response has a `Content-Length` is sent with
+  `ctx.Response.Send(length, KnownLengthRelayStream over Stream.Null)`, so the client gets that length and no body.
+  Do not use `Send(long)`: Watson's HTTP/2 and HTTP/3 responses reset its length to 0. HEAD is never compressed
+  (`ResponseCompressor.Decide`); a cached HEAD is `Send(entry.Body)`, which Watson frames without a body.
 
 ### Response cache (`Switchboard.Core/Caching`, namespace `Switchboard.Core.Caching`)
 
@@ -746,7 +750,9 @@ analytics, the TCP session row, and the connection log lines.
 
 Breaking in v6: gateway routes get no CORS headers unless a `CorsPolicy` is enabled (endpoint `Cors`, else
 global `SwitchboardSettings.Cors`, disabled by default). `SwitchboardDaemon.RemoveDefaultCorsHeaders` strips
-Watson's stock `Access-Control-*` default headers; management API and OpenAPI responses (on the management listener)
+Watson's stock `Access-Control-*` default headers (Watson's HTTP/1.1, HTTP/2, and HTTP/3 responses all read the
+listener's one `WebserverSettings.Headers.DefaultHeaders`, so every protocol is covered; `V71Int_Fixes`). With no
+enabled policy an origin's own CORS headers are relayed unchanged; management API and OpenAPI responses (on the management listener)
 still receive `Access-Control-Allow-Origin: *` through its pre-routing hook (`ManagementPreRoutingAsync`, which also
 answers ACME challenges when its TLS is off and buffers request bodies). Unknown paths there are `404`.
 
