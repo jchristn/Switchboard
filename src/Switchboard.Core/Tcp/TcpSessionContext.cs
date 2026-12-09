@@ -15,7 +15,8 @@ namespace Switchboard.Core.Tcp
     /// </summary>
     /// <remarks>
     /// Read-only facts are thread-safe. <see cref="State"/> is a plain property. <see cref="DialOriginAsync"/> may be
-    /// called again after an origin is lost; dials of one session should not run concurrently.
+    /// called again after an origin is lost, and is thread-safe: concurrent calls of one session are serialized, and each
+    /// returns its own origin connection.
     /// </remarks>
     public sealed class TcpSessionContext
     {
@@ -125,6 +126,7 @@ namespace Switchboard.Core.Tcp
         private readonly TcpEndpoint _Live;
         private readonly object _Lock = new object();
         private readonly List<TcpOriginConnection> _Open = new List<TcpOriginConnection>();
+        private readonly SemaphoreSlim _DialGate = new SemaphoreSlim(1, 1);
         private int _Ended = 0;
 
         #endregion
@@ -162,10 +164,31 @@ namespace Switchboard.Core.Tcp
         /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled or the connection
         /// is closing.</exception>
         /// <exception cref="ObjectDisposedException">Thrown after the session ended.</exception>
+        /// <remarks>Calls are serialized: a call made while another is dialing waits for it (honoring
+        /// <paramref name="token"/>), then dials its own origin connection. Each call returns a connection of its own.</remarks>
         public Task<TcpOriginConnection> DialOriginAsync(CancellationToken token = default)
         {
             if (Volatile.Read(ref _Ended) == 1) throw new ObjectDisposedException(nameof(TcpSessionContext), "The TCP session has ended.");
-            return _Service.DialForHandlerAsync(this, token);
+            return DialSerializedAsync(token);
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        // One dial at a time: the connection's dial bookkeeping (attempts, last origin, failure reason) is shared.
+        private async Task<TcpOriginConnection> DialSerializedAsync(CancellationToken token)
+        {
+            await _DialGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                if (Volatile.Read(ref _Ended) == 1) throw new ObjectDisposedException(nameof(TcpSessionContext), "The TCP session has ended.");
+                return await _Service.DialForHandlerAsync(this, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                _DialGate.Release();
+            }
         }
 
         #endregion

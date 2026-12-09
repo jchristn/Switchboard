@@ -35,5 +35,10 @@ namespace Switchboard.Core.Tcp
         /// The origin address and port connected to, or null.
         /// </summary>
         internal IPEndPoint? RemoteEndPoint { get; set; }
+
+        /// <summary>
+        /// The origin the socket is connected to, set on the successful attempt a dial returns; null otherwise.
+        /// </summary>
+        internal OriginServer? Origin { get; set; }
     }
 }
