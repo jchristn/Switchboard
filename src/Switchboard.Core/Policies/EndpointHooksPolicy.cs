@@ -53,7 +53,8 @@ namespace Switchboard.Core.Policies
         /// <see cref="SwitchboardCallbacks.DecideRequest"/>, the decision hook (the keyed entry first) runs for every route
         /// of the endpoint (authenticated and unauthenticated groups alike) and receives this key in
         /// <see cref="GatewayDecisionContext.HandlerKey"/>; the same key selects the endpoint's entries in
-        /// <see cref="SwitchboardCallbacks.ResponseTransforms"/> and <see cref="SwitchboardCallbacks.EventTransforms"/>.
+        /// <see cref="SwitchboardCallbacks.ResponseTransforms"/>, <see cref="SwitchboardCallbacks.EventTransforms"/>, and
+        /// <see cref="SwitchboardCallbacks.ChunkTransforms"/>.
         /// When set and neither is registered, the endpoint's requests are answered with 503 (fail closed). Null (the
         /// default) runs no decision hook. Keys follow <see cref="HookKeyRules"/> (1 to 64 characters of letters, digits,
         /// <c>_</c>, <c>-</c>, <c>.</c>, and <c>:</c>, the same rule as TCP session handler keys);
@@ -133,6 +134,21 @@ namespace Switchboard.Core.Policies
             set => _WebSocketMaxMessageBytes = Math.Clamp(value, MinWebSocketMaxMessageBytes, MaxWebSocketMaxMessageBytes);
         }
 
+        /// <summary>
+        /// Default rules for decisions on this endpoint that ask for <see cref="GatewayResponseModeEnum.ByContentType"/>
+        /// without rules of their own (<see cref="GatewayDecision.ResponseModeRules"/> null); first match wins. Empty (the
+        /// default) means <see cref="GatewayResponseModeRule.Defaults"/>. At most 32 rules
+        /// (<see cref="GatewayResponseModeRule.MaxRules"/>); each content type must be <c>type/subtype</c>,
+        /// <c>type/*</c>, or <c>*/*</c>, and each mode <c>HeadersOnly</c>, <c>Buffered</c>, <c>EventStream</c>, or
+        /// <c>Stream</c> (<see cref="PolicyValidator"/>, and <c>InvalidResponseModeRule</c> in <c>/config/validate</c>).
+        /// Null sets an empty list. Never null. Added in 7.2.0.
+        /// </summary>
+        public List<GatewayResponseModeRule> ResponseModeRules
+        {
+            get => _ResponseModeRules;
+            set => _ResponseModeRules = value ?? new List<GatewayResponseModeRule>();
+        }
+
         #endregion
 
         #region Private-Members
@@ -143,6 +159,7 @@ namespace Switchboard.Core.Policies
         private Dictionary<string, List<string>> _DecisionBodyRoutes = new Dictionary<string, List<string>>();
         private string? _WebSocketInterceptor = null;
         private int _WebSocketMaxMessageBytes = DefaultWebSocketMaxMessageBytes;
+        private List<GatewayResponseModeRule> _ResponseModeRules = new List<GatewayResponseModeRule>();
 
         #endregion
 

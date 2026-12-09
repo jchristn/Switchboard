@@ -6,7 +6,8 @@ namespace Switchboard.Core
     /// <summary>
     /// How the response transforms see the origin's response (<see cref="GatewayDecision.ResponseMode"/>). Responses
     /// without a body (HEAD, 204, 304) get <see cref="HeadersOnly"/> semantics in every mode but <see cref="None"/>; gRPC
-    /// responses ignore the mode.
+    /// responses ignore the mode. Values are only ever appended (<see cref="Stream"/> and <see cref="ByContentType"/> in
+    /// 7.2.0), so a <c>switch</c> over this enum should keep a default branch.
     /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public enum GatewayResponseModeEnum
@@ -40,6 +41,25 @@ namespace Switchboard.Core
         /// semantics. The origin is asked for an uncompressed body.
         /// </summary>
         [EnumMember(Value = "EventStream")]
-        EventStream
+        EventStream,
+
+        /// <summary>
+        /// The body is relayed as it arrives through <see cref="SwitchboardCallbacks.TransformChunk"/> (or a keyed chunk
+        /// transform, <see cref="SwitchboardCallbacks.ChunkTransforms"/>), one chunk or one line at a time
+        /// (<see cref="GatewayDecision.ChunkFraming"/>); <see cref="SwitchboardCallbacks.TransformResponse"/>, when
+        /// assigned, sees the head as in <see cref="HeadersOnly"/>. The origin is asked for an uncompressed body; a
+        /// compressed body follows <see cref="GatewayDecision.OnUnbufferableResponse"/>. Added in 7.2.0.
+        /// </summary>
+        [EnumMember(Value = "Stream")]
+        Stream,
+
+        /// <summary>
+        /// The mode is chosen when the origin's headers arrive, from its <c>Content-Type</c>, by the first matching rule of
+        /// <see cref="GatewayDecision.ResponseModeRules"/> (or the endpoint's <c>Hooks.ResponseModeRules</c>, or
+        /// <see cref="GatewayResponseModeRule.Defaults"/>). A response no rule matches gets <see cref="HeadersOnly"/>
+        /// semantics. The origin is asked for an uncompressed body. Added in 7.2.0.
+        /// </summary>
+        [EnumMember(Value = "ByContentType")]
+        ByContentType
     }
 }

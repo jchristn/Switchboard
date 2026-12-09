@@ -109,9 +109,13 @@ namespace Switchboard.Core.Services
                 foreach (string problem in PolicyValidator.ValidateEndpoint(endpoint, bound))
                 {
                     string message = "Endpoint '" + endpoint.Identifier + "': " + problem;
-                    issues.Add(new ConfigurationIssue("InvalidEndpointPolicy", message, false, endpoint.Identifier, null, null, new
+                    // SB-2: a Hooks.ResponseModeRules problem has its own code.
+                    string code = problem.StartsWith(PolicyValidator.ResponseModeRulesField, StringComparison.Ordinal)
+                        ? PolicyValidator.InvalidResponseModeRuleCode
+                        : "InvalidEndpointPolicy";
+                    issues.Add(new ConfigurationIssue(code, message, false, endpoint.Identifier, null, null, new
                     {
-                        code = "InvalidEndpointPolicy",
+                        code,
                         message,
                         endpoint = endpoint.Identifier
                     }));

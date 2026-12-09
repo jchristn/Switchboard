@@ -102,6 +102,17 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public const int MaxDecisionBodyRoutes = 64;
 
+        /// <summary>
+        /// Code of the <c>/config/validate</c> issue for a problem in an endpoint's <c>Hooks.ResponseModeRules</c> (added in
+        /// 7.2.0). Every such message starts with <see cref="ResponseModeRulesField"/>.
+        /// </summary>
+        public const string InvalidResponseModeRuleCode = "InvalidResponseModeRule";
+
+        /// <summary>
+        /// Field name that starts every message about an endpoint's <c>Hooks.ResponseModeRules</c>.
+        /// </summary>
+        public const string ResponseModeRulesField = "Hooks.ResponseModeRules";
+
         #endregion
 
         #region Public-Methods
@@ -270,8 +281,8 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
-        /// Validate an endpoint's <c>Hooks</c> policy: key syntax and the decision body routes (method names, route
-        /// pattern syntax, and the count limit). Numeric fields are clamped by their setters and never fail here. Whether
+        /// Validate an endpoint's <c>Hooks</c> policy: key syntax, the decision body routes (method names, route
+        /// pattern syntax, and the count limit), and the response mode rules (count, content type, mode). Numeric fields are clamped by their setters and never fail here. Whether
         /// the running process has a handler for a key is not checked here (that is the <c>HookHandlerNotRegistered</c>
         /// warning of <c>/config/validate</c>).
         /// </summary>
@@ -513,6 +524,8 @@ namespace Switchboard.Core.Policies
                 }
             }
             CheckCount(errors, "Hooks.DecisionBodyRoutes", patterns, MaxDecisionBodyRoutes);
+
+            errors.AddRange(GatewayResponseModeRule.Validate(hooks.ResponseModeRules, ResponseModeRulesField));
         }
 
         private static void CheckCount(List<string> errors, string field, int count, int max)

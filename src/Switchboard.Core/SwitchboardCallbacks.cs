@@ -92,6 +92,22 @@
         public Func<GatewayEventStreamContext, CancellationToken, Task>? TransformEvent { get; set; } = null;
 
         /// <summary>
+        /// Chunk transform (added in 7.2.0). Called for each chunk or line (<see cref="GatewayDecision.ChunkFraming"/>) of
+        /// the body of a response to a request whose decision set <see cref="GatewayDecision.ResponseMode"/> to
+        /// <see cref="GatewayResponseModeEnum.Stream"/> (directly, through a <see cref="GatewayResponseModeEnum.ByContentType"/>
+        /// rule, or through <see cref="UnbufferableResponseEnum.Stream"/>), in order, while the body is relayed; it forwards,
+        /// replaces, or drops the chunk and may emit data around it (<see cref="GatewayResponseChunkContext"/>). With
+        /// <see cref="GatewayDecision.NotifyStreamEnd"/> it is called once more at the end of the body. The relay is
+        /// serial: the next origin read waits for this call and the client write, so a slow transform slows the stream.
+        /// The token is the request's, linked to <see cref="HookTimeoutMs"/> for each call. An exception, or a timeout,
+        /// before any byte was sent ends the request with 500 (504 for a timeout); after bytes were sent, the stream is
+        /// closed. Calls for one stream never overlap, but streams run concurrently, so it must be thread-safe. Null (the
+        /// default) runs none; a decision that asks for <c>Stream</c> without it (and without an entry in
+        /// <see cref="ChunkTransforms"/> under the endpoint's key, which runs instead) fails closed with 500.
+        /// </summary>
+        public Func<GatewayResponseChunkContext, CancellationToken, Task>? TransformChunk { get; set; } = null;
+
+        /// <summary>
         /// Decision hooks by the key an endpoint names in <c>Hooks.DecisionHandler</c> (added in 7.2.0; keys compare
         /// ordinally, case-sensitive). For a request on such an endpoint the entry under its key runs; with no entry (or a
         /// null one) <see cref="DecideRequest"/> runs, and with neither the request is answered with 503, as in 7.1.0. Each
@@ -125,11 +141,22 @@
         public IDictionary<string, Func<GatewayEventStreamContext, CancellationToken, Task>> EventTransforms { get; } = new ConcurrentDictionary<string, Func<GatewayEventStreamContext, CancellationToken, Task>>(StringComparer.Ordinal);
 
         /// <summary>
+        /// Chunk transforms by the key an endpoint names in <c>Hooks.DecisionHandler</c> (added in 7.2.0; keys compare
+        /// ordinally, case-sensitive). When a decision asks for <c>Stream</c>, the entry under the endpoint's key is used;
+        /// with no entry (or a null one) <see cref="TransformChunk"/> is used, and with neither the decision fails closed
+        /// with 500. Each entry follows the contract of <see cref="TransformChunk"/>. The delegate is read once, when the
+        /// decision is accepted, so a change applies to requests decided afterwards. Thread-safe (a concurrent
+        /// dictionary). Empty by default; never null.
+        /// </summary>
+        public IDictionary<string, Func<GatewayResponseChunkContext, CancellationToken, Task>> ChunkTransforms { get; } = new ConcurrentDictionary<string, Func<GatewayResponseChunkContext, CancellationToken, Task>>(StringComparer.Ordinal);
+
+        /// <summary>
         /// Time a hook may take for one request, in milliseconds, unless the endpoint's <c>Hooks.DecisionTimeoutMs</c>
         /// says otherwise (for the decision hook). Also the time a WebSocket interceptor may take for one message, a
         /// response transform (<see cref="TransformResponse"/> or a <see cref="ResponseTransforms"/> entry) for one
-        /// response, and an event transform (<see cref="TransformEvent"/> or an <see cref="EventTransforms"/> entry) for
-        /// one event. Default is 5000. Minimum is 100. Maximum is 60,000. Values are
+        /// response, an event transform (<see cref="TransformEvent"/> or an <see cref="EventTransforms"/> entry) for
+        /// one event, and a chunk transform (<see cref="TransformChunk"/> or a <see cref="ChunkTransforms"/> entry) for one
+        /// chunk or line. Default is 5000. Minimum is 100. Maximum is 60,000. Values are
         /// clamped.
         /// </summary>
         public int HookTimeoutMs
@@ -259,6 +286,16 @@
         internal Func<GatewayEventStreamContext, CancellationToken, Task>? ResolveEventTransform(string? handlerKey)
         {
             return ResolveKeyed(EventTransforms, handlerKey, TransformEvent);
+        }
+
+        /// <summary>
+        /// The chunk transform for a handler key: the <see cref="ChunkTransforms"/> entry, else <see cref="TransformChunk"/>.
+        /// </summary>
+        /// <param name="handlerKey">The endpoint's <c>Hooks.DecisionHandler</c>.</param>
+        /// <returns>The delegate, or null when neither is set.</returns>
+        internal Func<GatewayResponseChunkContext, CancellationToken, Task>? ResolveChunkTransform(string? handlerKey)
+        {
+            return ResolveKeyed(ChunkTransforms, handlerKey, TransformChunk);
         }
 
         /// <summary>
