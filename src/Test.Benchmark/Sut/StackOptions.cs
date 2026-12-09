@@ -29,7 +29,8 @@ namespace Test.Benchmark.Sut
         public int PortBase { get; set; } = 26000;
 
         /// <summary>
-        /// Path of <c>Switchboard.Server.dll</c>. Never null.
+        /// Path of the server assembly: <c>Switchboard.Server.dll</c>, or <c>Switchboard.BenchmarkHost.dll</c> when
+        /// <see cref="Hooks"/> is not <see cref="HooksOff"/>. Never null.
         /// </summary>
         public string ServerAssembly { get; set; } = "";
 
@@ -94,9 +95,84 @@ namespace Test.Benchmark.Sut
         /// </summary>
         public int ServerLogSeverity { get; set; } = 2;
 
+        /// <summary>
+        /// The hook arm (docs/BENCHMARKING.md, "Hook overhead"): <see cref="HooksOff"/> (default) runs
+        /// <c>Switchboard.Server</c>; any other value runs <c>Switchboard.BenchmarkHost</c>, which embeds the daemon and
+        /// assigns that arm's hooks in code (<see cref="HookArms"/>). Never null.
+        /// </summary>
+        public string Hooks { get; set; } = HooksOff;
+
+        /// <summary>
+        /// Inbound PROXY protocol v2 on the plain TCP listeners (<c>AcceptProxyProtocol</c> <c>V2</c>, trusting
+        /// 127.0.0.1); the harness then writes a PROXY v2 header on every connection it opens to them. Default false.
+        /// Supported by <c>load</c> and <c>connect</c>.
+        /// </summary>
+        public bool InboundProxyV2 { get; set; } = false;
+
+        /// <summary>
+        /// Build configuration whose output runs (<c>--configuration</c>). Default <c>Release</c>. Never null.
+        /// </summary>
+        public string Configuration { get; set; } = "Release";
+
+        /// <summary>
+        /// True when the run uses the benchmark host rather than <c>Switchboard.Server</c>.
+        /// </summary>
+        public bool UsesBenchmarkHost
+        {
+            get { return !String.Equals(Hooks, HooksOff, StringComparison.Ordinal); }
+        }
+
+        /// <summary>
+        /// The <c>--hooks</c> value that runs <c>Switchboard.Server</c> with nothing assigned.
+        /// </summary>
+        public const string HooksOff = "off";
+
+        /// <summary>
+        /// Every <c>--hooks</c> value: <see cref="HooksOff"/>, then the benchmark host's arms in the order of
+        /// <c>Test.BenchmarkHost.HookArms.All</c> (the harness does not reference that project, so the names are repeated
+        /// here and must match).
+        /// </summary>
+        public static readonly string[] HookArms = new string[] { HooksOff, "none", "decision", "body-transform", "websocket", "tcp-handler", "completion" };
+
         #endregion
 
         #region Public-Methods
+
+        /// <summary>
+        /// A copy of these options for another hook arm, running the working tree's build of the server or the benchmark
+        /// host in <see cref="Configuration"/> (a <c>--server</c> path is not carried over).
+        /// </summary>
+        /// <param name="context">Context (for the repository root).</param>
+        /// <param name="hooks">Hook arm, one of <see cref="HookArms"/>.</param>
+        /// <returns>New options. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="hooks"/> is not a known arm.</exception>
+        public StackOptions ForHooks(BenchmarkContext context, string hooks)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            ArgumentNullException.ThrowIfNull(hooks);
+            if (Array.IndexOf(HookArms, hooks) < 0) throw new ArgumentException("Unknown hook arm '" + hooks + "'.", nameof(hooks));
+            StackOptions copy = (StackOptions)MemberwiseClone();
+            copy.Hooks = hooks;
+            copy.ServerAssembly = DefaultServerAssembly(context, hooks, Configuration);
+            return copy;
+        }
+
+        /// <summary>
+        /// The working tree's build of the process a hook arm runs: <c>Switchboard.Server.dll</c> for <see cref="HooksOff"/>,
+        /// <c>Switchboard.BenchmarkHost.dll</c> otherwise.
+        /// </summary>
+        /// <param name="context">Context (for the repository root).</param>
+        /// <param name="hooks">Hook arm.</param>
+        /// <param name="configuration">Build configuration.</param>
+        /// <returns>Absolute path. Never null.</returns>
+        public static string DefaultServerAssembly(BenchmarkContext context, string hooks, string configuration)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            return String.Equals(hooks, HooksOff, StringComparison.Ordinal)
+                ? Path.Combine(context.RepoRoot, "src", "Switchboard.Server", "bin", configuration, "net10.0", "Switchboard.Server.dll")
+                : Path.Combine(context.RepoRoot, "src", "Test.BenchmarkHost", "bin", configuration, "net10.0", "Switchboard.BenchmarkHost.dll");
+        }
 
         /// <summary>
         /// Read the options from the command line.
@@ -109,9 +185,20 @@ namespace Test.Benchmark.Sut
             if (context == null) throw new ArgumentNullException(nameof(context));
             BenchmarkArguments a = context.Arguments;
             string configuration = a.GetString("configuration", "Release") ?? "Release";
-            string defaultServer = Path.Combine(context.RepoRoot, "src", "Switchboard.Server", "bin", configuration, "net10.0", "Switchboard.Server.dll");
-
             StackOptions options = new StackOptions();
+            options.Configuration = configuration;
+            options.Hooks = a.GetString("hooks", HooksOff) ?? HooksOff;
+            if (Array.IndexOf(HookArms, options.Hooks) < 0)
+            {
+                a.AddError("Option --hooks expects one of " + String.Join(", ", HookArms) + ", got '" + options.Hooks + "'.");
+                options.Hooks = HooksOff;
+            }
+            options.InboundProxyV2 = a.GetBool("inbound-proxy-v2", options.InboundProxyV2);
+            // Read here so the usage check accepts it: the report's provenance reads it again when the report is created,
+            // after the command has checked its options.
+            a.GetString("environment-note", "");
+            string defaultServer = DefaultServerAssembly(context, options.Hooks, configuration);
+
             options.Listeners = a.GetInt("listeners", options.Listeners, 1, 16);
             options.OriginsPerGroup = a.GetInt("origins-per-group", options.OriginsPerGroup, 1, 8);
             options.PortBase = a.GetInt("port-base", options.PortBase, 1024, 65000);

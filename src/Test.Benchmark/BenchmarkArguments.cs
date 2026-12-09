@@ -97,6 +97,15 @@ namespace Test.Benchmark
         }
 
         /// <summary>
+        /// Record a usage error found while interpreting an option's value.
+        /// </summary>
+        /// <param name="message">Error message. Null is ignored.</param>
+        public void AddError(string? message)
+        {
+            if (!String.IsNullOrEmpty(message)) _Errors.Add(message);
+        }
+
+        /// <summary>
         /// Names of options that were given but never read by the command. Call after the command has read its options.
         /// </summary>
         /// <returns>Unused option names. Never null.</returns>

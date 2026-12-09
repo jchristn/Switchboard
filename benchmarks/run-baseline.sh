@@ -29,6 +29,7 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 CONFIGURATION="${BENCH_CONFIGURATION:-Release}"
 
 dotnet build "$ROOT/src/Switchboard.Server/Switchboard.Server.csproj" -c "$CONFIGURATION" --nologo -v q
+dotnet build "$ROOT/src/Test.BenchmarkHost/Test.BenchmarkHost.csproj" -c "$CONFIGURATION" --nologo -v q
 dotnet build "$ROOT/src/Test.Benchmark/Test.Benchmark.csproj" -c "$CONFIGURATION" --nologo -v q
 BENCH="$ROOT/src/Test.Benchmark/bin/$CONFIGURATION/net10.0/Switchboard.Benchmark.dll"
 

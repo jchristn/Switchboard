@@ -91,6 +91,7 @@ namespace Test.Benchmark.Reporting
             Row(sb, "Product commit", p.ProductCommit);
             Row(sb, "Harness", p.HarnessVersion + " at " + p.HarnessCommit);
             Row(sb, "Server assembly", p.ServerAssembly + " (sha256 " + Short(p.ServerAssemblySha256) + ", core " + Short(p.CoreAssemblySha256) + ")");
+            if (p.Hooks.Length > 0) Row(sb, "Hooks arm", p.Hooks);
             Row(sb, "Machine", p.MachineName + " (id " + p.MachineId + ")");
             Row(sb, "OS", p.OperatingSystem);
             Row(sb, "CPU", p.Cpu + ", " + p.CoreCount + " logical processors, " + MiB(p.MemoryBytes));

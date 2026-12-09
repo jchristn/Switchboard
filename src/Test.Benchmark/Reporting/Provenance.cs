@@ -44,6 +44,12 @@ namespace Test.Benchmark.Reporting
         public string ServerAssembly { get; set; } = "";
 
         /// <summary>
+        /// The hook arm the server ran with (<c>--hooks</c>): <c>off</c> for <c>Switchboard.Server</c>, otherwise the
+        /// benchmark host's arm. Empty in reports written before 7.1.0. Never null.
+        /// </summary>
+        public string Hooks { get; set; } = "";
+
+        /// <summary>
         /// Harness version. Never null.
         /// </summary>
         public string HarnessVersion { get; set; } = "";

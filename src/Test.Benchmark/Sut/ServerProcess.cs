@@ -1,6 +1,7 @@
 namespace Test.Benchmark.Sut
 {
     using System;
+    using System.Collections.Generic;
     using System.Diagnostics;
     using System.IO;
     using System.Text.Json;
@@ -9,7 +10,7 @@ namespace Test.Benchmark.Sut
     using Test.Benchmark.Client.ServerSettings;
 
     /// <summary>
-    /// Switchboard.Server run as a child process from the working tree's build, in a fresh working directory under
+    /// Switchboard.Server (or, for a hook arm, Switchboard.BenchmarkHost) run as a child process from the working tree's build, in a fresh working directory under
     /// <c>benchmarks/.run/server</c> with a settings file the harness writes on every start (never reused). Output goes
     /// to <c>server-output.log</c> in that folder. Not thread safe.
     /// </summary>
@@ -26,6 +27,11 @@ namespace Test.Benchmark.Sut
         /// Path of the server assembly. Never null.
         /// </summary>
         public string Assembly { get; }
+
+        /// <summary>
+        /// Arguments passed after <c>--settings=</c>. Never null.
+        /// </summary>
+        public IReadOnlyList<string> ExtraArguments { get; }
 
         /// <summary>
         /// True while the process runs.
@@ -52,11 +58,14 @@ namespace Test.Benchmark.Sut
         /// </summary>
         /// <param name="assembly">Path of <c>Switchboard.Server.dll</c>.</param>
         /// <param name="workingDirectory">Working directory; deleted and recreated on start.</param>
-        /// <exception cref="ArgumentNullException">Thrown when an argument is null.</exception>
-        public ServerProcess(string assembly, string workingDirectory)
+        /// <param name="extraArguments">Arguments after <c>--settings=</c>, for example the benchmark host's
+        /// <c>--hooks=</c>. Null is empty.</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="assembly"/> or <paramref name="workingDirectory"/> is null.</exception>
+        public ServerProcess(string assembly, string workingDirectory, IReadOnlyList<string>? extraArguments = null)
         {
             Assembly = assembly ?? throw new ArgumentNullException(nameof(assembly));
             WorkingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
+            ExtraArguments = extraArguments ?? Array.Empty<string>();
         }
 
         #endregion
@@ -74,8 +83,8 @@ namespace Test.Benchmark.Sut
         public async Task StartAsync(ServerSettingsDocument settings, CancellationToken token)
         {
             if (!File.Exists(Assembly))
-                throw new FileNotFoundException("Switchboard.Server.dll not found at " + Assembly
-                    + ". Build it first: dotnet build src/Switchboard.Server -c Release", Assembly);
+                throw new FileNotFoundException(System.IO.Path.GetFileName(Assembly) + " not found at " + Assembly
+                    + ". Build it first: dotnet build src/Switchboard.Server -c Release (and src/Test.BenchmarkHost for --hooks)", Assembly);
 
             if (Directory.Exists(WorkingDirectory)) Directory.Delete(WorkingDirectory, true);
             Directory.CreateDirectory(WorkingDirectory);
@@ -99,6 +108,7 @@ namespace Test.Benchmark.Sut
             };
             info.ArgumentList.Add(Assembly);
             info.ArgumentList.Add("--settings=" + settingsPath);
+            foreach (string argument in ExtraArguments) info.ArgumentList.Add(argument);
 
             Process process = new Process { StartInfo = info, EnableRaisingEvents = true };
             process.OutputDataReceived += OnOutput;

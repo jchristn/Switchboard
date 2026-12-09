@@ -1,8 +1,8 @@
 # Switchboard Enhancements: Programmable Gateway Hooks and Embedding
 
-Status: **In progress** (drafted 2026-12-08, revised 2026-12-08). E0 to E10 are done and merged on
-`feature/v7.1-integ`; E11 to E13 remain. E1.4 and part of E1.3 shipped early in v7.0.1 (see
-[Already shipped](#already-shipped-in-v701)).
+Status: **Implementation complete** (drafted 2026-12-08, revised 2026-12-09). E0 to E12 are done and merged on
+`feature/v7.1`; E13 (release) is pending the maintainer's approval. E1.4 and part of E1.3 shipped early in v7.0.1
+(see [Already shipped](#already-shipped-in-v701)).
 
 ## Release and branch
 
@@ -95,14 +95,14 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | E3 | Request decision hook | custom auth, policy engines, multi-tenant gateways | E0 | Done (HTTP/3 not covered by tests) |
 | E4 | Bounded request body access in the decision hook | JSON and RPC APIs whose body decides the action | E3 | Done (HTTP/3 not covered by tests) |
 | E5 | Response transform hook | facades, redaction, name mapping | E3 | Done (HTTP/3 not covered by tests) |
-| E6 | Request and session completion callbacks | metering, billing, audit | E3 | Done (branch `feature/v7.1-completion`) |
+| E6 | Request and session completion callbacks | metering, billing, audit | E3 | Done |
 | E7 | WebSocket message interception | per-message authorization | E3 | Done |
-| E8 | TCP session handlers | protocol-aware TCP gateways | E0 | Done (branch `feature/v7.1-tcp`) |
-| E9 | Inbound PROXY protocol v2 on TCP listeners | layered deployments, anyone behind an L4 balancer | E0 | Done (branch `feature/v7.1-tcp`) |
+| E8 | TCP session handlers | protocol-aware TCP gateways | E0 | Done |
+| E9 | Inbound PROXY protocol v2 on TCP listeners | layered deployments, anyone behind an L4 balancer | E0 | Done |
 | E10 | Programmatic origin status and drain | embedders without the management API | E1 | Done |
-| E11 | Sample application and embedding guide | every embedder | E1 to E10 | Done (branch `feature/v7.1-sample`) |
-| E12 | Benchmarks for hook overhead | all | E3 to E9 | Not started |
-| E13 | Release | all | E0 to E12 | Not started |
+| E11 | Sample application and embedding guide | every embedder | E1 to E10 | Done |
+| E12 | Benchmarks for hook overhead | all | E3 to E9 | Done |
+| E13 | Release | all | E0 to E12 | Not started (awaits maintainer approval) |
 
 Every row ships in 7.1.0. Suggested order of work on `feature/v7.1`: E0, E1, E3, E9, E6, E10, E2, E4, E5, E8, E7,
 then E11 and E12 (which also grow as each item lands), then E13. E5, E7, and E8 carry the most new code and risk;
@@ -1375,20 +1375,69 @@ Log:
 
 ### E12. Benchmarks for hook overhead
 
-Status: Not started · Depends on: E3 to E9
+Status: Done (claude, 2026-12-09) · Depends on: E3 to E9
 
-- [ ] E12.1 Add arms to the benchmark harness: no hooks (must match the E0 baseline within noise), an empty
+- [x] E12.1 Add arms to the benchmark harness: no hooks (must match the E0 baseline within noise), an empty
       decision hook, a buffered body plus response transform at 4 KiB, a WebSocket interceptor that forwards
-      unchanged, a TCP handler that relays unchanged, and inbound PROXY v2 on.
-- [ ] E12.2 Record hypotheses before round 0 in `docs/BENCHMARKING.md`: no-hook arm within 2 percent of baseline
+      unchanged, a TCP handler that relays unchanged, and inbound PROXY v2 on. Also completion callbacks (no-op).
+      (claude, 2026-12-09)
+- [x] E12.2 Record hypotheses before round 0 in `docs/BENCHMARKING.md`: no-hook arm within 2 percent of baseline
       throughput; empty decision hook adds under 50 microseconds at p50; pass-through TCP handler within 10 percent
-      of the byte relay.
-- [ ] E12.3 Run rounds, store results in `benchmarks/results/` and `benchmarks/RESULTS.md`, and add the no-hook arm
-      to `benchmarks/ci-gate.sh` (CI `bench-gate`) as a regression gate.
+      of the byte relay. (claude, 2026-12-08, commit `a483ccd`, before any hook round ran)
+- [x] E12.3 Run rounds, store results in `benchmarks/results/` and `benchmarks/RESULTS.md`, and add the no-hook arm
+      to `benchmarks/ci-gate.sh` (CI `bench-gate`) as a regression gate. (claude, 2026-12-09)
 
-Acceptance criteria: results recorded with provenance; the no-hook arm shows no regression.
+Product surface:
+
+- [x] Library, server, management API, OpenAPI, database, settings file, dashboard, Postman, telemetry, analytics,
+      Docker: N/A (no product code changed; every hypothesis held without a fix, see Log).
+- [x] Benchmarks: `src/Test.BenchmarkHost` (`Switchboard.BenchmarkHost`, in the solution); harness options `--hooks`,
+      `--inbound-proxy-v2`, `load --method POST`, `load --protocol websocket`, `gate --no-hook-arm`; WebSocket echo in
+      the HTTP stubs; `benchmarks/run-hook-overhead.sh` and `.bat`; every build script builds the host; scrubbed
+      reports in `benchmarks/results/hook-overhead/` (git-ignore exception).
+- [x] CI: `bench-gate` unchanged in `.github/workflows/tests.yaml`; `ci-gate.sh`/`.bat` now run the no-hook arm too
+      (whole gate about 15 s on the maintainer's machine, build included; it was about 8 s).
+- [x] Tests: N/A (no product code; the harness has no test project). Gate run passes; `Switchboard.sln` builds with
+      0 warnings, 0 errors.
+- [x] Docs: `docs/BENCHMARKING.md` (Hook overhead: arms, hypotheses, outcomes; checklist; departures),
+      `benchmarks/README.md`, `benchmarks/RESULTS.md` (Hook overhead (7.1.0)), `docs/EMBEDDING.md` (final section
+      "Performance").
+- [x] Changelog: `## [Unreleased]`, For contributors.
+
+Acceptance criteria: results recorded with provenance; the no-hook arm shows no regression. Met: four rounds and a
+same-session v7.0.1 A/B, each report with commit, machine, options, and the machine load in its environment note;
+no hook assigned matches v7.0.1 (HTTP closed 64 35,908 and 36,625 against 34,924 and 37,003 req/s; TCP -1.0%
+connections per second, +1.2% round trips per second against a v7.0.1 build in the same session).
 
 Log:
+
+- 2026-12-09 (claude): the coordinator's brief assumed the benchmark process embeds the daemon. It does not: the
+  harness is black box and starts `Switchboard.Server` as a child process. Hooks are code, so a new program,
+  `Switchboard.BenchmarkHost`, embeds the daemon (`AutoStart` false, callbacks assigned, `StartAsync`) and runs in
+  place of the server when `--hooks` is not `off`. Arms: `off` (the server), `none`, `decision`, `body-transform`,
+  `websocket`, `tcp-handler`, `completion`; the harness adds the `Hooks` policy or TCP `Handler` (key `bench`).
+  Each arm was checked to be engaged: with the key in `sb.json` and nothing registered (the server passed with
+  `--server`) every request or upgrade failed closed; a temporary check in the host confirmed that the decision hook
+  saw a buffered 4,096-byte body and the transform a buffered 4,096-byte response, and that both completion
+  callbacks ran.
+- Rounds: `e12-r0` to `e12-r3` (alternating arm order) at `8f1f977`, then `e12-ab1` to `e12-ab4`. Each round waited
+  for no test process and 85% idle CPU (3-minute polls, 45-minute bound; the A/B hit the bound with one idle test
+  process of another agent and ran anyway, which its note records). Numbers in `benchmarks/RESULTS.md`.
+- Hypotheses: E-H1, E-H3, E-H4, E-H5, E-H7, E-H8 confirmed; E-H2 confirmed within noise (HTTP arm-to-arm spread is
+  3 to 4%, above the 2% asked); E-H6 looked refuted against the committed baseline (TCP connections per second
+  -4.6%, first round trip +0.03 ms) and was confirmed by an A/B against a v7.0.1 server build in the same session
+  (-1.0%, +0.002 ms), so the gap was session drift and no fix was made; E-H9 partly refuted (inbound PROXY v2 costs
+  5.4% of the connection rate, the hypothesis said under 5%; +0.035 ms per connection; nothing on held
+  connections).
+- Measured costs: empty decision hook 2 to 3 microseconds at p50; 4 KiB body plus `Buffered` transform 6 to 7
+  microseconds and 3.3% of closed 64; TCP handler, WebSocket interceptor, and completion callbacks nothing
+  measurable.
+- Follow-up (not a regression, recorded only): `TcpSocketStream.ReadAsync` and `WriteAsync` are `async ValueTask`
+  overrides, so each read or write that completes asynchronously allocates a state machine box, where the v7.0.1
+  pump awaited the socket directly. `[AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]` would remove
+  it; the measurements show no cost, so it was left alone.
+- Harness defect found and fixed: `--environment-note` was refused as an unknown option (read after the usage check).
+- No `dotnet-counters` or profiler was needed (no hypothesis about a regression held up as a regression).
 
 ### E13. Release
 
@@ -1599,3 +1648,12 @@ Record each departure here with the item ID, the date, and the reason.
   `ConfigurationReloadService.ReplaceAsync` returns a post-commit reload failure, surfaced as the
   `ConfigurationReloadPending` warning. The decision hook gains outcome `cancelled` for a client that left.
   `TcpProxyService.Dispose` can take up to about 9 s with a handler that ignores its token.
+- 2026-12-09, E12: the hook arms run in a separate program, `Switchboard.BenchmarkHost` (`src/Test.BenchmarkHost`),
+  not in the benchmark process, which stays black box. A completion-callback arm was added to the planned list, and
+  E12.2's hypotheses were extended (embedded host against server, body transform, plain TCP relay against v7.0.1,
+  completion, WebSocket, inbound PROXY v2). The E12.3 results are committed in `benchmarks/results/hook-overhead/`
+  through a git-ignore exception, since `results/` is otherwise ignored.
+- 2026-12-09, E12 (E-H9): inbound PROXY v2 on a TCP listener costs 5.4% of the new-connection rate (about
+  0.035 ms per connection), against the hypothesis of under 5%; open connections are unaffected. Accepted as
+  measured, with no change to the implementation: the cost is per connection only, and the header has to be read
+  before the first byte is relayed. `docs/EMBEDDING.md` (Performance) and `benchmarks/RESULTS.md` state the number.

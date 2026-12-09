@@ -97,7 +97,9 @@ namespace Test.Benchmark.Sut
             }
             if (!withServer) return true;
 
-            Server = new ServerProcess(Options.ServerAssembly, Path.Combine(context.RunDirectory, "server"));
+            List<string> serverArguments = new List<string>();
+            if (Options.UsesBenchmarkHost) serverArguments.Add("--hooks=" + Options.Hooks);
+            Server = new ServerProcess(Options.ServerAssembly, Path.Combine(context.RunDirectory, "server"), serverArguments);
             Stopwatch sw = Stopwatch.StartNew();
             await Server.StartAsync(SwitchboardSettingsBuilder.Build(Topology, Options), token).ConfigureAwait(false);
 
@@ -188,7 +190,8 @@ namespace Test.Benchmark.Sut
                 string? missing;
                 if (listener.HasEndpoint)
                 {
-                    missing = await WaitForTcpOriginsAsync(listener, Topology.TcpGroup(listener.GroupId), deadline, token).ConfigureAwait(false);
+                    string? header = Options.InboundProxyV2 && !listener.ProxyProtocolV2 ? listener.Id : null;
+                    missing = await WaitForTcpOriginsAsync(listener, Topology.TcpGroup(listener.GroupId), deadline, token, header).ConfigureAwait(false);
                 }
                 else
                 {
@@ -218,14 +221,17 @@ namespace Test.Benchmark.Sut
         /// <param name="group">Group expected to answer.</param>
         /// <param name="deadline">Give up at this time.</param>
         /// <param name="token">Cancellation token.</param>
+        /// <param name="inboundProxyV2ListenerId">When not null, write a PROXY v2 header (with this listener TLV) on each
+        /// connection, for a listener that requires one (<see cref="StackOptions.InboundProxyV2"/>).</param>
         /// <returns>Null when every origin greeted, else a message naming the ones that did not.</returns>
-        public static async Task<string?> WaitForTcpOriginsAsync(TopologyTcpListener listener, TopologyGroup group, DateTime deadline, CancellationToken token)
+        public static async Task<string?> WaitForTcpOriginsAsync(TopologyTcpListener listener, TopologyGroup group, DateTime deadline, CancellationToken token,
+            string? inboundProxyV2ListenerId = null)
         {
             HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
             IPEndPoint endpoint = new IPEndPoint(IPAddress.Loopback, listener.Port);
             while (DateTime.UtcNow < deadline)
             {
-                using (TcpStubConnection c = await TcpStubConnection.OpenAsync(endpoint, null, 5000, token).ConfigureAwait(false))
+                using (TcpStubConnection c = await TcpStubConnection.OpenAsync(endpoint, inboundProxyV2ListenerId, 5000, token).ConfigureAwait(false))
                 {
                     if (c.Error == null && String.Equals(c.Greeting!.GroupId, group.Id, StringComparison.Ordinal))
                     {

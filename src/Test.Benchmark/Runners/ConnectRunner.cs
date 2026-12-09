@@ -41,6 +41,16 @@ namespace Test.Benchmark.Runners
 
         #endregion
 
+        #region Private-Members
+
+        /// <summary>
+        /// Client address written in the inbound PROXY v2 header with <c>--inbound-proxy-v2</c> (a TEST-NET-1 address, as a
+        /// load balancer would report a remote client).
+        /// </summary>
+        private static readonly IPEndPoint InboundProxySource = new IPEndPoint(IPAddress.Parse("192.0.2.10"), 40000);
+
+        #endregion
+
         #region Public-Methods
 
         /// <inheritdoc />
@@ -75,7 +85,8 @@ namespace Test.Benchmark.Runners
                         : await RunnerSupport.StartStackAsync(context, stack, client, report).ConfigureAwait(false);
                     if (!started)
                     {
-                        await RunnerSupport.WriteAsync(context, report, scrub).ConfigureAwait(false);
+                        LoadRunner.AddHookNotes(report, stackOptions);
+                    await RunnerSupport.WriteAsync(context, report, scrub).ConfigureAwait(false);
                         return ExitCodes.Incomplete;
                     }
 
@@ -91,7 +102,10 @@ namespace Test.Benchmark.Runners
                             TopologyTcpListener tcpListener = arm == ArmEnum.SwitchboardProxyV2 ? stack.Topology.ProxyV2TcpListeners()[0] : stack.Topology.PlainTcpListeners()[0];
                             int tcpPort = arm == ArmEnum.Direct ? stack.Topology.TcpGroup(tcpListener.GroupId).Origins[0].Port : tcpListener.Port;
                             endpoint = new IPEndPoint(IPAddress.Loopback, tcpPort);
-                            exchange = new TcpEchoExchange(tcpListener.GroupId, size);
+                            byte[]? preamble = stackOptions.InboundProxyV2 && arm == ArmEnum.Switchboard
+                                ? TcpStubProtocol.BuildProxyV2Header(InboundProxySource, endpoint, tcpListener.Id)
+                                : null;
+                            exchange = new TcpEchoExchange(tcpListener.GroupId, size, preamble);
                         }
                         else
                         {
@@ -156,6 +170,8 @@ namespace Test.Benchmark.Runners
                         report.Notes.Add("Arms: switchboard is the " + stack.Topology.PlainTcpListeners()[0].Id + " listener; switchboard-pp2 is " + BenchTopology.ProxyV2ListenerId
                             + ", whose endpoint writes a PROXY v2 header to the origin before the first relayed byte; direct is one stub of the plain group. The difference between the two Switchboard arms is the header's cost per connection.");
                         report.Notes.Add("Memory per held connection: server resident memory growth after opening the relayed connections (each left idle in ECHO mode after one round trip, so Switchboard holds a client socket, an origin socket, and two pump buffers), divided by the connections still open. Indicative: the runtime's heap growth is not linear.");
+                        if (stackOptions.InboundProxyV2)
+                            report.Notes.Add("Inbound PROXY v2 on (--inbound-proxy-v2): the switchboard arm writes a PROXY v2 header (client 192.0.2.10:40000) before reading the greeting on every new connection, and the listener requires it.");
                     }
                     else
                     {

@@ -47,6 +47,7 @@ namespace Test.Benchmark.Reporting
             if (stack != null)
             {
                 p.ServerAssembly = context.Relative(stack.ServerAssembly);
+                p.Hooks = stack.Hooks;
                 p.ServerAssemblySha256 = FileSha256(stack.ServerAssembly);
                 string? dir = Path.GetDirectoryName(stack.ServerAssembly);
                 if (dir != null) p.CoreAssemblySha256 = FileSha256(Path.Combine(dir, "Switchboard.Core.dll"));

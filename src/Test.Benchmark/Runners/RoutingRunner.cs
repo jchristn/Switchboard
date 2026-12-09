@@ -46,7 +46,7 @@ namespace Test.Benchmark.Runners
             int repeat = context.Arguments.GetInt("repeat", 2, 1, 100);
             bool direct = context.Arguments.GetBool("direct", true);
             bool scrub = context.Arguments.GetBool("scrub", false);
-            if (protocol.Length == 0 || !RunnerSupport.UsageOk(context)) return ExitCodes.Usage;
+            if (protocol.Length == 0 || !RunnerSupport.UsageOk(context) || !RunnerSupport.InboundProxyOk(stackOptions, "routing")) return ExitCodes.Usage;
 
             BenchReport report = protocol == RunnerSupport.ProtocolTcp
                 ? await ExecuteTcpAsync(context, stackOptions, label, repeat, direct).ConfigureAwait(false)
@@ -98,6 +98,7 @@ namespace Test.Benchmark.Runners
                     }
 
                     Finish(report);
+                    LoadRunner.AddHookNotes(report, stackOptions);
                     return report;
                 }
             }
@@ -147,6 +148,7 @@ namespace Test.Benchmark.Runners
                     Finish(report);
                     report.Notes.Add("Each probe opens its own connection. The stub's greeting names the origin a connection reached; payloads are seeded, and the harness computes every expected checksum and PROXY header itself.");
                     report.Notes.Add("The direct arm sends the PROXY v2 header itself to the " + BenchTopology.ProxyV2ListenerId + " stubs, which validates the stubs' header parser against the harness's own encoder.");
+                    LoadRunner.AddHookNotes(report, stackOptions);
                     return report;
                 }
             }

@@ -19,5 +19,11 @@ namespace Test.Benchmark.Load
         /// Body length a correct response has.
         /// </summary>
         public long ExpectedBytes { get; set; } = 0;
+
+        /// <summary>
+        /// Request body. Null sends a GET; otherwise a POST with this body (<c>load --method POST</c>, the stub's echo
+        /// operation answers with the same bytes).
+        /// </summary>
+        public byte[]? Body { get; set; } = null;
     }
 }

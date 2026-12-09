@@ -5,6 +5,7 @@ namespace Test.Benchmark.Stub
     using System.Globalization;
     using System.IO;
     using System.Net;
+    using System.Net.WebSockets;
     using System.Security.Cryptography;
     using System.Text;
     using System.Threading;
@@ -106,6 +107,7 @@ namespace Test.Benchmark.Stub
                 });
 
                 WebApplication app = builder.Build();
+                app.UseWebSockets();
                 app.Run(HandleAsync);
                 await app.StartAsync(token).ConfigureAwait(false);
                 _App = app;
@@ -184,6 +186,12 @@ namespace Test.Benchmark.Stub
             ctx.Response.Headers[StubProtocol.StubIdHeader] = Id;
             ctx.Response.Headers[StubProtocol.StubGroupHeader] = GroupId;
 
+            if (ctx.WebSockets.IsWebSocketRequest)
+            {
+                await EchoWebSocketAsync(ctx, token).ConfigureAwait(false);
+                return;
+            }
+
             string path = ctx.Request.Path.Value ?? "/";
             if (String.Equals(path, StubProtocol.HealthPath, StringComparison.Ordinal))
             {
@@ -238,6 +246,46 @@ namespace Test.Benchmark.Stub
             }
 
             await WriteSmallAsync(ctx, token).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Accept a WebSocket upgrade (the identity headers go out with the 101) and echo every message, whole and with
+        /// its type, until the client closes.
+        /// </summary>
+        private static async Task EchoWebSocketAsync(HttpContext ctx, CancellationToken token)
+        {
+            using (WebSocket socket = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false))
+            {
+                byte[] buffer = new byte[64 * 1024];
+                try
+                {
+                    while (socket.State == WebSocketState.Open)
+                    {
+                        int length = 0;
+                        WebSocketReceiveResult result;
+                        do
+                        {
+                            if (length == buffer.Length) Array.Resize(ref buffer, buffer.Length * 2);
+                            result = await socket.ReceiveAsync(new ArraySegment<byte>(buffer, length, buffer.Length - length), token).ConfigureAwait(false);
+                            length += result.Count;
+                        }
+                        while (!result.EndOfMessage && result.MessageType != WebSocketMessageType.Close);
+
+                        if (result.MessageType == WebSocketMessageType.Close)
+                        {
+                            await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, token).ConfigureAwait(false);
+                            return;
+                        }
+                        await socket.SendAsync(new ArraySegment<byte>(buffer, 0, length), result.MessageType, true, token).ConfigureAwait(false);
+                    }
+                }
+                catch (WebSocketException)
+                {
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
         }
 
         private static async Task WriteSmallAsync(HttpContext ctx, CancellationToken token)

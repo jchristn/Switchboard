@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+		Switchboard benchmark host (docs/BENCHMARKING.md, "Hook overhead"). The benchmark harness (Test.Benchmark) starts
+		this program instead of Switchboard.Server when a run measures the embedding hooks (the hooks option): it embeds
+		SwitchboardDaemon exactly as Switchboard.Server does, reads the same sb.json, and assigns the hooks of the arm in
+		code before the listeners start. Runtime settings are the server's (no GC or tiering options), so the two
+		processes differ only in what is assigned. The assembly and process name is Switchboard.BenchmarkHost.
+	-->
+
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net10.0</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>disable</ImplicitUsings>
+		<AssemblyName>Switchboard.BenchmarkHost</AssemblyName>
+		<RootNamespace>Test.BenchmarkHost</RootNamespace>
+		<IsTestProject>false</IsTestProject>
+		<IsPackable>false</IsPackable>
+		<GenerateDocumentationFile>true</GenerateDocumentationFile>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="..\Switchboard.Core\Switchboard.Core.csproj" />
+	</ItemGroup>
+
+</Project>
