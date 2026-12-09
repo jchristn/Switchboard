@@ -1,0 +1,41 @@
+# Switchboard benchmark: load (multilistener-tcp, e12-ab1-tcp-v701)
+
+**Result: passed**
+
+## Provenance
+
+| Field | Value |
+|---|---|
+| Started (UTC) | 2026-12-09 08:38:56 |
+| SUT URL | tcp://127.0.0.1:26050 |
+| Product commit | 8f1f977915188a244c0b0a8adcc3e53523666ae6-dirty |
+| Harness | 1.0.0 at 8f1f977915188a244c0b0a8adcc3e53523666ae6-dirty |
+| Server assembly | Switchboard.Server.dll (sha256 a648f941a5ee, core 8947417dae1a) |
+| Hooks arm | off |
+| Machine | (scrubbed) (id a4770c99b950a2b5) |
+| OS | macOS 26.6.0 (Arm64) |
+| CPU | Apple M5 Max, 18 logical processors, 131072.0 MiB |
+| Runtime | .NET 10.0.14 |
+| Dataset | multilistener-tcp (sha256 65dc612e6500) |
+| HTTP client | raw sockets, one connection per closed-loop worker, pooled connections in open loop |
+| Environment note | E12 E-H6 A/B, v7.0.1 server build against this commit, alternating. Before: load 1.56 1.90 2.85. |
+| Server ready | 351 ms |
+| Server memory at start | 117.3 MiB |
+| Command line | `Switchboard.Benchmark load --protocol tcp --modes closed --concurrency 64 --direct false --proxy-v2 false --label e12-ab1-tcp-v701 --server /private/tmp/claude-501/s/250924923731/scratchpad/v701/src/Switchboard.Server/bin/Release/net10.0/Switchboard.Server.dll --scrub --environment-note E12 E-H6 A/B, v7.0.1 server build against this commit, alternating. Before: load 1.56 1.90 2.85.` |
+| Options | analytics=true, capture-sni=true, concurrency=64, configuration=Release, direct=false, duration=10, environment-note=E12 E-H6 A/B, v7.0.1 server build against this commit, alternating. Before: load 1.56 1.90 2.85., history=true, hooks=off, inbound-proxy-v2=false, keepalive=true, label=e12-ab1-tcp-v701, listeners=4, max-outstanding=10000, max-parallel=1024, max-retries=1, modes=closed, origins-per-group=2, port-base=26000, protocol=tcp, proxy-v2=false, rate-limit-threshold=100000, rates=1000,5000,10000, repo-root=(found), scrub=true, server=Switchboard.Server.dll, server-log-severity=2, size=1024, startup-timeout=60, tcp-drain-timeout=5000, tcp-listeners=2, warmup=5 |
+| Dirty paths | M benchmarks/.gitignore, M benchmarks/README.md, M src/LoadGenerator/LoadGenerator.xml, M src/SampleApplication/SampleApplication.xml, M src/Switchboard.Core/Switchboard.Core.xml, M src/Switchboard.Server/Switchboard.Server.xml |
+
+## Notes
+
+- TCP echo: one operation is a round trip of 1024 seeded bytes on an open connection, checked byte for byte; Req/s is round trips per second. Closed loop holds one connection per worker; open loop draws connections from a pool and opens more as needed (connection setup then counts in that round trip's latency).
+- Arms: switchboard spreads over the plain TCP listeners (resp, mcp-tcp); switchboard-pp2 uses resp-pp2, whose endpoint sends a PROXY v2 header once per connection (its cost per round trip is near zero; the connect command shows it per connection); direct goes straight to the plain listeners' stubs.
+- Server memory is the Switchboard process's resident set; the direct arm's columns show the idle server for reference.
+
+## Load
+
+Closed loop: latency from the actual send. Open loop: latency from the scheduled send (no coordinated omission).
+
+| Arm | Mode | Level | Req/s | p50 ms | p90 ms | p95 ms | p99 ms | Max ms | Mean ms | Errors | Error rate | Server mem start | Server mem peak |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| switchboard | closed | 64 | 56056 | 1.133 | 1.224 | 1.253 | 1.325 | 8.0 | 1.141 | 0 | 0.0000 | 135.6 MiB | 144.2 MiB |
+

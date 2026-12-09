@@ -246,6 +246,81 @@ proxy. `load --protocol tcp` run again on its own (`v7.0.1-rerun`) passed every 
 are kept. The closed-loop 1-worker HTTP numbers differ by a factor of three between the two samples, with p99 of
 9.0 ms in the slower one; compare single-worker HTTP numbers only across several samples.
 
+## Hook overhead (7.1.0)
+
+What the 7.1.0 hooks cost when an embedding application assigns them and they do nothing, and whether a server
+that assigns none pays anything (item E12 of [`ENHANCEMENTS_FOR_PEPPERX_PLAN.md`](../ENHANCEMENTS_FOR_PEPPERX_PLAN.md)).
+The arms and hypotheses are in [`BENCHMARKING.md`](../docs/BENCHMARKING.md#hook-overhead-710); the scrubbed reports
+are committed in [`results/hook-overhead/`](results/hook-overhead/).
+
+Provenance: commit `8f1f977` (tree dirty only with the generated `*.xml` files and the benchmark documents being
+written), Release build, Apple M5 Max (18 cores), macOS 26.6, .NET 10.0.14, machine fingerprint `a4770c99b950a2b5`
+(the round 0 and v7.0.1 machine). 2026-12-09 UTC. Four rounds of `benchmarks/run-hook-overhead.sh` with `--scrub`:
+`e12-r0` and `e12-r2` in forward order, `e12-r1` and `e12-r3` reversed, about 10 minutes each. Other agents run test
+suites on this machine, so each round waited until no test process ran and the CPU was at least 85% idle (polled
+every 3 minutes), and the load is in each report's environment note:
+
+| Round | Started (UTC) | Before | After |
+|---|---|---|---|
+| `e12-r0` | 07:05 | no test process; load 4.38; CPU 94% idle | no test process; load 13.9 (the round's own) |
+| `e12-r1` | 07:15 | no test process; load 11.2 (the previous round); CPU 95% idle | one test process; load 14.1 |
+| `e12-r2` | 07:28 | no test process; load 2.26; CPU 96% idle | one test process; load 14.2 |
+| `e12-r3` | 07:42 | no test process; load 4.33; CPU 96% idle | one test process; load 13.2 |
+| `e12-ab1` to `e12-ab4` | 08:39 | one test process of another agent (22% of one core); CPU 86 to 96% idle for the 45 minutes before; load 1.56 | load 18.6 |
+
+Two levels were plainly disturbed: `e12-r0` `off` closed 64 (7,783 req/s, p95 22 ms) and `e12-r3` `off` closed 1
+(932 req/s; closed 64 30,938 in the same run). No level had an error.
+
+Values are medians of the four rounds, through Switchboard only (`--direct false`). HTTP and WebSocket at 1 KiB, keep-alive
+on, history and analytics on (shipped defaults).
+
+| Shape | Arm | Closed 1: req/s, p50 ms | Closed 64 (WebSocket: 16): req/s | Open 1,000/s p50 ms | Open 10,000/s p50 ms |
+|---|---|---|---|---|---|
+| HTTP GET | `off` (server) | 6,427; 0.131 | 33,423 (undisturbed rounds 35,908 and 36,625) | 0.200 | 0.223 |
+| HTTP GET | `none` (host) | 7,122; 0.122 | 34,894 | 0.193 | 0.223 |
+| HTTP GET | `decision` | 7,113; 0.125 | 35,504 | 0.193 | 0.226 |
+| HTTP GET | `completion` | 5,937; 0.143 (0.123 to 0.154 in the three undisturbed rounds) | 36,358 | 0.190 | 0.223 |
+| HTTP GET | v7.0.1 baseline | 1,815 and 6,304; 0.218 and 0.133 | 34,924 and 37,003 | 0.196 and 0.233 | 0.221 and 0.244 |
+| HTTP POST 4 KiB | `none` | 6,172; 0.139 | 22,588 | 0.199 | |
+| HTTP POST 4 KiB | `body-transform` | 5,996; 0.145 | 21,834 (-3.3%) | 0.206 | |
+| WebSocket 1 KiB | `none` (byte tunnel) | 10,533; 0.091 | 52,189 | | |
+| WebSocket 1 KiB | `websocket` (interceptor) | 10,578; 0.091 | 52,672 | | |
+
+TCP, 1 KiB echo round trips on held connections, and `connect --protocol tcp --hold 0` (16 workers):
+
+| Arm | Closed 1: round trips/s, p50 ms | Closed 64: round trips/s | New connections per second | First round trip p50 ms |
+|---|---|---|---|---|
+| `off` (server, byte relay) | 12,077; 0.079 | 56,162 | 8,428 | 0.258 |
+| `none` (host) | 12,158; 0.078 | 56,197 | 8,196 | 0.257 |
+| `tcp-handler` (`TcpRelay.PumpAsync`) | 12,013; 0.079 | 56,104 | 8,174 | 0.255 |
+| `completion` | 12,040; 0.079 | 56,097 | 8,225 | 0.261 |
+| `inbound` (`off` with `--inbound-proxy-v2 true`) | 12,137; 0.078 | 56,696 | 7,975 | 0.294 |
+| v7.0.1 baseline | 11,065 and 10,758; 0.082 and 0.085 | 56,250 and 52,955 | 8,832 | 0.229 |
+
+TCP relay against a v7.0.1 build in one session (`e12-ab1` to `e12-ab4`: the v7.0.1 server from `a14299b` passed with
+`--server`, alternating with this commit, `connect --connections 2000 --duration 5` and closed 64):
+
+| Build | New connections per second (4 runs) | First round trip p50 ms | Closed 64 round trips/s |
+|---|---|---|---|
+| v7.0.1 | 8,541, 8,056, 8,138, 8,111 (median 8,125) | 0.262, 0.228, 0.237, 0.253 (median 0.245) | 56,056, 56,552, 56,151, 56,500 (median 56,325) |
+| 7.1.0 work, no handler | 8,029, 8,116, 8,059, 8,011 (median 8,044, -1.0%) | 0.246, 0.242, 0.253, 0.247 (median 0.247) | 56,678, 58,427, 55,752, 57,359 (median 57,018) |
+
+What it means:
+
+- **No hook assigned costs nothing measurable.** HTTP closed 64 through the server matches v7.0.1 in the undisturbed
+  rounds; TCP matches it in the same session (-1.0% connections per second, +1.2% round trips per second). The 4.6%
+  gap to the committed TCP baseline came from comparing across sessions: the same-session A/B does not show it, so
+  E8's shared pump (a few objects per connection) is not visible at this resolution.
+- **The embedded host is the server.** `none` against `off`: identical on TCP; on HTTP inside the 3 to 4% spread that
+  separates host arms that differ in nothing on the request path.
+- **An empty decision hook costs about 2 to 3 microseconds at p50**, far under the 50 microsecond budget.
+- **A 4 KiB buffered body and a `Buffered` transform cost about 6 to 7 microseconds at p50 and 3.3% of closed 64
+  throughput.**
+- **A pass-through TCP handler and a forwarding WebSocket interceptor cost nothing measurable.**
+- **Completion callbacks with a no-op delegate cost nothing measurable.**
+- **Inbound PROXY v2 costs about 0.035 ms per new connection and 5.4% of the connection rate**, and nothing on held
+  connections.
+
 ## Defects found by the benchmarks
 
 | Finding | Status |
@@ -255,6 +330,9 @@ are kept. The closed-loop 1-worker HTTP numbers differ by a factor of three betw
 | TCP `RoundRobin` sent every connection to the first origin (selection on a cloned endpoint) | Fixed in bfa02cd, `V7Int_Tcp` `RoundRobinSpread` |
 | A path no endpoint serves gets `400 No matching API endpoint found` rather than `404` | Open, `IMPROVEMENTS.md` 4 |
 | Round 2 open loop at 5,000/s failed (`502`s, p99 3.7 s) | Not a product defect: the machine slept mid-level. The harness now keeps the machine awake and marks a run spanning a sleep incomplete |
+
+Harness defect found during E12 (7.1.0): `--environment-note` was refused as an unknown option by every command,
+because the report read it only after the usage check. Fixed in `8f1f977`.
 
 Harness defects found and fixed during round 0: the stub parsed payload seeds above 2^63 as 0 (half the
 download checksums failed in both arms; the direct arm caught it); the open-loop scheduler first used

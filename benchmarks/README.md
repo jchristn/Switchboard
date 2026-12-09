@@ -22,6 +22,11 @@ worth isolating for these measurements: it runs with a fresh SQLite file, and th
   first), `UPLOAD` (read to the half-close, answer `length:sha256`), or `DOWNLOAD size seed`.
 - **The reference arm** sends the same requests straight to the stubs, so the difference between the arms is
   what the proxy costs.
+- **The benchmark host** (`src/Test.BenchmarkHost`, process `Switchboard.BenchmarkHost`) runs in place of
+  `Switchboard.Server` when a command gets `--hooks` with any value but `off`. It embeds `SwitchboardDaemon` the way an
+  application does (`AutoStart` false, callbacks assigned, then `StartAsync`), reads the same `sb.json`, and assigns
+  the hooks of one arm in code. Every hook does nothing, so a run measures what Switchboard spends calling it. The
+  arms are in [`BENCHMARKING.md`](../docs/BENCHMARKING.md#hook-overhead-710).
 
 Everything binds to `127.0.0.1`. The port block starts at 26000 (`--port-base`):
 
@@ -74,7 +79,8 @@ BENCH="dotnet src/Test.Benchmark/bin/Release/net10.0/Switchboard.Benchmark.dll"
 | `gate` | What `ci-gate` runs | 0, 1, 3 |
 | `stub` | The stub origins alone, until Ctrl+C | 0 |
 
-`routing`, `load`, `connect`, and `failover` take `--protocol http` (default) or `--protocol tcp`. TCP reports use
+`routing`, `load`, `connect`, and `failover` take `--protocol http` (default) or `--protocol tcp`; `load` also
+takes `--protocol websocket`. TCP reports use
 the dataset name `multilistener-tcp`, so they never pair with HTTP reports in `compare`. With `--protocol tcp`:
 
 - `routing` runs 40 TCP probes per arm: the greeting route on every endpoint listener, the PROXY v2 header (its
@@ -86,6 +92,11 @@ the dataset name `multilistener-tcp`, so they never pair with HTTP reports in `c
   three arms; `--hold` measures server memory per relayed connection.
 - `failover` stops `resp-a` behind `resp`; scenarios `connect` (a new connection per operation) and `persistent`
   (held connections, reconnecting after a failure).
+
+With `--protocol websocket`, `load` holds one WebSocket connection per closed-loop worker on each HTTP listener's
+`/api/` route (arm `switchboard`) or straight to the stubs (`direct`), sends a seeded binary message of `--size` bytes,
+and waits for the stub's echo, checked byte for byte; the 101 must carry the right group's `X-Stub-Group`. Closed
+loop only. Its reports use the dataset `multilistener-ws`.
 
 Every command exits 2 on bad usage (including an unknown option) and 130 on Ctrl+C. Exit 3 means the stack did not
 come up (a listener never answered `/_sb/ready`, or an origin was never reached through Switchboard); the report
@@ -112,9 +123,16 @@ $BENCH load --protocol tcp --label round1 --concurrency 1,16,64 --rates 1000,500
 $BENCH connect --protocol tcp --label round1 --connections 500 --hold 1000
 $BENCH failover --protocol tcp --label round1
 $BENCH drain --label round1
+$BENCH load --label hooks-decision --hooks decision --modes closed,open --concurrency 1,64 --rates 1000,10000 --direct false
+$BENCH load --label hooks-body --hooks body-transform --method POST --size 4096 --direct false
+$BENCH load --protocol websocket --label hooks-ws --hooks websocket --concurrency 1,16
+$BENCH connect --protocol tcp --label hooks-tcp --hooks tcp-handler --hold 0 --direct false --proxy-v2 false
+$BENCH connect --protocol tcp --label inbound-pp2 --inbound-proxy-v2 true --hold 0 --direct false --proxy-v2 false
 $BENCH compare --baseline benchmarks/results/A.json --candidate benchmarks/results/B.json --latency-tolerance 0.2
 benchmarks/run-baseline.sh round1
 benchmarks/run-analytics-overhead.sh round1
+benchmarks/run-hook-overhead.sh e12-r0 --scrub
+BENCH_HOOK_ORDER=reverse benchmarks/run-hook-overhead.sh e12-r1 --scrub
 benchmarks/ci-gate.sh
 benchmarks/ci-gate.sh --update
 benchmarks/ci-gate.sh --latency-tolerance 0.2
@@ -128,7 +146,9 @@ Options common to every command that starts the stack:
 |---|---|---|
 | `--label` | none | Round or variant name, appended to the report file name |
 | `--configuration` | `Release` | Build configuration of `Switchboard.Server` to run |
-| `--server` | the working tree's build | Path of `Switchboard.Server.dll` |
+| `--server` | the working tree's build | Path of the server assembly (`Switchboard.Server.dll`, or `Switchboard.BenchmarkHost.dll` with `--hooks`) |
+| `--hooks` | `off` | Hook arm: `off` runs `Switchboard.Server`; `none`, `decision`, `body-transform`, `websocket`, `tcp-handler`, and `completion` run the benchmark host with that arm's hooks assigned, and add the `Hooks` policy (key `bench`) or TCP `Handler` the arm needs to `sb.json` |
+| `--inbound-proxy-v2` | false | The plain TCP listeners require an inbound PROXY v2 header from 127.0.0.1 (`AcceptProxyProtocol` `V2`), and the harness writes one on every connection it opens to them. `load` and `connect` only; the other commands refuse it |
 | `--listeners` | 4 | HTTP listeners (1 to 16) |
 | `--origins-per-group` | 2 | Stub origins per group |
 | `--port-base` | 26000 | First port of the block |
@@ -159,7 +179,8 @@ Command options:
 | `load` | `--concurrency` | `1,16,64` | Closed-loop worker counts |
 | `load` | `--rates` | `1000,5000,10000` | Open-loop arrival rates per second |
 | `load` | `--modes` | `closed,open` | Which loops to run |
-| `load` | `--size` | 1024 | Response body bytes (TCP: bytes per round trip, minimum 1) |
+| `load` | `--size` | 1024 | Response body bytes (TCP: bytes per round trip; WebSocket: bytes per message; minimum 1 for both) |
+| `load` | `--method` | `GET` | HTTP only. `POST` sends a seeded body of `--size` bytes to the stub's echo operation, so the response has the same size |
 | `load` | `--duration`, `--warmup` | 10, 5 | Seconds per level, measured and untimed |
 | `load` | `--connections` | 1024 | HTTP client connection limit per host (HTTP only) |
 | `load` | `--max-outstanding` | 10000 | Open-loop in-flight cap; sends past it count as errors |
@@ -182,6 +203,7 @@ Command options:
 | `compare` | `--allow-partial` | false | Accept reports whose probe or level sets differ |
 | `compare` | `--force-latency` | false | Gate latency across machines (not recommended) |
 | `gate` | `--update` | false | Write new baselines instead of comparing |
+| `gate` | `--no-hook-arm` | true | After the server's pass, run the same probes through the benchmark host with no hook assigned (`--hooks none`) against the same baselines; never writes a baseline |
 
 ## Scripts
 
@@ -193,6 +215,7 @@ build, then call the harness. `BENCH_CONFIGURATION` overrides the build configur
 | `ci-gate.sh` / `.bat` | Builds, runs `gate`. Arguments go to the harness (`--update`, `--latency-tolerance 0.2`). Deletes the previous gate outputs from `results/` first |
 | `run-baseline.sh` / `.bat <label>` | Builds, then runs `routing`, `load` (shipped listener settings), `load --keepalive`, `connect`, and `failover --keepalive`, then the TCP round: `routing`, `load`, `connect`, and `failover` with `--protocol tcp`, and `drain`. Further arguments go to every command |
 | `repeat-until-failure.sh` / `.bat [runs] [label]` | Builds, then runs `load --modes open --rates 10000 --direct false` (label `<label>-<n>`, default 20 runs, label `repeat`) on a fresh stack each time, until a run exits non-zero; then prints the report and the evidence folder. Further arguments go to every run and override those defaults. About 20 s per run |
+| `run-hook-overhead.sh` / `.bat <label>` | Builds, then runs every hook arm next to the arm it is compared with (labels `<label>-<shape>-<arm>`): HTTP GET (`off`, `none`, `decision`, `completion`), HTTP POST 4 KiB (`none`, `body-transform`), WebSocket (`none`, `websocket`), TCP load and TCP `connect` (`off`, `none`, `tcp-handler`, `completion`, and `inbound` for `--inbound-proxy-v2 true`). `BENCH_HOOK_ORDER=reverse` reverses the arms of each group; alternate it between rounds. About 11 minutes. Further arguments go to every run |
 | `run-analytics-overhead.sh` / `.bat <label>` | Builds, then runs `load` closed loop at 64 workers with keep-alive, HTTP and TCP, each with analytics on and off, and compares each pair. Further arguments go to every run. The budget is in [`BENCHMARKING.md`](../docs/BENCHMARKING.md#analytics-overhead-budget) |
 
 There is no `start-bench-server` script: every command starts its own Switchboard with a generated settings file
@@ -203,7 +226,11 @@ and stops it afterwards. To poke at the stack by hand, run `stub` and start `Swi
 
 `ci-gate` runs `routing` (about 400 probe executions in two arms, under 5 seconds once built) and compares it with
 `benchmarks/baselines/routing-multilistener.json`, then `routing --protocol tcp` (about 160 executions, including
-the 64 MiB echoes) against `benchmarks/baselines/routing-multilistener-tcp.json`. Both are committed reports written
+the 64 MiB echoes) against `benchmarks/baselines/routing-multilistener-tcp.json`. Then the no-hook arm runs both
+again through the benchmark host with no hook assigned (`--hooks none`: the daemon embedded with `AutoStart` false
+and started with `StartAsync`), against the same two baselines, so neither the embedded start path nor the 7.1.0
+hook checks on the request path can change a routed byte. The whole gate takes about 15 seconds on the maintainer's
+machine, build included. Both are committed reports written
 by `ci-gate --update` with the machine name scrubbed; `--tcp-listeners 0` skips the TCP part. Every probe is deterministic, so any probe that fails is a regression; probe sets that
 differ from the baseline fail too. `.github/workflows/tests.yaml` runs it on every push and pull request
 (`bench-gate` job, `ubuntu-latest`) and uploads `benchmarks/results/` even when it fails.
@@ -237,7 +264,8 @@ change nothing in CI.
 ## Reports
 
 Every run writes `benchmarks/results/<yyyyMMdd-HHmmss UTC>-<kind>-multilistener[-<label>].json` and `.md`.
-`results/` is git-ignored except for `.gitkeep`. The Markdown opens with the provenance table: product commit
+`results/` is git-ignored except for `.gitkeep` and `results/hook-overhead/`, which keeps the scrubbed reports of the
+7.1.0 hook overhead rounds that [`RESULTS.md`](RESULTS.md#hook-overhead-710) summarizes. The Markdown opens with the provenance table: product commit
 (with `-dirty` and the dirty paths when the tree has any change, untracked files included), the SHA-256 of the
 `Switchboard.Server.dll` and `Switchboard.Core.dll` that ran, harness version and commit, machine, OS, CPU, runtime,
 topology hash, HTTP client settings, the command line, and every option value. The JSON adds every probe outcome
@@ -302,5 +330,5 @@ off. A smoke test stopping the harness (`kill -STOP`) for 2.5 s pointed at the h
 
 ## Reset
 
-`rm -rf benchmarks/.run benchmarks/results/*` (keep `results/.gitkeep`) removes every server folder, local
-baseline, and report.
+`rm -rf benchmarks/.run benchmarks/results/*` removes every server folder, local baseline, and report; then
+`git checkout benchmarks/results` restores `.gitkeep` and the committed `results/hook-overhead/`.
