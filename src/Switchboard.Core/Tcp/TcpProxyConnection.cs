@@ -36,14 +36,36 @@ namespace Switchboard.Core.Tcp
         public string ListenerId { get; }
 
         /// <summary>
-        /// The client's address and port, or null when it could not be read.
+        /// The client's address and port, or null when it could not be read. On a listener with
+        /// <c>AcceptProxyProtocol</c> this is the source the load balancer's PROXY header named once the header was read
+        /// and honored (v7.1, E9), and the peer's address otherwise (<see cref="PeerEndPoint"/>). The IP filter, TCP
+        /// session history, analytics, spans, and the outbound PROXY v2 header use this value.
         /// </summary>
-        public IPEndPoint? ClientEndPoint { get; }
+        public IPEndPoint? ClientEndPoint { get; internal set; }
 
         /// <summary>
-        /// The address and port the client connected to, or null when it could not be read.
+        /// The address and port of the socket's peer (the load balancer when a PROXY header was honored), or null when it
+        /// could not be read. Never changes.
         /// </summary>
-        public IPEndPoint? LocalEndPoint { get; }
+        public IPEndPoint? PeerEndPoint { get; }
+
+        /// <summary>
+        /// The address and port the client connected to, or null when it could not be read: the destination a honored
+        /// PROXY header named, else the accepted socket's local end point.
+        /// </summary>
+        public IPEndPoint? LocalEndPoint { get; internal set; }
+
+        /// <summary>
+        /// True when a valid inbound PROXY protocol header (<c>PROXY</c> or <c>LOCAL</c>) was read from a trusted peer
+        /// and consumed before relaying (v7.1, E9).
+        /// </summary>
+        public bool ProxyProtocolReceived { get; internal set; }
+
+        /// <summary>
+        /// What happened to the inbound PROXY protocol header, or null when the listener does not accept one (or the
+        /// connection closed before it was looked at).
+        /// </summary>
+        public ProxyProtocolInboundResultEnum? ProxyProtocolResult { get; internal set; }
 
         /// <summary>
         /// The endpoint the connection is relayed for (a snapshot taken when it opened), or null before one is found.
@@ -188,6 +210,12 @@ namespace Switchboard.Core.Tcp
 
         internal string? LastTriedOrigin { get; set; }
 
+        // The listener's settings as its host was started with (PROXY protocol settings are read at startup), or null.
+        internal Settings.TcpListenerSettings? ListenerSettings { get; set; }
+
+        // Client bytes read while looking for an optional PROXY header that was not there; relayed before anything else.
+        internal byte[]? ClientPrefix { get; set; }
+
         #endregion
 
         #region Private-Members
@@ -223,7 +251,8 @@ namespace Switchboard.Core.Tcp
             AcceptedTimestamp = Stopwatch.GetTimestamp();
             _LastActivityTicks = AcceptedUtc.Ticks;
             _Cts = CancellationTokenSource.CreateLinkedTokenSource(parentToken);
-            try { ClientEndPoint = client.RemoteEndPoint as IPEndPoint; } catch (SocketException) { } catch (ObjectDisposedException) { }
+            try { PeerEndPoint = client.RemoteEndPoint as IPEndPoint; } catch (SocketException) { } catch (ObjectDisposedException) { }
+            ClientEndPoint = PeerEndPoint;
             try { LocalEndPoint = client.LocalEndPoint as IPEndPoint; } catch (SocketException) { } catch (ObjectDisposedException) { }
         }
 

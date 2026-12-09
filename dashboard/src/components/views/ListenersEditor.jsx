@@ -13,6 +13,10 @@ import {
   renameCounts,
   renameConflicts,
   renameKey,
+  ACCEPT_PROXY_PROTOCOLS,
+  PROXY_HEADER_TIMEOUT,
+  acceptProxyProtocolOf,
+  parseTrustedProxies,
 } from '../../utils/listeners';
 
 // Example IDs shown as placeholders (identifiers, not prose, so they are not translated).
@@ -20,7 +24,8 @@ const EXAMPLE_HTTP_ID = 'default';
 const EXAMPLE_TCP_ID = 'resp';
 
 // Purpose-built form for the gateway listeners (Listeners.Http and Listeners.Tcp) on the Settings page. It edits the
-// socket fields operators change (ID, address, port, TLS, keep-alive, connection limit); every other listener option
+// socket fields operators change (ID, address, port, TLS, keep-alive, connection limit, and on a TCP listener the
+// inbound PROXY protocol: AcceptProxyProtocol, TrustedProxies, ProxyHeaderTimeoutMs); every other listener option
 // in the settings tree (protocols, timeouts, headers) is kept as it is. Listeners are read at startup, so a saved
 // change needs a restart (D13); the section carries the restart-required badge.
 //
@@ -97,6 +102,12 @@ export default function ListenersEditor({ value, original, originalIds, renamePr
   );
 
   const fieldErrors = (path) => (errors[path] || []).map((issue) => issueMessage(issue, t));
+
+  // Issues for a list field: the list itself and each of its entries (path[0], path[1], ...).
+  const listErrors = (path) =>
+    Object.keys(errors)
+      .filter((key) => key === path || (key.startsWith(`${path}[`) && /^\[\d+\]$/.test(key.slice(path.length))))
+      .flatMap((key) => fieldErrors(key));
 
   return (
     <div className="settings-listener-editor">
@@ -232,6 +243,10 @@ export default function ListenersEditor({ value, original, originalIds, renamePr
       >
         {tcp.map((l, i) => {
           const path = listenerPath('tcp', i);
+          const proxyMode = acceptProxyProtocolOf(l);
+          const proxyErrors = listErrors(`${path}.TrustedProxies`);
+          // Shown while a header is accepted, and while the list has a problem the save would report.
+          const showProxy = proxyMode !== 'None' || proxyErrors.length > 0;
           return (
             <ListenerCard
               key={`tcp-${i}`}
@@ -279,6 +294,40 @@ export default function ListenersEditor({ value, original, originalIds, renamePr
                 readOnly={readOnly}
                 onChange={(v) => update('tcp', i, { maxConnections: v })}
               />
+              <SelectField
+                label={t('settings.listenerEditor.fieldAcceptProxy')}
+                tip={t('settings.listenerEditor.fieldAcceptProxyTip')}
+                value={proxyMode}
+                options={ACCEPT_PROXY_PROTOCOLS.map((mode) => ({
+                  value: mode,
+                  label: t(`settings.listenerEditor.acceptProxyOptions.${mode}`),
+                }))}
+                readOnly={readOnly}
+                errors={fieldErrors(`${path}.AcceptProxyProtocol`)}
+                onChange={(v) => update('tcp', i, { acceptProxyProtocol: v })}
+              />
+              {showProxy && (
+                <>
+                  <ListField
+                    label={t('settings.listenerEditor.fieldTrustedProxies')}
+                    tip={t('settings.listenerEditor.fieldTrustedProxiesTip')}
+                    values={Array.isArray(l?.trustedProxies) ? l.trustedProxies : []}
+                    placeholder="10.0.0.0/8, 192.0.2.10"
+                    readOnly={readOnly}
+                    errors={proxyErrors}
+                    onChange={(v) => update('tcp', i, { trustedProxies: v })}
+                  />
+                  <NumberField
+                    label={t('settings.listenerEditor.fieldProxyHeaderTimeout')}
+                    tip={t('settings.listenerEditor.fieldProxyHeaderTimeoutTip')}
+                    value={l?.proxyHeaderTimeoutMs ?? PROXY_HEADER_TIMEOUT.default}
+                    min={PROXY_HEADER_TIMEOUT.min}
+                    max={PROXY_HEADER_TIMEOUT.max}
+                    readOnly={readOnly}
+                    onChange={(v) => update('tcp', i, { proxyHeaderTimeoutMs: v })}
+                  />
+                </>
+              )}
             </ListenerCard>
           );
         })}
@@ -556,6 +605,82 @@ NumberField.propTypes = {
   min: PropTypes.number.isRequired,
   max: PropTypes.number.isRequired,
   readOnly: PropTypes.bool,
+  onChange: PropTypes.func.isRequired,
+};
+
+// Comma- or newline-separated entries stored as an array (trimmed, blanks dropped). The typed text is kept while it
+// still reads as the stored entries, so a trailing comma or new line can be typed; a change from elsewhere replaces it.
+function ListField({ label, tip, values, placeholder, readOnly, errors, onChange }) {
+  const id = useId();
+  const joined = values.join(', ');
+  const [text, setText] = useState(joined);
+  const shown = sameEntries(parseTrustedProxies(text), values) ? text : joined;
+  return (
+    <FieldShell id={id} label={label} tip={tip} errors={errors}>
+      <textarea
+        id={id}
+        className="form-input mono"
+        rows={2}
+        value={shown}
+        placeholder={placeholder}
+        title={tip}
+        disabled={readOnly}
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(e) => {
+          setText(e.target.value);
+          onChange(parseTrustedProxies(e.target.value));
+        }}
+        {...invalidProps(id, errors)}
+      />
+    </FieldShell>
+  );
+}
+
+const sameEntries = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+ListField.propTypes = {
+  label: PropTypes.string.isRequired,
+  tip: PropTypes.string,
+  values: PropTypes.arrayOf(PropTypes.string).isRequired,
+  placeholder: PropTypes.string,
+  readOnly: PropTypes.bool,
+  errors: PropTypes.arrayOf(PropTypes.string),
+  onChange: PropTypes.func.isRequired,
+};
+
+function SelectField({ label, tip, value, options, readOnly, errors, onChange }) {
+  const id = useId();
+  return (
+    <FieldShell id={id} label={label} tip={tip} errors={errors}>
+      <select
+        id={id}
+        className="form-input"
+        value={value}
+        title={tip}
+        disabled={readOnly}
+        onChange={(e) => onChange(e.target.value)}
+        {...invalidProps(id, errors)}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </FieldShell>
+  );
+}
+
+SelectField.propTypes = {
+  label: PropTypes.string.isRequired,
+  tip: PropTypes.string,
+  value: PropTypes.string.isRequired,
+  options: PropTypes.arrayOf(
+    PropTypes.shape({ value: PropTypes.string.isRequired, label: PropTypes.string.isRequired })
+  ).isRequired,
+  readOnly: PropTypes.bool,
+  errors: PropTypes.arrayOf(PropTypes.string),
   onChange: PropTypes.func.isRequired,
 };
 

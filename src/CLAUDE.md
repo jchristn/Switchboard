@@ -520,8 +520,23 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
 - Relay (`TcpProxyService.RelayAsync`, state in `TcpProxyConnection`): one pump per direction with `ArrayPool`
   buffers. A FIN on one side shuts down sending on the other socket and the opposite direction continues; a
   reset or error resets both (linger 0). Connect results go to `TcpOriginSelector.RecordConnectResult`.
-- `ProxyProtocolV2`: binary PROXY v2 header (`PROXY`, `TCP4`/`TCP6`) plus TLV `0xE0` with the listener Id.
-- Close reasons (`Models/Analytics/TcpCloseReasonEnum`, 15 values, and `TcpOutcomeEnum` groups through
+- `ProxyProtocolV2`: binary PROXY v2 header (`PROXY`, `TCP4`/`TCP6`) plus TLV `0xE0` with the listener Id, sent
+  from `ClientEndPoint` and `LocalEndPoint`. Inbound (E9): `TryParse` (pure, span-based; `ProxyProtocolV2ParseResultEnum`,
+  `ProxyProtocolV2Header`; at most `MaxHeaderBytes` 64 KiB) and `ReadAsync` (exact-length reads, so nothing past the
+  header is consumed; optional mode keeps the bytes it read as `ProxyProtocolV2ReadResult.Prefix`).
+  `TcpListenerSettings.AcceptProxyProtocol` (`TcpAcceptProxyProtocolEnum` `None`/`V2`/`V2Optional`),
+  `TrustedProxies`, `ProxyHeaderTimeoutMs` (100-30000, default 3000); validated by `ListenerValidator`
+  (`ProxyProtocolTrustedProxiesRequired`, `ProxyProtocolTrustedProxyInvalid`). Restart-required:
+  `TcpListenerHost` passes its startup `TcpListenerSettings` to `TcpProxyService.Accept`. `HandleAsync` calls
+  `ConsumeProxyHeaderAsync` before the IP filter and SNI (returns at once for `None`; trusted peers matched with a
+  cached `IpAddressMatcher`); a header sets `TcpProxyConnection.ClientEndPoint` (and `LocalEndPoint` to its
+  destination), keeps the socket peer in `PeerEndPoint`, and sets `ProxyProtocolReceived`/`ProxyProtocolResult`.
+  Rejections close with `TcpCloseReasonEnum.ProxyProtocolRejected` (outcome `rejected_proxy_protocol`).
+  `ClientPrefix` (V2Optional bytes that were not a header) is relayed first in `RelayAsync`. Metric
+  `switchboard_proxy_protocol_inbound_total` (`listener`, `result` = `ProxyProtocolV2.LabelOf`). Session columns
+  `peer_address`, `proxy_protocol_received`. Tests: `V71ProxyProtocolSuites.cs` (`V71Unit_ProxyProtocol`) and
+  `V71ProxyProtocolSuites.Integration.cs` (`V71Int_ProxyProtocol`, including the two-hop chain).
+- Close reasons (`Models/Analytics/TcpCloseReasonEnum`, 16 values, and `TcpOutcomeEnum` groups through
   `TcpCloseReasons.ToOutcome`): the relay classifies each pump (`TcpPumpResultEnum`; `ClassifyPump`), the side whose
   FIN was read first (`TcpProxyConnection.NoteFin`, recorded before the FIN is passed on) decides `ClientFin` or
   `OriginFin`, and a close the proxy asks for keeps its reason (`RequestClose(reason)`: idle, lifetime, drain
@@ -710,7 +725,8 @@ gateway-only (the management API rejects them); credential/user changes through 
     preflight), and queues the history record (`RequestHistoryCaptureService.Submit`)
 
 A TCP connection takes a shorter path: `TcpListenerHost` accepts it (closing the excess over `MaxConnections`),
-`TcpProxyService` finds the listener's TCP endpoint, applies its `IpFilter`, selects and dials an origin (with
+`TcpProxyService` reads the inbound PROXY v2 header when the listener accepts one, finds the listener's TCP
+endpoint, applies its `IpFilter`, selects and dials an origin (with
 failover and the optional PROXY v2 header), relays both directions until a close, then records telemetry,
 analytics, the TCP session row, and the connection log lines.
 

@@ -13,6 +13,8 @@ import {
   listenerRenames,
   keepAliveOn,
   newHttpListener,
+  parseTrustedProxies,
+  acceptProxyProtocolOf,
 } from './listeners';
 
 const t = i18n.getFixedT('en');
@@ -108,6 +110,55 @@ describe('listener issues for the form', () => {
     expect(issueSummaries(issues, t)).toEqual([
       'HTTP listener 2: An ID is required.',
       'HTTP listener 2: *:8000 is already used by listener rest.',
+    ]);
+  });
+});
+
+describe('inbound PROXY protocol on TCP listeners (E9)', () => {
+  const proxied = (mode, trustedProxies) => ({ ...tcp('lb', '0.0.0.0', 6380), acceptProxyProtocol: mode, trustedProxies });
+
+  it('reads the mode, None when absent or unknown', () => {
+    expect(acceptProxyProtocolOf({})).toBe('None');
+    expect(acceptProxyProtocolOf({ acceptProxyProtocol: 'V2Optional' })).toBe('V2Optional');
+    expect(acceptProxyProtocolOf({ acceptProxyProtocol: 'V1' })).toBe('None');
+  });
+
+  it('splits trusted proxies on commas and new lines, trimmed, blanks dropped', () => {
+    expect(parseTrustedProxies(' 10.0.0.0/8, ,192.0.2.1\n\r\n2001:db8::/32,')).toEqual(['10.0.0.0/8', '192.0.2.1', '2001:db8::/32']);
+    expect(parseTrustedProxies('')).toEqual([]);
+  });
+
+  it('requires trusted proxies while a header is accepted and checks every entry, as the server does', () => {
+    expect(validateListeners({ http: [], tcp: [proxied('None', [])] }, mgmt)).toEqual([]);
+    expect(validateListeners({ http: [], tcp: [proxied('V2', ['10.0.0.0/8', '::1'])] }, mgmt)).toEqual([]);
+    expect(codes(validateListeners({ http: [], tcp: [proxied('V2Optional', [])] }, mgmt))).toEqual([
+      `${CODES.TRUSTED_PROXIES_REQUIRED}@Listeners.Tcp[0].TrustedProxies`,
+    ]);
+    const invalid = validateListeners({ http: [], tcp: [proxied('V2', ['10.0.0.0/8', '10.0.0.0/33'])] }, mgmt);
+    expect(codes(invalid)).toEqual([`${CODES.TRUSTED_PROXY_INVALID}@Listeners.Tcp[0].TrustedProxies[1]`]);
+    expect(issueMessage(invalid[0], t)).toBe('10.0.0.0/33 is not a valid IP address or CIDR range.');
+    const many = Array.from({ length: 257 }, (_, i) => `10.0.${Math.floor(i / 256)}.${i % 256}`);
+    const tooMany = validateListeners({ http: [], tcp: [proxied('V2', many)] }, mgmt);
+    expect(codes(tooMany)).toEqual([`${CODES.TRUSTED_PROXY_INVALID}@Listeners.Tcp[0].TrustedProxies`]);
+    expect(issueMessage(tooMany[0], t)).toBe('257 trusted proxies are listed; at most 256 are allowed.');
+  });
+
+  it('reads trusted proxy issues from the server, naming an invalid entry from the draft', () => {
+    const listeners = { http: [], tcp: [proxied('V2', ['10.0.0.1', 'nope'])] };
+    const err = {
+      body: {
+        context: [
+          { code: CODES.TRUSTED_PROXIES_REQUIRED, message: 'server required', listener: 'lb', field: 'Listeners.Tcp[0].TrustedProxies' },
+          { code: CODES.TRUSTED_PROXY_INVALID, message: 'server invalid', listener: 'lb', field: 'Listeners.Tcp[0].TrustedProxies[1]' },
+          { code: CODES.TRUSTED_PROXY_INVALID, message: 'server too many', listener: 'lb', field: 'Listeners.Tcp[0].TrustedProxies' },
+        ],
+      },
+    };
+    const issues = issuesFromError(err, listeners);
+    expect(issues.map((i) => issueMessage(i, t))).toEqual([
+      'Enter at least one trusted proxy: the PROXY header is read only from these addresses.',
+      'nope is not a valid IP address or CIDR range.',
+      'server too many',
     ]);
   });
 });

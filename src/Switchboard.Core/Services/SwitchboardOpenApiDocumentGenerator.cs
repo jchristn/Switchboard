@@ -1355,7 +1355,7 @@ namespace Switchboard.Core.Services
                     parameters.Add(QueryParameter("tcpEndpoint", StringSchema(), "Exact TCP endpoint identifier."));
                     parameters.Add(QueryParameter("origin", StringSchema(), "Exact origin identifier."));
                     parameters.Add(QueryParameter("clientIp", StringSchema(), "Exact client address."));
-                    parameters.Add(QueryParameter("closeReason", StringSchema(), "Comma-separated close reasons (ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown)."));
+                    parameters.Add(QueryParameter("closeReason", StringSchema(), "Comma-separated close reasons (ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown, ProxyProtocolRejected)."));
                     parameters.Add(QueryParameter("outcome", StringSchema(), "Comma-separated outcomes (Clean, DialFailure, ResetOrTimeout, Rejected, Drained)."));
                     parameters.Add(QueryParameter("minDurationMs", new Dictionary<string, object> { ["type"] = "number", ["minimum"] = 0 }, "DurationMs at least this."));
                     parameters.Add(QueryParameter("minBytes", new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64", ["minimum"] = 0 }, "BytesFromClient + BytesToClient at least this."));

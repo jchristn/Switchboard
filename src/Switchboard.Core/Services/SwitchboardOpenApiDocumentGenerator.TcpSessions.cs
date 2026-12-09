@@ -13,7 +13,7 @@ namespace Switchboard.Core.Services
         private static readonly List<string> _TcpCloseReasons = new List<string>
         {
             "ClientFin", "OriginFin", "ClientRst", "OriginRst", "IdleTimeout", "LifetimeExceeded", "ConnectRefused", "ConnectTimeout",
-            "DnsError", "NoHealthyOrigin", "RejectedLimit", "RejectedFilter", "NoEndpoint", "Drained", "ShutDown"
+            "DnsError", "NoHealthyOrigin", "RejectedLimit", "RejectedFilter", "NoEndpoint", "Drained", "ShutDown", "ProxyProtocolRejected"
         };
 
         private static readonly List<string> _TcpOutcomes = new List<string> { "Clean", "DialFailure", "ResetOrTimeout", "Rejected", "Drained" };
@@ -28,8 +28,10 @@ namespace Switchboard.Core.Services
                 ["ListenerId"] = Prop("string", "TCP listener."),
                 ["TcpEndpointIdentifier"] = Prop("string", "TCP endpoint; null for NoEndpoint.", nullable: true),
                 ["OriginIdentifier"] = Prop("string", "The origin that served the connection; null when none was reached.", nullable: true),
-                ["ClientAddress"] = Prop("string", "Client address.", nullable: true),
+                ["ClientAddress"] = Prop("string", "Client address; on a listener with AcceptProxyProtocol, the source the load balancer's PROXY header named.", nullable: true),
                 ["ClientPort"] = Prop("integer", "Client port.", format: "int32"),
+                ["PeerAddress"] = Prop("string", "Address of the load balancer that sent the inbound PROXY header; null when none was read.", nullable: true),
+                ["ProxyProtocolReceived"] = Prop("boolean", "A valid inbound PROXY header was read from a trusted peer (AcceptProxyProtocol)."),
                 ["OriginAddress"] = Prop("string", "Upstream address; null when no origin was reached.", nullable: true),
                 ["OriginPort"] = Prop("integer", "Upstream port; null when no origin was reached.", format: "int32", nullable: true),
                 ["ConnectedUtc"] = Prop("string", "Accepted (UTC).", format: "date-time"),
@@ -45,7 +47,7 @@ namespace Switchboard.Core.Services
                 ["BytesToClient"] = Prop("integer", "Bytes relayed from the origin to the client.", format: "int64"),
                 ["CloseReason"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = _TcpCloseReasons, ["description"] = "Why the connection closed." },
                 ["Outcome"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = _TcpOutcomes, ["description"] = "Outcome group of the close reason." },
-                ["ProxyProtocol"] = Prop("boolean", "A PROXY v2 header was sent."),
+                ["ProxyProtocol"] = Prop("boolean", "A PROXY v2 header was sent to the origin."),
                 ["SniHostname"] = Prop("string", "TLS server name when CaptureSni is on and one was read.", nullable: true)
             });
 
@@ -56,8 +58,10 @@ namespace Switchboard.Core.Services
                 ["ListenerId"] = Prop("string", "TCP listener."),
                 ["TcpEndpointIdentifier"] = Prop("string", "TCP endpoint.", nullable: true),
                 ["OriginIdentifier"] = Prop("string", "Origin; null while connecting.", nullable: true),
-                ["ClientAddress"] = Prop("string", "Client address.", nullable: true),
+                ["ClientAddress"] = Prop("string", "Client address; on a listener with AcceptProxyProtocol, the source the load balancer's PROXY header named.", nullable: true),
                 ["ClientPort"] = Prop("integer", "Client port.", format: "int32"),
+                ["PeerAddress"] = Prop("string", "Address of the load balancer that sent the inbound PROXY header; null when none was read.", nullable: true),
+                ["ProxyProtocolReceived"] = Prop("boolean", "A valid inbound PROXY header was read from a trusted peer (AcceptProxyProtocol)."),
                 ["OriginAddress"] = Prop("string", "Upstream address; null while connecting.", nullable: true),
                 ["OriginPort"] = Prop("integer", "Upstream port; null while connecting.", format: "int32", nullable: true),
                 ["ConnectedUtc"] = Prop("string", "Accepted (UTC).", format: "date-time"),

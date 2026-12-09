@@ -934,6 +934,17 @@
       "fieldMutualTlsTip": "Les clients doivent présenter un certificat approuvé par le serveur.",
       "fieldMaxConnections": "Connexions max.",
       "fieldMaxConnectionsTip": "Nombre maximal de connexions ouvertes simultanément sur ce listener ; 0 signifie sans limite (jusqu'à 1000000).",
+      "fieldAcceptProxy": "Accepter le protocole PROXY",
+      "fieldAcceptProxyTip": "Lire un en-tête du protocole PROXY v2 envoyé par un équilibreur de charge placé devant ce listener, pour que les sessions enregistrent la vraie adresse du client (AcceptProxyProtocol). Obligatoire : chaque connexion doit venir d'un proxy de confiance et commencer par un en-tête, sinon elle est fermée. Facultatif : un proxy de confiance peut envoyer un en-tête, et les connexions sans en-tête sont relayées avec l'adresse du pair. Aucun en-tête n'est jamais lu depuis un autre pair.",
+      "acceptProxyOptions": {
+        "None": "Aucun",
+        "V2": "PROXY v2, obligatoire",
+        "V2Optional": "PROXY v2, facultatif"
+      },
+      "fieldTrustedProxies": "Proxys de confiance",
+      "fieldTrustedProxiesTip": "Adresses IP ou plages CIDR des équilibreurs de charge autorisés à envoyer l'en-tête PROXY, séparées par des virgules ou des retours à la ligne (256 au plus). Au moins une est requise tant que le protocole PROXY est accepté.",
+      "fieldProxyHeaderTimeout": "Délai de l'en-tête PROXY (ms)",
+      "fieldProxyHeaderTimeoutTip": "Attente maximale de l'en-tête PROXY complet après l'acceptation d'une connexion, de 100 à 30000 millisecondes (3000 par défaut). Obligatoire : un en-tête incomplet à temps ferme la connexion. Facultatif : une connexion qui n'envoie rien à temps est relayée sans en-tête.",
       "otherOptions": "Les autres options du listener (HTTP/2 et HTTP/3, délais, en-têtes, keepalive TCP) restent inchangées. Modifiez-les dans sb.json ; la vue JSON les affiche.",
       "otherOptionsTip": "Ce formulaire modifie le socket de chaque listener ; toutes les autres options de ses paramètres sont enregistrées sans changement.",
       "summaryItem": "{{listener}} : {{message}}",
@@ -945,7 +956,10 @@
         "addressConflict": "{{address}}:{{port}} est déjà utilisé par le listener {{other}}.",
         "managementPortConflict": "Le port {{port}} est le port d'administration ; utilisez un autre port.",
         "httpRequired": "Des endpoints sont configurés : au moins un listener HTTP est nécessaire.",
-        "passwordUnknown": "Saisissez le mot de passe du certificat : aucun listener enregistré avec cet ID n'en a un à conserver."
+        "passwordUnknown": "Saisissez le mot de passe du certificat : aucun listener enregistré avec cet ID n'en a un à conserver.",
+        "trustedProxiesRequired": "Saisissez au moins un proxy de confiance : l'en-tête PROXY n'est lu que depuis ces adresses.",
+        "trustedProxyInvalid": "{{entry}} n'est ni une adresse IP ni une plage CIDR valide.",
+        "trustedProxiesTooMany": "{{count}} proxys de confiance sont listés ; {{max}} au plus sont autorisés."
       }
     }
   },
@@ -3461,6 +3475,14 @@
     "tlsNoTip": "Ce listener n'utilise pas TLS.",
     "keepAlive": "Keep-alive",
     "keepAliveTip": "Listener HTTP : si les connexions des clients restent ouvertes entre les requêtes (IO.EnableKeepAlive). Listener TCP : si des sondes keepalive TCP sont envoyées sur les connexions des clients (KeepAlive).",
+    "acceptProxy": "Protocole PROXY",
+    "acceptProxyTip": "Listener TCP : indique s'il lit un en-tête du protocole PROXY v2 depuis ses proxys de confiance pour connaître la vraie adresse du client (AcceptProxyProtocol).",
+    "acceptProxyModes": {
+      "None": "Aucun",
+      "V2": "PROXY v2, obligatoire",
+      "V2Optional": "PROXY v2, facultatif"
+    },
+    "acceptProxyBadgeTip": "Lit un en-tête PROXY entrant depuis ses proxys de confiance : {{mode}}.",
     "colBound": "Statut",
     "colBoundTip": "Indique si le listener accepte des connexions en ce moment.",
     "bound": "À l'écoute",
@@ -5166,12 +5188,17 @@
     "originTip": "Origine qui a servi la connexion ; aucune si aucune origine n'a été atteinte.",
     "client": "Client",
     "clientTip": "Adresse et port du client.",
+    "peerAddress": "Adresse du pair",
+    "peerAddressTip": "Adresse de l'équilibreur de charge qui s'est connecté, lorsqu'un en-tête PROXY entrant a été lu. L'adresse du client est alors le vrai client nommé par l'en-tête.",
+    "peerAddressNoneTip": "Aucun en-tête PROXY n'a été lu : l'adresse du client est le pair qui s'est connecté.",
     "originAddress": "Adresse de l'origine",
     "originAddressTip": "Adresse et port de l'origine auxquels Switchboard s'est connecté.",
     "sni": "Nom d'hôte SNI",
     "sniTip": "Nom de serveur TLS issu du ClientHello du client, lorsque le listener le capture.",
-    "proxyProtocol": "Protocole PROXY",
-    "proxyProtocolTip": "Indique si un en-tête PROXY v2 a été envoyé à l'origine.",
+    "proxyProtocol": "En-tête PROXY vers l'origine",
+    "proxyProtocolTip": "Indique si un en-tête PROXY v2 portant l'adresse du client a été envoyé à l'origine.",
+    "proxyProtocolReceived": "En-tête PROXY de l'équilibreur",
+    "proxyProtocolReceivedTip": "Indique si un en-tête PROXY v2 valide a été lu depuis un équilibreur de charge de confiance à l'acceptation de la connexion. Dans ce cas, l'adresse du client est celle nommée par l'en-tête.",
     "connected": "Connectée",
     "connectedTip": "Moment où la connexion a été acceptée.",
     "originConnected": "Origine connectée",
@@ -5214,7 +5241,8 @@
       "RejectedFilter": "Filtre IP",
       "NoEndpoint": "Aucun point de terminaison",
       "Drained": "Drainée",
-      "ShutDown": "Arrêt"
+      "ShutDown": "Arrêt",
+      "ProxyProtocolRejected": "En-tête PROXY refusé"
     },
     "closeReasonTips": {
       "ClientFin": "Le client a fermé en premier, proprement.",
@@ -5231,7 +5259,8 @@
       "RejectedFilter": "Fermée dès l'acceptation : le filtre IP du point de terminaison TCP a refusé le client.",
       "NoEndpoint": "Fermée dès l'acceptation : aucun point de terminaison TCP ne sert le listener.",
       "Drained": "Fermée après le délai de drainage, car le point de terminaison, l'origine ou le listener a été drainé ou modifié.",
-      "ShutDown": "Fermée par l'arrêt de l'instance."
+      "ShutDown": "Fermée par l'arrêt de l'instance.",
+      "ProxyProtocolRejected": "Fermée dès l'acceptation par le réglage de protocole PROXY du listener : un pair qui n'est pas un proxy de confiance alors qu'un en-tête est exigé, ou un en-tête PROXY absent, mal formé, trop grand, tronqué ou tardif."
     }
   },
   "analyticsOps": {

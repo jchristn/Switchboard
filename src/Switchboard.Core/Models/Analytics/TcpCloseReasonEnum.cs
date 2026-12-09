@@ -87,6 +87,13 @@ namespace Switchboard.Core.Models.Analytics
         /// Closed because Switchboard (or the connection's TCP listener) was stopping.
         /// </summary>
         [EnumMember(Value = "ShutDown")]
-        ShutDown
+        ShutDown,
+        /// <summary>
+        /// Closed at accept by the listener's <c>AcceptProxyProtocol</c> (v7.1, E9): the peer is not in
+        /// <c>TrustedProxies</c> while a header is required, or its PROXY protocol header was missing, malformed, larger
+        /// than 64 KiB, cut off, or not complete within <c>ProxyHeaderTimeoutMs</c>.
+        /// </summary>
+        [EnumMember(Value = "ProxyProtocolRejected")]
+        ProxyProtocolRejected
     }
 }

@@ -22,6 +22,14 @@ import { withItemTips, isSettingsFileResource, ConfigFilePill } from './Resource
 // Listener types the server reports (ListenerInfo.Type).
 export const LISTENER_TYPES = ['Http', 'Tcp'];
 
+// A TCP listener's inbound PROXY protocol modes (ListenerInfo.AcceptProxyProtocol); null for HTTP listeners.
+export const ACCEPT_PROXY_MODES = ['None', 'V2', 'V2Optional'];
+
+/** Translated name of a PROXY protocol mode, or null when the listener reads no header (None, null, unknown). */
+export function acceptProxyLabel(t, mode) {
+  return ACCEPT_PROXY_MODES.includes(mode) && mode !== 'None' ? t(`listeners.acceptProxyModes.${mode}`) : null;
+}
+
 /** Translated display name for a listener type; an unknown type is shown as the server sent it. */
 export function listenerTypeLabel(t, type) {
   return LISTENER_TYPES.includes(type) ? t(`listeners.type${type}`) : String(type ?? '');
@@ -94,6 +102,16 @@ export default function ListenersView() {
       <Badge tone="neutral" title={t('listeners.tlsNoTip')}>{t('common.no')}</Badge>
     );
 
+  // A TCP listener that reads an inbound PROXY header from its trusted proxies.
+  const proxyBadge = (r) => {
+    const mode = acceptProxyLabel(t, r.acceptProxyProtocol);
+    return mode ? (
+      <Badge tone="neutral" title={t('listeners.acceptProxyBadgeTip', { mode })}>
+        {mode}
+      </Badge>
+    ) : null;
+  };
+
   const inFlightTip = (r) =>
     r.type === 'Tcp'
       ? t('listeners.inFlightTcpTip', { count: fmt.number(r.inFlight ?? 0) })
@@ -113,9 +131,12 @@ export default function ListenersView() {
       label: t('listeners.colType'),
       tooltip: t('listeners.colTypeTip'),
       render: (r) => (
-        <Badge tone={r.type === 'Tcp' ? 'info' : 'accent'} title={t('listeners.typeCellTip', { type: listenerTypeLabel(t, r.type) })}>
-          {listenerTypeLabel(t, r.type)}
-        </Badge>
+        <span className="rv-listener-type">
+          <Badge tone={r.type === 'Tcp' ? 'info' : 'accent'} title={t('listeners.typeCellTip', { type: listenerTypeLabel(t, r.type) })}>
+            {listenerTypeLabel(t, r.type)}
+          </Badge>
+          {proxyBadge(r)}
+        </span>
       ),
     },
     {
@@ -242,6 +263,11 @@ export default function ListenersView() {
             <DetailItem label={t('listeners.keepAlive')} title={t('listeners.keepAliveTip')}>
               {yesNo(viewRow.keepAlive ?? true)}
             </DetailItem>
+            {viewRow.type === 'Tcp' && (
+              <DetailItem label={t('listeners.acceptProxy')} title={t('listeners.acceptProxyTip')}>
+                {acceptProxyLabel(t, viewRow.acceptProxyProtocol) || t('listeners.acceptProxyModes.None')}
+              </DetailItem>
+            )}
             <DetailItem label={t('listeners.colInFlight')} title={inFlightTip(viewRow)}>{fmt.number(viewRow.inFlight ?? 0)}</DetailItem>
             <DetailItem label={t('listeners.source')} title={t('listeners.sourceTip')}>
               {isSettingsFileResource(viewRow) ? <ConfigFilePill tip={t('listeners.configPillTip')} /> : String(viewRow.source ?? '')}

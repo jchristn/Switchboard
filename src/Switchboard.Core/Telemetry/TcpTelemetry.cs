@@ -42,6 +42,9 @@ namespace Switchboard.Core.Telemetry
             public const string NoOrigin = "no_origin";
             /// <summary>No TCP endpoint serves the listener (none configured, or it is being deleted).</summary>
             public const string NoEndpoint = "no_endpoint";
+            /// <summary>The listener's <c>AcceptProxyProtocol</c> refused the connection: an untrusted peer while a header
+            /// is required, or a missing, malformed, oversized, cut off, or late PROXY header (v7.1, E9).</summary>
+            public const string RejectedProxyProtocol = "rejected_proxy_protocol";
         }
 
         /// <summary>
@@ -116,7 +119,7 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _ConnectionsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_tcp_connections_total", "connections", "TCP connections accepted on TCP listeners, by listener, endpoint, origin, and outcome (relayed, rejected_limit, rejected_filter, no_origin, no_endpoint), counted once per connection when its fate is decided at accept. Closes are counted by switchboard_tcp_connection_duration_seconds by reason.");
+            "switchboard_tcp_connections_total", "connections", "TCP connections accepted on TCP listeners, by listener, endpoint, origin, and outcome (relayed, rejected_limit, rejected_filter, rejected_proxy_protocol, no_origin, no_endpoint), counted once per connection when its fate is decided at accept. Closes are counted by switchboard_tcp_connection_duration_seconds by reason.");
         private static readonly UpDownCounter<long> _ActiveConnections = SwitchboardTelemetry.Meter.CreateUpDownCounter<long>(
             "switchboard_tcp_active_connections", "connections", "TCP connections being relayed, by listener, endpoint, and origin.");
         private static readonly Histogram<double> _ConnectionDurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
@@ -129,6 +132,8 @@ namespace Switchboard.Core.Telemetry
             "switchboard_tcp_connect_duration_seconds", "s", "Time from accept until an origin was connected (and the PROXY v2 header sent), or until the last dial failed, including failover, by listener, endpoint, origin, and outcome (connected, connect_refused, connect_timeout, dns_error, no_healthy_origin).");
         private static readonly Histogram<long> _ConnectionBytes = SwitchboardTelemetry.Meter.CreateHistogram<long>(
             "switchboard_tcp_connection_bytes", "By", "Bytes relayed over one TCP connection in one direction, recorded when it closes, by direction (client_to_origin, origin_to_client).");
+        private static readonly Counter<long> _ProxyProtocolInboundTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
+            "switchboard_proxy_protocol_inbound_total", "connections", "Connections accepted on TCP listeners with AcceptProxyProtocol, by listener and result of the inbound PROXY protocol header (accepted, local, absent, untrusted, invalid, too_large, truncated, timeout), counted once per connection.");
         private static readonly Counter<long> _FailoversTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
             "switchboard_tcp_failovers_total", "connections", "TCP connections that connected to another origin after a dial failure, by listener, endpoint, from_origin (the first that failed), and to_origin.");
 
@@ -292,6 +297,29 @@ namespace Switchboard.Core.Telemetry
             }
             catch (Exception)
             {
+            }
+        }
+
+        /// <summary>
+        /// Count the inbound PROXY protocol result of one connection on <c>switchboard_proxy_protocol_inbound_total</c>
+        /// (v7.1, E9). Labels are the listener and the result only; addresses never become labels.
+        /// </summary>
+        /// <param name="listener">Listener identifier; null records <c>none</c>.</param>
+        /// <param name="result">Result label (<see cref="Tcp.ProxyProtocolV2.LabelOf"/>).</param>
+        public static void RecordProxyProtocolInbound(string? listener, string result)
+        {
+            try
+            {
+                TagList tags = new TagList
+                {
+                    { "listener", String.IsNullOrEmpty(listener) ? None : listener },
+                    { "result", result }
+                };
+                _ProxyProtocolInboundTotal.Add(1, in tags);
+            }
+            catch (Exception)
+            {
+                // Instrumentation is best-effort.
             }
         }
 

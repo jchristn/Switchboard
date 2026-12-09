@@ -32,7 +32,8 @@ namespace Switchboard.Core.Models.Analytics
         ResetOrTimeout,
         /// <summary>
         /// Refused before an origin was chosen (<see cref="TcpCloseReasonEnum.RejectedLimit"/>,
-        /// <see cref="TcpCloseReasonEnum.RejectedFilter"/>, <see cref="TcpCloseReasonEnum.NoEndpoint"/>).
+        /// <see cref="TcpCloseReasonEnum.RejectedFilter"/>, <see cref="TcpCloseReasonEnum.NoEndpoint"/>,
+        /// <see cref="TcpCloseReasonEnum.ProxyProtocolRejected"/>).
         /// </summary>
         [EnumMember(Value = "Rejected")]
         Rejected,

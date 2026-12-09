@@ -2256,7 +2256,7 @@
                                 }
                             ]
                         },
-                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects) of TcpSessionRecord. Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering, createdAfterUtc, createdBeforeUtc, search. Filters: listener (case-insensitive), tcpEndpoint, origin, clientIp, closeReason (comma list of ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown; names or snake_case labels), outcome (comma list of Clean, DialFailure, ResetOrTimeout, Rejected, Drained), minDurationMs, minBytes (BytesFromClient + BytesToClient). createdAfterUtc/createdBeforeUtc and the Created orderings apply to ClosedUtc; Name orderings sort by ClientAddress; search matches ClientAddress and SniHostname. An unknown value is 400 naming the parameter."
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects) of TcpSessionRecord. Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering, createdAfterUtc, createdBeforeUtc, search. Filters: listener (case-insensitive), tcpEndpoint, origin, clientIp, closeReason (comma list of ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown, ProxyProtocolRejected; names or snake_case labels), outcome (comma list of Clean, DialFailure, ResetOrTimeout, Rejected, Drained), minDurationMs, minBytes (BytesFromClient + BytesToClient). createdAfterUtc/createdBeforeUtc and the Created orderings apply to ClosedUtc; Name orderings sort by ClientAddress; search matches ClientAddress and SniHostname. An unknown value is 400 naming the parameter."
                     }
                 },
                 {
@@ -2279,7 +2279,7 @@
                                 "enumerate"
                             ]
                         },
-                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase): ListenerId, TcpEndpointIdentifier, OriginIdentifier, ClientIp, CloseReason, Outcome, MinDurationMs, MinBytes. Filters: listener (case-insensitive), tcpEndpoint, origin, clientIp, closeReason (comma list of ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown; names or snake_case labels), outcome (comma list of Clean, DialFailure, ResetOrTimeout, Rejected, Drained), minDurationMs, minBytes (BytesFromClient + BytesToClient). createdAfterUtc/createdBeforeUtc and the Created orderings apply to ClosedUtc; Name orderings sort by ClientAddress; search matches ClientAddress and SniHostname. An unknown value is 400 naming the parameter.",
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase): ListenerId, TcpEndpointIdentifier, OriginIdentifier, ClientIp, CloseReason, Outcome, MinDurationMs, MinBytes. Filters: listener (case-insensitive), tcpEndpoint, origin, clientIp, closeReason (comma list of ClientFin, OriginFin, ClientRst, OriginRst, IdleTimeout, LifetimeExceeded, ConnectRefused, ConnectTimeout, DnsError, NoHealthyOrigin, RejectedLimit, RejectedFilter, NoEndpoint, Drained, ShutDown, ProxyProtocolRejected; names or snake_case labels), outcome (comma list of Clean, DialFailure, ResetOrTimeout, Rejected, Drained), minDurationMs, minBytes (BytesFromClient + BytesToClient). createdAfterUtc/createdBeforeUtc and the Created orderings apply to ClosedUtc; Name orderings sort by ClientAddress; search matches ClientAddress and SniHostname. An unknown value is 400 naming the parameter.",
                         "body": {
                             "mode": "raw",
                             "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"CreatedDescending\",\n  \"ListenerId\": \"resp\",\n  \"Outcome\": \"DialFailure,ResetOrTimeout\"\n}",
@@ -2333,7 +2333,7 @@
                                 "{{tcpSessionId}}"
                             ]
                         },
-                        "description": "One TcpSessionRecord by ConnectionGUID or numeric Id. 404 when none; 400 when the value is neither a GUID nor an integer."
+                        "description": "One TcpSessionRecord by ConnectionGUID or numeric Id. 404 when none; 400 when the value is neither a GUID nor an integer. On a listener with AcceptProxyProtocol, ClientAddress and ClientPort are the client named by the load balancer's PROXY v2 header, PeerAddress is the balancer (null when no header was read), and ProxyProtocolReceived is true; ProxyProtocol means a header was sent to the origin."
                     }
                 },
                 {
@@ -2443,7 +2443,7 @@
                                 }
                             ]
                         },
-                        "description": "Connections open now on this instance (TcpActiveSession: ConnectionGUID, InstanceId, ListenerId, TcpEndpointIdentifier, OriginIdentifier, ClientAddress, ClientPort, OriginAddress, OriginPort, ConnectedUtc, OriginConnectedUtc, AgeMs, BytesFromClient, BytesToClient, ProxyProtocol, SniHostname, Draining), paged in memory. Filters: listener, tcpEndpoint, origin, clientIp; Created orderings use ConnectedUtc. A continuation token for a connection that has closed is 400."
+                        "description": "Connections open now on this instance (TcpActiveSession: ConnectionGUID, InstanceId, ListenerId, TcpEndpointIdentifier, OriginIdentifier, ClientAddress, ClientPort, PeerAddress, ProxyProtocolReceived, OriginAddress, OriginPort, ConnectedUtc, OriginConnectedUtc, AgeMs, BytesFromClient, BytesToClient, ProxyProtocol, SniHostname, Draining), paged in memory. Filters: listener, tcpEndpoint, origin, clientIp; Created orderings use ConnectedUtc. A continuation token for a connection that has closed is 400."
                     }
                 },
                 {
@@ -3486,7 +3486,7 @@
                                 }
                             ]
                         },
-                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Id, Address, and Type. Listeners come from the settings file and have no creation time, so every ordering sorts by Id (Descending orderings reverse it) and the created filters do not apply. Read only: each entry has Id, Type (Http or Tcp), Address, Port, Tls, Bound, EndpointCount, Endpoints (at most 100), InFlight, History, and Source (SettingsFile)."
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Search matches Id, Address, and Type. Listeners come from the settings file and have no creation time, so every ordering sorts by Id (Descending orderings reverse it) and the created filters do not apply. Read only: each entry has Id, Type (Http or Tcp), Address, Port, Tls, Bound, EndpointCount, Endpoints (at most 100), InFlight, History, AcceptProxyProtocol (TCP listeners: None, V2, or V2Optional; null for HTTP), and Source (SettingsFile)."
                     }
                 },
                 {
@@ -3817,6 +3817,37 @@
                             }
                         },
                         "description": "v6.0.0: Forwarding, Cors, ErrorResponses, and AffinityCookieSecret apply immediately. Merge these blocks into the full object from GET /settings before sending; omitted sections reset to defaults. Invalid values return 400 (Invalid settings: ...)."
+                    }
+                },
+                {
+                    "name": "Update settings (TCP listener behind a load balancer)",
+                    "request": {
+                        "method": "PUT",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/settings",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "settings"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"_note\": \"PUT /settings replaces the whole settings tree: start from the object returned by GET /settings and change only the Listeners.Tcp entry. Listener settings apply at the next restart.\",\n  \"Listeners\": {\n    \"Tcp\": [\n      {\n        \"Id\": \"resp\",\n        \"IpAddress\": \"0.0.0.0\",\n        \"Port\": 6379,\n        \"MaxConnections\": 10000,\n        \"AcceptProxyProtocol\": \"V2\",\n        \"TrustedProxies\": [\n          \"10.0.1.0/24\"\n        ],\n        \"ProxyHeaderTimeoutMs\": 3000\n      }\n    ]\n  }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "v7.1: a TCP listener that reads the PROXY protocol v2 header from the load balancer in front of it. AcceptProxyProtocol is None (default), V2 (every connection must come from TrustedProxies with a valid header, or it is closed as ProxyProtocolRejected), or V2Optional (a trusted peer may send one). TrustedProxies takes addresses and CIDR ranges and is required unless the mode is None; ProxyHeaderTimeoutMs is 100 to 30000 (default 3000). Restart required. An empty TrustedProxies returns 400 with ProxyProtocolTrustedProxiesRequired, a bad entry ProxyProtocolTrustedProxyInvalid."
                     }
                 }
             ],

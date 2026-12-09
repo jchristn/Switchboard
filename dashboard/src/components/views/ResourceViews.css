@@ -227,6 +227,14 @@
   overflow-y: auto;
 }
 
+/* Type of a listener, then the PROXY protocol badge of a TCP listener that reads one. */
+.rv-listener-type {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-1);
+}
+
 /* Status of a listener renamed since startup: the badge, then the rename note under it. */
 .rv-listener-status {
   display: inline-flex;

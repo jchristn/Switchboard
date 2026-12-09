@@ -934,6 +934,17 @@
       "fieldMutualTlsTip": "Clients müssen ein Zertifikat vorlegen, dem der Server vertraut.",
       "fieldMaxConnections": "Max. Verbindungen",
       "fieldMaxConnectionsTip": "Höchstzahl gleichzeitig offener Verbindungen auf diesem Listener; 0 bedeutet kein Limit (bis 1000000).",
+      "fieldAcceptProxy": "PROXY-Protokoll annehmen",
+      "fieldAcceptProxyTip": "Einen PROXY-Protokoll-v2-Header von einem Load Balancer vor diesem Listener lesen, damit Sitzungen die echte Client-Adresse erfassen (AcceptProxyProtocol). Erforderlich: Jede Verbindung muss von einem vertrauenswürdigen Proxy kommen und mit einem Header beginnen, sonst wird sie geschlossen. Optional: Ein vertrauenswürdiger Proxy darf einen Header senden, Verbindungen ohne Header werden unter der Peer-Adresse weitergeleitet. Von anderen Peers wird nie ein Header gelesen.",
+      "acceptProxyOptions": {
+        "None": "Keines",
+        "V2": "PROXY v2, erforderlich",
+        "V2Optional": "PROXY v2, optional"
+      },
+      "fieldTrustedProxies": "Vertrauenswürdige Proxys",
+      "fieldTrustedProxiesTip": "IP-Adressen oder CIDR-Bereiche der Load Balancer, die den PROXY-Header senden dürfen, getrennt durch Kommas oder Zeilenumbrüche (höchstens 256). Solange das PROXY-Protokoll angenommen wird, ist mindestens einer erforderlich.",
+      "fieldProxyHeaderTimeout": "PROXY-Header-Timeout (ms)",
+      "fieldProxyHeaderTimeoutTip": "Längste Wartezeit auf den vollständigen PROXY-Header nach dem Annehmen einer Verbindung, 100 bis 30000 Millisekunden (Standard 3000). Erforderlich: Ein nicht rechtzeitig vollständiger Header schließt die Verbindung. Optional: Eine Verbindung, die nicht rechtzeitig etwas sendet, wird ohne Header weitergeleitet.",
       "otherOptions": "Weitere Listener-Optionen (HTTP/2 und HTTP/3, Timeouts, Header, TCP-Keepalive) bleiben unverändert. Ändern Sie sie in sb.json; die JSON-Ansicht zeigt sie.",
       "otherOptionsTip": "Dieses Formular bearbeitet den Socket jedes Listeners; alle anderen Optionen in seinen Einstellungen werden unverändert gespeichert.",
       "summaryItem": "{{listener}}: {{message}}",
@@ -945,7 +956,10 @@
         "addressConflict": "{{address}}:{{port}} wird bereits von Listener {{other}} verwendet.",
         "managementPortConflict": "Port {{port}} ist der Management-Port; einen anderen Port verwenden.",
         "httpRequired": "Es sind Endpunkte konfiguriert, daher wird mindestens ein HTTP-Listener benötigt.",
-        "passwordUnknown": "Geben Sie das Zertifikatspasswort ein: Kein gespeicherter Listener mit dieser ID hat eines, das behalten werden kann."
+        "passwordUnknown": "Geben Sie das Zertifikatspasswort ein: Kein gespeicherter Listener mit dieser ID hat eines, das behalten werden kann.",
+        "trustedProxiesRequired": "Geben Sie mindestens einen vertrauenswürdigen Proxy an: Der PROXY-Header wird nur von diesen Adressen gelesen.",
+        "trustedProxyInvalid": "{{entry}} ist keine gültige IP-Adresse und kein gültiger CIDR-Bereich.",
+        "trustedProxiesTooMany": "{{count}} vertrauenswürdige Proxys sind eingetragen; höchstens {{max}} sind erlaubt."
       }
     }
   },
@@ -3458,6 +3472,14 @@
     "tlsNoTip": "Dieser Listener verwendet kein TLS.",
     "keepAlive": "Keep-alive",
     "keepAliveTip": "HTTP-Listener: ob Client-Verbindungen zwischen Anfragen offen bleiben (IO.EnableKeepAlive). TCP-Listener: ob auf Client-Verbindungen TCP-Keepalive-Proben gesendet werden (KeepAlive).",
+    "acceptProxy": "PROXY-Protokoll",
+    "acceptProxyTip": "TCP-Listener: ob er einen PROXY-Protokoll-v2-Header von seinen vertrauenswürdigen Proxys liest, um die echte Client-Adresse zu erfahren (AcceptProxyProtocol).",
+    "acceptProxyModes": {
+      "None": "Keines",
+      "V2": "PROXY v2, erforderlich",
+      "V2Optional": "PROXY v2, optional"
+    },
+    "acceptProxyBadgeTip": "Liest einen eingehenden PROXY-Header von seinen vertrauenswürdigen Proxys: {{mode}}.",
     "colBound": "Status",
     "colBoundTip": "Ob der Listener gerade Verbindungen annimmt.",
     "bound": "Lauscht",
@@ -5141,12 +5163,17 @@
     "originTip": "Ursprungsserver, der die Verbindung bedient hat; keiner, wenn kein Ursprungsserver erreicht wurde.",
     "client": "Client",
     "clientTip": "Client-Adresse und Port.",
+    "peerAddress": "Peer-Adresse",
+    "peerAddressTip": "Adresse des Load Balancers, der sich verbunden hat, wenn ein eingehender PROXY-Header gelesen wurde. Die Client-Adresse ist dann der echte Client, den der Header nennt.",
+    "peerAddressNoneTip": "Es wurde kein PROXY-Header gelesen: Die Client-Adresse ist der Peer, der sich verbunden hat.",
     "originAddress": "Adresse des Ursprungsservers",
     "originAddressTip": "Adresse und Port des Ursprungsservers, mit dem Switchboard sich verbunden hat.",
     "sni": "SNI-Hostname",
     "sniTip": "TLS-Servername aus dem ClientHello des Clients, sofern der Listener ihn erfasst.",
-    "proxyProtocol": "PROXY-Protokoll",
-    "proxyProtocolTip": "Ob ein PROXY v2-Header an den Ursprungsserver gesendet wurde.",
+    "proxyProtocol": "PROXY-Header an Ursprung",
+    "proxyProtocolTip": "Ob ein PROXY v2-Header mit der Client-Adresse an den Ursprungsserver gesendet wurde.",
+    "proxyProtocolReceived": "PROXY-Header vom Load Balancer",
+    "proxyProtocolReceivedTip": "Ob beim Annehmen der Verbindung ein gültiger PROXY v2-Header von einem vertrauenswürdigen Load Balancer gelesen wurde. In diesem Fall ist die Client-Adresse die, die der Header nennt.",
     "connected": "Verbunden",
     "connectedTip": "Zeitpunkt, zu dem die Verbindung angenommen wurde.",
     "originConnected": "Ursprungsserver verbunden",
@@ -5189,7 +5216,8 @@
       "RejectedFilter": "IP-Filter",
       "NoEndpoint": "Kein Endpunkt",
       "Drained": "Entleert",
-      "ShutDown": "Heruntergefahren"
+      "ShutDown": "Heruntergefahren",
+      "ProxyProtocolRejected": "PROXY-Header abgelehnt"
     },
     "closeReasonTips": {
       "ClientFin": "Der Client hat zuerst und sauber geschlossen.",
@@ -5206,7 +5234,8 @@
       "RejectedFilter": "Bei der Annahme geschlossen: Der IP-Filter des TCP-Endpunkts hat den Client abgewiesen.",
       "NoEndpoint": "Bei der Annahme geschlossen: Kein TCP-Endpunkt bedient den Listener.",
       "Drained": "Nach dem Entleerungs-Timeout geschlossen, weil der Endpunkt, der Ursprungsserver oder der Listener entleert oder geändert wurde.",
-      "ShutDown": "Durch das Herunterfahren der Instanz geschlossen."
+      "ShutDown": "Durch das Herunterfahren der Instanz geschlossen.",
+      "ProxyProtocolRejected": "Bei der Annahme durch die PROXY-Protokoll-Einstellung des Listeners geschlossen: ein Peer, der kein vertrauenswürdiger Proxy ist, obwohl ein Header verlangt wird, oder ein fehlender, fehlerhafter, zu großer, abgeschnittener oder verspäteter PROXY-Header."
     }
   },
   "analyticsOps": {

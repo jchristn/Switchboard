@@ -934,6 +934,17 @@
       "fieldMutualTlsTip": "クライアントはサーバーが信頼する証明書を提示する必要があります。",
       "fieldMaxConnections": "最大接続数",
       "fieldMaxConnectionsTip": "このリスナーで同時に開ける接続の最大数。0 は無制限です (最大 1000000)。",
+      "fieldAcceptProxy": "PROXY プロトコルを受け付ける",
+      "fieldAcceptProxyTip": "このリスナーの前段にあるロードバランサーから PROXY プロトコル v2 ヘッダーを読み取り、セッションに実際のクライアントアドレスを記録します (AcceptProxyProtocol)。必須: すべての接続は信頼済みプロキシから来てヘッダーで始まる必要があり、そうでなければクローズされます。任意: 信頼済みプロキシはヘッダーを送信でき、ヘッダーのない接続はピアのアドレスのまま中継されます。それ以外のピアからヘッダーを読み取ることはありません。",
+      "acceptProxyOptions": {
+        "None": "なし",
+        "V2": "PROXY v2 (必須)",
+        "V2Optional": "PROXY v2 (任意)"
+      },
+      "fieldTrustedProxies": "信頼済みプロキシ",
+      "fieldTrustedProxiesTip": "PROXY ヘッダーの送信を許可するロードバランサーの IP アドレスまたは CIDR 範囲です。カンマまたは改行で区切ります (最大 256)。PROXY プロトコルを受け付ける間は 1 つ以上必要です。",
+      "fieldProxyHeaderTimeout": "PROXY ヘッダーのタイムアウト (ms)",
+      "fieldProxyHeaderTimeoutTip": "接続の受け付け後、PROXY ヘッダー全体を待つ最長時間です。100 から 30000 ミリ秒 (既定値 3000)。必須: 時間内にそろわないヘッダーは接続をクローズします。任意: 時間内に何も送信しない接続はヘッダーなしで中継されます。",
       "otherOptions": "その他のリスナー オプション (HTTP/2 と HTTP/3、タイムアウト、ヘッダー、TCP キープアライブ) はそのまま保持されます。sb.json で変更してください。JSON 表示で確認できます。",
       "otherOptionsTip": "このフォームは各リスナーのソケットを編集します。リスナー設定のその他のオプションは変更されずに保存されます。",
       "summaryItem": "{{listener}}: {{message}}",
@@ -945,7 +956,10 @@
         "addressConflict": "{{address}}:{{port}} はリスナー {{other}} で既に使用されています。",
         "managementPortConflict": "ポート {{port}} は管理ポートです。別のポートを使用してください。",
         "httpRequired": "エンドポイントが構成されているため、HTTP リスナーが少なくとも 1 つ必要です。",
-        "passwordUnknown": "証明書のパスワードを入力してください: この ID の保存済みリスナーには保持できるパスワードがありません。"
+        "passwordUnknown": "証明書のパスワードを入力してください: この ID の保存済みリスナーには保持できるパスワードがありません。",
+        "trustedProxiesRequired": "信頼済みプロキシを 1 つ以上入力してください。PROXY ヘッダーはこれらのアドレスからのみ読み取られます。",
+        "trustedProxyInvalid": "{{entry}} は有効な IP アドレスまたは CIDR 範囲ではありません。",
+        "trustedProxiesTooMany": "信頼済みプロキシが {{count}} 件あります。許可される上限は {{max}} 件です。"
       }
     }
   },
@@ -3455,6 +3469,14 @@
     "tlsNoTip": "このリスナーは TLS を使用しません。",
     "keepAlive": "キープアライブ",
     "keepAliveTip": "HTTP リスナー: クライアント接続をリクエスト間で開いたままにするかどうか (IO.EnableKeepAlive)。TCP リスナー: クライアント接続で TCP キープアライブのプローブを送信するかどうか (KeepAlive)。",
+    "acceptProxy": "PROXY プロトコル",
+    "acceptProxyTip": "TCP リスナー: 実際のクライアントアドレスを知るために、信頼済みプロキシから PROXY プロトコル v2 ヘッダーを読み取るかどうかです (AcceptProxyProtocol)。",
+    "acceptProxyModes": {
+      "None": "なし",
+      "V2": "PROXY v2 (必須)",
+      "V2Optional": "PROXY v2 (任意)"
+    },
+    "acceptProxyBadgeTip": "信頼済みプロキシから受信側の PROXY ヘッダーを読み取ります: {{mode}}。",
     "colBound": "状態",
     "colBoundTip": "リスナーが現在接続を受け付けているかどうかです。",
     "bound": "リッスン中",
@@ -5116,12 +5138,17 @@
     "originTip": "接続を処理したオリジンです。オリジンに到達しなかった場合はなしです。",
     "client": "クライアント",
     "clientTip": "クライアントのアドレスとポートです。",
+    "peerAddress": "ピアアドレス",
+    "peerAddressTip": "受信側の PROXY ヘッダーを読み取ったときに接続してきたロードバランサーのアドレスです。このときクライアントアドレスはヘッダーが示す実際のクライアントです。",
+    "peerAddressNoneTip": "PROXY ヘッダーは読み取られていません。クライアントアドレスは接続してきたピアです。",
     "originAddress": "オリジンアドレス",
     "originAddressTip": "Switchboard が接続したオリジンのアドレスとポートです。",
     "sni": "SNI ホスト名",
     "sniTip": "クライアントの ClientHello に含まれる TLS サーバー名です (リスナーが取得する場合)。",
-    "proxyProtocol": "PROXY プロトコル",
-    "proxyProtocolTip": "PROXY v2 ヘッダーをオリジンに送信したかどうかです。",
+    "proxyProtocol": "オリジンへの PROXY ヘッダー",
+    "proxyProtocolTip": "クライアントアドレスを含む PROXY v2 ヘッダーをオリジンに送信したかどうかです。",
+    "proxyProtocolReceived": "ロードバランサーからの PROXY ヘッダー",
+    "proxyProtocolReceivedTip": "接続の受け付け時に、信頼済みロードバランサーから有効な PROXY v2 ヘッダーを読み取ったかどうかです。読み取った場合、クライアントアドレスはヘッダーが示すものです。",
     "connected": "接続日時",
     "connectedTip": "接続が受け付けられた日時です。",
     "originConnected": "オリジン接続日時",
@@ -5164,7 +5191,8 @@
       "RejectedFilter": "IP フィルター",
       "NoEndpoint": "エンドポイントなし",
       "Drained": "ドレイン済み",
-      "ShutDown": "シャットダウン"
+      "ShutDown": "シャットダウン",
+      "ProxyProtocolRejected": "PROXY ヘッダー拒否"
     },
     "closeReasonTips": {
       "ClientFin": "クライアントが先に正常にクローズしました。",
@@ -5181,7 +5209,8 @@
       "RejectedFilter": "受け付け時にクローズ: TCP エンドポイントの IP フィルターがクライアントを拒否しました。",
       "NoEndpoint": "受け付け時にクローズ: リスナーを担当する TCP エンドポイントがありません。",
       "Drained": "エンドポイント、オリジン、またはリスナーがドレインまたは変更されたため、ドレインのタイムアウト後にクローズされました。",
-      "ShutDown": "インスタンスのシャットダウンによりクローズされました。"
+      "ShutDown": "インスタンスのシャットダウンによりクローズされました。",
+      "ProxyProtocolRejected": "リスナーの PROXY プロトコル設定により受け付け時にクローズ: ヘッダーが必須なのに信頼済みプロキシではないピア、または PROXY ヘッダーの欠落、不正な形式、サイズ超過、途中切れ、遅延。"
     }
   },
   "analyticsOps": {

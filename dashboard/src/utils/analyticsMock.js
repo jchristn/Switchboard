@@ -124,7 +124,7 @@ const HTTP_SOURCES = {
 
 const TCP_REASON_SHARE = {
   ClientFin: 0.6,
-  OriginFin: 0.33,
+  OriginFin: 0.329,
   ClientRst: 0.02,
   OriginRst: 0.01,
   IdleTimeout: 0.012,
@@ -138,6 +138,7 @@ const TCP_REASON_SHARE = {
   NoEndpoint: 0.001,
   Drained: 0.004,
   ShutDown: 0.001,
+  ProxyProtocolRejected: 0.001,
 };
 
 /** `TcpCloseReasons.ToOutcome` and `ToStatusClass` (ANALYTICS.md "TCP close reasons and outcomes"). */
@@ -145,7 +146,7 @@ export function tcpOutcome(reason) {
   if (reason === 'ClientFin' || reason === 'OriginFin') return 'Clean';
   if (['ConnectRefused', 'ConnectTimeout', 'DnsError', 'NoHealthyOrigin'].includes(reason)) return 'DialFailure';
   if (['ClientRst', 'OriginRst', 'IdleTimeout', 'LifetimeExceeded'].includes(reason)) return 'ResetOrTimeout';
-  if (['RejectedLimit', 'RejectedFilter', 'NoEndpoint'].includes(reason)) return 'Rejected';
+  if (['RejectedLimit', 'RejectedFilter', 'NoEndpoint', 'ProxyProtocolRejected'].includes(reason)) return 'Rejected';
   return 'Drained';
 }
 

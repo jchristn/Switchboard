@@ -375,7 +375,9 @@ namespace Switchboard.Core.Database.Postgres
                     close_reason VARCHAR(32) NOT NULL,
                     outcome VARCHAR(32) NOT NULL,
                     proxy_protocol BOOLEAN NOT NULL DEFAULT FALSE,
-                    sni_hostname VARCHAR(255)
+                    sni_hostname VARCHAR(255),
+                    peer_address VARCHAR(45),
+                    proxy_protocol_received BOOLEAN NOT NULL DEFAULT FALSE
                 );
 
                 -- Indexes
@@ -477,6 +479,9 @@ namespace Switchboard.Core.Database.Postgres
             await AddColumnIfNotExistsAsync("api_endpoints", "settings_file", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("tcp_endpoints", "settings_file", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("blocked_headers", "settings_file", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
+            // Schema migrations (v7.1.0, E9): the load balancer's address and whether an inbound PROXY header was read.
+            await AddColumnIfNotExistsAsync("tcp_session_history", "peer_address", "VARCHAR(45)", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("tcp_session_history", "proxy_protocol_received", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
 
             // v7.0.0 (F10): management API history. IF NOT EXISTS, so it runs on new and existing databases alike.
             using (NpgsqlCommand managementCmd = _DataSource!.CreateCommand())
@@ -1436,6 +1441,8 @@ namespace Switchboard.Core.Database.Postgres
                     values["outcome"] = ts.Outcome.ToString();
                     values["proxy_protocol"] = ts.ProxyProtocol;
                     values["sni_hostname"] = ts.SniHostname;
+                    values["peer_address"] = ts.PeerAddress;
+                    values["proxy_protocol_received"] = ts.ProxyProtocolReceived;
                     break;
 
                 case SchemaVersion sv:
@@ -1781,7 +1788,9 @@ namespace Switchboard.Core.Database.Postgres
                     CloseReason = ParseCloseReason(reader.GetString(reader.GetOrdinal("close_reason"))),
                     Outcome = ParseOutcome(reader.GetString(reader.GetOrdinal("outcome"))),
                     ProxyProtocol = reader.GetBoolean(reader.GetOrdinal("proxy_protocol")),
-                    SniHostname = ReadNullableString(reader, "sni_hostname")
+                    SniHostname = ReadNullableString(reader, "sni_hostname"),
+                    PeerAddress = ReadNullableString(reader, "peer_address"),
+                    ProxyProtocolReceived = reader.GetBoolean(reader.GetOrdinal("proxy_protocol_received"))
                 };
                 if (!reader.IsDBNull(reader.GetOrdinal("origin_connected_utc")))
                     ts.OriginConnectedUtc = ReadUtc(reader, "origin_connected_utc");

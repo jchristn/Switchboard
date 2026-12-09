@@ -1430,7 +1430,9 @@ for cleanup. Close reasons and outcome groups are listed in
 [ANALYTICS.md](ANALYTICS.md#tcp-close-reasons-and-outcomes). Besides the fields listed there, a `TcpSessionRecord`
 carries the dial phases: `DnsMs` (null when the origin is an address), `TcpConnectMs` (the successful connect),
 `ProxyHeaderMs` (null without a PROXY v2 header), and `ConnectAttempts` (origins dialed, failover included; 0 when
-none was).
+none was). On a listener with `AcceptProxyProtocol`, `ClientAddress` and `ClientPort` are the client the load
+balancer's PROXY header named, `PeerAddress` is the balancer's address, and `ProxyProtocolReceived` is true; a
+connection the listener refused for its header closes with `ProxyProtocolRejected`.
 
 ---
 
@@ -1689,7 +1691,7 @@ The `Listeners` block (restart required; see the README, [Listeners](../README.m
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `Listeners.Http` | array | `[]` | HTTP listeners: Watson `WebserverSettings` (`Hostname`, `Port`, `Ssl`, `Protocols`, `IO`, ...) plus `Id` (letters, digits, `-`, `_`, up to 64; unique across HTTP and TCP) |
-| `Listeners.Tcp` | array | `[]` | TCP listeners: `Id`, `IpAddress` (`"0.0.0.0"`), `Port`, `Backlog` (512, 1-65535), `MaxConnections` (0 for no limit), `KeepAlive` (true), `KeepAliveTimeSeconds` (60), `KeepAliveIntervalSeconds` (10), `KeepAliveRetryCount` (5), `NoDelay` (true), `CaptureSni` (true: record the TLS server name of each connection in its [TCP session](#tcp-sessions); see [ANALYTICS.md](ANALYTICS.md#privacy)). Each is served by at most one [TCP endpoint](#tcp-endpoints) |
+| `Listeners.Tcp` | array | `[]` | TCP listeners: `Id`, `IpAddress` (`"0.0.0.0"`), `Port`, `Backlog` (512, 1-65535), `MaxConnections` (0 for no limit), `KeepAlive` (true), `KeepAliveTimeSeconds` (60), `KeepAliveIntervalSeconds` (10), `KeepAliveRetryCount` (5), `NoDelay` (true), `CaptureSni` (true: record the TLS server name of each connection in its [TCP session](#tcp-sessions); see [ANALYTICS.md](ANALYTICS.md#privacy)), `AcceptProxyProtocol` (`None`; `V2` requires a PROXY protocol v2 header from a trusted load balancer on every connection, `V2Optional` accepts one), `TrustedProxies` (addresses or CIDR ranges allowed to send the header; required when `AcceptProxyProtocol` is not `None`, at most 256), `ProxyHeaderTimeoutMs` (3000, 100-30000). Each is served by at most one [TCP endpoint](#tcp-endpoints) |
 | `Listeners.Http[].History` | object | null | Request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for endpoints served on this listener that set no `History`. Endpoint, then listener, then the built-in default |
 | `Listeners.Tcp[].History` | object | null | Connection log and [TCP session](#tcp-sessions) default (same fields) for the TCP endpoint on this listener when it sets no `History`. Endpoint, then listener, then record every connection |
 | `Listeners.ShutdownTimeoutMs` | integer | absent | Deprecated: read as `Shutdown.DrainTimeoutMs` when that is not set, with a warning. Not written when absent |
@@ -2072,6 +2074,8 @@ rest by count); `originCount` is the full count.
 | `ManagementPortInvalid` | error | `Management.Port` is outside 1-65535 |
 | `ManagementPortConflict` | error | `Management.Port` equals a listener port |
 | `HttpListenersRequired` | error | Endpoints exist but `Listeners.Http` is empty |
+| `ProxyProtocolTrustedProxiesRequired` | error | A TCP listener's `AcceptProxyProtocol` is not `None` but `TrustedProxies` is empty; `field` is `Listeners.Tcp[i].TrustedProxies` |
+| `ProxyProtocolTrustedProxyInvalid` | error | A `TrustedProxies` entry is not an IPv4 or IPv6 address or CIDR range (`field` `Listeners.Tcp[i].TrustedProxies[j]`), or the list has more than 256 entries (`field` `Listeners.Tcp[i].TrustedProxies`) |
 | `EndpointListenersNotFound` | warning | None of an endpoint's `Listeners` runs on this instance, so it is inactive here; with `endpoint` |
 | `EndpointListenerNotFound` | warning | One of an endpoint's `Listeners` does not run on this instance; with `endpoint` and `listener` |
 | `ListenerWithoutEndpoints` | warning | An HTTP listener serves no endpoint; with `listener` |
@@ -2755,6 +2759,7 @@ The password hash is never returned and is ignored in request bodies.
 | `Endpoints` | string[] | Identifiers of the HTTP endpoints served, in configuration order, at most 100; never null |
 | `InFlight` | integer | HTTP requests being handled, or open TCP connections |
 | `History` | object | The listener's request history default, or null (HTTP only) |
+| `AcceptProxyProtocol` | string | TCP only: `None`, `V2`, or `V2Optional`, as configured (a saved change applies at the next restart); null for HTTP |
 | `Source` | string | Always `SettingsFile` |
 
 ### ListenerReferences

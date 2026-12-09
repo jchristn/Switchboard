@@ -362,7 +362,8 @@ namespace Switchboard.Core.Services
                     KeepAlive = tcp.KeepAlive,
                     EndpointCount = host?.EndpointCount ?? 0,
                     InFlight = host?.ActiveCount ?? 0,
-                    History = tcp.History
+                    History = tcp.History,
+                    AcceptProxyProtocol = tcp.AcceptProxyProtocol
                 });
             }
 

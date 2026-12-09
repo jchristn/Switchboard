@@ -109,6 +109,7 @@ export const TCP_CLOSE_REASONS = [
   'NoEndpoint',
   'Drained',
   'ShutDown',
+  'ProxyProtocolRejected',
 ];
 export const TCP_OUTCOMES = ['Clean', 'DialFailure', 'ResetOrTimeout', 'Rejected', 'Drained'];
 

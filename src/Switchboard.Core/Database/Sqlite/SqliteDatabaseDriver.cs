@@ -431,7 +431,9 @@ namespace Switchboard.Core.Database.Sqlite
                     close_reason TEXT NOT NULL,
                     outcome TEXT NOT NULL,
                     proxy_protocol INTEGER NOT NULL DEFAULT 0,
-                    sni_hostname TEXT
+                    sni_hostname TEXT,
+                    peer_address TEXT,
+                    proxy_protocol_received INTEGER NOT NULL DEFAULT 0
                 );
 
                 -- Indexes
@@ -518,6 +520,10 @@ namespace Switchboard.Core.Database.Sqlite
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('api_endpoints') WHERE name='settings_file'", "ALTER TABLE api_endpoints ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='settings_file'", "ALTER TABLE tcp_endpoints ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('blocked_headers') WHERE name='settings_file'", "ALTER TABLE blocked_headers ADD COLUMN settings_file INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
+            // Schema migrations (v7.1.0, E9): the load balancer's address and whether an inbound PROXY header was read
+            // (NULL and 0 for older rows).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_session_history') WHERE name='peer_address'", "ALTER TABLE tcp_session_history ADD COLUMN peer_address TEXT", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_session_history') WHERE name='proxy_protocol_received'", "ALTER TABLE tcp_session_history ADD COLUMN proxy_protocol_received INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             // Schema migrations (v7.0.0, F10): management API history. The indexes behind its time window, user, and route
             // filters are created with the other history indexes below.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='management_history'", ManagementHistoryTableSql, token).ConfigureAwait(false);
@@ -1567,6 +1573,8 @@ namespace Switchboard.Core.Database.Sqlite
                     values["outcome"] = ts.Outcome.ToString();
                     values["proxy_protocol"] = ts.ProxyProtocol ? 1 : 0;
                     values["sni_hostname"] = ts.SniHostname;
+                    values["peer_address"] = ts.PeerAddress;
+                    values["proxy_protocol_received"] = ts.ProxyProtocolReceived ? 1 : 0;
                     break;
 
                 case SchemaVersion sv:
@@ -1916,7 +1924,9 @@ namespace Switchboard.Core.Database.Sqlite
                     CloseReason = ParseCloseReason(reader.GetString(reader.GetOrdinal("close_reason"))),
                     Outcome = ParseOutcome(reader.GetString(reader.GetOrdinal("outcome"))),
                     ProxyProtocol = reader.GetInt32(reader.GetOrdinal("proxy_protocol")) == 1,
-                    SniHostname = ReadNullableString(reader, "sni_hostname")
+                    SniHostname = ReadNullableString(reader, "sni_hostname"),
+                    PeerAddress = ReadNullableString(reader, "peer_address"),
+                    ProxyProtocolReceived = reader.GetInt32(reader.GetOrdinal("proxy_protocol_received")) == 1
                 };
                 string? originConnected = ReadNullableString(reader, "origin_connected_utc");
                 if (!String.IsNullOrEmpty(originConnected))

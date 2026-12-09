@@ -934,6 +934,17 @@
       "fieldMutualTlsTip": "用戶端一定要出示伺服器信任嘅證書。",
       "fieldMaxConnections": "最多連線數",
       "fieldMaxConnectionsTip": "呢個監聽器同一時間最多可以開幾多條連線；0 代表冇上限 (最多 1000000)。",
+      "fieldAcceptProxy": "接受 PROXY 協定",
+      "fieldAcceptProxyTip": "由呢個監聽器前面嘅負載平衡器讀取 PROXY 協定 v2 標頭，等工作階段記錄真實嘅用戶端地址 (AcceptProxyProtocol)。必需：每條連線都一定要嚟自受信任嘅代理同埋以標頭開頭，唔係就會被關閉。可選：受信任嘅代理可以傳標頭，冇標頭嘅連線用對端地址轉發。永遠唔會由其他對端讀取標頭。",
+      "acceptProxyOptions": {
+        "None": "冇",
+        "V2": "PROXY v2，必需",
+        "V2Optional": "PROXY v2，可選"
+      },
+      "fieldTrustedProxies": "受信任嘅代理",
+      "fieldTrustedProxiesTip": "准許傳送 PROXY 標頭嘅負載平衡器 IP 地址或者 CIDR 範圍，用逗號或者換行分隔（最多 256 個）。接受 PROXY 協定期間最少要有一個。",
+      "fieldProxyHeaderTimeout": "PROXY 標頭逾時 (ms)",
+      "fieldProxyHeaderTimeoutTip": "接受連線之後等完整 PROXY 標頭嘅最長時間，100 至 30000 毫秒（預設 3000）。必需：冇按時收齊嘅標頭會關閉連線。可選：冇按時傳任何嘢嘅連線會唔帶標頭咁轉發。",
       "otherOptions": "其他監聽器選項 (HTTP/2 同 HTTP/3、逾時、標頭、TCP keepalive) 會保持原樣。請喺 sb.json 修改；JSON 檢視會顯示佢哋。",
       "otherOptionsTip": "呢個表單編輯每個監聽器嘅 socket；監聽器設定入面其他選項會原封不動咁儲存。",
       "summaryItem": "{{listener}}：{{message}}",
@@ -945,7 +956,10 @@
         "addressConflict": "{{address}}:{{port}} 已經俾監聽器 {{other}} 用咗。",
         "managementPortConflict": "埠 {{port}} 係管理埠；請用另一個埠。",
         "httpRequired": "已經設定咗端點，所以最少要有一個 HTTP 監聽器。",
-        "passwordUnknown": "請輸入證書密碼：冇用呢個 ID 嘅已儲存監聽器有密碼可以保留。"
+        "passwordUnknown": "請輸入證書密碼：冇用呢個 ID 嘅已儲存監聽器有密碼可以保留。",
+        "trustedProxiesRequired": "請最少輸入一個受信任嘅代理：PROXY 標頭只會由呢啲地址讀取。",
+        "trustedProxyInvalid": "{{entry}} 唔係有效嘅 IP 地址或者 CIDR 範圍。",
+        "trustedProxiesTooMany": "列咗 {{count}} 個受信任嘅代理；最多只可以有 {{max}} 個。"
       }
     }
   },
@@ -3455,6 +3469,14 @@
     "tlsNoTip": "呢個監聽器冇用 TLS。",
     "keepAlive": "保持連線",
     "keepAliveTip": "HTTP 監聽器：用戶端連線喺請求之間會唔會保持開啟（IO.EnableKeepAlive）。TCP 監聽器：會唔會喺用戶端連線發送 TCP keepalive 探測（KeepAlive）。",
+    "acceptProxy": "PROXY 協定",
+    "acceptProxyTip": "TCP 監聽器：會唔會由佢受信任嘅代理讀取 PROXY 協定 v2 標頭，嚟得知真實嘅用戶端地址 (AcceptProxyProtocol)。",
+    "acceptProxyModes": {
+      "None": "冇",
+      "V2": "PROXY v2，必需",
+      "V2Optional": "PROXY v2，可選"
+    },
+    "acceptProxyBadgeTip": "由佢受信任嘅代理讀取入站 PROXY 標頭：{{mode}}。",
     "colBound": "狀態",
     "colBoundTip": "監聽器而家有冇接受緊連線。",
     "bound": "監聽緊",
@@ -5116,12 +5138,17 @@
     "originTip": "為呢條連線提供服務嘅來源伺服器；未連到來源伺服器就係空白。",
     "client": "用戶端",
     "clientTip": "用戶端地址同埠。",
+    "peerAddress": "對端地址",
+    "peerAddressTip": "讀到入站 PROXY 標頭嗰陣，發起連線嘅負載平衡器地址。咁樣用戶端地址就係標頭講明嘅真實用戶端。",
+    "peerAddressNoneTip": "冇讀到 PROXY 標頭：用戶端地址就係發起連線嘅對端。",
     "originAddress": "來源伺服器地址",
     "originAddressTip": "Switchboard 連接嘅來源伺服器地址同埠。",
     "sni": "SNI 主機名稱",
     "sniTip": "嚟自用戶端 ClientHello 嘅 TLS 伺服器名稱（監聽器有擷取嘅話）。",
-    "proxyProtocol": "PROXY 協定",
-    "proxyProtocolTip": "有冇向來源伺服器傳送 PROXY v2 標頭。",
+    "proxyProtocol": "傳去來源伺服器嘅 PROXY 標頭",
+    "proxyProtocolTip": "有冇向來源伺服器傳送帶住用戶端地址嘅 PROXY v2 標頭。",
+    "proxyProtocolReceived": "嚟自負載平衡器嘅 PROXY 標頭",
+    "proxyProtocolReceivedTip": "接受連線嗰陣有冇喺受信任嘅負載平衡器度讀到有效嘅 PROXY v2 標頭。如果有，用戶端地址就係標頭講明嗰個。",
     "connected": "連線時間",
     "connectedTip": "連線幾時被接受。",
     "originConnected": "來源伺服器連線時間",
@@ -5164,7 +5191,8 @@
       "RejectedFilter": "IP 篩選器",
       "NoEndpoint": "冇端點",
       "Drained": "已排清",
-      "ShutDown": "已關機"
+      "ShutDown": "已關機",
+      "ProxyProtocolRejected": "PROXY 標頭被拒絕"
     },
     "closeReasonTips": {
       "ClientFin": "用戶端先正常咁關閉。",
@@ -5181,7 +5209,8 @@
       "RejectedFilter": "喺接受時關閉：TCP 端點嘅 IP 篩選器拒絕咗呢個用戶端。",
       "NoEndpoint": "喺接受時關閉：冇 TCP 端點為呢個監聽器服務。",
       "Drained": "因為端點、來源伺服器或監聽器被排清或者更改，喺排清逾時之後關閉。",
-      "ShutDown": "因為實例關機而關閉。"
+      "ShutDown": "因為實例關機而關閉。",
+      "ProxyProtocolRejected": "喺接受時因監聽器嘅 PROXY 協定設定而關閉：要求標頭嗰陣對端唔係受信任嘅代理，或者 PROXY 標頭冇咗、格式錯、太大、斷咗或者太遲。"
     }
   },
   "analyticsOps": {

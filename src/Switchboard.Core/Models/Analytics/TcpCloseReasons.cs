@@ -38,6 +38,7 @@ namespace Switchboard.Core.Models.Analytics
                 case TcpCloseReasonEnum.RejectedLimit:
                 case TcpCloseReasonEnum.RejectedFilter:
                 case TcpCloseReasonEnum.NoEndpoint:
+                case TcpCloseReasonEnum.ProxyProtocolRejected:
                     return TcpOutcomeEnum.Rejected;
                 case TcpCloseReasonEnum.Drained:
                 case TcpCloseReasonEnum.ShutDown:
@@ -81,6 +82,7 @@ namespace Switchboard.Core.Models.Analytics
                 case TcpCloseReasonEnum.RejectedLimit:
                 case TcpCloseReasonEnum.RejectedFilter:
                 case TcpCloseReasonEnum.NoEndpoint:
+                case TcpCloseReasonEnum.ProxyProtocolRejected:
                     return StatusClassEnum.ClientError;
                 default:
                     return StatusClassEnum.ServerError;
@@ -103,7 +105,7 @@ namespace Switchboard.Core.Models.Analytics
         /// The metric label value of a close reason: lower case with underscores (<c>client_fin</c>, <c>origin_fin</c>,
         /// <c>client_rst</c>, <c>origin_rst</c>, <c>idle_timeout</c>, <c>lifetime</c>, <c>connect_refused</c>,
         /// <c>connect_timeout</c>, <c>dns_error</c>, <c>no_healthy_origin</c>, <c>rejected_limit</c>,
-        /// <c>rejected_filter</c>, <c>no_endpoint</c>, <c>drained</c>, <c>shut_down</c>).
+        /// <c>rejected_filter</c>, <c>no_endpoint</c>, <c>drained</c>, <c>shut_down</c>, <c>proxy_protocol_rejected</c>).
         /// </summary>
         /// <param name="reason">Close reason.</param>
         /// <returns>Label value.</returns>
@@ -127,6 +129,7 @@ namespace Switchboard.Core.Models.Analytics
                 case TcpCloseReasonEnum.NoEndpoint: return "no_endpoint";
                 case TcpCloseReasonEnum.Drained: return "drained";
                 case TcpCloseReasonEnum.ShutDown: return "shut_down";
+                case TcpCloseReasonEnum.ProxyProtocolRejected: return "proxy_protocol_rejected";
                 default:
                     throw new ArgumentOutOfRangeException(nameof(reason), reason, "Unknown TCP close reason.");
             }

@@ -106,7 +106,7 @@ told apart.
 | Class | HTTP | TCP |
 |---|---|---|
 | `Success` | Status below 400 | Close reasons `ClientFin`, `OriginFin`, `Drained`, `ShutDown` |
-| `ClientError` | 400 to 499 | `ClientRst`, `IdleTimeout`, `LifetimeExceeded`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint` |
+| `ClientError` | 400 to 499 | `ClientRst`, `IdleTimeout`, `LifetimeExceeded`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `ProxyProtocolRejected` |
 | `ServerError` | 500 and up | `OriginRst`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin` |
 
 `ErrorRate` everywhere is `(ClientErrorCount + ServerErrorCount) / Count`, a fraction from 0 to 1 (0 when `Count`
@@ -153,6 +153,7 @@ rollups, the [TCP session history](#tcp-sessions), the slow request store, and t
 | `NoEndpoint` | Closed at accept: no TCP endpoint serves the listener | `Rejected` |
 | `Drained` | Closed after `DrainTimeoutMs` because the endpoint, origin, or listener was drained or changed | `Drained` |
 | `ShutDown` | Closed by instance shutdown | `Drained` |
+| `ProxyProtocolRejected` | Closed at accept by the listener's `AcceptProxyProtocol`: an untrusted peer while a header is required, or a PROXY v2 header that was missing, malformed, over 64 KiB, cut off, or late (`ProxyHeaderTimeoutMs`) | `Rejected` |
 
 `Outcome` values: `Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained`. A connection that failed over
 to a second origin and then connected is recorded once, with the origin that served it, and counted in the
@@ -535,7 +536,8 @@ data. They appear in two places: the client breakdowns (`groupBy=clientIp`, `use
 `ClientIp` of slow requests. Turning `CaptureClients` off stops storing them; the client breakdowns then answer
 `Applicable: false` with no rows, and new slow requests have `ClientIp: null`.
 
-- `clientIp` is the resolved client address (after trusted forwarding headers), `userAgent` the product token of
+- `clientIp` is the resolved client address (after trusted forwarding headers, or the inbound PROXY v2 header on a
+  TCP listener with `AcceptProxyProtocol`), `userAgent` the product token of
   the `User-Agent` header (`curl` from `curl/8.4.0`), and `credential` the name of the credential or API key that
   authenticated the request.
 - Client and host values are counted per listener and bucket with a bounded sketch that keeps 32 values; the rest
@@ -543,8 +545,9 @@ data. They appear in two places: the client breakdowns (`groupBy=clientIp`, `use
 
 **Slow requests store the request path** (without the query string), the same as request history does.
 
-**TCP session history stores client and origin addresses**, and the TLS server name (SNI) when
-`Listeners.Tcp[].CaptureSni` is on (default `true`). SNI is read from the client's TLS ClientHello without
+**TCP session history stores client and origin addresses** (and the load balancer's address, `PeerAddress`, when a
+TCP listener reads its PROXY v2 header; the client address is then the one the header named), and the TLS server
+name (SNI) when `Listeners.Tcp[].CaptureSni` is on (default `true`). SNI is read from the client's TLS ClientHello without
 terminating TLS. Turn it off per TCP listener when the server name is sensitive (see [Settings](#settings)).
 
 **Management history** stores who called the management API (user or credential name), from where, and what,
@@ -1695,6 +1698,8 @@ unknown close reason or outcome, or a negative minimum, is `400` naming the para
   "OriginIdentifier": "redis-1",
   "ClientAddress": "192.0.2.10",
   "ClientPort": 51234,
+  "PeerAddress": null,
+  "ProxyProtocolReceived": false,
   "OriginAddress": "10.0.0.5",
   "OriginPort": 6379,
   "ConnectedUtc": "2026-12-07T10:00:00.0000000Z",
@@ -1723,7 +1728,9 @@ unknown close reason or outcome, or a negative minimum, is `400` naming the para
 | `ListenerId` | string | TCP listener |
 | `TcpEndpointIdentifier` | string or null | Null for `NoEndpoint` |
 | `OriginIdentifier` | string or null | The origin that served it (a DNS instance's name, `redis@10.0.0.5`); null when none was reached |
-| `ClientAddress`, `ClientPort` | string, integer | Client end point |
+| `ClientAddress`, `ClientPort` | string, integer | Client end point. On a listener with `AcceptProxyProtocol`, the client the load balancer's PROXY v2 header named (for a `LOCAL` header, the balancer) |
+| `PeerAddress` | string or null | The load balancer's address, when the listener read a PROXY v2 header from it; null otherwise |
+| `ProxyProtocolReceived` | boolean | A valid inbound PROXY v2 header was read from a trusted peer and removed before relaying |
 | `OriginAddress`, `OriginPort` | string or null, integer or null | Selected upstream end point; null when none was reached |
 | `ConnectedUtc` | datetime | Accepted |
 | `OriginConnectedUtc` | datetime or null | Origin connected and PROXY v2 header sent |
@@ -1734,9 +1741,9 @@ unknown close reason or outcome, or a negative minimum, is `400` naming the para
 | `ProxyHeaderMs` | number or null | Time sending the PROXY v2 header; null when none was sent |
 | `ConnectAttempts` | integer | Origins dialed, the one that answered included (more than 1 means it failed over); 0 when none was tried |
 | `DurationMs` | number | `ClosedUtc - ConnectedUtc` |
-| `BytesFromClient`, `BytesToClient` | integer (int64) | Bytes relayed each way (PROXY header not included) |
+| `BytesFromClient`, `BytesToClient` | integer (int64) | Bytes relayed each way (neither the inbound nor the outbound PROXY header included) |
 | `CloseReason`, `Outcome` | string | See [TCP close reasons](#tcp-close-reasons-and-outcomes) |
-| `ProxyProtocol` | boolean | A PROXY v2 header was sent |
+| `ProxyProtocol` | boolean | A PROXY v2 header was sent to the origin |
 | `SniHostname` | string or null | TLS server name when `CaptureSni` is on and one was read |
 
 #### Get by ID
@@ -1851,6 +1858,8 @@ one that has closed since is `400`, so start again (or page by `skip`).
   "OriginIdentifier": "redis-1",
   "ClientAddress": "192.0.2.10",
   "ClientPort": 51234,
+  "PeerAddress": null,
+  "ProxyProtocolReceived": false,
   "OriginAddress": "10.0.0.5",
   "OriginPort": 6379,
   "ConnectedUtc": "2026-12-07T10:00:00.0000000Z",
@@ -2031,7 +2040,7 @@ Serialized as strings, exactly as written.
 | `ClientHttpVersionEnum` | `Http11`, `Http2`, `Http3` (also used for origin protocol) |
 | `StatusClassEnum` | `Success`, `ClientError`, `ServerError` |
 | `ResponseSourceEnum` | `Origin`, `Cache`, `NoRoute`, `IpFilter`, `Maintenance`, `Blocked`, `Cors`, `AuthFailed`, `RateLimited`, `TooLarge`, `Timeout`, `NoOrigin` |
-| `TcpCloseReasonEnum` | `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`, `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown` |
+| `TcpCloseReasonEnum` | `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`, `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`, `ProxyProtocolRejected` |
 | `TcpOutcomeEnum` | `Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained` |
 | `LatencyKindEnum` | `Total`, `Ttfb`, `Origin`, `Overhead`, `ClientTls`, `ClientFirstRequest`, `OriginPoolWait`, `OriginDns`, `OriginConnect`, `OriginTls`, `TcpOriginConnect` |
 | `HistogramMeasureEnum` | the `LatencyKindEnum` values plus `RequestBytes`, `ResponseBytes` |

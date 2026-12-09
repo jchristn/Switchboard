@@ -1,5 +1,29 @@
 # Change Log
 
+## [Unreleased]
+
+### New features
+
+- **Inbound PROXY protocol v2 on TCP listeners.** Behind an L4 load balancer (AWS NLB, HAProxy, another
+  Switchboard), a TCP listener can read the balancer's PROXY v2 header and use the client it names. New
+  `Listeners.Tcp[]` settings: `AcceptProxyProtocol` (`None` by default, `V2` to require the header, `V2Optional`
+  to accept it), `TrustedProxies` (the addresses and CIDR ranges allowed to send it; required when the mode is not
+  `None`), and `ProxyHeaderTimeoutMs` (default 3000). The resolved client is what the endpoint's IP filter checks,
+  what TCP session history, analytics, and spans record, and what the outbound PROXY v2 header carries, so two
+  Switchboard tiers keep the original client's address and port. Restart required, like every listener setting.
+  - New validation codes `ProxyProtocolTrustedProxiesRequired` and `ProxyProtocolTrustedProxyInvalid` (startup,
+    `PUT /settings`, `POST /config/validate`).
+  - New TCP close reason `ProxyProtocolRejected` (outcome `Rejected`) and `switchboard_tcp_connections_total`
+    outcome `rejected_proxy_protocol`, for connections refused for their header.
+  - TCP sessions (stored and live) carry `PeerAddress` (the balancer, when a header was read) and
+    `ProxyProtocolReceived`. The `tcp_session_history` table gains `peer_address` and `proxy_protocol_received`
+    on SQLite and PostgreSQL; existing databases are migrated at startup.
+  - `ListenerInfo.AcceptProxyProtocol` on `/listeners` for TCP listeners.
+  - New metric `switchboard_proxy_protocol_inbound_total` (`listener`, `result`), charted on the Grafana TCP
+    overview dashboard.
+  - Dashboard: the Settings page TCP listener form edits the new settings, the Listeners page marks TCP listeners
+    that accept the header, and the TCP session details show the peer address and whether a header was received.
+
 ## Current Version
 
 v7.0.1

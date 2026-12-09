@@ -24,6 +24,9 @@ namespace Switchboard.Core.Tcp
     /// <list type="number">
     /// <item>finds the TCP endpoint that serves the listener (<see cref="SwitchboardSettings.TcpEndpoints"/>, read
     /// per connection, so a configuration reload applies to the next connection);</item>
+    /// <item>on a listener with <c>AcceptProxyProtocol</c>, reads and removes the load balancer's PROXY protocol v2 header
+    /// from a trusted peer, so the client address below is the real client's (v7.1, E9), and closes the connection when
+    /// the header is required and missing, malformed, or late, or the peer is not trusted;</item>
     /// <item>checks the endpoint's IP filter against the client address;</item>
     /// <item>chooses origins once (<see cref="TcpOriginSelector"/>) and connects to them in order within
     /// <c>ConnectTimeoutMs</c> each (host name lookup included), so a refused or silent origin fails over to the next
@@ -218,6 +221,8 @@ namespace Switchboard.Core.Tcp
                     OriginIdentifier = c.Origin?.Identifier,
                     ClientAddress = AddressOf(c.ClientEndPoint),
                     ClientPort = c.ClientEndPoint?.Port ?? 0,
+                    PeerAddress = c.ProxyProtocolReceived ? AddressOf(c.PeerEndPoint) : null,
+                    ProxyProtocolReceived = c.ProxyProtocolReceived,
                     OriginAddress = AddressOf(origin),
                     OriginPort = origin?.Port,
                     ConnectedUtc = c.AcceptedUtc,
@@ -256,13 +261,31 @@ namespace Switchboard.Core.Tcp
 
         /// <summary>
         /// Take a connection a listener accepted. Returns at once; the connection is handled in the background.
-        /// After <see cref="Dispose"/> the connection is closed. Thread-safe.
+        /// After <see cref="Dispose"/> the connection is closed. No inbound PROXY protocol header is read (use the
+        /// overload that takes the listener's settings). Thread-safe.
         /// </summary>
         /// <param name="listenerId">Listener identifier. Cannot be null.</param>
         /// <param name="client">Accepted socket; owned by the service from here on. Cannot be null.</param>
         /// <param name="release">Called once when the connection closes (the listener's open count); may be null.</param>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="listenerId"/> or <paramref name="client"/> is null.</exception>
         public void Accept(string listenerId, Socket client, Action? release)
+        {
+            Accept(listenerId, client, release, null);
+        }
+
+        /// <summary>
+        /// Take a connection a listener accepted, with the settings the listener was started with. Returns at once; the
+        /// connection is handled in the background. When the listener's <c>AcceptProxyProtocol</c> is not <c>None</c>,
+        /// the load balancer's PROXY protocol v2 header is read and removed before anything is relayed (v7.1, E9). After
+        /// <see cref="Dispose"/> the connection is closed. Thread-safe.
+        /// </summary>
+        /// <param name="listenerId">Listener identifier. Cannot be null.</param>
+        /// <param name="client">Accepted socket; owned by the service from here on. Cannot be null.</param>
+        /// <param name="release">Called once when the connection closes (the listener's open count); may be null.</param>
+        /// <param name="listener">The listener's settings as started (the PROXY protocol settings are read from it); null
+        /// reads no PROXY header.</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="listenerId"/> or <paramref name="client"/> is null.</exception>
+        public void Accept(string listenerId, Socket client, Action? release, TcpListenerSettings? listener)
         {
             ArgumentNullException.ThrowIfNull(listenerId);
             ArgumentNullException.ThrowIfNull(client);
@@ -275,6 +298,7 @@ namespace Switchboard.Core.Tcp
             }
 
             TcpProxyConnection connection = new TcpProxyConnection(Interlocked.Increment(ref _NextId), listenerId, client, _Cts.Token);
+            connection.ListenerSettings = listener;
             if (CaptureSniFor(listenerId)) connection.Sni = new TlsSniCapture(connection.AcceptedTimestamp);
             _Connections[connection.Id] = connection;
 
@@ -437,6 +461,32 @@ namespace Switchboard.Core.Tcp
                 connection.Endpoint = endpoint;
                 acceptSpan?.SetTag("switchboard.endpoint", endpoint.Identifier);
 
+                // The load balancer's PROXY header (E9) is read and removed first: the IP filter, the SNI capture, and the
+                // relay see the client's stream and address, not the balancer's.
+                TcpCloseReasonEnum? headerClose = await ConsumeProxyHeaderAsync(connection, endpoint, acceptSpan).ConfigureAwait(false);
+                if (headerClose.HasValue)
+                {
+                    if (headerClose.Value == TcpCloseReasonEnum.ProxyProtocolRejected)
+                    {
+                        TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, null, TcpTelemetry.Outcome.RejectedProxyProtocol);
+                        acceptSpan?.SetTag("switchboard.tcp.outcome", TcpTelemetry.Outcome.RejectedProxyProtocol);
+                        _Logging?.Debug(_Header + "connection " + connection.ConnectionGUID + " on listener " + listenerId + " closed: PROXY protocol header "
+                            + ProxyProtocolV2.LabelOf(connection.ProxyProtocolResult ?? ProxyProtocolInboundResultEnum.Invalid));
+                    }
+                    if (TcpCloseReasons.ToOutcome(headerClose.Value) == TcpOutcomeEnum.Drained)
+                        await TcpProxyConnection.CloseGracefullyAsync(connection.Client, GracefulCloseTimeoutMs).ConfigureAwait(false);
+                    else
+                        TcpProxyConnection.CloseSocket(connection.Client, true);
+                    SubmitSession(connection, endpoint, headerClose.Value, roll);
+                    return;
+                }
+
+                if (IncludeClientAddress && connection.ProxyProtocolReceived && connection.ClientEndPoint != null)
+                {
+                    acceptSpan?.SetTag("client.address", connection.ClientEndPoint.Address.ToString());
+                    if (connection.PeerEndPoint != null) acceptSpan?.SetTag("network.peer.address", connection.PeerEndPoint.Address.ToString());
+                }
+
                 // The IP filter runs before origin choice.
                 if (!IsClientAllowed(endpoint, connection.ClientEndPoint))
                 {
@@ -496,6 +546,74 @@ namespace Switchboard.Core.Tcp
             {
                 acceptSpan?.Dispose();
             }
+        }
+
+        // E9: on a listener with AcceptProxyProtocol, decide trust from the peer, read the header from a trusted peer, and
+        // take the client's address from it. Returns null to go on, or the reason to close the connection with:
+        // ProxyProtocolRejected, or the close requested while reading (shutdown). Counted once per connection on
+        // switchboard_proxy_protocol_inbound_total. No allocation and no read when the listener accepts no header.
+        private async Task<TcpCloseReasonEnum?> ConsumeProxyHeaderAsync(TcpProxyConnection connection, TcpEndpoint endpoint, Activity? span)
+        {
+            TcpListenerSettings? listener = connection.ListenerSettings;
+            if (listener == null || listener.AcceptProxyProtocol == TcpAcceptProxyProtocolEnum.None) return null;
+
+            bool optional = listener.AcceptProxyProtocol == TcpAcceptProxyProtocolEnum.V2Optional;
+            IPEndPoint? peer = connection.PeerEndPoint;
+            bool trusted = peer != null && TrustedProxiesMatcher(listener).Contains(peer.Address);
+            ProxyProtocolInboundResultEnum result;
+            if (!trusted)
+            {
+                result = ProxyProtocolInboundResultEnum.Untrusted;
+            }
+            else
+            {
+                ProxyProtocolV2ReadResult read;
+                try
+                {
+                    read = await ProxyProtocolV2.ReadAsync(connection.Client, optional, listener.ProxyHeaderTimeoutMs, connection.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Closed while waiting for the header (shutdown or drain); not the peer's fault.
+                    return connection.CloseRequestedReason ?? TcpCloseReasonEnum.ShutDown;
+                }
+
+                result = read.Result;
+                if (read.Header != null)
+                {
+                    connection.ProxyProtocolReceived = true;
+                    if (read.Header.Source != null)
+                    {
+                        connection.ClientEndPoint = read.Header.Source;
+                        connection.LocalEndPoint = read.Header.Destination;
+                    }
+                }
+                else if (read.Prefix.Length > 0)
+                {
+                    connection.ClientPrefix = read.Prefix;
+                }
+
+                // The server name window starts when the client's own bytes can start.
+                if (connection.Sni != null) connection.Sni = new TlsSniCapture(Stopwatch.GetTimestamp());
+            }
+
+            connection.ProxyProtocolResult = result;
+            string label = ProxyProtocolV2.LabelOf(result);
+            TcpTelemetry.RecordProxyProtocolInbound(connection.ListenerId, label);
+            span?.SetTag("switchboard.tcp.proxy_protocol", label);
+
+            bool pass = result == ProxyProtocolInboundResultEnum.Accepted
+                || result == ProxyProtocolInboundResultEnum.Local
+                || result == ProxyProtocolInboundResultEnum.Absent
+                || (result == ProxyProtocolInboundResultEnum.Untrusted && optional);
+            return pass ? null : TcpCloseReasonEnum.ProxyProtocolRejected;
+        }
+
+        private IpAddressMatcher TrustedProxiesMatcher(TcpListenerSettings listener)
+        {
+            List<string> entries = listener.TrustedProxies;
+            string key = String.Join(",", entries);
+            return _Matchers.GetOrAdd(key, _ => new IpAddressMatcher(entries));
         }
 
         // Client addresses go to logs and spans only where request history would record them.
@@ -560,6 +678,8 @@ namespace Switchboard.Core.Tcp
                 OriginIdentifier = origin != null ? connection.Origin?.Identifier : null,
                 ClientAddress = AddressOf(connection.ClientEndPoint),
                 ClientPort = connection.ClientEndPoint?.Port ?? 0,
+                PeerAddress = connection.ProxyProtocolReceived ? AddressOf(connection.PeerEndPoint) : null,
+                ProxyProtocolReceived = connection.ProxyProtocolReceived,
                 OriginAddress = AddressOf(origin),
                 OriginPort = origin?.Port,
                 ConnectedUtc = connection.AcceptedUtc,
@@ -811,6 +931,18 @@ namespace Switchboard.Core.Tcp
 
                 TagList upTags = TcpTelemetry.BytesTags(listenerId, endpoint.Identifier, origin.Identifier, TcpTelemetry.Direction.ClientToOrigin);
                 TagList downTags = TcpTelemetry.BytesTags(listenerId, endpoint.Identifier, origin.Identifier, TcpTelemetry.Direction.OriginToClient);
+
+                // Bytes read while looking for an optional PROXY header that was not there are the client's: they go
+                // first, and the SNI capture sees them first.
+                byte[]? prefix = connection.ClientPrefix;
+                if (prefix != null && prefix.Length > 0)
+                {
+                    if (connection.Sni != null && !connection.Sni.Done) connection.Sni.Inspect(prefix);
+                    await SendAllAsync(server, prefix, prefix.Length, connection.Token).ConfigureAwait(false);
+                    connection.AddClientToOrigin(prefix.Length);
+                    TcpTelemetry.RecordBytes(prefix.Length, in upTags);
+                    connection.ClientPrefix = null;
+                }
                 Task<TcpPumpResultEnum> up = PumpAsync(client, server, connection, true, upTags);
                 Task<TcpPumpResultEnum> down = PumpAsync(server, client, connection, false, downTags);
 
