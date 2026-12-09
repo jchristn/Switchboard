@@ -214,6 +214,19 @@ namespace Test.Shared.Harness
             {
                 await r.Writer(stream).ConfigureAwait(false);
             }
+            else if (r.Chunked && r.ChunkSource != null)
+            {
+                await r.ChunkSource(async piece =>
+                {
+                    if (piece.Length == 0) return;
+                    byte[] size = Encoding.ASCII.GetBytes(piece.Length.ToString("x", CultureInfo.InvariantCulture) + "\r\n");
+                    await stream.WriteAsync(size).ConfigureAwait(false);
+                    await stream.WriteAsync(piece).ConfigureAwait(false);
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes("\r\n")).ConfigureAwait(false);
+                    await stream.FlushAsync().ConfigureAwait(false);
+                }).ConfigureAwait(false);
+                await stream.WriteAsync(Encoding.ASCII.GetBytes("0\r\n\r\n")).ConfigureAwait(false);
+            }
             else if (r.Chunked)
             {
                 for (int i = 0; i < r.Pieces.Count; i++)

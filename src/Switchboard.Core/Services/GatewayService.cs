@@ -3748,6 +3748,10 @@
                             && (sse || grpc || originChunked || resp.Content?.Headers.ContentLength == null);
                         // D5: gRPC responses ignore ResponseMode.
                         ResponseTransformPlan responseTransform = grpc ? null : transformPlan;
+                        // SB-2: the mode of this response (ByContentType picks it from the Content-Type now), and a Stream
+                        // transform reads the body as it arrives, whatever its length.
+                        responseTransform?.Resolve(hasBody, originContentType);
+                        bool streamTransformBody = responseTransform != null && responseTransform.StreamsBody(hasBody);
 
                         // A body of known length is held in memory only up to the buffered limit (or the cache's
                         // largest entry, when the response may be stored); a larger one is relayed as it arrives,
@@ -3759,7 +3763,7 @@
                             bufferLimit = Math.Max(bufferLimit, state.Cache.Policy.MaxEntryBytes);
                         // E5.1: a buffered transform takes precedence over the large-response relay, up to its own limit.
                         if (responseTransform != null
-                            && responseTransform.Mode == GatewayResponseModeEnum.Buffered
+                            && responseTransform.EffectiveMode == GatewayResponseModeEnum.Buffered
                             && hasBody
                             && !isStreamingResponse
                             && originLength <= responseTransform.LimitBytes)
@@ -3768,8 +3772,22 @@
 
                         // A buffered body is read under the same response timer as the headers, as before.
                         byte[] body = Array.Empty<byte>();
-                        if (hasBody && !isStreamingResponse && !largeResponse && resp.Content != null)
+                        if (hasBody && !isStreamingResponse && !largeResponse && !streamTransformBody && resp.Content != null)
                             body = await resp.Content.ReadAsByteArrayAsync(sendToken).ConfigureAwait(false);
+
+                        // SB-2: BufferUnknownLength reads a body without a length, up to the transform's limit plus one
+                        // byte; one that ended within the limit is a buffered body from here on.
+                        UnknownLengthBody unknownLength = null;
+                        if (responseTransform != null && isStreamingResponse && resp.Content != null && responseTransform.BuffersUnknownLength(hasBody, sse))
+                        {
+                            unknownLength = await UnknownLengthBody.ReadAsync(resp.Content, responseTransform.LimitBytes, sendToken).ConfigureAwait(false);
+                            if (unknownLength.Complete)
+                            {
+                                body = unknownLength.Body;
+                                isStreamingResponse = false;
+                                unknownLength = null;
+                            }
+                        }
 
                         // Response headers (and any buffered body) arrived: stop the timer so it cannot interrupt a relay.
                         headersCts.CancelAfter(Timeout.Infinite);
@@ -3918,6 +3936,7 @@
                         // origin's header before the transform can hide it.
                         int originStatusCode = statusCode;
                         bool transformEvents = false;
+                        bool transformChunks = false;
                         string learnedFromOrigin = null;
                         if (responseTransform != null)
                         {
@@ -3942,6 +3961,14 @@
                             statusCode = view.StatusCode;
                             originContentType = view.ContentType;
                             transformEvents = view.TransformEvents;
+                            transformChunks = view.TransformChunks;
+                            // SB-2: a body for the chunk transform (or one held back from a Stream transform that fell
+                            // back to HeadersOnly) is relayed chunked as it arrives.
+                            if (transformChunks || streamTransformBody)
+                            {
+                                isStreamingResponse = true;
+                                largeResponse = false;
+                            }
                             if (view.BodyReplaced)
                             {
                                 hasBody = !isHead && statusCode >= 200 && statusCode != 204 && statusCode != 304;
@@ -4080,14 +4107,19 @@
                                     : null;
 
                                 Stream originStream = await resp.Content.ReadAsStreamAsync(CancellationToken.None).ConfigureAwait(false);
-                                if (transformEvents)
+                                // SB-2: a body read in part for BufferUnknownLength is replayed first, byte for byte.
+                                if (unknownLength != null) originStream = unknownLength.Replay();
+                                if (transformEvents || transformChunks)
                                 {
-                                    // E5: server-sent events go through the event transform one complete event at a time.
+                                    // E5: server-sent events go through the event transform one complete event at a time;
+                                    // SB-2: a Stream body goes through the chunk transform one chunk or line at a time.
                                     EventRelayProgress progress = new EventRelayProgress();
                                     ProxyOutcome? stopped;
                                     try
                                     {
-                                        stopped = await RelayTransformedEventsAsync(ctx, facts, ep, origin, responseTransform, originStream, idleCts, clientToken, requestGuid, captureContext, progress).ConfigureAwait(false);
+                                        stopped = transformEvents
+                                            ? await RelayTransformedEventsAsync(ctx, facts, ep, origin, responseTransform, originStream, idleCts, clientToken, requestGuid, captureContext, progress, statusCode, originContentType).ConfigureAwait(false)
+                                            : await RelayTransformedChunksAsync(ctx, facts, ep, origin, responseTransform, originStream, idleCts, clientToken, requestGuid, captureContext, progress, statusCode, originContentType, chunkCompressor).ConfigureAwait(false);
                                     }
                                     finally
                                     {

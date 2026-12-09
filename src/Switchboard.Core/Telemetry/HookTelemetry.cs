@@ -11,7 +11,7 @@ namespace Switchboard.Core.Telemetry
     /// Instruments shared by every hook the embedding application registers (<see cref="SwitchboardCallbacks"/>):
     /// <c>switchboard_hook_invocations_total</c> (<c>hook</c>, <c>outcome</c>), <c>switchboard_hook_duration_seconds</c>
     /// (<c>hook</c>), <c>switchboard_hook_errors_total</c> (<c>hook</c>, <c>reason</c>), and one child span per invocation
-    /// named <c>hook {name}</c> (<c>hook decision</c>, <c>hook tcp_session</c>, <c>hook websocket</c>). Uses the process-wide
+    /// named <c>hook {name}</c> (<c>hook decision</c>, <c>hook tcp_session</c>, <c>hook websocket</c>, <c>hook chunk</c>). Uses the process-wide
     /// <see cref="SwitchboardTelemetry.Meter"/> and <see cref="SwitchboardTelemetry.ActivitySource"/>. Labels are the hook
     /// name, outcome, and reason only; request IDs, identities, tenants, handler keys, hook state, headers, bodies, and
     /// addresses never become labels or span attributes. Completion callbacks (<see cref="SwitchboardCallbacks.RequestCompleted"/>,
@@ -38,6 +38,8 @@ namespace Switchboard.Core.Telemetry
             public const string Response = "response";
             /// <summary>The event transform (<see cref="SwitchboardCallbacks.TransformEvent"/>); one invocation per server-sent event.</summary>
             public const string Event = "event";
+            /// <summary>The chunk transform (<see cref="SwitchboardCallbacks.TransformChunk"/>, 7.2.0); one invocation per chunk or line.</summary>
+            public const string Chunk = "chunk";
             /// <summary>The request completion callback (<see cref="SwitchboardCallbacks.RequestCompleted"/>); one invocation per delivered summary.</summary>
             public const string RequestCompleted = "request_completed";
             /// <summary>The TCP session completion callback (<see cref="SwitchboardCallbacks.TcpSessionCompleted"/>); one invocation per delivered summary.</summary>
@@ -66,11 +68,11 @@ namespace Switchboard.Core.Telemetry
             public const string Respond = "respond";
             /// <summary>A TCP session handler or a completion callback returned normally.</summary>
             public const string Ok = "ok";
-            /// <summary>A WebSocket interceptor forwarded the message unchanged, or an event transform forwarded the event (changed or not).</summary>
+            /// <summary>A WebSocket interceptor forwarded the message unchanged, an event transform forwarded the event (changed or not), or a chunk transform forwarded the chunk unchanged.</summary>
             public const string Forward = "forward";
             /// <summary>A WebSocket interceptor forwarded a replacement payload.</summary>
             public const string Replace = "replace";
-            /// <summary>A WebSocket interceptor dropped the message, or an event transform dropped the event.</summary>
+            /// <summary>A WebSocket interceptor dropped the message, or an event or chunk transform dropped the event or chunk.</summary>
             public const string Drop = "drop";
             /// <summary>A WebSocket interceptor answered the side the message came from.</summary>
             public const string Reply = "reply";
@@ -85,7 +87,7 @@ namespace Switchboard.Core.Telemetry
             public const string Cancelled = "cancelled";
             /// <summary>Configuration names a key the process has no handler for; no hook ran.</summary>
             public const string NotRegistered = "not_registered";
-            /// <summary>The response transform ran and the response was sent with its changes.</summary>
+            /// <summary>The response transform ran and the response was sent with its changes, or a chunk transform replaced the chunk.</summary>
             public const string Transform = "transform";
             /// <summary>The response could not be buffered for the transform and was answered with 502
             /// (<c>OnUnbufferableResponse</c> <c>Fail502</c>); no hook ran.</summary>
@@ -114,6 +116,9 @@ namespace Switchboard.Core.Telemetry
             public const string InvalidResponse = "invalid_response";
             /// <summary>A server-sent event was larger than <c>ResponseBufferLimitBytes</c>; the stream failed.</summary>
             public const string EventTooLarge = "event_too_large";
+            /// <summary>A line of a <c>Stream</c> body (<c>Lines</c> framing), or an item a chunk transform emitted, was larger
+            /// than the stream item limit; the stream failed (7.2.0).</summary>
+            public const string ItemTooLarge = "item_too_large";
         }
 
         #endregion
@@ -121,11 +126,11 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _InvocationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session, websocket, response, event, request_completed, tcp_session_completed) and outcome (continue, respond, ok, forward, replace, drop, reply, close, transform, unbufferable, error, timeout, cancelled, not_registered).");
+            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session, websocket, response, event, chunk, request_completed, tcp_session_completed) and outcome (continue, respond, ok, forward, replace, drop, reply, close, transform, unbufferable, error, timeout, cancelled, not_registered).");
         private static readonly Histogram<double> _DurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
             "switchboard_hook_duration_seconds", "s", "Time spent in a hook in seconds, by hook. TCP session handlers are not recorded here; their sessions are on switchboard_tcp_connection_duration_seconds.");
         private static readonly Counter<long> _ErrorsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request, a stream, or a connection (fail closed), by hook and reason (exception, timeout, invalid_decision, invalid_verdict, invalid_response, event_too_large, not_registered, cancelled). A completion callback that throws is counted here; its summary is not retried.");
+            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request, a stream, or a connection (fail closed), by hook and reason (exception, timeout, invalid_decision, invalid_verdict, invalid_response, event_too_large, item_too_large, not_registered, cancelled). A completion callback that throws is counted here; its summary is not retried.");
         private static readonly Counter<long> _CompletionDroppedTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
             "switchboard_completion_dropped_total", "{summary}", "Completion summaries dropped instead of being handed to the embedding application's callback, by kind (request, tcp_session): the completion queue was full, or the daemon had stopped.");
 

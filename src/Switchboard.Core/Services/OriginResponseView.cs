@@ -67,6 +67,11 @@ namespace Switchboard.Core.Services
         /// </summary>
         internal bool TransformEvents { get; set; } = false;
 
+        /// <summary>
+        /// Set by the transform step: the body is relayed through the chunk transform (plan item SB-2).
+        /// </summary>
+        internal bool TransformChunks { get; set; } = false;
+
         #endregion
     }
 }

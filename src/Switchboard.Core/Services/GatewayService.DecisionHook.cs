@@ -5,6 +5,7 @@ namespace Switchboard.Core.Services
     using System.Collections.Specialized;
     using System.Diagnostics;
     using System.IO;
+    using System.Linq;
     using System.Text;
     using System.Threading;
     using System.Threading.Tasks;
@@ -102,6 +103,8 @@ namespace Switchboard.Core.Services
             // later resolves here the same way and is carried in ResponseTransformPlan.
             Func<GatewayResponseContext, CancellationToken, Task> transformResponse = null;
             Func<GatewayEventStreamContext, CancellationToken, Task> transformEvent = null;
+            Func<GatewayResponseChunkContext, CancellationToken, Task> transformChunk = null;
+            List<GatewayResponseModeRule> modeRules = null;
 
             if (failure == null)
             {
@@ -112,10 +115,20 @@ namespace Switchboard.Core.Services
                 {
                     transformResponse = callbacks.ResolveResponseTransform(handlerKey);
                     transformEvent = callbacks.ResolveEventTransform(handlerKey);
-                    if ((decision.ResponseMode == GatewayResponseModeEnum.HeadersOnly || decision.ResponseMode == GatewayResponseModeEnum.Buffered) && transformResponse == null)
-                        problems.Add("ResponseMode " + decision.ResponseMode + " needs Callbacks.TransformResponse or a Callbacks.ResponseTransforms entry for the handler key, and neither is assigned.");
-                    if (decision.ResponseMode == GatewayResponseModeEnum.EventStream && transformEvent == null)
-                        problems.Add("ResponseMode EventStream needs Callbacks.TransformEvent or a Callbacks.EventTransforms entry for the handler key, and neither is assigned.");
+                    transformChunk = callbacks.ResolveChunkTransform(handlerKey);
+                    if (decision.ResponseMode == GatewayResponseModeEnum.ByContentType)
+                    {
+                        // SB-2: the decision's rules, else the endpoint's, else the defaults; every delegate a rule could
+                        // need must be assigned now, because the mode is only known when the origin answers.
+                        modeRules = EffectiveModeRules(decision, endpoint);
+                        if (decision.ResponseModeRules == null) problems.AddRange(GatewayResponseModeRule.Validate(modeRules, "Hooks.ResponseModeRules"));
+                        foreach (GatewayResponseModeEnum ruleMode in modeRules.Where(r => r != null).Select(r => r.Mode).Distinct())
+                            CheckTransformDelegate(problems, ruleMode, "A ResponseModeRules rule with mode ", transformResponse, transformEvent, transformChunk);
+                    }
+                    else
+                    {
+                        CheckTransformDelegate(problems, decision.ResponseMode, "ResponseMode ", transformResponse, transformEvent, transformChunk);
+                    }
                 }
                 if (problems.Count > 0)
                 {
@@ -172,10 +185,17 @@ namespace Switchboard.Core.Services
                 facts.ResponseTransform = new ResponseTransformPlan
                 {
                     Mode = decision.ResponseMode,
+                    EffectiveMode = decision.ResponseMode,
+                    Rules = modeRules,
                     LimitBytes = decision.ResponseBufferLimitBytes,
+                    ItemLimitBytes = decision.StreamItemLimitBytes ?? decision.ResponseBufferLimitBytes,
+                    ChunkFraming = decision.ChunkFraming,
+                    NotifyStreamEnd = decision.NotifyStreamEnd,
+                    BufferUnknownLength = decision.BufferUnknownLength,
                     OnUnbufferable = decision.OnUnbufferableResponse,
                     TransformResponse = transformResponse,
                     TransformEvent = transformEvent,
+                    TransformChunk = transformChunk,
                     TimeoutMs = callbacks.HookTimeoutMs,
                     HandlerKey = handlerKey,
                     State = decision.State
@@ -183,6 +203,43 @@ namespace Switchboard.Core.Services
             }
 
             return decision;
+        }
+
+        /// <summary>
+        /// The rules of a <see cref="GatewayResponseModeEnum.ByContentType"/> decision (plan item SB-2): its own
+        /// <see cref="GatewayDecision.ResponseModeRules"/>, else the endpoint's <c>Hooks.ResponseModeRules</c> when not empty,
+        /// else <see cref="GatewayResponseModeRule.Defaults"/>. Copied, so a later change to either list never half-applies.
+        /// </summary>
+        private static List<GatewayResponseModeRule> EffectiveModeRules(GatewayDecision decision, ApiEndpoint endpoint)
+        {
+            List<GatewayResponseModeRule> source = decision.ResponseModeRules;
+            if (source == null)
+            {
+                List<GatewayResponseModeRule> endpointRules = endpoint?.Hooks?.ResponseModeRules;
+                source = endpointRules != null && endpointRules.Count > 0 ? endpointRules : GatewayResponseModeRule.Defaults();
+            }
+            return source.Select(r => r == null ? null : new GatewayResponseModeRule(r.ContentType, r.Mode)).ToList();
+        }
+
+        /// <summary>
+        /// Add a problem when the delegate a response mode needs is not assigned: the response transform for
+        /// <c>HeadersOnly</c> and <c>Buffered</c>, the event transform for <c>EventStream</c>, the chunk transform for
+        /// <c>Stream</c>.
+        /// </summary>
+        private static void CheckTransformDelegate(
+            List<string> problems,
+            GatewayResponseModeEnum mode,
+            string prefix,
+            Func<GatewayResponseContext, CancellationToken, Task> transformResponse,
+            Func<GatewayEventStreamContext, CancellationToken, Task> transformEvent,
+            Func<GatewayResponseChunkContext, CancellationToken, Task> transformChunk)
+        {
+            if ((mode == GatewayResponseModeEnum.HeadersOnly || mode == GatewayResponseModeEnum.Buffered) && transformResponse == null)
+                problems.Add(prefix + mode + " needs Callbacks.TransformResponse or a Callbacks.ResponseTransforms entry for the handler key, and neither is assigned.");
+            else if (mode == GatewayResponseModeEnum.EventStream && transformEvent == null)
+                problems.Add(prefix + "EventStream needs Callbacks.TransformEvent or a Callbacks.EventTransforms entry for the handler key, and neither is assigned.");
+            else if (mode == GatewayResponseModeEnum.Stream && transformChunk == null)
+                problems.Add(prefix + "Stream needs Callbacks.TransformChunk or a Callbacks.ChunkTransforms entry for the handler key, and neither is assigned.");
         }
 
         /// <summary>

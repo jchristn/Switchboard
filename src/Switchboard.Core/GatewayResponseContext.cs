@@ -77,7 +77,8 @@ namespace Switchboard.Core
         public object? State { get; init; } = null;
 
         /// <summary>
-        /// The mode the decision asked for (<see cref="GatewayDecision.ResponseMode"/>).
+        /// The mode the decision asked for (<see cref="GatewayDecision.ResponseMode"/>), which can be
+        /// <see cref="GatewayResponseModeEnum.ByContentType"/>; <see cref="Mode"/> is what this call got.
         /// </summary>
         public GatewayResponseModeEnum RequestedMode { get; init; } = GatewayResponseModeEnum.HeadersOnly;
 
@@ -85,10 +86,17 @@ namespace Switchboard.Core
         /// What this call may change: <see cref="GatewayResponseModeEnum.Buffered"/> when the body is in
         /// <see cref="Body"/>, else <see cref="GatewayResponseModeEnum.HeadersOnly"/>: for a <c>HeadersOnly</c> decision, a
         /// response without a body (HEAD, 204, 304), a response that could not be buffered under
-        /// <see cref="UnbufferableResponseEnum.PassThrough"/>, and the head of a server-sent event stream for an
-        /// <c>EventStream</c> decision.
+        /// <see cref="UnbufferableResponseEnum.PassThrough"/>, and the head of a stream whose body goes through the event
+        /// or chunk transform (<see cref="StreamMode"/>).
         /// </summary>
         public GatewayResponseModeEnum Mode { get; init; } = GatewayResponseModeEnum.HeadersOnly;
+
+        /// <summary>
+        /// For a head-only call on a stream, which transform the body will go through:
+        /// <see cref="GatewayResponseModeEnum.EventStream"/> or <see cref="GatewayResponseModeEnum.Stream"/>;
+        /// <see cref="GatewayResponseModeEnum.None"/> otherwise. Added in 7.2.0.
+        /// </summary>
+        public GatewayResponseModeEnum StreamMode { get; init; } = GatewayResponseModeEnum.None;
 
         /// <summary>
         /// The status code the origin sent.

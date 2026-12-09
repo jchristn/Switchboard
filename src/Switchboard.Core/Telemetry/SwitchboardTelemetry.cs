@@ -270,6 +270,9 @@ namespace Switchboard.Core.Telemetry
         private static readonly Counter<long> _OriginHttp3DowngradesTotal = Meter.CreateCounter<long>(
             "switchboard_origin_http3_downgrades_total", "requests", "HTTP/3 requests to an https origin sent as HTTP/2 instead (HTTP/1.1 with ProtocolFallback), because their Host (PreserveHost or a Host header rule) names another server than the origin's TLS name, by origin.");
 
+        private static readonly Counter<long> _ResponseModeResolvedTotal = Meter.CreateCounter<long>(
+            "switchboard_response_mode_resolved_total", "responses", "Origin responses to requests whose decision asked for a response transform, by endpoint, the mode the decision asked for (requested, for example ByContentType), and the mode the response went through (resolved: HeadersOnly, Buffered, EventStream, Stream, or Unbufferable when it was answered with 502).");
+
         private static readonly Histogram<double> _RequestDurationSeconds = Meter.CreateHistogram<double>(
             "switchboard_request_duration_seconds", "s", "Proxied-request latency in seconds, by endpoint and origin.");
         private static readonly Histogram<long> _RequestBodyBytes = Meter.CreateHistogram<long>(
@@ -927,6 +930,28 @@ namespace Switchboard.Core.Telemetry
         public static void RecordCacheBytesServed(string endpoint, long bytes)
         {
             _CacheBytesServedTotal.Add(bytes, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record the mode an origin response went through for a response transform (plan item SB-2) on
+        /// <c>switchboard_response_mode_resolved_total</c>.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="requested">The mode the decision asked for.</param>
+        /// <param name="resolved">The mode the response went through, or <c>Unbufferable</c> for a 502.</param>
+        public static void RecordResponseModeResolved(string endpoint, string requested, string resolved)
+        {
+            try
+            {
+                _ResponseModeResolvedTotal.Add(1,
+                    new KeyValuePair<string, object?>("endpoint", endpoint),
+                    new KeyValuePair<string, object?>("requested", requested),
+                    new KeyValuePair<string, object?>("resolved", resolved));
+            }
+            catch (Exception)
+            {
+                // Instrumentation never affects traffic.
+            }
         }
 
         /// <summary>
