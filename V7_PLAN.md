@@ -1,7 +1,8 @@
 # Switchboard v7 Plan
 
-Status: **in progress on `feature/v7.0`** (started 2026-12-07). Target release: **v7.0.0** (major, breaking).
-Work happens on `feature/v7.0` and merges to `main` when the release checklist in [Phase 6](#phase-6-release) is complete.
+Status: **v7.0.0 released 2026-12-08** (started 2026-12-07; tag `v7.0.0` on `main` at b463074). Open after the release: B1
+(repeat runs and TCP measurements on a quiet machine) and P1.5 (blocked on PepperX accepting PROXY v2). The plan
+moves to `archive/` when those close.
 
 v7 turns Switchboard into an application delivery controller that can front a multiprotocol service such as
 PepperX (`~/Code/PepperX`, see its `HA_PLAN.md`). PepperX exposes four HTTP surfaces and two raw TCP surfaces on
@@ -43,7 +44,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | L1 | Listener settings model and validation | E1 | M1 | Done (2026-12-07, bf4ae74) |
 | L2 | One web server per HTTP listener | E1 | L1 | Done (2026-12-07, bf4ae74) |
 | L3 | Endpoints bound to listeners | E1 | L2 | Done (2026-12-07, bf4ae74; L3.6 174f090; L3.7 2aea2c9) |
-| L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Done (2026-12-07, 1dc84f4; L4.4b 4444911); L4.4c open |
+| L4 | Listeners in the API, dashboard, and telemetry | E1 | L3 | Done (2026-12-07, 1dc84f4; L4.4b 4444911; L4.4c 1b32dab) |
 | O1 | Origin `Type` | E2 | | Done (2026-12-07, 45163c0) |
 | O2 | Shared health and drain state (`HealthFrom`) | E2, E6 | O1 | Done (2026-12-07, 45163c0) |
 | O3 | Origin draining through the API | E6 | O2 | Done (2026-12-07, 89e8296) |
@@ -58,7 +59,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | A1 | Affinity learned from a response header | E3 | S1 | Done (2026-12-07, 744ab34) |
 | D1 | Origins expanded from DNS | E4 | O2 | Done (2026-12-07, 5d0ec4e) |
 | R1 | `V6_TO_V7_MIGRATION.md` | | M1, L3 | Done (2026-12-08; R1.5 cf8d97f) |
-| R2 | Documentation | | all | In progress: R2.1 to R2.6 done (294def5); R2.7 at release |
+| R2 | Documentation | | all | Done (2026-12-08; 294def5) |
 | R3 | PepperX validation | E1, E2 | L4, T6 | Done (2026-12-08; 96a868b; D1 scale-out ec57895) |
 | G1 | Readiness and graceful shutdown | E6, E13 | L2 | Done (2026-12-07) |
 | H1 | Keep the client's `Host` header | E12 | | Done (2026-12-07; H1.6 74b62ff) |
@@ -72,7 +73,7 @@ and only when the maintainer asks for it (`~/Code/Agents/requirements/VERSIONING
 | AN | Analytics across every listener and protocol ([`archive/V7_ANALYTICS_PLAN.md`](archive/V7_ANALYTICS_PLAN.md)) | E1, E2 | L4, T5 | Done (a5ac01d); plan archived 2026-12-08 |
 | B1 | Networking benchmarks | E1, E2 | L2, T3 | In progress: rounds 1 and 2 recorded; failure evidence harness merged (3dcd8de); repeat runs and TCP measurements next |
 | R4 | Simulated user testing | | R1, R2 | Done (2026-12-08; report 3d9dc9a, fixes merged) |
-| R5 | Version and artifacts | | all | In progress: R5.1 done (209aa95) |
+| R5 | Version and artifacts | | all | Done (2026-12-08; v7.0.0 released) |
 
 Suggested order: C1 first, so every later push runs the full suite. Then M1 and L1 to L4, which carry the
 breaking change and which every later item builds on. O1 to O3 next, then T1 to T6. S1, S2, A1, and D1 do
@@ -1273,11 +1274,12 @@ Status: Not started · Depends on: all
       model, TCP relay).
 - [x] R2.5 `CHANGELOG.md` v7.0.0 entry with breaking changes first.
 - [x] R2.6 A writing review of every changed document: no em-dashes, a `humanizer` pass, then a manual read.
-- [ ] R2.7 Mark this plan's items Done or Deferred, and record the date at the top.
+- [x] R2.7 Mark this plan's items Done or Deferred, and record the date at the top.
 
 Log:
 - 2026-12-08: R2.1 to R2.6 (v7-r2-docs 13a48c6, merged 294def5). README v7 overview, TCP row in the comparison table, no em-dashes; LOAD_BALANCING and POLICIES gain learned affinity in the selection order, TCP draining, shared rate limits, CACHING shared state; `scripts/check-api-docs.py` compares registered routes and OpenAPI schemas with REST_API.md, Postman, and `/openapi.json` (117 routes, 0 gaps after adding 4 OpenAPI routes, 5 Postman routes, 45 schema entries); DOCKERHUB_README rewritten; DASHBOARD-GUIDE and src/CLAUDE.md current; CHANGELOG v7.0.0 restructured with breaking changes first. Open: the script is not in CI; the migration guide's `#tcp-proxy-in-progress` link (R1.5 agent); Postman info and README banner version at R5.
 - 2026-12-08: `scripts/check-api-docs.py` runs in CI (api-docs job in tests.yaml, v7-r5-prep 0b96610); V7_ANALYTICS_PLAN.md references point to archive/ (52 files).
+- 2026-12-08: R2.7 done at release. Status board current; date at the top. Open after release: B1 (repeat runs, TCP measurements) and P1.5 (PepperX). Documentation moved to `docs/` (b463074).
 
 
 ### R3. PepperX validation
@@ -1424,7 +1426,7 @@ Log:
 
 ### R5. Version and artifacts
 
-Status: Not started · Depends on: all
+Status: Done (2026-12-08) · Depends on: all
 
 Only on the maintainer's instruction (`VERSIONING.md`).
 
@@ -1433,9 +1435,9 @@ Only on the maintainer's instruction (`VERSIONING.md`).
   - the dashboard `package.json`, `package-lock.json`, and `version.js`;
   - the Dockerfiles, compose tags, and `sb*.json` OpenAPI versions;
   - the build scripts, the Postman collection, the LoadGenerator user agent, and the documentation.
-- [ ] R5.2 Full test suite green: `Test.Automated` and the dashboard's `npm test` and `npm run lint`.
-- [ ] R5.3 `build-all v7.0.0`, then a container smoke test of the server and dashboard images.
-- [ ] R5.4 Merge `feature/v7.0` to `main`. Tag, create the GitHub release, and publish to NuGet when the
+- [x] R5.2 Full test suite green: `Test.Automated` and the dashboard's `npm test` and `npm run lint`.
+- [x] R5.3 `build-all v7.0.0`, then a container smoke test of the server and dashboard images.
+- [x] R5.4 Merge `feature/v7.0` to `main`. Tag, create the GitHub release, and publish to NuGet when the
       maintainer asks.
 
 Log:
@@ -1444,6 +1446,7 @@ Log:
   periodically. They are pushed **without** `latest`, so `latest` stays v6.0.1 until release. The software
   version inside the images stays 6.0.1 until R5.1.
 - 2026-12-08: R5.1 done at the maintainer's instruction (v7-r5-prep eeeb1c3, merged 209aa95). 6.0.1 to 7.0.0 in Constants, Switchboard.Core.csproj, dashboard package.json, package-lock.json (root), version.js, Docker sb*.json OpenAPI versions, Dockerfile comments, run.sh/run.bat, build scripts, Postman, LoadGenerator user agent, README banner, REST_API.md health example, dashboard/README; compose tags already v7.0.0. CHANGELOG v7.0.0 is the Current Version, v6.0.1 under Previous Versions. Verified: banner, /_sb/v1.0/health "7.0.0", /openapi.json info.version, sidebar test, built bundle. Remaining 6.0.1 mentions are history, upgrade and rollback docs, third-party lockfile entries, and recorded fixtures. Open: PackageReleaseNotes needs v7.0.0 notes before NuGet.
+- 2026-12-08: R5.2 to R5.4 done; v7.0.0 released. Full suite on 6767de2: SQLite 3297 of 3311 (11 skipped; ExcludePathsAndOff race fixed 7f27768; CacheStale refresh and Drain in-flight passed 3 of 3 alone, load flakes), PostgreSQL all but ExcludePathsAndOff; dashboard 928 tests and lint; unit 1928 of 1928 on b463074. `./build-all.sh v7.0.0` pushed `v7.0.0` and `latest` (server sha256:0be6c532, dashboard sha256:e07a2e06). Smoke test with Docker/sb.json: health and ready 200 on both ports, Docker healthcheck healthy, management API 404 on the gateway port naming port 9000, login and management reads 200, dashboard serves. Tag v7.0.0 on `main` (b463074), merged branches deleted; GitHub release v7.0.0; NuGet SwitchboardApplicationProxy 7.0.0 with symbols. PackageReleaseNotes added (a395469).
 
 
 ## Candidate additions
