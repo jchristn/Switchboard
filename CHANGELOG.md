@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-Work toward v7.1.0. A configuration without hooks behaves as it did in v7.0.1.
+Work toward v7.1.0 on the `feature/v7.1` branch. The plan is
+[ENHANCEMENTS_FOR_PEPPERX_PLAN.md](ENHANCEMENTS_FOR_PEPPERX_PLAN.md). A configuration without hooks behaves as it did
+in v7.0.1.
 
 ### New features
 
@@ -78,6 +80,17 @@ Work toward v7.1.0. A configuration without hooks behaves as it did in v7.0.1.
     and a TCP session handlers row on the Grafana TCP overview dashboard.
   - Dashboard: the TCP endpoint form and view show the handler key read-only ("Set by the embedding
     application"), and TCP sessions label the new close reasons.
+
+### For contributors
+
+- New `Compat` test suite: a v7.0.1 configuration, with no new hook or setting, driven through every endpoint
+  policy area, a WebSocket upgrade, server-sent events, gRPC, and two TCP endpoints. It compares the request a
+  recording origin receives and the response a raw-socket client receives with goldens recorded from v7.0.1, so any
+  change on the wire for an existing configuration fails it. It runs with the full suite on SQLite and PostgreSQL.
+- Baselines of v7.0.1 in `benchmarks/baselines/v7.0.1/`: full test suite results on both database providers and the
+  `run-baseline` benchmark rounds for HTTP and TCP.
+- The `V7Int_Embedding` first-start case also checks that nothing at all is written to standard output when console
+  logging is off.
 
 ## Current Version
 

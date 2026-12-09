@@ -211,6 +211,41 @@ first read and finds no ClientHello, the common case for RESP and MCP over TCP.
 No measurable cost: the means differ by under 1% (56,299 against 55,934 round trips/s, capture on faster) and the
 first round trip by less than run-to-run noise. Keep the default on.
 
+## v7.0.1 baseline (`v7.0.1`, 2026-12-09 UTC)
+
+The reference for the 7.1.0 work (E0.1 in [`ENHANCEMENTS_FOR_PEPPERX_PLAN.md`](../ENHANCEMENTS_FOR_PEPPERX_PLAN.md)):
+`run-baseline.sh v7.0.1 --scrub` on a clean worktree at `a14299b` (the v7.0.1 release plus the plan; the tree was
+dirty only with generated `*.xml` files). Same machine as above, nothing else running. The reports are committed in
+[`baselines/v7.0.1/`](baselines/v7.0.1/). Listener keep-alive is on in both HTTP load runs (the shipped default
+since v7), so `v7.0.1` and `v7.0.1-keepalive` are two samples of the same configuration.
+
+| Measurement | Through Switchboard | Direct (no proxy) |
+|---|---|---|
+| HTTP routing and integrity (208 / 176 executions) | 1.0000 / 1.0000 | 1.0000 / 1.0000 |
+| HTTP closed loop, 1 worker: req/s, p50 (two samples) | 1,815 and 6,304; 0.218 and 0.133 ms | 26,875 and 21,808; 0.032 and 0.037 ms |
+| HTTP closed loop, 16 workers: req/s, p95 | 33,531 and 34,668; 1.499 and 1.405 ms | 134,684; 0.143 ms |
+| HTTP closed loop, 64 workers: req/s, p50 / p95 / p99 | 34,924; 1.310 / 3.246 / 4.504 ms (second sample 37,003) | 143,921; 0.418 / 0.481 / 0.612 ms |
+| HTTP open loop 10,000/s: p50 / p95 / p99 | 0.221 / 1.091 / 2.366 ms | 0.037 / 0.055 / 0.101 ms |
+| HTTP new connection: connect p50; first request p50 / p99 | 0.039 ms; 0.246 / 0.395 ms | 0.039 ms; 0.077 / 0.146 ms |
+| HTTP new connections per second, 16 workers | 15,983 | 23,901 |
+| HTTP failover with retries: errors while stopped; recovery | 0 of 233,008; 1.3 s | |
+| HTTP failover without retries: errors; failover time; recovery | 8 of 237,791; 4 ms; 1.8 s | |
+| TCP routing and integrity (80 / 78 executions) | 1.0000 / 1.0000 | 1.0000 / 1.0000 |
+| TCP closed loop, 64 connections: round trips/s, p50 | 56,250; 1.136 ms (rerun 52,955) | 143,317; 0.435 ms |
+| TCP open loop 10,000/s: p50 / p99 | 0.115 / 0.194 ms | 0.034 / 3.432 ms |
+| TCP PROXY v2 arm, closed 64: round trips/s, p50 | 57,506; 1.096 ms (rerun 61,579) | |
+| TCP new connection: first round trip p50; connections per second | 0.229 ms; 8,832 (PROXY v2: 0.317 ms; 6,817) | 0.232 ms; 13,248 |
+| TCP failover, new connection per operation: errors while stopped; recovery | 5,951 of 5,951; 1.2 s | |
+| TCP failover, held connections: errors; recovery | 4 of 369,402; 1.3 s | |
+| TCP drain: early closes; still open after `DrainTimeoutMs`; new connections to the drained origin | 0; 0; 0 of 238 | |
+
+One level failed in the first TCP load run: the PROXY v2 arm at open 5,000/s had 33,243 errors (32,703
+`AddressNotAvailable` and 540 `ConnectionReset` on connect), and the 10,000/s level right after it was clean. That is
+the client running out of ephemeral ports (about 3,100 sockets were still in `TIME_WAIT` after the run), not the
+proxy. `load --protocol tcp` run again on its own (`v7.0.1-rerun`) passed every level with no errors. Both reports
+are kept. The closed-loop 1-worker HTTP numbers differ by a factor of three between the two samples, with p99 of
+9.0 ms in the slower one; compare single-worker HTTP numbers only across several samples.
+
 ## Defects found by the benchmarks
 
 | Finding | Status |

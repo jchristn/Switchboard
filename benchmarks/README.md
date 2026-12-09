@@ -220,6 +220,20 @@ The gate's stack runs on `ubuntu-latest` and needs nothing else, so no part of i
 `load`, `connect`, `failover`, and `drain` commands are not in CI because their results depend on the machine; they run by
 hand with `run-baseline` on the maintainer's machine before a release and after any change to the proxy path.
 
+## Release baselines
+
+`baselines/` also holds the reference runs of a release, one folder per version, for work that must not regress
+it. `ci-gate` reads only the two `routing-multilistener*` files at the top of `baselines/`, so these folders
+change nothing in CI.
+
+- `baselines/v7.0.1/`: the baseline of the 7.1.0 work (E0.1 in
+  [`ENHANCEMENTS_FOR_PEPPERX_PLAN.md`](../ENHANCEMENTS_FOR_PEPPERX_PLAN.md)). Every report of
+  `run-baseline.sh v7.0.1 --scrub` (HTTP and TCP), the TCP `load` rerun (`v7.0.1-rerun`), and the Touchstone
+  results of the full test suite on SQLite (`tests-sqlite.json`) and PostgreSQL (`tests-postgresql.json`). The
+  numbers and what failed are in [`RESULTS.md`](RESULTS.md#v701-baseline-v701-2026-12-09-utc). Compare a later
+  run with `compare --baseline benchmarks/baselines/v7.0.1/<report>.json --candidate <new>.json`, on the same machine
+  only.
+
 ## Reports
 
 Every run writes `benchmarks/results/<yyyyMMdd-HHmmss UTC>-<kind>-multilistener[-<label>].json` and `.md`.

@@ -52,6 +52,9 @@ namespace Test.Shared
                                 Check.False(output.Contains(Constants.DefaultAdminToken, StringComparison.Ordinal), "bearer token not written to stdout");
                                 Check.False(output.Contains("Password:", StringComparison.Ordinal), "password line not written to stdout");
                                 Check.False(output.Contains("DEFAULT ADMINISTRATOR ACCOUNT CREATED", StringComparison.Ordinal), "banner not written to stdout");
+
+                                // E0.3: the harness turns console logging off, so library code writes nothing at all.
+                                Check.Equal("", output, "nothing written to stdout with console logging off");
                             }),
 
                         new TestCaseDescriptor("V7Int_Embedding", "CallbacksReassignedAfterConstruction",

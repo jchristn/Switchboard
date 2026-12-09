@@ -67,6 +67,18 @@ Test conventions:
   on ports from `TestPorts.Next()`. The harness has one HTTP listener (`default`, `Url`) and the management API on
   its own port (`ManagementUrl`; `UrlForPath` picks the listener a path is served on). Use generous timing
   margins; no tight timing assertions.
+- The `Compat` suite (`Suites/CompatSuites.cs`, goldens in `Suites/CompatGoldens.cs`) is the compatibility contract
+  of the 7.1.0 work (D1 and E0 in `ENHANCEMENTS_FOR_PEPPERX_PLAN.md`). `Harness/CompatHarness` runs one daemon with a
+  7.0.1 configuration: one endpoint per policy area on its own `/c/<area>/` prefix, an h2c listener for gRPC, and two
+  TCP endpoints (one with PROXY v2). `CompatRecordingOrigin` records each request as parsed from the wire and answers
+  with fixed bytes; `CompatRawClient` writes exact request bytes and parses the response; `CompatWire` compares heads
+  (start line and every header in wire order, case included) and bodies with the goldens. Normalized, and only
+  these: the values of `Date`, `x-sb-request-id`, `traceparent`, and `tracestate`, chunk boundaries (bodies compared
+  decoded), and the values a case names (rate limit waits, cache `Age`, the affinity cookie value, gzip
+  `Content-Length`, gRPC header order). Every 7.1 item reruns it unchanged. Never assign a hook or set a post-7.0.1
+  setting in it; a golden changes only for an approved change of behavior, with the reason in the commit. To cover
+  another 7.0.1 area, add an endpoint in `CompatHarness.BuildEndpoints` and a case, and record its golden from a
+  7.0.1 run.
 
 ### Run Switchboard Server (Standalone)
 ```bash
