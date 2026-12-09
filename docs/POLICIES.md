@@ -1,7 +1,8 @@
 # Switchboard Policy Reference
 
 This is the complete reference for the request policies added in Switchboard v6.0.0 and extended in v7.0.0
-(shared rate limits, learned affinity, affinity during a drain, and request history controls): what each one does,
+(shared rate limits, learned affinity, affinity during a drain, and request history controls) and v7.1.0 (the
+`Hooks` policy for applications that embed Switchboard): what each one does,
 every field with its default and range, the order in which they run, and the status codes they produce.
 For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, retries) see
 [LOAD_BALANCING.md](LOAD_BALANCING.md). For the management API shapes see [REST_API.md](REST_API.md).
@@ -36,6 +37,7 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
   - [Cache](#cache)
   - [PinningRules](#pinningrules)
   - [History](#history)
+  - [Hooks](#hooks)
 - [Origin policies](#origin-policies)
   - [HealthCheckRules](#healthcheckrules)
   - [Connection](#connection)
@@ -89,11 +91,12 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 |---|---|---|
 | 1 | Resolve the client IP, scheme, host, and port ([Forwarding](#forwarding-trusted-proxies)) | |
 | 2 | `OPTIONS` handling: CORS preflight from the effective [Cors](#cors) policy | `204` |
-| 3 | Endpoint match, among endpoints bound to the listener that received the request (an endpoint with no `Listeners` serves every HTTP listener): [Hosts](#hosts) tier, then [MatchConditions](#matchconditions), then path and method | `400` `BadRequest` when nothing matches |
+| 3 | Endpoint match, among endpoints bound to the listener that received the request (an endpoint with no `Listeners` serves every HTTP listener): [Hosts](#hosts) tier, then [MatchConditions](#matchconditions), then path and method. With `Callbacks.DecideUnmatchedRequests`, a request that matches nothing goes to the [decision hook](#hooks) first | `400` `BadRequest` when nothing matches, or the hook's answer |
 | 4 | [IpFilter](#ipfilter) | `403` `Forbidden` |
 | 5 | [Maintenance](#maintenance) | `503` (or the configured status) |
 | 6 | `BlockHttp10` | `505` `UnsupportedHttpVersion` |
-| 7 | [Authentication](#authentication), on routes in the endpoint's `Authenticated` group only | `401` `AuthenticationFailed` or `TokenExpired` |
+| 7 | [Authentication](#authentication), on routes in the endpoint's `Authenticated` group only | `401` `AuthenticationFailed` or `TokenExpired`; `403` `Forbidden` with `LegacyDenialStatus` `DistinguishForbidden` |
+| 7a | [Decision hook](#hooks), on every route of an endpoint whose `Hooks.DecisionHandler` names a key (v7.1.0) | The hook's own answer (`Respond`), `500` `InternalError`, `503` `ServiceUnavailable`, or `504` `GatewayTimeout` |
 | 8 | [RateLimit](#ratelimit) | `429` `SlowDown` |
 | 9 | `MaxRequestBodySize` | `413` `TooLarge` |
 | 10 | Read and verify the [affinity cookie](#affinity) | |
@@ -101,7 +104,7 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17 | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
 | 12 | Origin selection: [PinningRules](#pinningrules), [learned affinity](#learned-affinity), canary, availability (draining origins keep their pins until `Affinity.DrainTimeoutMs`), priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
 | 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
-| 14 | Build the forwarded request: forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
+| 14 | Build the forwarded request: the path and query (`RewriteUrls`, then the decision's `RewritePath` and `RewriteQuery`), forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules), the decision's `RemoveHeaders` and `SetHeaders` (blocked headers still win), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
 | 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop; when the origin's response headers arrive, the value of `Affinity.LearnFromResponseHeader` is recorded for that origin | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered) |
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
 | 17 | [Compression](#compression) of the response body, when the client accepts it | |
@@ -113,6 +116,9 @@ Consequences worth knowing:
   your auth callback or JWKS server.
 - Rate limiting runs after authentication, so `AuthIdentity` keys are available and failed logins do not
   consume tokens. A rejected login is not rate limited by the endpoint policy.
+- The decision hook runs after authentication and before rate limiting, so an `Identity` it returns is the key
+  for `AuthIdentity` rate limits, sticky affinity, and pinning rules. A request the hook answers never counts
+  against the rate limit.
 - Every response Switchboard generates (steps 3 to 15) carries `x-sb-request-id`, the CORS headers of the
   effective policy, and the endpoint's response-phase header rules, and its body can be replaced by an
   [ErrorResponses](#errorresponses) template.
@@ -126,13 +132,17 @@ Consequences worth knowing:
 | 400 | `BadRequest` | No endpoint matched the request; WebSocket upgrade over HTTP/2 or HTTP/3 |
 | 401 | `AuthenticationFailed` | Built-in API key or JWT authentication failed, or the auth callback rejected the request |
 | 401 | `TokenExpired` | The JWT was well formed and correctly signed but expired |
-| 403 | `Forbidden` | The endpoint's IP filter rejected the client |
+| 403 | `Forbidden` | The endpoint's IP filter rejected the client; the auth callback authenticated the caller but denied authorization, with `Callbacks.LegacyDenialStatus` set to `DistinguishForbidden` |
 | 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize` (a 64-bit value; `0` for no limit): a declared `Content-Length` is checked up front; a body with none (HTTP/1.1 chunked, gRPC) is counted as it streams and stopped when it passes the limit, before the excess reaches the origin |
 | 429 | `SlowDown` | Endpoint rate limit exhausted, or the selected origin's concurrency threshold reached |
+| 500 | `InternalError` | The [decision hook](#hooks) threw, returned nothing, or returned a decision that failed validation |
 | 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout |
-| 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), or a `Reject` pinning rule's origin is unavailable |
-| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers; a `Cache-Control: only-if-cached` request whose response is not cached |
+| 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), a `Reject` pinning rule's origin is unavailable, or the endpoint names a decision handler the process has not registered |
+| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers; a `Cache-Control: only-if-cached` request whose response is not cached; the decision hook passed its timeout |
 | 505 | `UnsupportedHttpVersion` | HTTP/1.0 request on an endpoint with `BlockHttp10` |
+
+A decision hook can also answer with any status from 200 to 599 and a body of its own. Those answers are not
+error responses, so `ErrorResponses` templates do not replace them.
 
 The default body is the standard error JSON:
 
@@ -1167,6 +1177,63 @@ ended with a reset even when it was sampled out. Resolution is the same: endpoin
 connection. Metrics, spans, and the lines for rejected connections and failed origin connects are not affected,
 and `RequestHistory.Enable` does not turn connection logs off. See [README.md](../README.md#tcp-proxy).
 
+### Hooks
+
+`EndpointHooksPolicy`, never null; the default names no hooks. Added in v7.1.0. Hooks are code that an
+application embedding Switchboard registers on `SwitchboardDaemon.Callbacks`. Configuration never holds the code,
+only a key that names it, so the same `policies_json` works in a standalone server and an embedded one. A
+standalone server has no hooks registered, which is what the `HookHandlerNotRegistered` warning is about (see
+[Validation](#validation)). The dashboard shows this policy read-only. The management API and the settings file
+accept it like any other policy.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `DecisionHandler` | string | `null` | 1-128 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, `Callbacks.DecideRequest` runs for every route of the endpoint and receives the key |
+| `DecisionTimeoutMs` | int | `null` | 100-60,000 | Time the hook gets per request; `null` uses `Callbacks.HookTimeoutMs` (default 5000) |
+| `DecisionBodyLimitBytes` | long | `0` | 0-16 MiB | Largest request body read into memory for the hook. Stored and validated since 7.1.0; buffering arrives with plan item E4 |
+| `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are buffered; empty means every route. Used from plan item E4 |
+| `WebSocketInterceptor` | string | `null` | as `DecisionHandler` | Key of a WebSocket interceptor. Used from plan item E7 |
+| `WebSocketMaxMessageBytes` | int | `1048576` | 1 KiB-64 MiB | Largest WebSocket message an interceptor is handed. Used from plan item E7 |
+
+Numbers outside their range are clamped. A malformed key, an invalid method, or an invalid route pattern is
+rejected with `400` like other policy errors.
+
+```json
+"Hooks": { "DecisionHandler": "tenant-gate", "DecisionTimeoutMs": 1500 }
+```
+
+#### The decision hook
+
+The decision hook runs at step 7a of the [evaluation order](#request-evaluation-order). IP filtering,
+maintenance, the HTTP/1.0 block, and authentication have already run; rate limiting, the body size check, the
+affinity cookie, the WebSocket upgrade, the cache, and origin selection have not. On routes in the
+`Authenticated` group the legacy `AuthenticateAndAuthorize` callback runs first. A legacy denial ends the request
+there, and the hook sees the allowed result in `LegacyAuth`. CORS preflights that Switchboard answers itself
+never reach the hook; a proxied `OPTIONS` request does.
+
+The hook returns a `GatewayDecision`, and Switchboard does one of two things with it:
+
+- `Respond(status, contentType, body, headers)` answers the request with any status from 200 to 599 and never
+  contacts an origin. `x-sb-request-id`, the CORS headers, the response-phase header rules, and compression are
+  still applied, and the answer is recorded in history and analytics with response source `Hook`.
+- `Continue()` lets the request through. The decision may add a `RewritePath` and `RewriteQuery` (applied after
+  `RewriteUrls`), `SetHeaders` and `RemoveHeaders` (applied after the request header rules; a blocked header is
+  still never sent), an `Identity` and `Claims` (they replace the authentication identity for rate limits,
+  affinity, pinning, `{identity}`, and the `AuthContextHeader`), and an opaque `State` that later hooks receive.
+  Rewrites apply to every retry attempt.
+
+Either kind can carry `HistoryTags` (up to 8 pairs, stored with the request's history record and filterable)
+and `CaptureBodies = false`, which keeps that request's bodies out of history.
+
+The hook fails closed. An exception, a null result, or a decision that fails validation (for example a
+`RewritePath` with a `..` segment, or a `SetHeaders` entry for `Host`) answers `500`; a timeout answers `504`. An
+endpoint that names a handler while `DecideRequest` is unassigned answers `503`. The log line carries the request
+ID and never the headers, body, or state. [EMBEDDING.md](EMBEDDING.md) has the full callback reference and an
+example.
+
+`ResponseMode`, `ResponseBufferLimitBytes`, and `OnUnbufferableResponse` are accepted and validated on a decision
+today and take effect with the response transform hook (plan item E5).
+
 ---
 
 ## Origin policies
@@ -1497,8 +1564,8 @@ client may use HTTP/1.1 or HTTP/2, in any combination.
 |---|---|
 | `POST`/`PUT /endpoints`, `POST`/`PUT /origins` | `400 BadRequest`, description `Invalid endpoint policies: ...` / `Invalid origin policies: ...` (problems joined with `; `) |
 | `PUT /settings` | `400 BadRequest`, description `Invalid settings: ...` (forwarding, global CORS, error templates) |
-| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store |
-| Startup and configuration reload | Logged as warnings |
+| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store; warning `HookHandlerNotRegistered` for an endpoint whose `Hooks.DecisionHandler` this process cannot resolve |
+| Startup and configuration reload | Logged as warnings. `HookHandlerNotRegistered` is also logged at startup and each time `SwitchboardDaemon.Callbacks` is assigned |
 
 Checks performed:
 
@@ -1524,6 +1591,8 @@ Checks performed:
   empty while enabled.
 - Cache: `VaryHeaders` are valid header names; at most 16.
 - Health checks: `ExpectedStatusCodes` parses; valid header names; `HostHeader` non-empty without spaces.
+- Hooks: keys are 1 to 128 letters, digits, `_`, `-`, `.`, or `:`; `DecisionBodyRoutes` methods are valid
+  tokens and its patterns start with `/` and parse as endpoint routes; at most 64 patterns.
 
 Example `400`:
 
@@ -1576,6 +1645,19 @@ Added in v7.0.0:
 
 Shared state operations are traced as spans named `{store} sharedstate.{operation}`, for example
 `redis sharedstate.incr`.
+
+Added in v7.1.0:
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `switchboard_hook_invocations_total` | hook (`decision`), outcome (`continue`, `respond`, `error`, `timeout`, `not_registered`) | [Decision hook](#hooks) calls by result |
+| `switchboard_hook_duration_seconds` (histogram) | hook | Time spent in the hook |
+| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `timeout`, `not_registered`, `cancelled`) | Requests the hook failed closed |
+
+Labels never carry an endpoint, identity, tenant, or handler key. Each call is traced as a child span named
+`hook decision` whose status is set to Ok or Error. A `Respond` answer is also counted in
+`switchboard_gateway_rejections_total` with policy `hook_respond`, and hook failures with `hook_error`,
+`hook_timeout`, or `hook_not_registered`.
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 

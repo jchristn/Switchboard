@@ -81,6 +81,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - [Contributing](#contributing)
 - [License](#license)
 - [Policy Reference](docs/POLICIES.md)
+- [Embedding Switchboard](docs/EMBEDDING.md)
 - [Response Caching](docs/CACHING.md)
 - [Using Redis or PepperX](docs/REDIS_AND_PEPPERX.md)
 - [High Availability](docs/HIGH_AVAILABILITY.md)
@@ -231,7 +232,7 @@ field by field in **[POLICIES.md](docs/POLICIES.md)**. v6.0.1 fixed large reques
 - ✅ **Maintenance and Error Pages**: Per-endpoint maintenance mode and templated error bodies ([details](docs/POLICIES.md))
 - ✅ **Logging**: Built-in syslog integration with multiple severity levels
 - ✅ **Docker Ready**: Server and Dashboard available on Docker Hub ([switchboard](https://hub.docker.com/r/jchristn77/switchboard), [switchboard-ui](https://hub.docker.com/r/jchristn77/switchboard-ui))
-- ✅ **Embeddable**: Integrate directly into your application via NuGet
+- ✅ **Embeddable**: Integrate directly into your application via NuGet, with a request decision hook for custom authentication, policy engines, and multi-tenant routing ([details](docs/EMBEDDING.md))
 - ✅ **OpenAPI Support**: Auto-generate OpenAPI 3.0.3 docs with Swagger UI
 - ✅ **Management API**: RESTful API for runtime configuration changes
 - ✅ **Web Dashboard**: React-based UI for configuration and monitoring
@@ -634,6 +635,28 @@ using (SwitchboardDaemon sb = new SwitchboardDaemon(settings))
     Console.ReadLine();
 }
 ```
+
+An embedding application can also decide each request itself. Name a handler in an endpoint's `Hooks` policy
+(`"Hooks": { "DecisionHandler": "tenant-gate" }`) and assign `sb.Callbacks.DecideRequest`. The hook can answer the
+request on the spot with any status, or let it through with a rewritten path, query, and headers, an identity for
+rate limits and affinity, and tags for request history:
+
+```csharp
+sb.Callbacks.DecideRequest = (ctx, token) =>
+{
+    if (ctx.Headers.Get("x-tenant") == "suspended")
+        return Task.FromResult(GatewayDecision.Respond(403, "application/json", "{\"error\":\"tenant suspended\"}"));
+
+    GatewayDecision decision = GatewayDecision.Continue();
+    decision.RewritePath = "/v1.0/projects/p-0abc123def456";
+    decision.Identity = "tenant-acme";
+    decision.AddHistoryTag("tenant", "acme");
+    return Task.FromResult(decision);
+};
+```
+
+[docs/EMBEDDING.md](docs/EMBEDDING.md) covers the callback in full, including timeouts and how failures are
+answered.
 
 ### Standalone Server
 

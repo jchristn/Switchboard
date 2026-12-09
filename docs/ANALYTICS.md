@@ -125,11 +125,15 @@ is 0). A gRPC call's status class follows its HTTP status; its `grpc-status` is 
 | `Maintenance` | The endpoint is in maintenance |
 | `Blocked` | `BlockHttp10` (505) or a WebSocket upgrade over HTTP/2 (400) |
 | `Cors` | A CORS rejection: a preflight from an `Origin` the enabled policy does not allow (answered 204 without CORS headers), or a request from such an `Origin` whose response went out without CORS headers (unless Switchboard refused it for another reason, which keeps that source) |
-| `AuthFailed` | Built-in or callback authentication failed (401) |
+| `AuthFailed` | Built-in or callback authentication failed (401, or 403 with `LegacyDenialStatus` `DistinguishForbidden`) |
 | `RateLimited` | The endpoint rate limit or the origin concurrency threshold (429) |
 | `TooLarge` | The request body exceeded `MaxRequestBodySize` (413) |
-| `Timeout` | Switchboard answered 504 after a connect or response headers timeout |
-| `NoOrigin` | Switchboard answered 502 or 503 because no origin was available or every attempt failed |
+| `Timeout` | Switchboard answered 504 after a connect or response headers timeout, or because the decision hook passed its timeout |
+| `NoOrigin` | Switchboard answered 502 or 503 because no origin was available or every attempt failed; also a decision hook failure (500) or an endpoint naming a decision handler the process has not registered (503) |
+| `Hook` | The embedding application's decision hook answered the request with `GatewayDecision.Respond`, at whatever status it chose, and no origin was contacted (v7.1.0; see [POLICIES.md, Hooks](POLICIES.md#hooks)) |
+
+A `Hook` answer is not a rejection by itself: a hook can answer 200 for a route the application serves on its
+own. The dashboard's Errors view lists it with the other responses Switchboard generated.
 
 ### TCP close reasons and outcomes
 
@@ -2030,7 +2034,7 @@ Serialized as strings, exactly as written.
 | `AnalyticsProtocolEnum` | `Http11`, `Http2`, `Http3`, `WebSocket`, `Sse`, `Grpc`, `Tcp`, `TcpProxyV2` |
 | `ClientHttpVersionEnum` | `Http11`, `Http2`, `Http3` (also used for origin protocol) |
 | `StatusClassEnum` | `Success`, `ClientError`, `ServerError` |
-| `ResponseSourceEnum` | `Origin`, `Cache`, `NoRoute`, `IpFilter`, `Maintenance`, `Blocked`, `Cors`, `AuthFailed`, `RateLimited`, `TooLarge`, `Timeout`, `NoOrigin` |
+| `ResponseSourceEnum` | `Origin`, `Cache`, `NoRoute`, `IpFilter`, `Maintenance`, `Blocked`, `Cors`, `AuthFailed`, `RateLimited`, `TooLarge`, `Timeout`, `NoOrigin`, `Hook` |
 | `TcpCloseReasonEnum` | `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`, `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown` |
 | `TcpOutcomeEnum` | `Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained` |
 | `LatencyKindEnum` | `Total`, `Ttfb`, `Origin`, `Overhead`, `ClientTls`, `ClientFirstRequest`, `OriginPoolWait`, `OriginDns`, `OriginConnect`, `OriginTls`, `TcpOriginConnect` |
