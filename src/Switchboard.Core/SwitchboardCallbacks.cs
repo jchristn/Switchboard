@@ -53,6 +53,33 @@
         public bool DecideUnmatchedRequests { get; set; } = false;
 
         /// <summary>
+        /// Response transform (added in 7.1.0). Called once for the origin response of a request whose decision set
+        /// <see cref="GatewayDecision.ResponseMode"/> to <see cref="GatewayResponseModeEnum.HeadersOnly"/> or
+        /// <see cref="GatewayResponseModeEnum.Buffered"/> (and, when assigned, for the head of a server-sent event stream
+        /// under <see cref="GatewayResponseModeEnum.EventStream"/>), with the final response only: never with a response
+        /// that is retried, one served from the response cache, a gRPC response, a <see cref="GatewayDecision.Respond(int, string, byte[], System.Collections.Specialized.NameValueCollection)"/>
+        /// answer, or an error Switchboard generates. It changes the response through the <see cref="GatewayResponseContext"/>.
+        /// The token is the request's, linked to <see cref="HookTimeoutMs"/>. An exception or an invalid result ends the
+        /// request with 500 and a timeout with 504, before any byte of the response is sent. Called concurrently for
+        /// concurrent requests, so it must be thread-safe. Null (the default) runs none; a decision that asks for
+        /// <c>HeadersOnly</c> or <c>Buffered</c> without it fails closed with 500.
+        /// </summary>
+        public Func<GatewayResponseContext, CancellationToken, Task>? TransformResponse { get; set; } = null;
+
+        /// <summary>
+        /// Event transform (added in 7.1.0). Called once per complete server-sent event of a <c>text/event-stream</c>
+        /// response to a request whose decision set <see cref="GatewayDecision.ResponseMode"/> to
+        /// <see cref="GatewayResponseModeEnum.EventStream"/>, in order, with the event's fields, data, ID, retry, and
+        /// comments (<see cref="GatewayEventStreamContext"/>); it forwards, changes, or drops the event. Events larger than
+        /// <see cref="GatewayDecision.ResponseBufferLimitBytes"/> fail the stream. The token is the request's, linked to
+        /// <see cref="HookTimeoutMs"/> for each event. An exception, an invalid event, or a timeout before any byte was
+        /// sent ends the request with 500 (504 for a timeout); after bytes were sent, the stream is closed. Calls for one
+        /// stream never overlap, but streams run concurrently, so it must be thread-safe. Null (the default) runs none; a
+        /// decision that asks for <c>EventStream</c> without it fails closed with 500.
+        /// </summary>
+        public Func<GatewayEventStreamContext, CancellationToken, Task>? TransformEvent { get; set; } = null;
+
+        /// <summary>
         /// Status code for denials by <see cref="AuthenticateAndAuthorize"/>. Default is
         /// <see cref="LegacyDenialStatusEnum.AlwaysUnauthorized"/>, the 7.0 behavior.
         /// </summary>
@@ -60,7 +87,9 @@
 
         /// <summary>
         /// Time a hook may take for one request, in milliseconds, unless the endpoint's <c>Hooks.DecisionTimeoutMs</c>
-        /// says otherwise. Default is 5000. Minimum is 100. Maximum is 60,000. Values are clamped.
+        /// says otherwise (for the decision hook). Also the time <see cref="TransformResponse"/> may take for one response
+        /// and <see cref="TransformEvent"/> for one event. Default is 5000. Minimum is 100. Maximum is 60,000. Values are
+        /// clamped.
         /// </summary>
         public int HookTimeoutMs
         {

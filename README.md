@@ -656,8 +656,10 @@ sb.Callbacks.DecideRequest = (ctx, token) =>
 ```
 
 An endpoint can also let the hook read small request bodies, such as JSON-RPC calls, and rewrite them, with
-`Hooks.DecisionBodyLimitBytes`; larger bodies keep streaming. [docs/EMBEDDING.md](docs/EMBEDDING.md) covers the
-callback in full, including request bodies, timeouts, and how failures are answered.
+`Hooks.DecisionBodyLimitBytes`; larger bodies keep streaming. A decision can also ask to see the origin's response
+on its way back (`ResponseMode`) and rewrite its headers, its body, or each server-sent event with
+`Callbacks.TransformResponse` and `Callbacks.TransformEvent`. [docs/EMBEDDING.md](docs/EMBEDDING.md) covers the
+callbacks in full, including request bodies, response transforms, timeouts, and how failures are answered.
 
 ### Standalone Server
 

@@ -26,6 +26,10 @@ namespace Switchboard.Core.Telemetry
         {
             /// <summary>The decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/>).</summary>
             public const string Decision = "decision";
+            /// <summary>The response transform (<see cref="SwitchboardCallbacks.TransformResponse"/>).</summary>
+            public const string Response = "response";
+            /// <summary>The event transform (<see cref="SwitchboardCallbacks.TransformEvent"/>).</summary>
+            public const string Event = "event";
         }
 
         /// <summary>
@@ -43,6 +47,15 @@ namespace Switchboard.Core.Telemetry
             public const string Timeout = "timeout";
             /// <summary>The endpoint names a key the process has no handler for; no hook ran.</summary>
             public const string NotRegistered = "not_registered";
+            /// <summary>The response transform ran and the response was sent with its changes.</summary>
+            public const string Transformed = "transformed";
+            /// <summary>The event transform forwarded the event (changed or not).</summary>
+            public const string Forwarded = "forwarded";
+            /// <summary>The event transform dropped the event.</summary>
+            public const string Dropped = "dropped";
+            /// <summary>The response could not be buffered for the transform and was answered with 502
+            /// (<c>OnUnbufferableResponse</c> <c>Fail502</c>); no hook ran.</summary>
+            public const string Unbufferable = "unbufferable";
         }
 
         /// <summary>
@@ -60,6 +73,11 @@ namespace Switchboard.Core.Telemetry
             public const string NotRegistered = "not_registered";
             /// <summary>The client went away while the hook ran.</summary>
             public const string Cancelled = "cancelled";
+            /// <summary>The response transform left a status, headers, or body that failed validation, or the event
+            /// transform an event that failed validation.</summary>
+            public const string InvalidResponse = "invalid_response";
+            /// <summary>A server-sent event was larger than <c>ResponseBufferLimitBytes</c>; the stream failed.</summary>
+            public const string EventTooLarge = "event_too_large";
         }
 
         #endregion
@@ -67,11 +85,11 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _InvocationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision) and outcome (continue, respond, error, timeout, not_registered).");
+            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, response, event) and outcome (continue, respond, transformed, forwarded, dropped, unbufferable, error, timeout, not_registered).");
         private static readonly Histogram<double> _DurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
             "switchboard_hook_duration_seconds", "s", "Time spent in a hook in seconds, by hook.");
         private static readonly Counter<long> _ErrorsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request, by hook and reason (exception, timeout, invalid_decision, not_registered, cancelled).");
+            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request or a stream, by hook and reason (exception, timeout, invalid_decision, invalid_response, event_too_large, not_registered, cancelled).");
 
         #endregion
 
@@ -104,7 +122,7 @@ namespace Switchboard.Core.Telemetry
 
         /// <summary>
         /// Record the end of a hook invocation: the invocation counter, the latency histogram (unless no hook ran), the
-        /// error counter when <paramref name="errorReason"/> is set, and the span status (Ok for continue and respond,
+        /// error counter when <paramref name="errorReason"/> is set, and the span status (Ok when there is no error reason,
         /// Error otherwise).
         /// </summary>
         /// <param name="activity">Span from <see cref="Start(string, string)"/>; may be null.</param>

@@ -1389,7 +1389,7 @@
             "uid": "prometheus"
           },
           "expr": "topk(15, sum by (endpoint, policy) (increase(switchboard_gateway_rejections_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__range])))",
-          "legendFormat": "{{endpoint}} · {{policy}}",
+          "legendFormat": "{{endpoint}} \u00b7 {{policy}}",
           "refId": "A",
           "range": false,
           "instant": true
@@ -2851,6 +2851,216 @@
           "color": {
             "mode": "palette-classic"
           },
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 45,
+      "type": "row",
+      "title": "Response transforms (embedding applications)",
+      "gridPos": {
+        "x": 0,
+        "y": 76,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 46,
+      "type": "timeseries",
+      "title": "Response transforms / s by hook and outcome",
+      "description": "Response transform calls (hook response, once per response) and event transform calls (hook event, once per server-sent event) by outcome: transformed, forwarded, dropped, unbufferable (no length or over the limit with Fail502; answered 502), error, and timeout (switchboard_hook_invocations_total). Labels carry no endpoint, identity, or tenant.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 77,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (hook, outcome) (rate(switchboard_hook_invocations_total{service_instance_id=~\"$instance\", hook=~\"response|event\"}[$__rate_interval]))",
+          "legendFormat": "{{hook}} {{outcome}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 47,
+      "type": "timeseries",
+      "title": "Response transform latency (p95, p99)",
+      "description": "Time spent in each response transform and event transform call (switchboard_hook_duration_seconds). A call that passes Callbacks.HookTimeoutMs ends the response with 504, or closes an event stream that has started.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 77,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, hook) (rate(switchboard_hook_duration_seconds_bucket{service_instance_id=~\"$instance\", hook=~\"response|event\"}[$__rate_interval])))",
+          "legendFormat": "{{hook}} p95",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.99, sum by (le, hook) (rate(switchboard_hook_duration_seconds_bucket{service_instance_id=~\"$instance\", hook=~\"response|event\"}[$__rate_interval])))",
+          "legendFormat": "{{hook}} p99",
+          "refId": "B",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 48,
+      "type": "timeseries",
+      "title": "Response transform errors / s by reason",
+      "description": "Responses and event streams a transform failed closed, by hook and reason: exception and invalid_response (500, or the stream closed once it started), timeout (504), event_too_large (502), cancelled (the client left) (switchboard_hook_errors_total).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 77,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (hook, reason) (rate(switchboard_hook_errors_total{service_instance_id=~\"$instance\", hook=~\"response|event\"}[$__rate_interval]))",
+          "legendFormat": "{{hook}} {{reason}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
           "min": 0
         },
         "overrides": []

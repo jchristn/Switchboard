@@ -174,6 +174,12 @@ namespace Switchboard.Core.Policies
         /// </summary>
         internal GatewayDecision? Decision;
 
+        /// <summary>
+        /// The response transform the decision asked for (plan item E5), or null when it asked for none or no decision
+        /// hook ran. A field, so a request without a transform allocates nothing.
+        /// </summary>
+        internal Switchboard.Core.Services.ResponseTransformPlan? ResponseTransform;
+
         #endregion
 
         #region Private-Members

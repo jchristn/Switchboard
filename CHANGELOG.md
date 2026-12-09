@@ -25,6 +25,23 @@ Work toward v7.1.0. A configuration without hooks behaves as it did in v7.0.1.
   `Compression.DecompressRequests` the hook sees the decoded body. `GatewayDecision.ReplaceBody` sends a new body
   with its own `Content-Length` on every attempt (without the client's `Content-Encoding` when the body was
   decoded), and a buffered body can be retried. See [docs/POLICIES.md](docs/POLICIES.md#request-bodies-in-the-hook).
+- **Response transforms** (plan item E5). A `Continue` decision can set `ResponseMode` to have the origin's
+  response pass through the application: `HeadersOnly` (`Callbacks.TransformResponse` may change the headers, for
+  example `Location`), `Buffered` (it may change the status, headers, and body of a response with a
+  `Content-Length` up to `ResponseBufferLimitBytes`, 1 MiB by default and at most 64 MiB), or `EventStream`
+  (`Callbacks.TransformEvent` may forward, change, or drop each server-sent event, parsed across reads; unchanged
+  events are sent byte for byte). The transform runs once, on the response that is sent, never on one that is
+  retried, and before Switchboard adds `x-sb-*`, CORS, `RateLimit-*`, the affinity cookie, response header rules,
+  and compression. For `Buffered` and `EventStream` the origin is asked for `Accept-Encoding: identity`, and a
+  gzip, deflate, or br body is decoded for a `Buffered` transform when the origin compresses anyway. A response
+  that cannot be buffered is passed through with `HeadersOnly` semantics, or answered 502 with
+  `OnUnbufferableResponse = Fail502` (rejection policy `response_unbufferable`). HEAD, 204, and 304 get
+  `HeadersOnly` semantics; gRPC, WebSocket upgrades, `Respond` answers, and gateway errors are never transformed.
+  A request that asks for a transform bypasses the response cache. Failures are closed: 500 for an exception or
+  an invalid result and 504 for a timeout before any byte is sent; once an event stream has started, it is
+  closed. A decision that asks for a transform whose delegate is unassigned answers 500 before the origin is
+  contacted. See [docs/EMBEDDING.md](docs/EMBEDDING.md#response-transforms) and
+  [docs/POLICIES.md](docs/POLICIES.md#response-transforms).
 - **`Callbacks.DecideUnmatchedRequests`** hands requests that match no endpoint to the hook, so an application
   can serve routes of its own. `Continue()` falls through to the usual 400.
 - **`Callbacks.LegacyDenialStatus`.** With `DistinguishForbidden`, a result from `AuthenticateAndAuthorize`
@@ -42,7 +59,10 @@ Work toward v7.1.0. A configuration without hooks behaves as it did in v7.0.1.
   also count in `switchboard_gateway_rejections_total` (policy `hook_respond`).
 - **Telemetry:** `switchboard_hook_invocations_total{hook,outcome}`, `switchboard_hook_duration_seconds{hook}`,
   `switchboard_hook_errors_total{hook,reason}`, a `hook decision` span per call, and three panels on the
-  "33 Policies and security" Grafana dashboard.
+  "33 Policies and security" Grafana dashboard. Response transforms use the same metrics with hooks `response`
+  and `event` (outcomes `transformed`, `forwarded`, `dropped`, `unbufferable`; reasons `invalid_response`,
+  `event_too_large`), spans `hook response` and `hook event`, and a "Response transforms" row on the
+  "12 HTTP gateway" Grafana dashboard.
 - **Dashboard:** the endpoint form and view show the `Hooks` policy read-only, request history shows tags and
   filters by them, and the overview shows the new warning, in all 14 languages.
 

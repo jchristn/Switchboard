@@ -717,7 +717,8 @@ gateway-only (the management API rejects them); credential/user changes through 
 10. **Affinity cookie** decoded and verified (`AffinityCookieCodec`)
 11. **WebSocket**: an upgrade request is tunneled by `ProxyWebSocketAsync()` (`UpgradeTunnel`), HTTP/1.1 only
     - **Response cache** (`Cache.Enabled`, GET/HEAD): a fresh entry is sent from the cache (`X-Cache: HIT`);
-      `only-if-cached` with nothing cached → 504; concurrent misses coalesce behind one origin request
+      `only-if-cached` with nothing cached → 504; concurrent misses coalesce behind one origin request. Skipped
+      (`CacheRequestState.Bypass`, no lookup and no store) when `facts.ResponseTransform` is set (E5, plan Q4)
 12. **Origin Selection and retry loop**: `FindOriginServer()` → `OriginSelector`; a `Reject` pinning rule with
     an unavailable origin → 503. Per-origin concurrency check → 429. Idempotent methods retry up to
     `MaxRetries` with backoff, `Retry-After`, and the retry budget; other methods (POST, PATCH) retry only when
@@ -731,12 +732,27 @@ gateway-only (the management API rejects them); credential/user changes through 
     decision's `RemoveHeaders`/`SetHeaders` (`ApplyDecisionHeaders`; blocked headers win either way). The path and query
     come from `BuildOriginPathAndQuery`: `RewriteUrls`, then the decision's `RewritePath`/`RewriteQuery`. Timeouts → 504 `GatewayTimeout` (`connect`, `response_headers`); idle timeout aborts
     a stream. No successful origin → 502
-15. **Response Handling**: hop-by-hop headers stripped, `x-sb-origin-id` and `x-sb-request-id` added, CORS
+15. **Response Transform** (E5, `GatewayService.ResponseTransform.cs`): `DecideAsync` turns a `Continue` decision with
+    `ResponseMode` != `None` into `facts.ResponseTransform` (`ResponseTransformPlan`: mode, limit, unbufferable rule,
+    the delegates read once, `HookTimeoutMs`, State); a missing delegate is an invalid decision (500 before the origin).
+    In `ProxyRequest` it is null for gRPC and stale-while-revalidate refreshes; `Buffered`/`EventStream` send
+    `Accept-Encoding: identity`, and a `Buffered` length within `ResponseBufferLimitBytes` overrides the 1 MiB
+    large-response relay. The `Response-Transform` region runs after the retry-deferral check, stale-if-error, the
+    cache store, and the refresh return, before Capture, `LearnAsync` (which reads the origin's header captured
+    before), and decorations: `StripHopByHop`, then `TransformOriginResponseAsync` (no body, i.e. HEAD/204/304 →
+    HeadersOnly; `Buffered` needs the body in memory, decodes gzip/deflate/br via `RequestDecompressor`, else
+    `OnUnbufferableResponse`: PassThrough → HeadersOnly, Fail502 → 502 policy `response_unbufferable`). `EventStream`
+    on a `text/event-stream` body sets `transformEvents`, and the chunk relay calls `RelayTransformedEventsAsync`
+    (`ServerSentEventParser` → `GatewayServerSentEvent` → `TransformEvent` per event, one `SendChunk` per read).
+    Failures: before any byte `SendTransformErrorAsync` (500 `hook_error`, 504 `hook_timeout`, 502 for unbufferable and
+    `event_too_large`); after bytes, `AbortClientConnection`. Cache invalidation uses the origin's status. Telemetry
+    `HookTelemetry` hooks `response`/`event`, spans `hook response`/`hook event`
+16. **Response Handling**: hop-by-hop headers stripped, `x-sb-origin-id` and `x-sb-request-id` added, CORS
     applied (replacing upstream CORS headers only when the policy is enabled), `RateLimit-*` headers, affinity
     `Set-Cookie`, then response `HeaderRules`, then `Compression` (`ResponseCompressor.Decide`; chunked bodies
     through `StreamingCompressor`, never SSE). Streamed responses (chunked, SSE, or unknown length) are relayed as raw bytes, chunk by chunk as each read completes, nothing held back and nothing re-framed. Responses with a `Content-Length` over the buffered limit are relayed as they arrive with that `Content-Length`. Every error Switchboard
     generates goes through `ErrorResponseRenderer` with `SwitchboardSettings.ErrorResponses`
-16. **Recording**: `DefaultRoute`'s finally block records the request metrics (`SwitchboardTelemetry.RecordRequest`,
+17. **Recording**: `DefaultRoute`'s finally block records the request metrics (`SwitchboardTelemetry.RecordRequest`,
     with the listener label), the analytics record (`RecordAnalytics`; `OptionsRoute` also records a rejected CORS
     preflight), and queues the history record (`RequestHistoryCaptureService.Submit`)
 
@@ -751,7 +767,8 @@ analytics, the TCP session row, and the connection log lines.
   v6.0.0 they were in fact read in full through `DataAsBytes` first); chunked
   or unknown-length responses are relayed as raw bytes with `ctx.Response.SendChunk` as each read completes
 - **Server-Sent Events (SSE)**: detected by content-type `text/event-stream` and relayed the same way, as raw
-  bytes (never parsed or re-serialized, so `id:`/`event:`/`retry:`/comments survive)
+  bytes (never parsed or re-serialized, so `id:`/`event:`/`retry:`/comments survive), except under an `EventStream`
+  response transform (step 15), where events are parsed and unchanged events are still sent byte for byte
 - **WebSockets**: `GET` with `Upgrade: websocket` on a matched route, tunneled after the normal policy checks
 - **gRPC**: HTTP/2+ with `application/grpc` (`GrpcProtocol`). Always streamed, trailers relayed (`RelayTrailers`),
   `TE: trailers` re-added for the origin, gateway errors sent as Trailers-Only `grpc-status` by `SendErrorAsync`.

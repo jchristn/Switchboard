@@ -128,8 +128,8 @@ is 0). A gRPC call's status class follows its HTTP status; its `grpc-status` is 
 | `AuthFailed` | Built-in or callback authentication failed (401, or 403 with `LegacyDenialStatus` `DistinguishForbidden`) |
 | `RateLimited` | The endpoint rate limit or the origin concurrency threshold (429) |
 | `TooLarge` | The request body exceeded `MaxRequestBodySize` (413) |
-| `Timeout` | Switchboard answered 504 after a connect or response headers timeout, or because the decision hook passed its timeout |
-| `NoOrigin` | Switchboard answered 502 or 503 because no origin was available or every attempt failed; also a decision hook failure (500) or an endpoint naming a decision handler the process has not registered (503) |
+| `Timeout` | Switchboard answered 504 after a connect or response headers timeout, or because the decision hook, or a response transform before the response started, passed its timeout |
+| `NoOrigin` | Switchboard answered 502 or 503 because no origin was available or every attempt failed; also a decision hook failure (500), an endpoint naming a decision handler the process has not registered (503), a response transform failure (500), and a response a transform could not buffer under `Fail502` or a server-sent event over the transform's limit (502, policy `response_unbufferable`). The origin answered these, but the client got Switchboard's answer, so they count as Switchboard's (v7.1.0) |
 | `Hook` | The embedding application's decision hook answered the request with `GatewayDecision.Respond`, at whatever status it chose, and no origin was contacted (v7.1.0; see [POLICIES.md, Hooks](POLICIES.md#hooks)) |
 
 A `Hook` answer is not a rejection by itself: a hook can answer 200 for a route the application serves on its

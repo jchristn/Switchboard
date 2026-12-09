@@ -95,11 +95,24 @@ namespace Switchboard.Core.Services
 
             double seconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
 
+            // E5: the transforms a decision asks for are read once, now, with the rest of this callback set.
+            Func<GatewayResponseContext, CancellationToken, Task> transformResponse = null;
+            Func<GatewayEventStreamContext, CancellationToken, Task> transformEvent = null;
+
             if (failure == null)
             {
                 List<string> problems = decision == null ? new List<string> { "The hook returned no decision." } : decision.Validate();
                 if (decision != null && decision.ReplacementBody != null && context.BodyState != GatewayBodyStateEnum.Buffered)
                     problems.Add("ReplaceBody needs a request body the hook saw (BodyState Buffered).");
+                if (decision != null && decision.Kind == GatewayDecisionKindEnum.Continue && decision.ResponseMode != GatewayResponseModeEnum.None)
+                {
+                    transformResponse = callbacks.TransformResponse;
+                    transformEvent = callbacks.TransformEvent;
+                    if ((decision.ResponseMode == GatewayResponseModeEnum.HeadersOnly || decision.ResponseMode == GatewayResponseModeEnum.Buffered) && transformResponse == null)
+                        problems.Add("ResponseMode " + decision.ResponseMode + " needs Callbacks.TransformResponse, which is not assigned.");
+                    if (decision.ResponseMode == GatewayResponseModeEnum.EventStream && transformEvent == null)
+                        problems.Add("ResponseMode EventStream needs Callbacks.TransformEvent, which is not assigned.");
+                }
                 if (problems.Count > 0)
                 {
                     _Logging.Warn(_Header + "decision hook returned an invalid decision for request " + facts.RequestId + " on endpoint " + (endpointId ?? "(none)") + ": " + String.Join(" ", problems));
@@ -131,6 +144,21 @@ namespace Switchboard.Core.Services
             {
                 await SendDecisionResponseAsync(ctx, facts, endpoint, decision, captureContext).ConfigureAwait(false);
                 return null;
+            }
+
+            if (endpoint != null && decision.ResponseMode != GatewayResponseModeEnum.None)
+            {
+                facts.ResponseTransform = new ResponseTransformPlan
+                {
+                    Mode = decision.ResponseMode,
+                    LimitBytes = decision.ResponseBufferLimitBytes,
+                    OnUnbufferable = decision.OnUnbufferableResponse,
+                    TransformResponse = transformResponse,
+                    TransformEvent = transformEvent,
+                    TimeoutMs = callbacks.HookTimeoutMs,
+                    HandlerKey = handlerKey,
+                    State = decision.State
+                };
             }
 
             return decision;
@@ -303,7 +331,7 @@ namespace Switchboard.Core.Services
         /// <summary>
         /// Answer a request with a <see cref="GatewayDecisionKindEnum.Respond"/> decision: its status, content type,
         /// headers, and body, plus <c>x-sb-request-id</c>, the endpoint's CORS headers and response header rules, and
-        /// response compression. Recorded with response source <c>Hook</c>.
+        /// response compression. Recorded with response source <c>Hook</c>. Response transforms never run on it (E5.5).
         /// </summary>
         private async Task SendDecisionResponseAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, GatewayDecision decision, RequestCaptureContext captureContext)
         {

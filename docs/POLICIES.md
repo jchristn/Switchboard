@@ -101,11 +101,12 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 9 | `MaxRequestBodySize` | `413` `TooLarge` |
 | 10 | Read and verify the [affinity cookie](#affinity) | |
 | 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)) | |
-| 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17 | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
+| 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17. Skipped, along with the store after step 15, when the decision asks for a [response transform](#response-transforms) | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
 | 12 | Origin selection: [PinningRules](#pinningrules), [learned affinity](#learned-affinity), canary, availability (draining origins keep their pins until `Affinity.DrainTimeoutMs`), priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
 | 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
 | 14 | Build the forwarded request: the path and query (`RewriteUrls`, then the decision's `RewritePath` and `RewriteQuery`), forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules), the decision's `RemoveHeaders` and `SetHeaders` (blocked headers still win), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
 | 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop; when the origin's response headers arrive, the value of `Affinity.LearnFromResponseHeader` is recorded for that origin | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered) |
+| 15a | [Response transform](#response-transforms), when the decision set `ResponseMode` (v7.1.0): hop-by-hop headers are stripped, then `TransformResponse` sees the final origin response (never one that is retried); `EventStream` hands each server-sent event to `TransformEvent` while the body is relayed | `500` `InternalError` or `504` `GatewayTimeout` when the transform fails, `502` `BadGateway` for a response it cannot buffer under `Fail502` or an event over the limit; once bytes were sent, a failing event stream is closed |
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
 | 17 | [Compression](#compression) of the response body, when the client accepts it | |
 | 18 | Write request history as the endpoint's [History](#history) policy allows (`SampleRate`, with errors kept by default) | |
@@ -122,9 +123,13 @@ Consequences worth knowing:
 - A body read for the decision hook is read before rate limiting, and a compressed one is decoded there too, so
   decoding errors (`400`, `413`) come before step 8 on those requests. The `MaxRequestBodySize` check stays at
   step 9, but the hook never reads a body whose declared length is over it.
-- Every response Switchboard generates (steps 3 to 15) carries `x-sb-request-id`, the CORS headers of the
+- Every response Switchboard generates (steps 3 to 15a) carries `x-sb-request-id`, the CORS headers of the
   effective policy, and the endpoint's response-phase header rules, and its body can be replaced by an
   [ErrorResponses](#errorresponses) template.
+- A response transform runs before step 16, so it cannot remove `x-sb-*`, CORS, `RateLimit-*`, or the affinity
+  cookie, and response header rules and compression apply to what it returns. Learned affinity reads the
+  origin's header before the transform can hide it. Responses Switchboard generates, `Respond` answers, and
+  cache hits never reach a transform.
 
 ---
 
@@ -138,10 +143,10 @@ Consequences worth knowing:
 | 403 | `Forbidden` | The endpoint's IP filter rejected the client; the auth callback authenticated the caller but denied authorization, with `Callbacks.LegacyDenialStatus` set to `DistinguishForbidden` |
 | 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize` (a 64-bit value; `0` for no limit): a declared `Content-Length` is checked up front; a body with none (HTTP/1.1 chunked, gRPC) is counted as it streams and stopped when it passes the limit, before the excess reaches the origin |
 | 429 | `SlowDown` | Endpoint rate limit exhausted, or the selected origin's concurrency threshold reached |
-| 500 | `InternalError` | The [decision hook](#hooks) threw, returned nothing, or returned a decision that failed validation |
-| 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout |
+| 500 | `InternalError` | The [decision hook](#hooks) threw, returned nothing, or returned a decision that failed validation (including one that asks for a response transform the application has not assigned); a [response transform](#response-transforms) threw or left an invalid response or event before the response started |
+| 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout; a response a transform needed in memory had no length or was over its limit under `OnUnbufferableResponse` `Fail502`, or a server-sent event was over the limit before the response started |
 | 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), a `Reject` pinning rule's origin is unavailable, or the endpoint names a decision handler the process has not registered |
-| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers; a `Cache-Control: only-if-cached` request whose response is not cached; the decision hook passed its timeout |
+| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers; a `Cache-Control: only-if-cached` request whose response is not cached; the decision hook, or a response transform before the response started, passed its timeout |
 | 505 | `UnsupportedHttpVersion` | HTTP/1.0 request on an endpoint with `BlockHttp10` |
 
 A decision hook can also answer with any status from 200 to 599 and a body of its own. Those answers are not
@@ -158,7 +163,8 @@ The default body is the standard error JSON:
 }
 ```
 
-Responses relayed from origins are never rewritten.
+Responses relayed from origins are never rewritten, except by a [response transform](#response-transforms) the
+embedding application registers.
 
 ---
 
@@ -1241,8 +1247,7 @@ endpoint that names a handler while `DecideRequest` is unassigned answers `503`.
 ID and never the headers, body, or state. [EMBEDDING.md](EMBEDDING.md) has the full callback reference and an
 example.
 
-`ResponseMode`, `ResponseBufferLimitBytes`, and `OnUnbufferableResponse` are accepted and validated on a decision
-today and take effect with the response transform hook (plan item E5).
+A `Continue` decision can also ask for a [response transform](#response-transforms) with `ResponseMode`.
 
 #### Request bodies in the hook
 
@@ -1273,6 +1278,47 @@ Notes:
 - Request history captures a buffered body as received (decoded when decoded), not the replacement, under the
   endpoint's capture settings. `CaptureBodies = false` on the decision keeps it out.
 - Reading the body takes as long as the client takes to send it, before the hook's timeout starts.
+
+#### Response transforms
+
+A decision can ask for the origin's response to pass through the application on its way back (v7.1.0), by setting
+`ResponseMode` on a `Continue` decision. Nothing here is configured on the endpoint; the decision chooses per
+request.
+
+| `ResponseMode` | What the application sees | Callback |
+|---|---|---|
+| `None` (default) | Nothing; the response is relayed as before | |
+| `HeadersOnly` | The status and headers; it may change the headers (for example rewrite `Location`). The body streams as usual | `TransformResponse` |
+| `Buffered` | The status, headers, and whole body; it may change all three. Only for a response with a `Content-Length` up to `ResponseBufferLimitBytes` (default 1 MiB, at most 64 MiB) | `TransformResponse` |
+| `EventStream` | Each complete server-sent event of a `text/event-stream` response; it may forward, change, or drop each one. Events are parsed across reads, up to `ResponseBufferLimitBytes` per event | `TransformEvent` (and `TransformResponse`, if assigned, for the head) |
+
+Rules:
+
+- Order: the transform sees the final origin response after hop-by-hop headers are stripped and before step 16
+  (`x-sb-*`, CORS, `RateLimit-*`, the affinity cookie, response header rules) and step 17 (compression), so it
+  cannot remove what Switchboard adds and compression applies to what it returns. `Content-Length` is computed
+  from the body it returns.
+- For `Buffered` and `EventStream`, the origin is asked for `Accept-Encoding: identity`. If the origin compresses
+  anyway, a `Buffered` body in gzip, deflate, or br is decoded for the transform (and its `Content-Encoding`
+  removed); a compressed event stream cannot be parsed.
+- A response `Buffered` cannot hold (no `Content-Length`, over the limit, or an encoding it cannot decode) follows
+  `OnUnbufferableResponse`: `PassThrough` (default) relays it untouched with `HeadersOnly` semantics, `Fail502`
+  answers `502` `BadGateway` and counts policy `response_unbufferable`. A `Buffered` transform takes precedence
+  over the 1 MiB large-response relay up to its own limit.
+- Responses without a body (`HEAD`, `204`, `304`) get `HeadersOnly` semantics in every mode. gRPC responses, WebSocket
+  upgrades, `Respond` answers, responses Switchboard generates, and cache hits are never transformed.
+- A request whose decision sets a `ResponseMode` other than `None` bypasses the [Cache](#cache): no lookup, no
+  store (`X-Cache: BYPASS`). A response deferred for a [retry](#retrypolicy) is never transformed; the transform
+  runs once, on the response that is sent.
+- Server-sent events: an event the transform leaves unchanged is sent byte for byte. A changed event keeps its
+  unchanged lines as they were and writes changed lines as `name: value` with the origin's line ending. Blank
+  lines between events and a leading byte order mark pass through. An unfinished event at the end of the stream
+  is dropped, as browsers drop it. An event over the limit fails the stream.
+- Failures are closed. Before any byte is sent, an exception or an invalid result answers `500` and a timeout
+  (`Callbacks.HookTimeoutMs`, per response or per event) answers `504`. Once an event stream has started, a
+  failing event closes the client connection so the client sees the stream end early. The origin is not counted
+  as failed for passive health checks.
+- Request history records the response as sent to the client, after the transform.
 
 ---
 
@@ -1690,14 +1736,15 @@ Added in v7.1.0:
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `switchboard_hook_invocations_total` | hook (`decision`), outcome (`continue`, `respond`, `error`, `timeout`, `not_registered`) | [Decision hook](#hooks) calls by result |
+| `switchboard_hook_invocations_total` | hook (`decision`, `response`, `event`), outcome (`continue`, `respond`, `transformed`, `forwarded`, `dropped`, `unbufferable`, `error`, `timeout`, `not_registered`) | [Decision hook](#hooks) and [response transform](#response-transforms) calls by result |
 | `switchboard_hook_duration_seconds` (histogram) | hook | Time spent in the hook |
-| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `timeout`, `not_registered`, `cancelled`) | Requests the hook failed closed |
+| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_response`, `event_too_large`, `timeout`, `not_registered`, `cancelled`) | Requests or streams a hook failed closed |
 
 Labels never carry an endpoint, identity, tenant, or handler key. Each call is traced as a child span named
-`hook decision` whose status is set to Ok or Error. A `Respond` answer with a status of 400 or more is also
-counted in `switchboard_gateway_rejections_total` with policy `hook_respond`, and hook failures with
-`hook_error`, `hook_timeout`, or `hook_not_registered`. A `Respond` answer below 400 is not a rejection: it is
+`hook decision`, `hook response`, or `hook event` whose status is set to Ok or Error. A `Respond` answer with a
+status of 400 or more is also counted in `switchboard_gateway_rejections_total` with policy `hook_respond`, and
+hook and transform failures with `hook_error`, `hook_timeout`, or `hook_not_registered`; a response a transform
+could not buffer under `Fail502` counts with `response_unbufferable`. A `Respond` answer below 400 is not a rejection: it is
 counted as a completed request, with response source `Hook` in analytics.
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.

@@ -5,7 +5,9 @@ namespace Switchboard.Core
 
     /// <summary>
     /// What happens when a response asked for in <see cref="GatewayResponseModeEnum.Buffered"/> mode cannot be buffered (no
-    /// length, or larger than the limit) (<see cref="GatewayDecision.OnUnbufferableResponse"/>). Used from plan item E5.
+    /// length, larger than the limit, or compressed with a coding Switchboard cannot decode), or an
+    /// <see cref="GatewayResponseModeEnum.EventStream"/> stream is compressed
+    /// (<see cref="GatewayDecision.OnUnbufferableResponse"/>).
     /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public enum UnbufferableResponseEnum
@@ -17,7 +19,7 @@ namespace Switchboard.Core
         PassThrough,
 
         /// <summary>
-        /// Answer 502 <c>BadGateway</c> instead of the response.
+        /// Answer 502 <c>BadGateway</c> instead of the response (gateway rejection policy <c>response_unbufferable</c>).
         /// </summary>
         [EnumMember(Value = "Fail502")]
         Fail502

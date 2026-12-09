@@ -4,8 +4,9 @@ namespace Switchboard.Core
     using System.Text.Json.Serialization;
 
     /// <summary>
-    /// How the response transform hook sees the origin's response (<see cref="GatewayDecision.ResponseMode"/>). Validated
-    /// and carried since 7.1.0; the transforms themselves are plan item E5, and until then every value behaves as <c>None</c>.
+    /// How the response transforms see the origin's response (<see cref="GatewayDecision.ResponseMode"/>). Responses
+    /// without a body (HEAD, 204, 304) get <see cref="HeadersOnly"/> semantics in every mode but <see cref="None"/>; gRPC
+    /// responses ignore the mode.
     /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public enum GatewayResponseModeEnum
@@ -17,20 +18,26 @@ namespace Switchboard.Core
         None,
 
         /// <summary>
-        /// The transform sees the status and headers and may change the headers.
+        /// <see cref="SwitchboardCallbacks.TransformResponse"/> sees the status and headers and may change the headers.
+        /// The body is relayed untouched, streamed as usual.
         /// </summary>
         [EnumMember(Value = "HeadersOnly")]
         HeadersOnly,
 
         /// <summary>
-        /// The transform sees and may replace the status, headers, and body of a response no larger than
-        /// <see cref="GatewayDecision.ResponseBufferLimitBytes"/>.
+        /// <see cref="SwitchboardCallbacks.TransformResponse"/> sees and may replace the status, headers, and body of a
+        /// response whose <c>Content-Length</c> is no larger than <see cref="GatewayDecision.ResponseBufferLimitBytes"/>.
+        /// The origin is asked for an uncompressed body. Other responses follow
+        /// <see cref="GatewayDecision.OnUnbufferableResponse"/>.
         /// </summary>
         [EnumMember(Value = "Buffered")]
         Buffered,
 
         /// <summary>
-        /// The event transform is called once per server-sent event.
+        /// For a <c>text/event-stream</c> response, <see cref="SwitchboardCallbacks.TransformEvent"/> is called once per
+        /// complete event and may forward, change, or drop it; <see cref="SwitchboardCallbacks.TransformResponse"/>, when
+        /// assigned, sees the head as in <see cref="HeadersOnly"/>. Other responses get <see cref="HeadersOnly"/>
+        /// semantics. The origin is asked for an uncompressed body.
         /// </summary>
         [EnumMember(Value = "EventStream")]
         EventStream
