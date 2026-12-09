@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Switchboard.Core\Switchboard.Core.csproj" />
+    <!-- The embedding guide quotes the sample gateway; V71Int_EmbeddingGuide runs it end to end. -->
+    <ProjectReference Include="..\SampleGateway\SampleGateway.csproj" />
   </ItemGroup>
 
   <ItemGroup>

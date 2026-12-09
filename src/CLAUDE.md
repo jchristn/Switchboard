@@ -131,6 +131,8 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **Test.Automated**: Console test runner using Touchstone.Cli
 - **Test.Xunit**: xUnit host over the shared descriptors (Touchstone xUnit adapter)
 - **Test.Nunit**: NUnit host over the shared descriptors (Touchstone NUnit adapter)
+- **SampleApplication**: The minimal embedding example: a daemon built from a settings object, with load-balanced routes over three Watson origins
+- **SampleGateway**: The full embedding example (v7.1.0): a multi-tenant gateway with its own origins that uses every hook (decision with 401/403 and rewrites, request body rewrite, JSON response and SSE event transforms, WebSocket interceptor, TCP session handler with `TcpRelay.PumpAsync`, completion callbacks, in-process drain). `docs/EMBEDDING.md` quotes its code between `// guide:begin <name>` and `// guide:end <name>` markers; `scripts/check-embedding-guide.py` (CI `api-docs` job) fails when a guide block after an `<!-- example: <name> -->` comment differs from its region, a region is unused, or a marker is unmatched. Change a region and the guide in the same commit. `Test.Shared` references the project; `V71Unit_EmbeddingGuide` and `V71Int_EmbeddingGuide` (`Suites/V71EmbeddingGuideSuites.cs`) run it end to end on loopback ports
 
 ### Key Classes
 

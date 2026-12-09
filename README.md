@@ -37,6 +37,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - [Installation](#installation)
 - [Usage Examples](#usage-examples)
   - [Integrated (Library)](#integrated-library)
+  - [Embedding](#embedding)
   - [Standalone Server](#standalone-server)
   - [Docker](#docker)
 - [Configuration](#configuration)
@@ -653,7 +654,16 @@ connection, or that must not inherit the default administrator or have a `sb.jso
 [docs/EMBEDDING.md](docs/EMBEDDING.md) covers the lifecycle, every host option, and the checklist an embedding
 application should go through before it ships.
 
-An embedding application can also decide each request itself. Name a handler in an endpoint's `Hooks` policy
+### Embedding
+
+[docs/EMBEDDING.md](docs/EMBEDDING.md) is the guide for applications that run Switchboard in their own process:
+the lifecycle and host options, configuration built in code, the order of the request pipeline and every hook
+point in it, each hook's failure behavior, and a security checklist. Its examples come from
+[src/SampleGateway](src/SampleGateway), a multi-tenant gateway that uses every hook and starts with one command
+(`cd src/SampleGateway && dotnet run`). It brings its own HTTP, WebSocket, and TCP origins, and prints a `curl`,
+`websocat`, or `nc` command for each feature.
+
+An embedding application can decide each request itself. Name a handler in an endpoint's `Hooks` policy
 (`"Hooks": { "DecisionHandler": "tenant-gate" }`) and assign `sb.Callbacks.DecideRequest` before `StartAsync`. The
 hook can answer the request on the spot with any status, or let it through with a rewritten path, query, and
 headers, an identity for rate limits and affinity, and tags for request history:
@@ -677,6 +687,9 @@ An endpoint can also let the hook read small request bodies, such as JSON-RPC ca
 on its way back (`ResponseMode`) and rewrite its headers, its body, or each server-sent event with
 `Callbacks.TransformResponse` and `Callbacks.TransformEvent`. [docs/EMBEDDING.md](docs/EMBEDDING.md) covers the
 callbacks in full, including request bodies, response transforms, timeouts, and how failures are answered.
+WebSocket connections can be intercepted message by message (`Hooks.WebSocketInterceptor`), a TCP endpoint can hand
+each connection to the application's own session handler (`Handler`), and `Callbacks.RequestCompleted` and
+`Callbacks.TcpSessionCompleted` report how each request and connection ended, for metering and audit.
 
 ### Standalone Server
 
