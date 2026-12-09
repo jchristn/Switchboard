@@ -308,6 +308,62 @@ and TCP, taken on 2026-12-09 on the round 0 machine. The reports are in `benchma
 numbers in [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md#v701-baseline-v701-2026-12-09-utc). E12's no-hook arm
 must match it within noise.
 
+## Hook overhead (7.1.0)
+
+7.1.0 adds code an embedding application runs inside the gateway (`ENHANCEMENTS_FOR_PEPPERX_PLAN.md` E3 to E9). Two
+questions matter to users: does a server that assigns no hook pay anything for them, and what does each hook cost
+when it is assigned but does nothing? Item E12 of that plan measures both.
+
+### Arms
+
+Hooks are code, so the standalone server cannot run them. The arm is chosen with `--hooks` on every command that
+starts the stack:
+
+| `--hooks` | Server process | Assigned in code | Settings the harness adds |
+|---|---|---|---|
+| `off` (default) | `Switchboard.Server`, as in every earlier round | nothing | nothing |
+| `none` | `Switchboard.BenchmarkHost` (`src/Test.BenchmarkHost`), which embeds `SwitchboardDaemon` | nothing | nothing |
+| `decision` | the bench host | `DecideRequest` returns `GatewayDecision.Continue()` | `Hooks.DecisionHandler` on every HTTP endpoint |
+| `body-transform` | the bench host | `DecideRequest` returns `Continue()` with `ResponseMode` `Buffered`; `TransformResponse` returns without a change | `Hooks.DecisionHandler` and `Hooks.DecisionBodyLimitBytes` 4096 on every HTTP endpoint |
+| `websocket` | the bench host | an interceptor whose verdict is always `Forward()` | `Hooks.WebSocketInterceptor` on every HTTP endpoint |
+| `tcp-handler` | the bench host | a TCP session handler that dials an origin and calls `TcpRelay.PumpAsync` | `Handler` on every TCP endpoint |
+| `completion` | the bench host | `RequestCompleted` and `TcpSessionCompleted` that return at once | nothing |
+
+`--inbound-proxy-v2 true` is an arm of its own, independent of `--hooks`: the plain TCP listeners get
+`AcceptProxyProtocol` `V2` with `TrustedProxies` `127.0.0.1/32`, and the harness writes a PROXY v2 header on every
+connection it opens to them (`load` and `connect`).
+
+Two load shapes were added for the hooks that need them. `load --method POST` sends a seeded body of `--size`
+bytes to the stub's echo operation, so the request body and the response are the same size (the `body-transform`
+arm runs at `--size 4096`). `load --protocol websocket` holds one WebSocket connection per closed-loop worker on
+each listener's `/api/` route and measures message round trips (`--size` bytes, binary, echoed by the stub).
+
+`off` against the committed `benchmarks/baselines/v7.0.1/` reports is the regression check of the product with no
+hook assigned. `none` against `off` checks that the bench host itself costs nothing, so every hook arm is compared
+with `none` (same process, same start path) and the hook's own cost is the difference.
+
+### Hypotheses
+
+Written before round 0 of the hook arms. Each run pair is repeated and alternated (A, B, A, B), because run-to-run
+noise on this machine is a few percent: the v7.0.1 baseline's two HTTP closed 64 samples were 34,924 and 37,003
+req/s, and its two TCP closed 64 samples 56,250 and 52,955 round trips/s.
+
+| # | Hypothesis | Measurement | Confirmed if |
+|---|---|---|---|
+| E-H1 | With no hook assigned, HTTP throughput is unchanged from v7.0.1 | `load --hooks off --modes closed --concurrency 64` and open 10,000/s, against `baselines/v7.0.1` (`load-...-v7.0.1` and `-keepalive`) | Closed 64 req/s within 2% of the v7.0.1 samples' mean, or inside their range; open 10,000/s p50 within 0.02 ms |
+| E-H2 | The bench host with nothing assigned costs the same as the server | `--hooks none` against `--hooks off`, HTTP closed 64 and TCP closed 64 | Within 2% |
+| E-H3 | An empty decision hook adds under 50 microseconds at p50 | `--hooks decision` against `none`: closed 1 and open 1,000/s and 10,000/s p50; closed 64 req/s reported | p50 difference under 0.050 ms at every level |
+| E-H4 | A 4 KiB buffered request body plus a `Buffered` response transform at 4 KiB adds under 100 microseconds at p50 and costs under 15% of closed 64 throughput | `--hooks body-transform` against `none`, both `--method POST --size 4096` | Both hold |
+| E-H5 | A pass-through TCP session handler (`TcpRelay.PumpAsync`) is within 10% of the byte relay | `--hooks tcp-handler` against `none`: TCP closed 64 round trips/s, and `connect --protocol tcp` connections per second and first round trip p50 | All three within 10% |
+| E-H6 | The plain TCP relay with no handler is within 2% of v7.0.1, although E8 made it share the pump with handlers and added a few objects per connection (two stream wrappers, a pump state, a linked `CancellationTokenSource`) | `--hooks off`: `connect --protocol tcp` (connection rate is where per-connection objects show) and `load --protocol tcp --modes closed --concurrency 64`, against `baselines/v7.0.1` | Connections per second and first round trip p50 within 2% (or inside the baseline's run-to-run range), closed 64 within 2% |
+| E-H7 | No-op completion callbacks cost under 5% | `--hooks completion` against `none`: HTTP closed 64 req/s, TCP `connect` connections per second | Both within 5% |
+| E-H8 | A forwarding WebSocket interceptor (two `WebSocket` objects and a call per message) adds under 0.1 ms at p50 per message round trip and keeps throughput within 25% of the byte tunnel | `load --protocol websocket --hooks websocket` against `none`, closed 1 and 16, `--size 1024` | Both hold |
+| E-H9 | Inbound PROXY v2 costs under 0.05 ms per new connection and under 5% of the connection rate; on held connections it costs nothing measurable | `--inbound-proxy-v2 true` against `false` (both `--hooks off`): `connect --protocol tcp`, `load --protocol tcp --modes closed --concurrency 64` | First round trip p50 within 0.05 ms, connections per second within 5%, closed 64 within 2% |
+
+When a hypothesis about a regression fails (E-H1, E-H2, E-H6), the cause is found with allocation counts
+(`dotnet-counters` `alloc-rate` divided by the operation rate) and CPU samples before anything changes, and the
+fix is measured again with the same pairs.
+
 ## Analytics overhead budget
 
 Traffic analytics ([`ANALYTICS.md`](ANALYTICS.md)) records every request and TCP connection, so its cost is on the
