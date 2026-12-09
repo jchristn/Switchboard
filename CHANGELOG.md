@@ -1,12 +1,18 @@
 # Change Log
 
-## [Unreleased]
+## Current Version
 
-Work toward v7.1.0 on the `feature/v7.1` branch. The plan is
-[ENHANCEMENTS_FOR_PEPPERX_PLAN.md](ENHANCEMENTS_FOR_PEPPERX_PLAN.md). A configuration without hooks behaves as it did
-in v7.0.1.
+v7.1.0
 
-### New features
+### Changes in v7.1.0
+
+Released 2026-12-09. Hooks, a lifecycle, and configuration in code for applications that embed the library, plus
+inbound PROXY protocol v2 on TCP listeners. Everything new is off until configured: a configuration without hooks
+behaves as it did in v7.0.1, apart from the `HEAD` fix below. See
+[Upgrading from v7.0.x to v7.1.0](docs/MIGRATION.md#upgrading-from-v70x-to-v710) and
+[docs/EMBEDDING.md](docs/EMBEDDING.md).
+
+#### New features
 
 - **Embedded host lifecycle** (plan item E1). `new SwitchboardDaemon(settings, SwitchboardHostOptions)` lets an
   application that embeds the library decide what the daemon does on its behalf. `AutoStart = false` makes the
@@ -199,7 +205,7 @@ in v7.0.1.
   requests whose decision gave the same key share entries; purging the URL still covers every partition. See
   [docs/CACHING.md](docs/CACHING.md#decision-hooks-that-rewrite-requests).
 
-### Fixes
+#### Fixes
 
 - **A proxied `HEAD` answered `Content-Length: 0`.** The gateway now relays the `Content-Length` of the origin's
   `HEAD` response (the length a `GET` would return, RFC 9110 section 9.3.2), with no body, over HTTP/1.1, HTTP/2,
@@ -248,7 +254,7 @@ Fixes from the review of the 7.1.0 work, before release:
   1 to 64 letters, digits, `_`, `-`, `.`, or `:` (the decision and interceptor keys allowed up to 128, the TCP key
   any 64 characters without white space). The OpenAPI document and validation messages state the rule.
 
-### For contributors
+#### For contributors
 
 - `scripts/check-embedding-guide.py` checks every C# block in `docs/EMBEDDING.md` against the region of
   `src/SampleGateway` it quotes (`// guide:begin <name>` to `// guide:end <name>`, named in an
@@ -275,10 +281,6 @@ Fixes from the review of the 7.1.0 work, before release:
   the slow request could finish before the drain call. The test origin now has `RequestGate` and
   `HeldRequestCount`, which hold a request at the origin until the test releases it. The drain case and the
   `V7Int_Readiness` shutdown cases that slept and hoped a request was in flight now wait until the origin holds it.
-
-## Current Version
-
-v7.0.1
 
 ### Changes in v7.0.1
 

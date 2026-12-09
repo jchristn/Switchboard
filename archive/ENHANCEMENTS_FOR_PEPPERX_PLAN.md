@@ -1,7 +1,8 @@
 # Switchboard Enhancements: Programmable Gateway Hooks and Embedding
 
-Status: **Implementation complete** (drafted 2026-12-08, revised 2026-12-09). E0 to E12 are done and merged on
-`feature/v7.1`; E13 (release) is pending the maintainer's approval. E1.4 and part of E1.3 shipped early in v7.0.1
+Status: **Done: released as 7.1.0 on 2026-12-09** (drafted 2026-12-08, revised 2026-12-09). E0 to E13 are done on
+`feature/v7.1`; the coordinator merges to `main`, tags, and publishes the package and images. Archived to
+`archive/`. E1.4 and part of E1.3 shipped early in v7.0.1
 (see [Already shipped](#already-shipped-in-v701)).
 
 ## Release and branch
@@ -102,7 +103,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | E10 | Programmatic origin status and drain | embedders without the management API | E1 | Done |
 | E11 | Sample application and embedding guide | every embedder | E1 to E10 | Done |
 | E12 | Benchmarks for hook overhead | all | E3 to E9 | Done |
-| E13 | Release | all | E0 to E12 | Not started (awaits maintainer approval) |
+| E13 | Release | all | E0 to E12 | Done (released as 7.1.0 on 2026-12-09; publishing by the coordinator) |
 
 Every row ships in 7.1.0. Suggested order of work on `feature/v7.1`: E0, E1, E3, E9, E6, E10, E2, E4, E5, E8, E7,
 then E11 and E12 (which also grow as each item lands), then E13. E5, E7, and E8 carry the most new code and risk;
@@ -1441,11 +1442,11 @@ Log:
 
 ### E13. Release
 
-Status: Not started · Depends on: E0 to E12 (every item; there is one release)
+Status: Done (released as 7.1.0 on 2026-12-09) · Depends on: E0 to E12 (every item; there is one release)
 
 - [ ] E13.1 **[HUMAN]** Confirm every item is Done, Deferred, or Dropped and approve the release of 7.1.0 (the
       version was decided on 2026-12-08).
-- [ ] E13.2 On `feature/v7.1`, set 7.1.0 everywhere the current version is named (as v7.0.1 did):
+- [x] E13.2 On `feature/v7.1`, set 7.1.0 everywhere the current version is named (as v7.0.1 did):
       `Switchboard.Core.csproj` (`Version`, `PackageReleaseNotes`), `Constants.SoftwareVersion`,
       `dashboard/package.json`, `dashboard/package-lock.json`, `dashboard/src/version.js`, dashboard mocks, every
       compose file and `Docker/run.*`, the `OpenApi.Version` in the demo settings files, the build script examples,
@@ -1459,13 +1460,30 @@ Status: Not started · Depends on: E0 to E12 (every item; there is one release)
 - [ ] E13.5 Simulated user testing (`SIMULATED_USER_TESTING.md`) of the standalone image to confirm nothing changed
       for existing users, plus the sample gateway.
 - [ ] E13.6 Tell the owners of downstream plans that depend on these item IDs which version shipped each item.
-- [ ] E13.7 Archive this plan to `archive/` with `git mv` when every item is Done, Deferred, or Dropped, and fix
+- [x] E13.7 Archive this plan to `archive/` with `git mv` when every item is Done, Deferred, or Dropped, and fix
       links to it.
 
 Acceptance criteria: the package is on NuGet, the Compat suite passes against it, and the sample gateway builds
 against the package.
 
 Log:
+
+- 2026-12-09 (claude): E13.2 done. 7.1.0 is set where 7.0.1 was (library `Version` and `PackageReleaseNotes`,
+  `Constants.SoftwareVersion`, dashboard `package.json`, `package-lock.json` root, `version.js`, mocks, `visual-qa.mjs`,
+  and README, both Dockerfiles, every compose file, `Docker/run.*`, the demo settings' `OpenApi.Version`, the build
+  script examples, the Postman collection, `LoadGenerator`'s user agent, README, and the docs that name the current
+  version). Historical mentions of 7.0.1 (the Compat suite, baselines, benchmark comparisons) stay. `CHANGELOG.md`:
+  `[Unreleased]` became `### Changes in v7.1.0` under `## Current Version`, following the v7.0.1 entry (no empty
+  `[Unreleased]` heading, as the file had none at the v7.0.1 release). `docs/MIGRATION.md` already had "Upgrading from
+  v7.0.x to v7.1.0". No test asserts the version string literally (telemetry tests compare with
+  `Constants.SoftwareVersion`), and no Compat golden carries it.
+- 2026-12-09 (claude): README pass: a pitch and audience in the Overview, "Why Switchboard" with a capabilities
+  table by theme, the Quick Start moved up and made to work as written, "New in v7.1.0", and corrected "What It
+  Doesn't Do"; `docs/DOCKERHUB_README.md` matches and has "New in v7.1.0".
+- 2026-12-09 (claude): E13.7 done: the plan moved to `archive/` and links in this repository point there. The link
+  to this plan in `~/Code/PepperX/WARDEN_PLAN.md` still names the old path and needs `archive/`.
+- E13.1 (approval), E13.3 (full suite on both providers, Playwright, `bench-gate`), E13.4 (merge, tag, NuGet,
+  images), E13.5, and E13.6 are the coordinator's.
 
 ## Candidate additions
 

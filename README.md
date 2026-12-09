@@ -280,7 +280,7 @@ documents all of it.
 
 **Fixes**
 - A proxied `HEAD` now carries the origin's `Content-Length` instead of `0`, over HTTP/1.1, HTTP/2, and HTTP/3
-- Health checks stop with the daemon, and other fixes listed in the [change log](CHANGELOG.md)
+- Health checks stop with the daemon, and other fixes listed in the [change log](CHANGELOG.md#changes-in-v710)
 
 ## New in v7.0.1
 
@@ -448,7 +448,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 
 This table reflects the publicly documented capabilities of each project as of late 2026 and is meant as a
 starting point. Check each project's documentation for your version. Switchboard's own column lists only
-what ships in v7.0.1; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
+what ships in v7.1.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
 
 ---
 
@@ -512,7 +512,7 @@ Switchboard provides:
 
 ## What It Doesn't Do
 
-Switchboard is **intentionally lightweight**. As of v7.0.1 it does not include:
+Switchboard is **intentionally lightweight**. As of v7.1.0 it does not include:
 
 - ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](docs/POLICIES.md#grpc-proxying))
 - ❌ Body transformation from the settings file: the standalone server passes bodies through unchanged (headers and URLs can be rewritten). An application that embeds Switchboard can rewrite request bodies, responses, and server-sent events in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
@@ -551,10 +551,10 @@ Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v7.0.1
+docker pull jchristn77/switchboard:v7.1.0
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v7.0.1
+docker pull jchristn77/switchboard-ui:v7.1.0
 ```
 
 Docker images:
@@ -860,7 +860,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.0.1
+Switchboard Server v7.1.0
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/
@@ -1075,7 +1075,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v7.0.1
+  jchristn77/switchboard:v7.1.0
 ```
 
 #### Container Health Check

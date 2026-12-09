@@ -304,14 +304,14 @@ connection, which caps throughput near 14,000 req/s and exhausts a single client
 
 ## v7.0.1 baseline
 
-The 7.1.0 work (`ENHANCEMENTS_FOR_PEPPERX_PLAN.md`) is measured against a full `run-baseline` round of v7.0.1, HTTP
+The 7.1.0 work (`archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md`) is measured against a full `run-baseline` round of v7.0.1, HTTP
 and TCP, taken on 2026-12-09 on the round 0 machine. The reports are in `benchmarks/baselines/v7.0.1/` and the
 numbers in [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md#v701-baseline-v701-2026-12-09-utc). E12's no-hook arm
 must match it within noise.
 
 ## Hook overhead (7.1.0)
 
-7.1.0 adds code an embedding application runs inside the gateway (`ENHANCEMENTS_FOR_PEPPERX_PLAN.md` E3 to E9). Two
+7.1.0 adds code an embedding application runs inside the gateway (`archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md` E3 to E9). Two
 questions matter to users: does a server that assigns no hook pay anything for them, and what does each hook cost
 when it is assigned but does nothing? Item E12 of that plan measures both.
 

@@ -254,7 +254,7 @@ it. `ci-gate` reads only the two `routing-multilistener*` files at the top of `b
 change nothing in CI.
 
 - `baselines/v7.0.1/`: the baseline of the 7.1.0 work (E0.1 in
-  [`ENHANCEMENTS_FOR_PEPPERX_PLAN.md`](../ENHANCEMENTS_FOR_PEPPERX_PLAN.md)). Every report of
+  [`archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md`](../archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md)). Every report of
   `run-baseline.sh v7.0.1 --scrub` (HTTP and TCP), the TCP `load` rerun (`v7.0.1-rerun`), and the Touchstone
   results of the full test suite on SQLite (`tests-sqlite.json`) and PostgreSQL (`tests-postgresql.json`). The
   numbers and what failed are in [`RESULTS.md`](RESULTS.md#v701-baseline-v701-2026-12-09-utc). Compare a later

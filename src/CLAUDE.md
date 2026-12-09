@@ -68,7 +68,7 @@ Test conventions:
   its own port (`ManagementUrl`; `UrlForPath` picks the listener a path is served on). Use generous timing
   margins; no tight timing assertions.
 - The `Compat` suite (`Suites/CompatSuites.cs`, goldens in `Suites/CompatGoldens.cs`) is the compatibility contract
-  of the 7.1.0 work (D1 and E0 in `ENHANCEMENTS_FOR_PEPPERX_PLAN.md`). `Harness/CompatHarness` runs one daemon with a
+  of the 7.1.0 work (D1 and E0 in `archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md`). `Harness/CompatHarness` runs one daemon with a
   7.0.1 configuration: one endpoint per policy area on its own `/c/<area>/` prefix, an h2c listener for gRPC, and two
   TCP endpoints (one with PROXY v2). `CompatRecordingOrigin` records each request as parsed from the wire and answers
   with fixed bytes; `CompatRawClient` writes exact request bytes and parses the response; `CompatWire` compares heads

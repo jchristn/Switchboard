@@ -1,5 +1,5 @@
 @echo off
-rem Switchboard hook overhead (../docs/BENCHMARKING.md, "Hook overhead (7.1.0)"; ENHANCEMENTS_FOR_PEPPERX_PLAN.md E12).
+rem Switchboard hook overhead (../docs/BENCHMARKING.md, "Hook overhead (7.1.0)"; archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md E12).
 rem
 rem Usage: benchmarks\run-hook-overhead.bat <round-label> [harness options forwarded to every command]
 rem

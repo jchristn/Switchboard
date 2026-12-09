@@ -213,7 +213,7 @@ first round trip by less than run-to-run noise. Keep the default on.
 
 ## v7.0.1 baseline (`v7.0.1`, 2026-12-09 UTC)
 
-The reference for the 7.1.0 work (E0.1 in [`ENHANCEMENTS_FOR_PEPPERX_PLAN.md`](../ENHANCEMENTS_FOR_PEPPERX_PLAN.md)):
+The reference for the 7.1.0 work (E0.1 in [`archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md`](../archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md)):
 `run-baseline.sh v7.0.1 --scrub` on a clean worktree at `a14299b` (the v7.0.1 release plus the plan; the tree was
 dirty only with generated `*.xml` files). Same machine as above, nothing else running. The reports are committed in
 [`baselines/v7.0.1/`](baselines/v7.0.1/). Listener keep-alive is on in both HTTP load runs (the shipped default
@@ -249,7 +249,7 @@ are kept. The closed-loop 1-worker HTTP numbers differ by a factor of three betw
 ## Hook overhead (7.1.0)
 
 What the 7.1.0 hooks cost when an embedding application assigns them and they do nothing, and whether a server
-that assigns none pays anything (item E12 of [`ENHANCEMENTS_FOR_PEPPERX_PLAN.md`](../ENHANCEMENTS_FOR_PEPPERX_PLAN.md)).
+that assigns none pays anything (item E12 of [`archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md`](../archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md)).
 The arms and hypotheses are in [`BENCHMARKING.md`](../docs/BENCHMARKING.md#hook-overhead-710); the scrubbed reports
 are committed in [`results/hook-overhead/`](results/hook-overhead/).
 

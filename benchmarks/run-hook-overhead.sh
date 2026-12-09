@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Switchboard hook overhead (../docs/BENCHMARKING.md, "Hook overhead (7.1.0)"; ENHANCEMENTS_FOR_PEPPERX_PLAN.md E12).
+# Switchboard hook overhead (../docs/BENCHMARKING.md, "Hook overhead (7.1.0)"; archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md E12).
 #
 # Usage: benchmarks/run-hook-overhead.sh <round-label> [harness options forwarded to every command]
 #

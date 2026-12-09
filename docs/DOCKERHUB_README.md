@@ -115,7 +115,7 @@ Run the server on its own:
 ```bash
 docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
-  jchristn77/switchboard:v7.0.1
+  jchristn77/switchboard:v7.1.0
 ```
 
 Port 8000 is the gateway (the HTTP listener in `Listeners.Http`). Port 9000 is the management API, OpenAPI,
@@ -201,6 +201,7 @@ so adding or changing one needs a restart.
 
 ## Tags
 
+- `v7.1.0`: hooks and lifecycle for applications that embed the library, inbound PROXY protocol v2 on TCP listeners, request history tags, and a `HEAD` fix
 - `v7.0.1`: fix release (the first start no longer prints the default password and bearer token to standard output)
 - `v7.0.0`: listeners, the TCP proxy, the management port, shared state, and analytics (see the upgrade guide)
 - `v6.0.1`: previous release (fix: large request and response bodies are streamed instead of held in memory)

@@ -584,7 +584,7 @@ Returns the health status of the Switchboard instance. Response fields are **cam
 {
   "status": "healthy",
   "timestamp": "2026-07-29T10:30:00.0000000Z",
-  "version": "7.0.1"
+  "version": "7.1.0"
 }
 ```
 

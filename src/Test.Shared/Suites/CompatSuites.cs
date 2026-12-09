@@ -20,7 +20,7 @@ namespace Test.Shared
     using Touchstone.Core;
 
     /// <summary>
-    /// The compatibility contract of the 7.1.0 plan (E0.2 in <c>ENHANCEMENTS_FOR_PEPPERX_PLAN.md</c>): a 7.0.1
+    /// The compatibility contract of the 7.1.0 plan (E0.2 in <c>archive/ENHANCEMENTS_FOR_PEPPERX_PLAN.md</c>): a 7.0.1
     /// configuration, with no hook assigned and no setting added after 7.0.1, driven through every endpoint policy area,
     /// WebSocket upgrades, server-sent events, gRPC, and TCP endpoints. Each case compares what the recording origin
     /// received and what the client received with a golden computed from the case's inputs (<see cref="CompatWire"/>
