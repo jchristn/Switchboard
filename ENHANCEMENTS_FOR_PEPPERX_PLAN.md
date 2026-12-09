@@ -89,7 +89,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | ID | Item | Serves | Depends on | Status |
 |---|---|---|---|---|
 | E0 | Compatibility contract and baseline | all | | Not started |
-| E1 | Embedded host lifecycle | every embedder | E0 | In progress (E1.4 and part of E1.3 shipped) |
+| E1 | Embedded host lifecycle | every embedder | E0 | Done on `feature/v7.1-embed`, pending the Compat run after merge |
 | E2 | Configuration without a database server | embedders that keep their own config | E1 | Not started |
 | E3 | Request decision hook | custom auth, policy engines, multi-tenant gateways | E0 | Not started |
 | E4 | Bounded request body access in the decision hook | JSON and RPC APIs whose body decides the action | E3 | Not started |
@@ -330,32 +330,32 @@ Log:
 
 ### E1. Embedded host lifecycle
 
-Status: In progress · Serves: every embedder · Depends on: E0
+Status: Done on `feature/v7.1-embed`, pending the Compat run after merge · Serves: every embedder · Depends on: E0
 
 An embedding host must assign its hooks before the first byte arrives, must not inherit a default admin it never
 asked for, and must not have files written behind its back.
 
-- [ ] E1.1 Add `SwitchboardHostOptions` with `AutoStart` (default true, the 7.0.1 behavior), `SeedDefaultAdmin`
+- [x] E1.1 (claude, 2026-12-08) Add `SwitchboardHostOptions` with `AutoStart` (default true, the 7.0.1 behavior), `SeedDefaultAdmin`
       (default true), `PersistGeneratedSecrets` (default true; controls writing a generated
       `Management.SecretEncryptionKey` to the settings file, today done by `SecretEncryptionKeyLoader.Resolve`),
       and `SettingsFilePath` (default `Constants.SettingsFile`; null disables every settings-file read and write,
       including `SettingsImportService` and `PUT /settings` persistence).
-- [ ] E1.2 Add `SwitchboardDaemon(SwitchboardSettings settings, SwitchboardHostOptions options)`. With
+- [x] E1.2 (claude, 2026-12-08) Add `SwitchboardDaemon(SwitchboardSettings settings, SwitchboardHostOptions options)`. With
       `AutoStart = false` the constructor validates settings, opens storage, and builds services, but binds no
       listener and starts no background service (health checks, reload monitor, DNS expansion, analytics flush and
       sampler, history writers and cleanup, ACME, shared state). `Task StartAsync(CancellationToken token)` binds
       listeners and starts them, and marks readiness `Ready`. Calling it twice throws `InvalidOperationException`;
       calling it after `Dispose` throws `ObjectDisposedException`. `/_sb/ready` answers 503 until it completes.
-- [~] E1.3 Callbacks assignment. Done: the setter rebinds the gateway, null installs an empty instance, the gateway
+- [x] E1.3 (claude, 2026-12-08) Callbacks assignment. Done: the setter rebinds the gateway, null installs an empty instance, the gateway
       reads the instance once per use. Remaining: the WebSocket path and the TCP proxy read hooks through the same
       current instance; document that an assignment applies to requests and connections that start after it.
 - [x] E1.4 Remove `Console.WriteLine` from `Switchboard.Core`, including the first-start credential banner. Done in
       v7.0.1: one log warning, never the password or the token.
-- [ ] E1.5 With `SeedDefaultAdmin = false`, no user, credential, or admin token is created. Because
+- [x] E1.5 (claude, 2026-12-08) With `SeedDefaultAdmin = false`, no user, credential, or admin token is created. Because
       `Management.AdminToken` defaults to `sbadmin`, the daemon cannot tell an explicit token from the default:
       with seeding off it refuses to start (`ManagementConfigurationException`) when `Management.Enable` is true and
       `AdminToken` is null, empty, or equal to `Constants.DefaultAdminToken`.
-- [ ] E1.6 Tests: an embedded daemon with `AutoStart = false` refuses connections until `StartAsync`; a request
+- [x] E1.6 (claude, 2026-12-08) Tests: an embedded daemon with `AutoStart = false` refuses connections until `StartAsync`; a request
       sent right after `StartAsync` reaches the decision hook assigned before it; no settings file is created or
       modified in the working directory when `SettingsFilePath` is null or `PersistGeneratedSecrets` is false; no
       default admin exists when seeding is off; the E1.5 refusal; `StartAsync` twice and after dispose.
@@ -363,10 +363,53 @@ asked for, and must not have files written behind its back.
 Product surface: library; server (keeps today's constructor, so behavior is unchanged); docs (`docs/EMBEDDING.md`,
 README embedding section, `src/CLAUDE.md`); changelog; tests.
 
+- [x] Library: `SwitchboardHostOptions`, the options constructor, `StartAsync`, `IsStarted`,
+      `Settings/ManagementConfigurationException`, `TcpProxyService.Callbacks`, `GatewayService.Callbacks` (read
+      accessor), `ManagementService.SettingsFileDisabled`, `ApiErrorEnum.SettingsFileDisabled`; XML docs.
+- [x] Server: unchanged (`SwitchboardServer` uses `new SwitchboardDaemon(settings)`, which is the options constructor
+      with defaults). No new warnings to wire.
+- [x] Management API: `PUT /settings` answers `409 SettingsFileDisabled` when `SettingsFilePath` is null (only reachable
+      in an embedded host with management on). No new validation or `/config/validate` codes.
+- [x] OpenAPI: the 409 description of `PUT /settings` names `SettingsFileDisabled`; `check-api-docs.py` passes (118
+      routes, 0 gaps). `PolicySchemaBuilder`: N/A (no policy field).
+- [x] Database: N/A (no schema change).
+- [x] Settings file: N/A for `SwitchboardSettings` (host options are code, not configuration); `SettingsImportService`
+      and `SettingsFileComposer` unchanged (see Log).
+- [x] Dashboard: the settings page shows a translated explanation for `SettingsFileDisabled` (14 locales, key
+      `settings.settingsFileDisabled`), Vitest case in `PolicyViews.test.jsx`; lint clean, 929 tests pass.
+- [x] Postman: the "Update settings" description mentions the 409.
+- [x] Telemetry, analytics, benchmarks: N/A (no new metric, span, or hot-path code; the gateway hot path is unchanged).
+- [x] Tests: `V71Unit_Embedding` (5, also in the unit list), `V71Int_Embedding` (10), SQLite and PostgreSQL.
+- [x] Docs: `docs/EMBEDDING.md` (created: Lifecycle, Host options, Default administrator and secrets with the security
+      checklist start), README integrated example, `docs/REST_API.md` (error table and Update Settings),
+      `src/CLAUDE.md`, `src/SampleApplication/README.md`. `docs/MIGRATION.md`: N/A until E13 (nothing to do on upgrade).
+- [x] Changelog: `## [Unreleased]` created with the E1 entry.
+
 Acceptance criteria: `src/SampleApplication` starts an embedded daemon with every hook assigned before
 `StartAsync`, with management disabled, and the Compat suite still passes.
 
 Log: 2026-12-08: E1.4 and the first half of E1.3 shipped in v7.0.1.
+
+2026-12-08 (claude): E1 implemented on `feature/v7.1-embed`.
+- Split: `InitializeGlobals` (constructor) does logging, the E1.5 check, listener validation and the port probe, the
+  database, the analytics recorder/flush/reader objects (flush not started), the key, seeding, the import, the first
+  configuration reload, startup warnings, and creates `OriginExpansion` (so a resolver can be assigned before start).
+  `StartServicesAsync` holds everything that binds or loops, in the 7.0.1 order; the old constructor runs it inline, so
+  its sequence is unchanged apart from the analytics flush loop starting a few steps later in the same constructor.
+  `StartAsync` probes the ports again first. A failing `StartAsync` disposes the daemon (documented).
+- `StopAsync` before `StartAsync` puts readiness in `ShuttingDown`; a later `StartAsync` throws
+  `InvalidOperationException`.
+- E1.3: the WebSocket path is in `GatewayService`, which already reads the one current instance. The TCP proxy now
+  holds it too (`TcpProxyService.Callbacks`, set by the daemon's `ApplyCallbacks` under `_CallbacksLock` before the
+  first TCP listener accepts and on every assignment); nothing in the TCP relay reads it yet, deliberately minimal.
+  E7 and E8 read `GatewayService`'s `_Callbacks` and `TcpProxyService.Callbacks` once per connection.
+- E1.6 "reaches the decision hook assigned before it": `DecideRequest` does not exist until E3, so the test uses
+  `AuthenticateAndAuthorize` assigned in the `beforeStart` window and a request sent before the origin is healthy.
+  E3 should add a `DecideRequest` variant of `CallbacksAssignedBeforeStartSeeFirstRequest`.
+- `SettingsFilePath = null` refuses `PUT /settings` as a whole (409 `SettingsFileDisabled`, before the body is read)
+  rather than applying live and skipping persistence; a non-null path whose file is missing keeps the 7.0.1 behavior
+  (applied live, not persisted).
+- `ProxyHarness` gained `hostOptions` and `beforeStart` (default path unchanged).
 
 ### E2. Configuration without a database server
 
@@ -805,3 +848,11 @@ Record each departure here with the item ID, the date, and the reason.
 
 - 2026-12-08, E1.3 and E1.4: shipped early in v7.0.1 instead of 7.1.0, because the banner exposed secrets and the
   ignored assignment was a defect.
+- 2026-12-08, E1.1: `SettingsFilePath = null` does not skip `SettingsImportService`. The import reads no file; it copies
+  the `SwitchboardSettings` object's origins, endpoints, TCP endpoints, and blocked headers into the database. Skipping
+  it would leave code-defined origins without database rows, which breaks drain (the drain routes and E10 update the
+  stored row) and hides them from the API and dashboard. Every actual file read and write is off: the generated-key
+  write, `PUT /settings` persistence (refused), and with it the listener-rename file update.
+- 2026-12-08, E1.2: added `SwitchboardDaemon.IsStarted` (not in the Target API) so hosts and the test harness can tell
+  the two states apart. `TcpProxy`, `ManagementService`, `ManagementHistoryService`, and the analytics query, sampler,
+  and storage services are null until start when `AutoStart` is false (documented on each property).

@@ -455,6 +455,7 @@ Error responses are **PascalCase**:
 | `PasswordChangeRequired` | 403 | A sign-in session must change its password (`PUT /me/password`) before calling this route |
 | `ServiceUnavailable` | 503 | Gateway: endpoint in maintenance, or a pinning rule's origin is unavailable |
 | `SettingsFileBlockedHeader` | 409 | `DELETE` on a blocked header from the settings file (see [Settings-file endpoints](#settings-file-endpoints)) |
+| `SettingsFileDisabled` | 409 | `PUT /settings` on an instance embedded with no settings file (`SwitchboardHostOptions.SettingsFilePath` null; see [Update Settings](#update-settings)) |
 | `SettingsFileEndpoint` | 409 | `PUT` or `DELETE` on an endpoint defined in the settings file (see [Settings-file endpoints](#settings-file-endpoints)) |
 | `SettingsFileMapping` | 409 | `POST` or `DELETE` on an origin mapping of a settings-file endpoint |
 | `SettingsFileOrigin` | 409 | `PUT` or `DELETE` on an origin defined in the settings file (drain and undrain still work) |
@@ -1770,6 +1771,20 @@ absent), never from the running lists, which also hold the resources created thr
 database and remain editable. A `BlockedHeaders` change in the body therefore applies until the next restart; store
 blocked headers through [`/headers`](#blocked-headers), or edit the file. `Logging.LogFilename` is written as
 configured (the log path joins `Logging.LogDirectory` and `LogFilename` only when the logger starts).
+
+An application that embeds Switchboard with no settings file (`SwitchboardHostOptions.SettingsFilePath` null, see
+[EMBEDDING.md](EMBEDDING.md#host-options)) owns its settings in code. On such an instance this route changes
+nothing and answers `409 Conflict` with `SettingsFileDisabled`, after authentication and the read-only check and
+before the body is read; `GET /settings` still works. A standalone server never returns it.
+
+```json
+{
+  "Error": "SettingsFileDisabled",
+  "Message": "This instance has no settings file, so settings cannot be saved through the API.",
+  "StatusCode": 409,
+  "Description": "This instance runs embedded with no settings file (SwitchboardHostOptions.SettingsFilePath is null), so settings cannot be saved through the API: a restart would discard them. The embedding application sets them in code."
+}
+```
 
 A masked `Listeners.Http[].Ssl.PfxCertificatePassword` keeps the password stored for the listener with the same `Id`
 (compared without regard to case), or for a renamed listener the password stored under its previous `Id` (see

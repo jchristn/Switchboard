@@ -126,7 +126,24 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
   and the management listener (`ManagementWebserver`), and stops them on dispose. `StopAsync` is the graceful
   shutdown: `InstanceReadiness.BeginShutdown`, wait `Shutdown.ReadinessGraceMs`, `StopAccepting` on every
   gateway listener and every `Drainables` entry, then wait up to `Shutdown.DrainTimeoutMs` for them to be idle.
-  `Dispose` does the same without the grace period. `Switchboard.Server` calls `StopAsync` on SIGTERM and Ctrl+C
+  `Dispose` does the same without the grace period. `Switchboard.Server` calls `StopAsync` on SIGTERM and Ctrl+C.
+  Lifecycle (7.1.0 E1): `SwitchboardDaemon(settings)` is `SwitchboardDaemon(settings, new SwitchboardHostOptions())`.
+  The constructor runs `InitializeGlobals` (logging, the E1.5 `AdminTokenRequired` check, listener validation and
+  port probe, database and schema, analytics recorder and flush objects, the secret key, default admin, settings
+  import, `ConfigurationReloadService` and its first reload, endpoint and TCP endpoint warnings, the
+  `OriginExpansion` object). With `AutoStart` (default) it then runs `StartServicesAsync`; otherwise `StartAsync`
+  does (once; it probes the ports again first). `StartServicesAsync` is everything that binds or runs in the
+  background, in the 7.0.1 order: analytics flush start, telemetry, health checks, reload monitor, gateway, DNS
+  expansion pass and loop, response cache, shared state, OpenAPI, request history, management service and history,
+  ACME, HTTP listeners, TCP session writer, TCP proxy and listeners, analytics query, management listener,
+  healthcheck file, ACME listener and loop, gauge sampler and storage, then `_Started` and `Readiness.MarkStarted`.
+  A new service with a background loop or a socket goes in `StartServicesAsync`; one the host must reach before
+  `StartAsync` goes in `InitializeGlobals` and must not start anything. `StartAsync` failing disposes the daemon.
+  Host options: `SeedDefaultAdmin`, `PersistGeneratedSecrets` (the path given to `SecretEncryptionKeyLoader`), and
+  `SettingsFilePath` (passed to `ManagementService`; null sets `ManagementService.SettingsFileDisabled`, so
+  `PUT /settings` is `409 SettingsFileDisabled`). `SettingsImportService` still runs with a null path: it copies the
+  settings object, not a file. Tests: `V71Unit_Embedding`, `V71Int_Embedding` (`ProxyHarness` takes `hostOptions`
+  and `beforeStart`)
 - **InstanceReadiness** (`Services/InstanceReadiness.cs`): `Starting`, `Ready`, `Drained`, `ShuttingDown`
   (`InstanceStateEnum`); answers `/_sb/ready` (`Constants.ReadinessPath`) on every listener. Drain and undrain via
   `ManagementService.Listeners.cs` (`/instance`, `/instance/drain`, `/instance/undrain`)
@@ -145,9 +162,11 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
   `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
 - **SwitchboardSettings**: Configuration object containing endpoints, TCP endpoints, origin servers, listeners, and the management listener settings
 - **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing.
-  `SwitchboardDaemon.Callbacks` can be replaced after construction: the setter calls
-  `GatewayService.SetCallbacks`, and the gateway reads `_Callbacks` once per use into a local. Null installs an
-  empty instance. Library code never writes to standard output (the first-start admin notice is one log warning
+  `SwitchboardDaemon.Callbacks` can be replaced after construction: the setter (under `_CallbacksLock`) calls
+  `ApplyCallbacks`, which pushes the instance to `GatewayService.SetCallbacks` (HTTP and WebSocket upgrades) and
+  `TcpProxyService.Callbacks` (read by nothing yet; TCP hooks must read it once per connection). Consumers read it
+  once per use into a local, so an assignment applies to requests and connections that start after it. Null installs
+  an empty instance. Library code never writes to standard output (the first-start admin notice is one log warning
   without the password or token; `V7Int_Embedding` checks it)
 - **ApiEndpoint**: Defines API routes with authentication requirements and URL rewriting rules
 - **OriginServer**: Backend server configuration with health checking and rate limiting

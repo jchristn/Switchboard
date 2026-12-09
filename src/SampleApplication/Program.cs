@@ -13,7 +13,9 @@ namespace SampleApplication
     /// Sample application that runs the Switchboard daemon in-process (no Docker) as a reverse proxy
     /// and API gateway in front of three WatsonWebserver origin servers. Several routes are load
     /// balanced across different subsets of the origins so the routing and load-balancing behavior is
-    /// observable from a simple HTTP client such as curl.
+    /// observable from a simple HTTP client such as curl. The daemon is hosted the way an embedding
+    /// application should host it: built without starting, callbacks assigned, then started, with no
+    /// management API, no default administrator, and no settings file.
     /// </summary>
     public static class Program
     {
@@ -35,6 +37,7 @@ namespace SampleApplication
         private static readonly int _Node1Port = 9001;
         private static readonly int _Node2Port = 9002;
         private static readonly int _Node3Port = 9003;
+        private static readonly string _SampleToken = "sample-token";
 
         #endregion
 
@@ -64,7 +67,21 @@ namespace SampleApplication
                 foreach (SampleOriginServer origin in origins) origin.Start();
 
                 SwitchboardSettings settings = BuildSettings(proxyPort);
-                daemon = new SwitchboardDaemon(settings);
+
+                // Build the daemon without starting it: the database is opened and the configuration
+                // imported, but nothing listens yet. The sample keeps its configuration in code, so it
+                // needs no default administrator and no settings file on disk.
+                SwitchboardHostOptions options = new SwitchboardHostOptions
+                {
+                    AutoStart = false,
+                    SeedDefaultAdmin = false,
+                    SettingsFilePath = null
+                };
+                daemon = new SwitchboardDaemon(settings, options);
+
+                // Every hook is assigned before StartAsync, so the first request already goes through it.
+                daemon.Callbacks = BuildCallbacks();
+                await daemon.StartAsync(CancellationToken.None).ConfigureAwait(false);
 
                 await WaitForOriginsHealthyAsync(settings, TimeSpan.FromSeconds(15), CancellationToken.None).ConfigureAwait(false);
 
@@ -83,6 +100,7 @@ namespace SampleApplication
 
                 Console.WriteLine();
                 Console.WriteLine("Shutting down...");
+                await daemon.StopAsync(CancellationToken.None).ConfigureAwait(false);
             }
             finally
             {
@@ -105,6 +123,24 @@ namespace SampleApplication
             }
 
             return _DefaultProxyPort;
+        }
+
+        // The gateway's authentication hook: requests on routes in an endpoint's Authenticated group
+        // are forwarded only when they carry "Authorization: Bearer sample-token".
+        private static SwitchboardCallbacks BuildCallbacks()
+        {
+            SwitchboardCallbacks callbacks = new SwitchboardCallbacks();
+            callbacks.AuthenticateAndAuthorize = ctx =>
+            {
+                string? header = ctx.Request.Headers.Get("Authorization");
+                bool valid = String.Equals(header, "Bearer " + _SampleToken, StringComparison.Ordinal);
+
+                AuthContext result = new AuthContext();
+                result.Authentication.Result = valid ? AuthenticationResultEnum.Success : AuthenticationResultEnum.InvalidCredentials;
+                result.Authorization.Result = valid ? AuthorizationResultEnum.Success : AuthorizationResultEnum.Denied;
+                return Task.FromResult(result);
+            };
+            return callbacks;
         }
 
         private static SwitchboardSettings BuildSettings(int proxyPort)
@@ -166,6 +202,16 @@ namespace SampleApplication
             // the more specific routes above.
             settings.Endpoints.Add(BuildEndpoint("files-catchall", "Files (catch-all demo)",
                 SingleGetRoute("/files/{*path}"), new List<string> { "node3" }));
+
+            // GET /private -> authentication demo, any node. The route is in the endpoint's
+            // Authenticated group, so the sample's AuthenticateAndAuthorize callback decides.
+            ApiEndpoint privateEndpoint = BuildEndpoint("private", "Private (authentication callback demo)",
+                new Dictionary<string, List<string>>(), new List<string> { "node1", "node2", "node3" });
+            privateEndpoint.Authenticated = new ApiEndpointGroup
+            {
+                ParameterizedUrls = SingleGetRoute("/private")
+            };
+            settings.Endpoints.Add(privateEndpoint);
 
             return settings;
         }
@@ -248,6 +294,8 @@ namespace SampleApplication
             Console.WriteLine("    curl -X POST -d 'hi' " + baseUrl + "/echo   # any node, echoes body");
             Console.WriteLine("    curl " + baseUrl + "/api/users/42   # URL rewrite: origin receives /internal/v2/users/42");
             Console.WriteLine("    curl " + baseUrl + "/files/docs/readme.md   # catch-all /files/{*path}: node 3, any depth");
+            Console.WriteLine("    curl " + baseUrl + "/private     # 401: no token");
+            Console.WriteLine("    curl -H 'Authorization: Bearer " + _SampleToken + "' " + baseUrl + "/private   # authenticated by the host's callback");
             Console.WriteLine();
             Console.WriteLine("  Repeat a request to see load balancing rotate between eligible nodes.");
             Console.WriteLine("  Press Ctrl+C to stop.");

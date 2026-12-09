@@ -654,6 +654,7 @@
     "restartPending": "Alterações pendentes de reinício",
     "loadError": "Falha ao carregar as definições",
     "saveError": "Falha ao guardar as definições",
+    "settingsFileDisabled": "Esta instância é executada dentro de outra aplicação sem arquivo de configurações, portanto as configurações não podem ser salvas aqui. A aplicação as define no próprio código.",
     "restartPendingBody": "Algumas alterações guardadas só produzem efeito após o reinício do servidor.",
     "restartTimeout": "O servidor não voltou a ficar online. Verifique o servidor e tente novamente.",
     "readOnly": "Tem acesso apenas de leitura. As definições não podem ser alteradas.",

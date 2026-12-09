@@ -586,13 +586,17 @@ function SettingsView() {
     } catch (err) {
       // A rejected listener change lists each problem with its field, so it is shown in the form like a local one.
       const rejected = issuesFromError(err, draft.listeners);
+      // An application that embeds Switchboard without a settings file refuses every save; say why in the
+      // dashboard's language instead of showing the server's English description.
+      const fileDisabled = err?.body?.error === 'SettingsFileDisabled';
+      const reason = fileDisabled ? t('settings.settingsFileDisabled') : err.message || '';
       if (mounted.current && rejected.length > 0) {
         setListenerIssues(rejected);
         setValidationErrors(issueSummaries(rejected, t));
       } else if (mounted.current) {
-        setServerError(err.message || t('settings.saveError'));
+        setServerError(reason || t('settings.saveError'));
       }
-      showError((t('settings.saveError')) + ': ' + (err.message || ''));
+      showError(t('settings.saveError') + ': ' + reason);
     } finally {
       if (mounted.current) setSaving(false);
     }

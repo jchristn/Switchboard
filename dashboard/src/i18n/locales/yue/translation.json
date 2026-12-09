@@ -654,6 +654,7 @@
     "restartPending": "有變更待重新啟動",
     "loadError": "無法載入設定",
     "saveError": "無法儲存設定",
+    "settingsFileDisabled": "呢個實例嵌入喺另一個應用程式入面運行，冇設定檔，所以唔可以喺呢度儲存設定。設定由個應用程式喺佢自己嘅程式碼入面指定。",
     "restartPendingBody": "部分已儲存嘅變更只喺伺服器重新啟動之後先生效。",
     "restartTimeout": "伺服器未有重新上線。請檢查伺服器並重試。",
     "readOnly": "你只有唯讀權限。設定無法變更。",

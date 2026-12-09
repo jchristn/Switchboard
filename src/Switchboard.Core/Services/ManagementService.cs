@@ -231,6 +231,14 @@ namespace Switchboard.Core.Services
         /// </summary>
         public Func<string, bool>? IsSettingsFileBlockedHeader { get; set; } = null;
 
+        /// <summary>
+        /// True when the daemon was built with no settings file (<see cref="SwitchboardHostOptions.SettingsFilePath"/>
+        /// null, 7.1.0): <c>PUT /settings</c> is then refused with 409 <see cref="ApiErrorEnum.SettingsFileDisabled"/>
+        /// before anything changes, because a restart would drop every change it made. <c>GET /settings</c> still answers.
+        /// Default false: without a settings file on disk, changes apply live and are not persisted, as before 7.1.0.
+        /// </summary>
+        public bool SettingsFileDisabled { get; set; } = false;
+
         private static readonly JsonSerializerOptions _JsonOptions = new JsonSerializerOptions
         {
             WriteIndented = true,
@@ -2098,6 +2106,14 @@ namespace Switchboard.Core.Services
                 if (_SwitchboardSettings == null)
                 {
                     await SendBadRequest(ctx, "Global settings are not available in this deployment").ConfigureAwait(false);
+                    return;
+                }
+
+                if (SettingsFileDisabled)
+                {
+                    await SendError(ctx, 409, ApiErrorEnum.SettingsFileDisabled,
+                        "This instance runs embedded with no settings file (SwitchboardHostOptions.SettingsFilePath is null), so settings cannot be saved "
+                            + "through the API: a restart would discard them. The embedding application sets them in code.").ConfigureAwait(false);
                     return;
                 }
 

@@ -100,6 +100,11 @@
         [EnumMember(Value = "SettingsFileBlockedHeader")]
         SettingsFileBlockedHeader,
         /// <summary>
+        /// The instance runs embedded with no settings file, so settings cannot be saved through the management API.
+        /// </summary>
+        [EnumMember(Value = "SettingsFileDisabled")]
+        SettingsFileDisabled,
+        /// <summary>
         /// The endpoint is defined in the settings file and cannot be updated or deleted through the management API.
         /// </summary>
         [EnumMember(Value = "SettingsFileEndpoint")]

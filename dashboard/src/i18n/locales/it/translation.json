@@ -654,6 +654,7 @@
     "restartPending": "Modifiche in attesa di riavvio",
     "loadError": "Impossibile caricare le impostazioni",
     "saveError": "Impossibile salvare le impostazioni",
+    "settingsFileDisabled": "Questa istanza viene eseguita all'interno di un'altra applicazione senza file di impostazioni, quindi le impostazioni non possono essere salvate qui. L'applicazione le definisce nel proprio codice.",
     "restartPendingBody": "Alcune modifiche salvate hanno effetto solo dopo il riavvio del server.",
     "restartTimeout": "Il server non è tornato online. Controlla il server e riprova.",
     "readOnly": "Hai accesso di sola lettura. Le impostazioni non possono essere modificate.",

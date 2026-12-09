@@ -482,6 +482,25 @@ describe('SettingsView with v6 settings', () => {
     expect(await screen.findByText('Endpoints are configured, so at least one HTTP listener is needed.')).toBeInTheDocument();
   });
 
+  it('explains a save refused because the instance has no settings file', async () => {
+    const c = client();
+    c.updateSettings.mockRejectedValue(
+      new ApiError(409, {
+        error: 'SettingsFileDisabled',
+        description: 'This instance runs embedded with no settings file (server text).',
+      })
+    );
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    fireEvent.click((await managementSection()).getByLabelText('Require client certificates (mutual TLS)'));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const explained = 'This instance runs inside another application without a settings file, so settings cannot be saved here. The application sets them in its own code.';
+    expect(await screen.findByText(explained)).toBeInTheDocument();
+    expect(screen.queryByText(/server text/)).not.toBeInTheDocument();
+    expect(mocks.app.showError).toHaveBeenCalledWith('Failed to save settings: ' + explained);
+  });
+
   it('saves forwarding, CORS, error templates, and keeps the masked secret', async () => {
     const c = client();
     mocks.auth.apiClient = c;

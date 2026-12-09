@@ -1,5 +1,24 @@
 # Change Log
 
+## [Unreleased]
+
+### New features
+
+- **Embedded host lifecycle (7.1.0, E1).** `new SwitchboardDaemon(settings, SwitchboardHostOptions)` lets an
+  application that embeds the library decide what the daemon does on its behalf. `AutoStart = false` makes the
+  constructor validate, open the database, seed, and import, and stop there: nothing listens and no background
+  loop runs until `StartAsync`, so callbacks assigned in between handle the very first request. `StartAsync` runs
+  once (a second call, or a call after `StopAsync`, throws `InvalidOperationException`; after `Dispose`,
+  `ObjectDisposedException`), and `IsStarted` reports the state. `SeedDefaultAdmin = false` creates no default
+  user, credential, or token; with it, a management API left on with no `Management.AdminToken` or with the
+  default `sbadmin` stops construction with `ManagementConfigurationException` (`AdminTokenRequired`).
+  `PersistGeneratedSecrets = false` keeps a generated `Management.SecretEncryptionKey` in memory.
+  `SettingsFilePath = null` turns off every settings-file read and write; on such an instance `PUT /settings`
+  answers `409 SettingsFileDisabled` and changes nothing, and the dashboard explains why. The old constructor is
+  unchanged: it is the new one with every option at its default. The TCP proxy now holds the same callbacks
+  instance as the gateway (`TcpProxyService.Callbacks`), ready for the TCP hooks. See
+  [docs/EMBEDDING.md](docs/EMBEDDING.md); `src/SampleApplication` uses all of it.
+
 ## Current Version
 
 v7.0.1

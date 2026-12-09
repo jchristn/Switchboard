@@ -157,7 +157,8 @@ namespace Switchboard.Core.Services
                     ["401"] = "Unauthorized",
                     ["403"] = "Read-only credential",
                     ["409"] = "Conflict: a listener rename onto an Id another TCP endpoint already names (ListenerRenameTcpEndpointConflict), or one that "
-                        + "settings-file endpoints depend on when the instance has no settings file to rename them in (ListenerRenameSettingsFileReference)"
+                        + "settings-file endpoints depend on when the instance has no settings file to rename them in (ListenerRenameSettingsFileReference); "
+                        + "or SettingsFileDisabled: the instance runs embedded with no settings file, so nothing is changed"
                 });
 
             paths[basePath + "/settings"] = new Dictionary<string, object>

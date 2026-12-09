@@ -594,10 +594,19 @@ settings.Origins.Add(new OriginServer
     RateLimitRequestsThreshold = 50
 });
 
-// Start Switchboard
-using (SwitchboardDaemon sb = new SwitchboardDaemon(settings))
+// This application keeps its configuration in code and needs no management API, so it asks for no default
+// administrator and no settings file, and builds the daemon without starting it.
+settings.Management.Enable = false;
+SwitchboardHostOptions options = new SwitchboardHostOptions
 {
-    // Define authentication callback
+    AutoStart = false,        // nothing listens until StartAsync
+    SeedDefaultAdmin = false, // no admin/password user and no sbadmin token in the database
+    SettingsFilePath = null   // no sb.json is read or written
+};
+
+using (SwitchboardDaemon sb = new SwitchboardDaemon(settings, options))
+{
+    // Define authentication callback before the first request can arrive
     sb.Callbacks.AuthenticateAndAuthorize = async (ctx) =>
     {
         // Custom authentication logic (e.g., JWT validation)
@@ -630,10 +639,18 @@ using (SwitchboardDaemon sb = new SwitchboardDaemon(settings))
         };
     };
 
+    await sb.StartAsync();
     Console.WriteLine("Switchboard is running on http://localhost:8000");
     Console.ReadLine();
+    await sb.StopAsync();
 }
 ```
+
+`new SwitchboardDaemon(settings)` still works and still starts everything in the constructor, exactly as in
+v7.0.x. The options constructor exists for applications that need their callbacks in place before the first
+connection, or that must not inherit the default administrator or have a `sb.json` written next to them.
+[docs/EMBEDDING.md](docs/EMBEDDING.md) covers the lifecycle, every host option, and the checklist an embedding
+application should go through before it ships.
 
 ### Standalone Server
 

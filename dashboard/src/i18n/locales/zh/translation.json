@@ -654,6 +654,7 @@
     "restartPending": "更改待重启生效",
     "loadError": "加载设置失败",
     "saveError": "保存设置失败",
+    "settingsFileDisabled": "此实例嵌入在另一个应用程序中运行，没有设置文件，因此无法在此保存设置。设置由该应用程序在其代码中指定。",
     "restartPendingBody": "部分已保存的更改仅在服务器重启后生效。",
     "restartTimeout": "服务器未恢复在线。请检查服务器并重试。",
     "readOnly": "您拥有只读访问权限。无法更改设置。",

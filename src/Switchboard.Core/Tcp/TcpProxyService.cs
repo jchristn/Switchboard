@@ -117,6 +117,18 @@ namespace Switchboard.Core.Tcp
             set => _ListenerAliases = value ?? _ListenerAliases;
         }
 
+        /// <summary>
+        /// The host's callbacks, the same instance as <see cref="SwitchboardDaemon.Callbacks"/>: the daemon assigns it
+        /// whenever the host does (7.1.0). The TCP relay reads no callback today; TCP hooks read this property once per
+        /// accepted connection into a local, so an assignment applies to connections accepted after it. Default is an
+        /// empty instance; null installs an empty instance. Thread safe.
+        /// </summary>
+        public SwitchboardCallbacks Callbacks
+        {
+            get => _Callbacks;
+            set => _Callbacks = value ?? new SwitchboardCallbacks();
+        }
+
         #endregion
 
         #region Private-Members
@@ -127,6 +139,7 @@ namespace Switchboard.Core.Tcp
         private readonly ConcurrentDictionary<long, TcpProxyConnection> _Connections = new ConcurrentDictionary<long, TcpProxyConnection>();
         private readonly ConcurrentDictionary<string, IpAddressMatcher> _Matchers = new ConcurrentDictionary<string, IpAddressMatcher>(StringComparer.Ordinal);
         private readonly CancellationTokenSource _Cts = new CancellationTokenSource();
+        private volatile SwitchboardCallbacks _Callbacks = new SwitchboardCallbacks();
         private readonly Task _SweepTask;
         private long _NextId = 0;
         private long _LogsWritten = 0;
