@@ -1552,3 +1552,6 @@ Record each departure here with the item ID, the date, and the reason.
   `/config/validate` ran moved into `ConfigurationValidator` with a `callbacks` argument, so `ApplyConfigurationAsync`
   returns the same `HookHandlerNotRegistered` warnings as the route (response shape unchanged). E2's projection
   carries the `Hooks` policy (E3, E4, E7) and `TcpEndpoint.Handler` (E8).
+- 2026-12-08, integration (E11 merged into `feature/v7.1-integ`): hook outcome labels use one verb vocabulary.
+  E5's `transformed`, `forwarded`, and `dropped` became `transform`, `forward`, and `drop`, the last two shared with
+  E7's WebSocket outcomes (`HookTelemetry.Outcome.Transform`, `Forward`, `Drop`). No Grafana query filtered on them.

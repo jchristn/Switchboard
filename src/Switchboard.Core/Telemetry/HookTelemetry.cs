@@ -66,11 +66,11 @@ namespace Switchboard.Core.Telemetry
             public const string Respond = "respond";
             /// <summary>A TCP session handler or a completion callback returned normally.</summary>
             public const string Ok = "ok";
-            /// <summary>A WebSocket interceptor forwarded the message unchanged.</summary>
+            /// <summary>A WebSocket interceptor forwarded the message unchanged, or an event transform forwarded the event (changed or not).</summary>
             public const string Forward = "forward";
             /// <summary>A WebSocket interceptor forwarded a replacement payload.</summary>
             public const string Replace = "replace";
-            /// <summary>A WebSocket interceptor dropped the message.</summary>
+            /// <summary>A WebSocket interceptor dropped the message, or an event transform dropped the event.</summary>
             public const string Drop = "drop";
             /// <summary>A WebSocket interceptor answered the side the message came from.</summary>
             public const string Reply = "reply";
@@ -83,11 +83,7 @@ namespace Switchboard.Core.Telemetry
             /// <summary>Configuration names a key the process has no handler for; no hook ran.</summary>
             public const string NotRegistered = "not_registered";
             /// <summary>The response transform ran and the response was sent with its changes.</summary>
-            public const string Transformed = "transformed";
-            /// <summary>The event transform forwarded the event (changed or not).</summary>
-            public const string Forwarded = "forwarded";
-            /// <summary>The event transform dropped the event.</summary>
-            public const string Dropped = "dropped";
+            public const string Transform = "transform";
             /// <summary>The response could not be buffered for the transform and was answered with 502
             /// (<c>OnUnbufferableResponse</c> <c>Fail502</c>); no hook ran.</summary>
             public const string Unbufferable = "unbufferable";
@@ -122,7 +118,7 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _InvocationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session, websocket, response, event, request_completed, tcp_session_completed) and outcome (continue, respond, ok, forward, replace, drop, reply, close, transformed, forwarded, dropped, unbufferable, error, timeout, not_registered).");
+            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session, websocket, response, event, request_completed, tcp_session_completed) and outcome (continue, respond, ok, forward, replace, drop, reply, close, transform, unbufferable, error, timeout, not_registered).");
         private static readonly Histogram<double> _DurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
             "switchboard_hook_duration_seconds", "s", "Time spent in a hook in seconds, by hook. TCP session handlers are not recorded here; their sessions are on switchboard_tcp_connection_duration_seconds.");
         private static readonly Counter<long> _ErrorsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(

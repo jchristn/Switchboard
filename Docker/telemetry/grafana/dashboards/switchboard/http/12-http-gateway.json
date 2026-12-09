@@ -2873,7 +2873,7 @@
       "id": 46,
       "type": "timeseries",
       "title": "Response transforms / s by hook and outcome",
-      "description": "Response transform calls (hook response, once per response) and event transform calls (hook event, once per server-sent event) by outcome: transformed, forwarded, dropped, unbufferable (no length or over the limit with Fail502; answered 502), error, and timeout (switchboard_hook_invocations_total). Labels carry no endpoint, identity, or tenant.",
+      "description": "Response transform calls (hook response, once per response) and event transform calls (hook event, once per server-sent event) by outcome: transform, forward, drop, unbufferable (no length or over the limit with Fail502; answered 502), error, and timeout (switchboard_hook_invocations_total). Labels carry no endpoint, identity, or tenant.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

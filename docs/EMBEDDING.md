@@ -1338,7 +1338,7 @@ Every hook reports on three shared metrics, told apart by the `hook` label: `dec
 
 | Metric | Labels and values |
 |---|---|
-| `switchboard_hook_invocations_total{hook,outcome}` | `decision`: `continue`, `respond`, `error`, `timeout`, `not_registered`. `response`: `transformed`, `unbufferable`, `error`, `timeout`. `event`: `forwarded`, `dropped`, `error`, `timeout`. `websocket`: `forward`, `replace`, `drop`, `reply`, `close`, `error`, `timeout`. `tcp_session`: `ok`, `error`, `not_registered`. The completion callbacks: `ok`, `error` |
+| `switchboard_hook_invocations_total{hook,outcome}` | `decision`: `continue`, `respond`, `error`, `timeout`, `not_registered`. `response`: `transform`, `unbufferable`, `error`, `timeout`. `event`: `forward`, `drop`, `error`, `timeout`. `websocket`: `forward`, `replace`, `drop`, `reply`, `close`, `error`, `timeout`. `tcp_session`: `ok`, `error`, `not_registered`. The completion callbacks: `ok`, `error` |
 | `switchboard_hook_duration_seconds{hook}` | Time spent in the hook per call. Not recorded for `tcp_session`, whose time is on `switchboard_tcp_connection_duration_seconds` |
 | `switchboard_hook_errors_total{hook,reason}` | `exception`, `timeout`, `invalid_decision`, `invalid_response`, `event_too_large`, `invalid_verdict`, `not_registered`, `cancelled`, as in each hook's failure table |
 | `switchboard_gateway_rejections_total{policy}` | `hook_respond` (a `Respond` of 400 or more; a 2xx or 3xx answer is a completed request), `hook_error`, `hook_timeout`, `hook_not_registered`, `response_unbufferable` |

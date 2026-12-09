@@ -101,9 +101,9 @@ in v7.0.1.
 - **Telemetry:** `switchboard_hook_invocations_total{hook,outcome}`, `switchboard_hook_duration_seconds{hook}`,
   `switchboard_hook_errors_total{hook,reason}`, shared by every hook (`decision`, `tcp_session`, `websocket`,
   `response`, `event`), a `hook decision` span per call, and three panels on the "33 Policies and security"
-  Grafana dashboard. Response transforms add outcomes `transformed`, `forwarded`, `dropped`, and `unbufferable`,
-  reasons `invalid_response` and `event_too_large`, spans `hook response` and `hook event`, and a "Response
-  transforms" row on the "12 HTTP gateway" Grafana dashboard.
+  Grafana dashboard. Response transforms add outcomes `transform`, `forward` and `drop` (the event values, which
+  WebSocket interception uses too), and `unbufferable`, reasons `invalid_response` and `event_too_large`, spans
+  `hook response` and `hook event`, and a "Response transforms" row on the "12 HTTP gateway" Grafana dashboard.
 - **Dashboard:** the endpoint form and view show the `Hooks` policy read-only, request history shows tags and
   filters by them, and the overview shows the new warning, in all 14 languages.
 - **Inbound PROXY protocol v2 on TCP listeners.** Behind an L4 load balancer (AWS NLB, HAProxy, another

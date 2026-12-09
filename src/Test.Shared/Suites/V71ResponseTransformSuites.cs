@@ -222,6 +222,9 @@ namespace Test.Shared
                     Check.False(e.Dropped, "forwarded");
                     Check.Equal("response", HookTelemetry.HookName.Response, "hook label");
                     Check.Equal("event", HookTelemetry.HookName.Event, "hook label");
+                    Check.Equal("transform", HookTelemetry.Outcome.Transform, "response outcome label");
+                    Check.Equal("forward", HookTelemetry.Outcome.Forward, "event outcome label, shared with WebSocket");
+                    Check.Equal("drop", HookTelemetry.Outcome.Drop, "event outcome label, shared with WebSocket");
                     Check.Equal("response_unbufferable", TelemetryLabels.Policy.ResponseUnbufferable, "policy label");
                 })
             };

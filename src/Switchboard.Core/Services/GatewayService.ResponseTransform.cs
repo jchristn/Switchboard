@@ -141,7 +141,7 @@ namespace Switchboard.Core.Services
                 return false;
             }
 
-            HookTelemetry.End(activity, HookTelemetry.HookName.Response, HookTelemetry.Outcome.Transformed, seconds, null);
+            HookTelemetry.End(activity, HookTelemetry.HookName.Response, HookTelemetry.Outcome.Transform, seconds, null);
             view.StatusCode = context.StatusCode;
             view.ContentType = context.ContentType;
             if (mode == GatewayResponseModeEnum.Buffered)
@@ -251,7 +251,7 @@ namespace Switchboard.Core.Services
                                 return await FailEventStreamAsync(ctx, facts, endpoint, captureContext, failure, output, progress).ConfigureAwait(false);
                             }
 
-                            HookTelemetry.End(activity, HookTelemetry.HookName.Event, context.Dropped ? HookTelemetry.Outcome.Dropped : HookTelemetry.Outcome.Forwarded, seconds, null);
+                            HookTelemetry.End(activity, HookTelemetry.HookName.Event, context.Dropped ? HookTelemetry.Outcome.Drop : HookTelemetry.Outcome.Forward, seconds, null);
                             send = context.Dropped ? null : context.Event.ToBytes();
                         }
                     }
