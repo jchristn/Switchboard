@@ -218,6 +218,7 @@ namespace Switchboard.Core.Database.Postgres
                     load_balancing_mode VARCHAR(50) NOT NULL DEFAULT 'RoundRobin',
                     block_http10 BOOLEAN NOT NULL DEFAULT FALSE,
                     preserve_host BOOLEAN NOT NULL DEFAULT FALSE,
+                    preserve_path_dot_segments BOOLEAN NOT NULL DEFAULT FALSE,
                     max_request_body_size BIGINT NOT NULL DEFAULT 536870912,
                     log_request_full BOOLEAN NOT NULL DEFAULT FALSE,
                     log_request_body BOOLEAN NOT NULL DEFAULT FALSE,
@@ -494,6 +495,8 @@ namespace Switchboard.Core.Database.Postgres
             await AddColumnIfNotExistsAsync("tcp_session_history", "proxy_protocol_received", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             // Schema migration (v7.1.0, E8): the key of the TCP endpoint's session handler (NULL relays bytes).
             await AddColumnIfNotExistsAsync("tcp_endpoints", "handler", "VARCHAR(64)", token).ConfigureAwait(false);
+            // Schema migration (v7.2.0, SB-6): endpoint PreservePathDotSegments.
+            await AddColumnIfNotExistsAsync("api_endpoints", "preserve_path_dot_segments", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
 
             // v7.0.0 (F10): management API history. IF NOT EXISTS, so it runs on new and existing databases alike.
             using (NpgsqlCommand managementCmd = _DataSource!.CreateCommand())
@@ -1331,6 +1334,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["load_balancing_mode"] = e.LoadBalancingMode;
                     values["block_http10"] = e.BlockHttp10;
                     values["preserve_host"] = e.PreserveHost;
+                    values["preserve_path_dot_segments"] = e.PreservePathDotSegments;
                     values["max_request_body_size"] = e.MaxRequestBodySize;
                     values["log_request_full"] = e.LogRequestFull;
                     values["log_request_body"] = e.LogRequestBody;
@@ -1608,6 +1612,7 @@ namespace Switchboard.Core.Database.Postgres
                     LoadBalancingMode = reader.GetString(reader.GetOrdinal("load_balancing_mode")),
                     BlockHttp10 = reader.GetBoolean(reader.GetOrdinal("block_http10")),
                     PreserveHost = reader.GetBoolean(reader.GetOrdinal("preserve_host")),
+                    PreservePathDotSegments = reader.GetBoolean(reader.GetOrdinal("preserve_path_dot_segments")),
                     MaxRequestBodySize = reader.GetInt64(reader.GetOrdinal("max_request_body_size")),
                     LogRequestFull = reader.GetBoolean(reader.GetOrdinal("log_request_full")),
                     LogRequestBody = reader.GetBoolean(reader.GetOrdinal("log_request_body")),

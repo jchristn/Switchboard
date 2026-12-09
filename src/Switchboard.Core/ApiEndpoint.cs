@@ -101,6 +101,20 @@
         public bool PreserveHost { get; set; } = false;
 
         /// <summary>
+        /// True to send the request path to the origin exactly as received or rewritten, with '.' and '..' segments and
+        /// percent-encoding preserved, and to allow such segments in a decision's RewritePath. Only for origins that treat
+        /// the path as an opaque key; route matching, IP filters, and every path-based policy still see the path as
+        /// received. Default false (7.1.0 behavior). 7.2.0.
+        /// </summary>
+        /// <remarks>
+        /// Security: an origin that does resolve dot segments may then serve a path that no route or policy of this
+        /// endpoint checked (a request for <c>/public/../admin</c> matches a <c>/public/</c> route). Turn it on only for
+        /// origins that treat the path literally. Applies to HTTP requests (static <c>RewriteUrls</c> and decision
+        /// rewrites included) and to WebSocket upgrades.
+        /// </remarks>
+        public bool PreservePathDotSegments { get; set; } = false;
+
+        /// <summary>
         /// True to enable logging of the full request.
         /// </summary>
         public bool LogRequestFull { get; set; } = false;

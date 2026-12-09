@@ -230,6 +230,21 @@ window after it becomes healthy (or returns early from passive ejection), its ef
 modes that means it receives a growing trickle instead of its full share the instant it recovers. Once the
 window elapses the origin carries normal weight. Leave `slowStartMs` at 0 and there's no ramp at all.
 
+## Active health checks
+
+Each origin is probed every `HealthCheckIntervalMs` (default 10000, minimum 250 since v7.2.0; 1000 before). An
+origin goes unhealthy after `UnhealthyThreshold` failed checks in a row and healthy again after `HealthyThreshold`
+passing checks, so detection takes about `threshold x HealthCheckIntervalMs`: with 250 ms and a threshold of 2,
+about half a second, which suits fast failover on a local network. A value below 250 is refused: assigning it in
+code throws `ArgumentOutOfRangeException` ("HealthCheckIntervalMs must be at least 250 (was 100)."), and the
+management API answers `400`. Values are not clamped.
+
+Checks of one target never overlap. The next check starts one interval after the previous one started, or at
+once when the previous one took longer than the interval. A `HealthCheckRules.TimeoutMs` (default 1000) greater
+than the interval therefore makes a slow origin be checked less often than configured, and the configuration
+check reports it with the warning `HealthCheckTimeoutExceedsInterval` (`POST /config/validate`,
+`ApplyConfigurationAsync`). See [POLICIES.md](POLICIES.md#healthcheckrules) for the other rules.
+
 ## Passive health checks and outlier ejection
 
 Active health checks catch a backend that fails its probe. They miss the more common failure: a backend that
@@ -564,7 +579,8 @@ Every field is exposed through the management API, `sb.json`, and the OpenAPI do
 survive a live configuration reload without a restart. Field names are PascalCase (the management API also
 accepts camelCase for endpoints, origins, and mappings). The homes:
 
-**Origin server** (`origin_servers`): `SlowStartMs` (default 0), `MaxFailures` (default 5, 0 disables),
+**Origin server** (`origin_servers`): `HealthCheckIntervalMs` (default 10000, minimum 250, refused below it rather
+than clamped), `UnhealthyThreshold` and `HealthyThreshold`, `SlowStartMs` (default 0), `MaxFailures` (default 5, 0 disables),
 `EjectionDurationMs` (default 30000), `MaxEjectionDurationMs` (`max_ejection_duration_ms` column, default 300000),
 `EjectionBackoffWindowMs` (`ejection_backoff_window_ms` column, default 60000, 0 disables backoff), `Connection` (`DnsRefreshSeconds` 300, `IdleConnectionSeconds` 90,
 `MaxConnections` 0, `Protocol` `Http11`, `ProtocolFallback` true, `ExpandAddresses` false, `MaxAddresses` 64),
@@ -590,7 +606,8 @@ entries in the endpoint's `OriginServers` list.
 `Forwarding.TrustedProxies` (which decides the client IP used by `ClientIp` keys), and `SharedState` (where
 learned affinity entries are kept; see [POLICIES.md](POLICIES.md#sharedstate-store)).
 
-All numeric fields clamp to sane ranges rather than rejecting out-of-band values. The v6 endpoint and origin
+All numeric fields except `HealthCheckIntervalMs` and the two health thresholds clamp to sane ranges rather than
+rejecting out-of-band values. The v6 endpoint and origin
 policies are stored in a `policies_json` column added to existing databases by idempotent startup
 migrations on SQLite and PostgreSQL. [POLICIES.md](POLICIES.md) lists every field
 with its range.

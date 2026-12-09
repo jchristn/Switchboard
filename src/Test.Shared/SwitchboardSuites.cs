@@ -161,6 +161,10 @@ namespace Test.Shared
                 suites.AddRange(V72KeyedTransformsSuites.Integration);
                 suites.AddRange(V72SharedStateHostSuites.Unit);
                 suites.AddRange(V72SharedStateHostSuites.Integration);
+                suites.AddRange(V72HealthIntervalSuites.Unit);
+                suites.AddRange(V72HealthIntervalSuites.Integration);
+                suites.AddRange(V72DotSegmentsSuites.Unit);
+                suites.AddRange(V72DotSegmentsSuites.Integration);
                 return suites;
             }
         }
@@ -240,6 +244,8 @@ namespace Test.Shared
                     .Concat(V71ReviewFixesSuites.Unit)
                     .Concat(V72KeyedTransformsSuites.Unit)
                     .Concat(V72SharedStateHostSuites.Unit)
+                    .Concat(V72HealthIntervalSuites.Unit)
+                    .Concat(V72DotSegmentsSuites.Unit)
                     .ToList();
             }
         }

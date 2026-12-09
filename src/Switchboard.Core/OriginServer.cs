@@ -241,9 +241,17 @@
 #nullable restore
 
         /// <summary>
-        /// Interval at which health is checked against this origin.
-        /// Default is 10 seconds (10000).  Minimum is 1 second (1000).
+        /// Smallest <see cref="HealthCheckIntervalMs"/>: 250. 7.2.0 (1000 in earlier versions).
         /// </summary>
+        public const int MinHealthCheckIntervalMs = 250;
+
+        /// <summary>
+        /// Interval at which health is checked against this origin, in milliseconds.
+        /// Default is 10 seconds (10000). Minimum is <see cref="MinHealthCheckIntervalMs"/> (250). Values are not
+        /// clamped. A check never starts while the previous check of the same target is still running: a check that
+        /// takes longer than the interval is followed by the next one as soon as it finishes.
+        /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">The value is below <see cref="MinHealthCheckIntervalMs"/>.</exception>
         public int HealthCheckIntervalMs
         {
             get
@@ -252,8 +260,7 @@
             }
             set
             {
-                if (value < 1000) throw new ArgumentOutOfRangeException(nameof(HealthCheckIntervalMs));
-                _HealthCheckIntervalMs = value;
+                _HealthCheckIntervalMs = CheckHealthCheckIntervalMs(value);
             }
         }
 
@@ -730,6 +737,16 @@
         internal bool AddressRemoved
         {
             get => Volatile.Read(ref _AddressRemoved);
+        }
+
+        // The interval setters of OriginServer and OriginServerConfig: the value, or the exception for one below the minimum.
+        internal static int CheckHealthCheckIntervalMs(int value)
+        {
+            if (value < MinHealthCheckIntervalMs)
+                throw new ArgumentOutOfRangeException(
+                    nameof(HealthCheckIntervalMs),
+                    "HealthCheckIntervalMs must be at least " + MinHealthCheckIntervalMs + " (was " + value + ").");
+            return value;
         }
 
         #endregion

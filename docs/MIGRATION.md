@@ -33,6 +33,20 @@ upgrading across several versions, start with the oldest section that applies an
 No action is required. Settings files, the management API, and the dashboard from v7.1.x keep working. Everything
 new in v7.2.0 is off until you configure it.
 
+Database changes, made by Switchboard at startup on SQLite and PostgreSQL:
+
+- a new column `api_endpoints.preserve_path_dot_segments` (false for existing rows).
+
+On PostgreSQL the database user Switchboard connects with needs the right to alter tables (DDL) for that first
+start, as it did for earlier upgrades.
+
+What changes in behavior for an existing configuration:
+
+- **Origin `HealthCheckIntervalMs` accepts 250 to 999.** These values used to throw `ArgumentOutOfRangeException`
+  (and fail a settings file or a management API body); they now work. Values below 250 are still refused, with a
+  message naming the minimum. `POST /config/validate` adds the warning `HealthCheckTimeoutExceedsInterval` for an
+  origin whose `HealthCheckRules.TimeoutMs` is greater than its interval; it changes nothing at run time.
+
 For code that embeds Switchboard:
 
 - **Delegates keyed by handler key.** `SwitchboardCallbacks.DecisionHandlers`, `ResponseTransforms`, and
@@ -45,6 +59,7 @@ For code that embeds Switchboard:
   [EMBEDDING.md, Callbacks and handler keys](EMBEDDING.md#callbacks-and-handler-keys).
 - `HookHandlerNotRegistered` counts a decision handler key as resolved when `DecisionHandlers` has a delegate under
   it, as well as when `DecideRequest` is assigned.
+
 Learned affinity and shared state (plan item SB-1):
 
 - `Affinity` has three new members, `LearnedOnStoreFailure` (default `Balance`), `LearnedOnOriginUnavailable`

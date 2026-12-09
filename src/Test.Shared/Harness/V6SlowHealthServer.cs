@@ -69,6 +69,15 @@ namespace Test.Shared.Harness
             get { return Volatile.Read(ref _RequestCount); }
         }
 
+        /// <summary>
+        /// Most requests that were being answered at the same time (counted from arrival until the response is
+        /// sent). 7.2.0, for the no-overlap check of <c>V72Int_HealthInterval</c>.
+        /// </summary>
+        public int MaxInFlight
+        {
+            get { return Volatile.Read(ref _MaxInFlight); }
+        }
+
         #endregion
 
         #region Private-Members
@@ -81,6 +90,8 @@ namespace Test.Shared.Harness
         private volatile string? _Body;
         private volatile string? _Location;
         private int _RequestCount;
+        private int _InFlight;
+        private int _MaxInFlight;
         private bool _Disposed;
 
         #endregion
@@ -144,6 +155,26 @@ namespace Test.Shared.Harness
         private async Task Route(HttpContextBase ctx)
         {
             Interlocked.Increment(ref _RequestCount);
+            int inFlight = Interlocked.Increment(ref _InFlight);
+            int seen = Volatile.Read(ref _MaxInFlight);
+            while (inFlight > seen)
+            {
+                int was = Interlocked.CompareExchange(ref _MaxInFlight, inFlight, seen);
+                if (was == seen) break;
+                seen = was;
+            }
+            try
+            {
+                await RespondAsync(ctx).ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _InFlight);
+            }
+        }
+
+        private async Task RespondAsync(HttpContextBase ctx)
+        {
             int delay = _DelayMs;
             if (delay > 0)
             {

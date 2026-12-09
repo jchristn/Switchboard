@@ -2105,6 +2105,8 @@ rest by count); `originCount` is the full count.
 | `InvalidHealthFrom` | error | An origin's `HealthFrom` is invalid (see [above](#origin-type-healthfrom-and-labels-errors)); with `origin` |
 | `InvalidOriginLabels` | error | An origin's `Labels` are invalid; one entry per problem, with `origin` |
 | `DuplicateOriginAddress` | warning | Two origin identifiers share the same hostname and port |
+| `PreservePathDotSegmentsWithPrefixPolicy` | warning | An endpoint with `PreservePathDotSegments` has a prefix (catch-all) route and routes in both the unauthenticated and the authenticated group, so a path such as `/public/../admin` matches the unauthenticated route and an origin that resolves dot segments serves the other; with `endpoint` (v7.2.0) |
+| `HealthCheckTimeoutExceedsInterval` | warning | An origin's `HealthCheckRules.TimeoutMs` is greater than its `HealthCheckIntervalMs`. Checks never overlap, so a check that runs to the timeout delays the next one; with `origin`, `timeoutMs`, and `intervalMs` (v7.2.0) |
 | `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while the store it uses is not shared (`SharedState.Store` `Memory`, or a host store whose `IsShared` is false), so each instance keeps its own state; with `endpoint` |
 | `InvalidLearnedRefreshInterval` | error | An endpoint's `Affinity.LearnedRefreshIntervalSeconds` is positive and not less than half of `LearnedTtlSeconds` (v7.2.0); with `endpoint`. The endpoint routes answer `400` for it |
 | `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no delegate under the key in `Callbacks.DecisionHandlers` and no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`, or its `Hooks.WebSocketInterceptor` names a key with no factory in `Callbacks.WebSocketInterceptors`, so its WebSocket upgrades are answered with `503`; with `endpoint`, `handler`, and `hook` (`Decision` or `WebSocket`). One warning per unresolved key. Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
@@ -2205,7 +2207,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `Type` | string | No | `"Http"` | `Http` or `Tcp`. HTTP endpoints select only `Http` origins. The default health check is an HTTP request for `Http` and a TCP connect (bounded by `HealthCheckRules.TimeoutMs`) for `Tcp`; the other `HealthCheckRules` apply to HTTP checks only |
 | `HealthFrom` | string | No | null | Identifier of another origin whose health, passive ejection, and drain state this origin uses; this origin then runs no health check. The source must exist, must not be this origin, and must not have a `HealthFrom` of its own |
 | `Labels` | object | No | `{}` | Telemetry labels (string to string), added as attributes to this origin's metrics and spans. At most 4; keys match `^[a-z][a-z0-9_]{0,31}$` and may not be a built-in metric attribute name; values up to 64 characters. Stored in the `origin_labels` table |
-| `HealthCheckIntervalMs` | integer | No | 10000 | Health check interval in ms (min: 1000) |
+| `HealthCheckIntervalMs` | integer | No | 10000 | Health check interval in ms (min: 250 since v7.2.0, 1000 before; a smaller value is refused with `400`). A check never starts while the previous one is still running |
 | `HealthCheckMethod` | string | No | `"HEAD"` | HTTP method for health checks |
 | `HealthCheckUrl` | string | No | `"/"` | URL path for health checks |
 | `UnhealthyThreshold` | integer | No | 2 | Failed checks before marking unhealthy |
@@ -2400,6 +2402,7 @@ A single health check result within the rolling history window.
 | `Source` | string | No | `"Database"` | Read-only. `SettingsFile` when the endpoint is defined in the answering instance's settings file (`PUT` and `DELETE` return `409 SettingsFileEndpoint`), else `Database`. Not stored; ignored on create and update (v7.0.0) |
 | `BlockHttp10` | boolean | No | false | Block HTTP/1.0 requests |
 | `PreserveHost` | boolean | No | false | Send the client's `Host` (or `:authority`) to the origin instead of the origin's host and port. A request header rule that sets `Host` wins; TLS origins keep their own name for SNI and certificate checks. See [POLICIES.md](POLICIES.md#origin-host-header-and-preservehost) (v7.0.0) |
+| `PreservePathDotSegments` | boolean | No | false | Send the path to the origin as received or rewritten, with `.` and `..` segments and percent-encoding kept, and allow them in a decision's `RewritePath`. Only for origins that treat the path as an opaque key; routes and policies still see the path as received. See [POLICIES.md](POLICIES.md#dot-segments-in-paths-preservepathdotsegments) (v7.2.0) |
 | `MaxRequestBodySize` | integer (int64) | No | 536870912 | Maximum request body size in bytes (512 MiB); `0` for no limit. Values past 2 GiB are accepted |
 | `LogRequestFull` | boolean | No | false | Log full request details at Debug level (credential headers and the API-key query parameter are redacted) |
 | `LogRequestBody` | boolean | No | false | Log request bodies |

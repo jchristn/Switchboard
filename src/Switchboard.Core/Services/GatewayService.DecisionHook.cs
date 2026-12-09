@@ -105,7 +105,7 @@ namespace Switchboard.Core.Services
 
             if (failure == null)
             {
-                List<string> problems = decision == null ? new List<string> { "The hook returned no decision." } : decision.Validate();
+                List<string> problems = decision == null ? new List<string> { "The hook returned no decision." } : decision.Validate(endpoint?.PreservePathDotSegments ?? false);
                 if (decision != null && decision.ReplacementBody != null && context.BodyState != GatewayBodyStateEnum.Buffered)
                     problems.Add("ReplaceBody needs a request body the hook saw (BodyState Buffered).");
                 if (decision != null && decision.Kind == GatewayDecisionKindEnum.Continue && decision.ResponseMode != GatewayResponseModeEnum.None)
@@ -281,6 +281,7 @@ namespace Switchboard.Core.Services
                 ContentLength = ctx.Request.ChunkedTransfer ? -1 : (ctx.Request.ContentLength > 0 ? ctx.Request.ContentLength : (hasBody ? -1 : 0)),
                 IsWebSocketUpgrade = UpgradeTunnel.IsWebSocketUpgrade(ctx.Request.Method.ToString(), ctx.Request.Headers),
                 IsGrpc = IsGrpcRequest(ctx),
+                PreservePathDotSegments = endpoint?.PreservePathDotSegments ?? false,
                 BodyState = bodyState,
                 // Safe to read: the body is in memory (PrepareDecisionBodyAsync). Never touched on a streamed body.
                 Body = bodyState == GatewayBodyStateEnum.Buffered
@@ -450,7 +451,7 @@ namespace Switchboard.Core.Services
         /// <summary>
         /// Apply a decision's header changes to the headers sent to the origin: removals, then sets. Runs after the
         /// endpoint's request header rules. Blocked headers (endpoint and global) and the authentication context header
-        /// still win: such a name is never set. Host and framing headers are rejected by <see cref="GatewayDecision.Validate"/>.
+        /// still win: such a name is never set. Host and framing headers are rejected by <see cref="GatewayDecision.Validate(bool)"/>.
         /// </summary>
         private void ApplyDecisionHeaders(GatewayDecision decision, NameValueCollection outgoing, ApiEndpoint endpoint)
         {

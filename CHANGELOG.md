@@ -34,6 +34,25 @@ v7.1.0
   with `Retry-After: 1` under `Reject503`) and learned affinity outcome `local_fallback`. See
   [EMBEDDING.md](docs/EMBEDDING.md#shared-state-from-the-host) and
   [POLICIES.md](docs/POLICIES.md#learned-affinity).
+- **Origin health check interval down to 250 ms** (plan item SB-8). `OriginServer.HealthCheckIntervalMs` (and
+  `OriginServerConfig.HealthCheckIntervalMs`) accept values from `OriginServer.MinHealthCheckIntervalMs` (250) up;
+  the minimum was 1000. A smaller value still throws `ArgumentOutOfRangeException`, now with the message
+  `HealthCheckIntervalMs must be at least 250 (was <value>).`, so a host that maps its own settings sees what is
+  wrong. `POST /config/validate` and `ApplyConfigurationAsync` warn with `HealthCheckTimeoutExceedsInterval` when an
+  origin's `HealthCheckRules.TimeoutMs` is greater than its interval. Checks of one target never overlap (the
+  monitor awaits each check before scheduling the next; a test now proves it). The dashboard origin editor accepts
+  250 and shows the warning next to the interval. See
+  [docs/LOAD_BALANCING.md](docs/LOAD_BALANCING.md#active-health-checks).
+- **Dot segments in paths, opt in** (plan item SB-6). `ApiEndpoint.PreservePathDotSegments` (default false; the
+  `preserve_path_dot_segments` column, added at startup on SQLite and PostgreSQL) sends the path to the origin
+  exactly as received or rewritten, with `.` and `..` segments and percent-encoding kept, for origins that treat the
+  path as an opaque key (object stores). It covers HTTP requests (static `RewriteUrls` and decision rewrites
+  included) and WebSocket upgrades. A decision's `RewritePath` may then contain dot segments
+  (`GatewayDecision.Validate(bool)`, `GatewayDecisionContext.PreservePathDotSegments`); a leading `/` and no query,
+  fragment, or control characters are still required. Route matching and every path-based policy still see the path
+  as received. `POST /config/validate` warns with `PreservePathDotSegmentsWithPrefixPolicy` for an endpoint with the
+  flag, a prefix route, and routes in both authentication groups. The dashboard endpoint editor has the checkbox,
+  with a security note. See [docs/POLICIES.md](docs/POLICIES.md#dot-segments-in-paths-preservepathdotsegments).
 
 #### Behavior changes and notes
 
@@ -44,6 +63,11 @@ v7.1.0
 - `GET /settings` carries `sharedStateStoreInUse`, `learnedAffinityStoreInUse`, and `restartRequiredNote` only on an
   instance that uses a host store; otherwise the response is unchanged (plan item SB-1).
 - A client that disconnects during a learned affinity lookup is no longer counted as a store failure (plan item SB-1).
+- An origin `HealthCheckIntervalMs` from 250 to 999 used to throw at assignment (and fail a settings file or a
+  management API body); it now works (plan item SB-8). Every value accepted before is still accepted.
+- Without `PreservePathDotSegments` nothing changes (plan item SB-6). For the record, as in 7.1.0: the listener hands
+  `/b/a/../k` (and `/b/a/%2E%2E/k`) to routing and hooks as received, and the request to the origin carries `/b/k`,
+  because the outbound URI resolves dot segments; WebSocket upgrades too.
 
 ### Changes in v7.1.0
 

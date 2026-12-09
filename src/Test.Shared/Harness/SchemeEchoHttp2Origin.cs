@@ -39,6 +39,18 @@ namespace Test.Shared.Harness
             }
         }
 
+        /// <summary>
+        /// The <c>:path</c> values seen, in arrival order, health checks included (<c>huffman</c> when sent
+        /// Huffman-coded, <c>missing</c> when absent). 7.2.0, for <c>V72Int_DotSegments</c>.
+        /// </summary>
+        public IReadOnlyList<string> Paths
+        {
+            get
+            {
+                lock (_Lock) return new List<string>(_Paths);
+            }
+        }
+
         #endregion
 
         #region Private-Members
@@ -60,6 +72,7 @@ namespace Test.Shared.Harness
         private readonly CancellationTokenSource _Cts = new CancellationTokenSource();
         private readonly object _Lock = new object();
         private readonly List<string> _Schemes = new List<string>();
+        private readonly List<string> _Paths = new List<string>();
 
         #endregion
 
@@ -195,7 +208,12 @@ namespace Test.Shared.Harness
         private async Task AnswerAsync(SslStream ssl, int streamId, byte[] block, CancellationToken token)
         {
             string scheme = FindScheme(block);
-            lock (_Lock) _Schemes.Add(scheme);
+            string path = FindPath(block);
+            lock (_Lock)
+            {
+                _Schemes.Add(scheme);
+                _Paths.Add(path);
+            }
 
             // :status 200 is entry 8 of the static table.
             await WriteFrameAsync(ssl, FrameHeaders, FlagEndHeaders, streamId, new byte[] { 0x88 }, token).ConfigureAwait(false);
@@ -244,6 +262,35 @@ namespace Test.Shared.Harness
                     if (nameIndex == 0) ReadString(block, ref pos);
                     string value = ReadString(block, ref pos);
                     if (nameIndex == 6 || nameIndex == 7) return value;
+                }
+            }
+            return "missing";
+        }
+
+        private static string FindPath(byte[] block)
+        {
+            // :path is static entry 4 (/) or 5 (/index.html), indexed whole or as a literal whose name is entry 4 or 5.
+            int pos = 0;
+            while (pos < block.Length)
+            {
+                byte b = block[pos];
+                if ((b & 0x80) != 0)
+                {
+                    int index = ReadInteger(block, ref pos, 7);
+                    if (index == 4) return "/";
+                    if (index == 5) return "/index.html";
+                }
+                else if ((b & 0xE0) == 0x20)
+                {
+                    ReadInteger(block, ref pos, 5);
+                }
+                else
+                {
+                    int prefix = (b & 0xC0) == 0x40 ? 6 : 4;
+                    int nameIndex = ReadInteger(block, ref pos, prefix);
+                    if (nameIndex == 0) ReadString(block, ref pos);
+                    string value = ReadString(block, ref pos);
+                    if (nameIndex == 4 || nameIndex == 5) return value;
                 }
             }
             return "missing";
