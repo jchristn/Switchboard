@@ -194,6 +194,9 @@ namespace Test.Benchmark.Sut
                 options.Hooks = HooksOff;
             }
             options.InboundProxyV2 = a.GetBool("inbound-proxy-v2", options.InboundProxyV2);
+            // Read here so the usage check accepts it: the report's provenance reads it again when the report is created,
+            // after the command has checked its options.
+            a.GetString("environment-note", "");
             string defaultServer = DefaultServerAssembly(context, options.Hooks, configuration);
 
             options.Listeners = a.GetInt("listeners", options.Listeners, 1, 16);
