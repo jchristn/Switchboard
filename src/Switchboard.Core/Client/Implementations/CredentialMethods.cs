@@ -84,6 +84,26 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<Credential?> ValidateBearerTokenAsync(string bearerToken, CancellationToken token = default)
         {
+            Credential? credential = await FindUsableByBearerTokenAsync(bearerToken, token).ConfigureAwait(false);
+            if (credential == null)
+                return null;
+
+            // Update last used timestamp
+            credential.LastUsedUtc = DateTime.UtcNow;
+            await _Database.UpdateAsync(credential, token).ConfigureAwait(false);
+
+            return credential;
+        }
+
+        /// <summary>
+        /// Find the active, unexpired credential with a bearer token, without recording a use (unlike
+        /// <see cref="ValidateBearerTokenAsync"/>), for checks such as the startup warning about the default token.
+        /// </summary>
+        /// <param name="bearerToken">Bearer token; null or whitespace finds nothing.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The credential, or null.</returns>
+        internal async Task<Credential?> FindUsableByBearerTokenAsync(string bearerToken, CancellationToken token = default)
+        {
             if (String.IsNullOrWhiteSpace(bearerToken))
                 return null;
 
@@ -96,13 +116,8 @@ namespace Switchboard.Core.Client.Implementations
             if (credential == null)
                 return null;
 
-            // Check expiration
             if (credential.ExpiresUtc.HasValue && credential.ExpiresUtc.Value <= DateTime.UtcNow)
                 return null;
-
-            // Update last used timestamp
-            credential.LastUsedUtc = DateTime.UtcNow;
-            await _Database.UpdateAsync(credential, token).ConfigureAwait(false);
 
             return credential;
         }

@@ -89,7 +89,7 @@ namespace Switchboard.Core.Database.Sqlite
             // E2.1: every shared-cache connection to ":memory:" in a process reaches the same database, so two daemons
             // would share one store. A unique name in memory mode keeps each driver's database its own; it is freed when
             // the last connection to it (this driver's) closes.
-            if (String.Equals(_DatabasePath, Settings.DatabaseSettings.InMemoryFilename, StringComparison.OrdinalIgnoreCase))
+            if (Settings.DatabaseSettings.IsInMemoryDataSource(_DatabasePath))
             {
                 _InMemoryName = "sb-" + Guid.NewGuid().ToString("N");
                 SqliteConnectionStringBuilder builder = new SqliteConnectionStringBuilder(ConnectionString)

@@ -42,6 +42,12 @@ namespace Switchboard.Core.Services
         public HealthCheckService HealthCheckService { get; set; } = null;
 
         /// <summary>
+        /// Test seam: runs in <see cref="ReplaceAsync"/> after the rows are committed and before the reload, so a test can
+        /// make the post-commit step fail. Null (the default) in production.
+        /// </summary>
+        internal Func<Task> AfterReplaceCommitted { get; set; } = null;
+
+        /// <summary>
         /// Interval, in milliseconds, at which the background monitor polls the database for
         /// configuration changes. Default is 3000. Minimum is 500.
         /// </summary>
@@ -208,9 +214,12 @@ namespace Switchboard.Core.Services
         /// </summary>
         /// <param name="rows">The configuration in stored form, already validated. Cannot be null.</param>
         /// <param name="token">Cancellation token. Once the rows are committed the rest is not cancelled.</param>
-        /// <returns>Task.</returns>
+        /// <returns>Null when the running configuration follows the committed rows; otherwise the exception the reload
+        /// after the commit threw. The rows and the new baseline stay committed either way (the apply is not undone): the
+        /// failure is logged, and the next reload (the background poll, or <see cref="ReloadAsync"/>) projects them, since
+        /// the last signature is cleared.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="rows"/> is null.</exception>
-        internal async Task ReplaceAsync(Database.ConfigurationReplacement rows, CancellationToken token)
+        internal async Task<Exception> ReplaceAsync(Database.ConfigurationReplacement rows, CancellationToken token)
         {
             ArgumentNullException.ThrowIfNull(rows);
             await _ReloadGate.WaitAsync(token).ConfigureAwait(false);
@@ -249,7 +258,20 @@ namespace Switchboard.Core.Services
                     _LastSignature = null;
                 }
 
-                await ReloadCoreAsync(CancellationToken.None).ConfigureAwait(false);
+                try
+                {
+                    Func<Task> afterCommit = AfterReplaceCommitted;
+                    if (afterCommit != null) await afterCommit().ConfigureAwait(false);
+                    await ReloadCoreAsync(CancellationToken.None).ConfigureAwait(false);
+                    return null;
+                }
+                catch (Exception e)
+                {
+                    // Committed already: report, and let the next reload apply the rows (_LastSignature stays null).
+                    lock (_ReloadLock) _LastSignature = null;
+                    _Logging?.Warn(_Header + "configuration committed, but loading it into the running configuration failed (" + e.GetType().Name + ": " + e.Message + "); the next reload retries");
+                    return e;
+                }
             }
             finally
             {
