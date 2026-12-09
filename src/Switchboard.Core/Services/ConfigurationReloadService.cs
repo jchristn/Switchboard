@@ -65,15 +65,20 @@ namespace Switchboard.Core.Services
         private LoggingModule _Logging = null;
         private int _PollIntervalMs = 3000;
 
-        private readonly List<OriginServer> _BaselineOrigins;
-        private readonly List<ApiEndpoint> _BaselineEndpoints;
-        private readonly List<string> _BaselineBlockedHeaders;
-        private readonly HashSet<string> _BaselineOriginIdentifiers;
-        private readonly HashSet<string> _BaselineEndpointIdentifiers;
-        private readonly List<TcpEndpoint> _BaselineTcpEndpoints;
-        private readonly HashSet<string> _BaselineTcpEndpointIdentifiers;
+        // The baseline: the settings object's resources at construction, replaced as a whole by ReplaceAsync (7.1.0
+        // ApplyConfigurationAsync). Each field is swapped by reference under _ReloadLock and never changed in place, so
+        // the IsSettingsFile* lookups read a consistent set without a lock.
+        private List<OriginServer> _BaselineOrigins;
+        private List<ApiEndpoint> _BaselineEndpoints;
+        private List<string> _BaselineBlockedHeaders;
+        private HashSet<string> _BaselineOriginIdentifiers;
+        private HashSet<string> _BaselineEndpointIdentifiers;
+        private List<TcpEndpoint> _BaselineTcpEndpoints;
+        private HashSet<string> _BaselineTcpEndpointIdentifiers;
 
         private readonly object _ReloadLock = new object();
+        // One reload or replacement at a time, so a poll never runs between a replacement's commit and its new baseline.
+        private readonly SemaphoreSlim _ReloadGate = new SemaphoreSlim(1, 1);
         private string _LastSignature = null;
 
         private CancellationTokenSource _TokenSource = new CancellationTokenSource();
@@ -181,6 +186,78 @@ namespace Switchboard.Core.Services
         /// <param name="token">Cancellation token.</param>
         /// <returns>True if settings were updated; false if nothing changed.</returns>
         public async Task<bool> ReloadAsync(CancellationToken token = default)
+        {
+            await _ReloadGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                return await ReloadCoreAsync(token).ConfigureAwait(false);
+            }
+            finally
+            {
+                _ReloadGate.Release();
+            }
+        }
+
+        /// <summary>
+        /// Replace the whole configuration (7.1.0, <see cref="SwitchboardDaemon.ApplyConfigurationAsync"/>): write the rows
+        /// in one transaction (<see cref="Database.IDatabaseDriver.ReplaceConfigurationAsync"/>), make them the new
+        /// baseline in place of the settings object's resources, and reload. Origins whose identifier survives keep their
+        /// runtime object, and with it their health, ejection, drain, and DNS-expanded instances. Resources that are not in
+        /// the rows are gone from the database and the baseline, so no later reload brings them back. Runs alone: a reload
+        /// waits for it.
+        /// </summary>
+        /// <param name="rows">The configuration in stored form, already validated. Cannot be null.</param>
+        /// <param name="token">Cancellation token. Once the rows are committed the rest is not cancelled.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="rows"/> is null.</exception>
+        internal async Task ReplaceAsync(Database.ConfigurationReplacement rows, CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(rows);
+            await _ReloadGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                await _Client.Database.ReplaceConfigurationAsync(rows, token).ConfigureAwait(false);
+
+                lock (_ReloadLock)
+                {
+                    Dictionary<string, OriginServer> existing = new Dictionary<string, OriginServer>(StringComparer.Ordinal);
+                    if (_Settings.Origins != null)
+                    {
+                        foreach (OriginServer o in _Settings.Origins)
+                            if (o != null && o.Identifier != null) existing[o.Identifier] = o;
+                    }
+
+                    List<OriginServer> origins = new List<OriginServer>();
+                    foreach (OriginServerConfig cfg in rows.Origins)
+                    {
+                        OriginServer origin = existing.TryGetValue(cfg.Identifier, out OriginServer reuse)
+                            ? reuse
+                            : new OriginServer { Identifier = cfg.Identifier };
+                        ApplyOriginConfig(origin, cfg);
+                        origins.Add(origin);
+                    }
+
+                    _BaselineOrigins = origins;
+                    _BaselineOriginIdentifiers = new HashSet<string>(origins.Select(o => o.Identifier));
+                    _BaselineEndpoints = rows.Endpoints.Select(cfg => ProjectEndpoint(cfg, rows.Routes, rows.Mappings, rows.Rewrites)).ToList();
+                    _BaselineEndpointIdentifiers = new HashSet<string>(_BaselineEndpoints.Select(e => e.Identifier));
+                    _BaselineTcpEndpoints = rows.TcpEndpoints.Select(t => t.Clone()).ToList();
+                    _BaselineTcpEndpointIdentifiers = new HashSet<string>(_BaselineTcpEndpoints.Select(t => t.Identifier), StringComparer.Ordinal);
+                    _BaselineBlockedHeaders = new List<string>(rows.BlockedHeaders);
+
+                    // The stored rows may project to the same signature as before; the baseline changed, so project again.
+                    _LastSignature = null;
+                }
+
+                await ReloadCoreAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            finally
+            {
+                _ReloadGate.Release();
+            }
+        }
+
+        private async Task<bool> ReloadCoreAsync(CancellationToken token)
         {
             // The runtime configuration needs every row, so each table is read page by page (1000 rows per query)
             // in creation order, which is the configuration order the gateway evaluates.

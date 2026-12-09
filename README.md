@@ -2223,7 +2223,14 @@ or PostgreSQL before upgrading.
 | Database | Configuration |
 |----------|---------------|
 | **SQLite** (default) | `"Type": "Sqlite", "Filename": "switchboard.db"` |
+| **SQLite in memory** (7.1.0) | `"Type": "Sqlite", "Filename": ":memory:"` |
 | **PostgreSQL** | `"Type": "Postgres", "Hostname": "...", "Port": 5432, ...` |
+
+With `"Filename": ":memory:"` nothing is written to disk and nothing survives a restart: configuration, users,
+credentials, history, and analytics are all gone when the process exits. It suits an application that embeds
+Switchboard and defines its configuration in code ([docs/EMBEDDING.md](docs/EMBEDDING.md#configuration-in-code)),
+and a throwaway test server. On a standalone server with the management API on, the server logs a warning at
+startup, because changes made through the API or the dashboard look saved and are lost at the next start.
 
 Example PostgreSQL configuration:
 

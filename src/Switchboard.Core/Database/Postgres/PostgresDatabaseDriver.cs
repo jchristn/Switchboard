@@ -675,6 +675,13 @@ namespace Switchboard.Core.Database.Postgres
         }
 
         /// <inheritdoc />
+        protected override Dictionary<string, object?> ConfigurationColumnValues(object record)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            return GetColumnValues(record);
+        }
+
+        /// <inheritdoc />
         protected override async Task RunInTransactionAsync(Func<DbCommand, Task> body, CancellationToken token)
         {
             ArgumentNullException.ThrowIfNull(body);

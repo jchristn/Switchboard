@@ -18,6 +18,28 @@
   unchanged: it is the new one with every option at its default. The TCP proxy now holds the same callbacks
   instance as the gateway (`TcpProxyService.Callbacks`), ready for the TCP hooks. See
   [docs/EMBEDDING.md](docs/EMBEDDING.md); `src/SampleApplication` uses all of it.
+- **Configuration without a database server (7.1.0, E2).** `"Database": { "Type": "Sqlite", "Filename": ":memory:" }`
+  keeps everything in a private in-memory database for the life of the daemon; two daemons in one process never
+  share one, and nothing reaches disk. The daemon logs the choice at startup, as a warning when the management API
+  is on, since API changes then do not survive a restart. `SwitchboardDaemon.ApplyConfigurationAsync` replaces the
+  running origins, endpoints, TCP endpoints, and blocked headers with a `SwitchboardConfiguration` built in code. It
+  validates first with the `POST /config/validate` checks (plus `IdentifierRequired`, `DuplicateIdentifier`, and
+  `InvalidRewritePattern`) and throws `SwitchboardConfigurationException`, with every `ConfigurationIssue`, before
+  changing anything. A valid configuration is written in one transaction and goes live in the same step, so no
+  later reload restores what it removed. Origins that stay keep their health, ejection, drain, and DNS instances.
+  Applied resources are reported and protected like settings-file resources. `ReloadConfigurationAsync` reads the
+  stored configuration at once. See [docs/EMBEDDING.md](docs/EMBEDDING.md#configuration-in-code).
+- **History and analytics loops run only when they are on (7.1.0, E2).** With `Analytics.Enable` false the
+  analytics flush, janitor, and gauge sampler do not start, and no `analytics_instances` row is written, even at
+  shutdown. The TCP session and management history writers and cleanup start when their history is on, and storage
+  measurement when analytics or any history is. Switching one on through `PUT /settings` starts its loops. A kind
+  that was off at startup gets no retention cleanup until it is switched on, as request history already behaved.
+- **Origin status and drain in process (7.1.0, E10).** `SwitchboardDaemon.Origins` lists origins and DNS
+  instances with health, drain state, requests in flight, and TCP connections, and drains, undrains, and waits for
+  an origin to go idle (`WaitForIdleAsync`, which honors cancellation), by GUID or identifier as the API accepts.
+  The management API's drain routes now call the same methods; their responses are unchanged. A drain made in
+  process is stored like an API drain. See [docs/EMBEDDING.md](docs/EMBEDDING.md#origins-and-drain) and
+  [docs/HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md).
 
 ## Current Version
 

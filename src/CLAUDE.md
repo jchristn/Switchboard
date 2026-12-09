@@ -133,7 +133,7 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
   import, `ConfigurationReloadService` and its first reload, endpoint and TCP endpoint warnings, the
   `OriginExpansion` object). With `AutoStart` (default) it then runs `StartServicesAsync`; otherwise `StartAsync`
   does (once; it probes the ports again first). `StartServicesAsync` is everything that binds or runs in the
-  background, in the 7.0.1 order: analytics flush start, telemetry, health checks, reload monitor, gateway, DNS
+  background, in the 7.0.1 order: analytics flush start (only when `Analytics.Enable`), telemetry, health checks, reload monitor, gateway, DNS
   expansion pass and loop, response cache, shared state, OpenAPI, request history, management service and history,
   ACME, HTTP listeners, TCP session writer, TCP proxy and listeners, analytics query, management listener,
   healthcheck file, ACME listener and loop, gauge sampler and storage, then `_Started` and `Readiness.MarkStarted`.
@@ -144,6 +144,26 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
   `PUT /settings` is `409 SettingsFileDisabled`). `SettingsImportService` still runs with a null path: it copies the
   settings object, not a file. Tests: `V71Unit_Embedding`, `V71Int_Embedding` (`ProxyHarness` takes `hostOptions`
   and `beforeStart`)
+- **Configuration in code (7.1.0 E2)**: `SwitchboardDaemon.ApplyConfigurationAsync(SwitchboardConfiguration)` projects
+  the configuration to rows (`ConfigurationProjection.ToRows`, the same mapping as `SettingsImportService`), checks it
+  (`ConfigurationProjection.CheckIdentifiers` plus `ConfigurationValidator.Validate`, the code behind
+  `POST /config/validate`; each `ConfigurationIssue` keeps the route's item in `Detail`, so that response is
+  unchanged), throws `SwitchboardConfigurationException` on any error, then calls
+  `ConfigurationReloadService.ReplaceAsync`: `IDatabaseDriver.ReplaceConfigurationAsync` (one transaction in
+  `DatabaseDriverBase`, per-driver `ConfigurationColumnValues`; origins keep `created_utc` and their drain; every row
+  marked `settings_file`) and then the baseline swap (kept origins reuse their runtime object) and a reload, all under
+  `_ReloadGate`, which `ReloadAsync` also takes. Applied resources are the new baseline, so `IsSettingsFile*` reports
+  them as settings-file resources. In memory: `Database.Filename` `:memory:` (`DatabaseSettings.InMemoryFilename`);
+  `SqliteDatabaseDriver` renames it to a private shared-cache memory database `sb-<guid>` held open by the driver's
+  one connection (`IsInMemory`). Loops of what is off do not run (`SwitchboardDaemon.StartLoopsInUse`, at start and
+  from `ManagementService.SettingsApplied` after `PUT /settings`): analytics flush and sampler only with
+  `Analytics.Enable`, storage measurement with analytics or any history on, TCP session and management history
+  writers and cleanup lazily (`EnsureStarted`, also on the first `Submit`); each service has `IsRunning`. Tests:
+  `V71Unit_Configuration`, `V71Int_Configuration`
+- **SwitchboardOrigins (7.1.0 E10)**: `SwitchboardDaemon.Origins`, created in `InitializeGlobals`: `List`,
+  `GetDrainStatusAsync`, `DrainAsync`, `UndrainAsync`, `WaitForIdleAsync`. `ManagementService.Drain.cs` resolves
+  `{guid}` and calls its internal `FindTargetAsync`, `SetDrainAsync`, and `Describe` (the daemon assigns
+  `ManagementService.Origins`), so the routes and the methods cannot diverge. Tests: `V71Int_Origins`
 - **InstanceReadiness** (`Services/InstanceReadiness.cs`): `Starting`, `Ready`, `Drained`, `ShuttingDown`
   (`InstanceStateEnum`); answers `/_sb/ready` (`Constants.ReadinessPath`) on every listener. Drain and undrain via
   `ManagementService.Listeners.cs` (`/instance`, `/instance/drain`, `/instance/undrain`)

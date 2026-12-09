@@ -101,6 +101,9 @@ namespace Test.Shared
                 suites.AddRange(V7EmbeddingSuites.Integration);
                 suites.AddRange(V71EmbeddingSuites.Unit);
                 suites.AddRange(V71EmbeddingSuites.Integration);
+                suites.AddRange(V71ConfigurationSuites.Unit);
+                suites.AddRange(V71ConfigurationSuites.Integration);
+                suites.AddRange(V71OriginsSuites.Integration);
                 suites.AddRange(V7ListenerRenameSuites.Unit);
                 suites.AddRange(V7ListenerRenameSuites.Integration);
                 suites.AddRange(V7ReadinessSuites.Unit);
@@ -198,6 +201,7 @@ namespace Test.Shared
                     .Concat(V7AnalyticsCounterSuites.Unit)
                     .Concat(V7StorageSuites.Unit)
                     .Concat(V71EmbeddingSuites.Unit)
+                    .Concat(V71ConfigurationSuites.Unit)
                     .ToList();
             }
         }

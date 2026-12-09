@@ -6,6 +6,7 @@ namespace Switchboard.Core.Database
     using System.Collections.Generic;
     using System.Data.Common;
     using System.Diagnostics;
+    using System.Linq;
     using System.Linq.Expressions;
     using System.Runtime.CompilerServices;
     using System.Threading;
@@ -911,6 +912,122 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
+        public virtual async Task ReplaceConfigurationAsync(ConfigurationReplacement replacement, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(replacement);
+
+            object marked = ToBooleanParameter(true);
+            await RunInTransactionAsync(async cmd =>
+            {
+                // Every route, mapping, and rewrite is replaced, so the endpoint and origin rows below can change freely.
+                await ExecuteStatementAsync(cmd, "DELETE FROM endpoint_origin_mappings", null, token).ConfigureAwait(false);
+                await ExecuteStatementAsync(cmd, "DELETE FROM endpoint_routes", null, token).ConfigureAwait(false);
+                await ExecuteStatementAsync(cmd, "DELETE FROM url_rewrites", null, token).ConfigureAwait(false);
+
+                // TCP endpoints: delete the ones not kept, then move the kept ones off their listener for the moment, so
+                // two endpoints that trade listeners never collide on the unique listener column.
+                HashSet<string> tcpKeep = new HashSet<string>(replacement.TcpEndpoints.Where(t => t != null).Select(t => t.Identifier), StringComparer.Ordinal);
+                HashSet<string> tcpStored = await ReadKeysAsync(cmd, "SELECT identifier FROM tcp_endpoints", token).ConfigureAwait(false);
+                foreach (string key in tcpStored.Where(k => !tcpKeep.Contains(k)).ToList())
+                    await DeleteByKeyAsync(cmd, "tcp_endpoints", "identifier", key, token).ConfigureAwait(false);
+                foreach (string key in tcpStored.Where(k => tcpKeep.Contains(k)).ToList())
+                {
+                    List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+                    string sql = "UPDATE tcp_endpoints SET listener_id = " + AddParameter(parameters, "~replacing~" + key)
+                        + " WHERE identifier = " + AddParameter(parameters, key);
+                    await ExecuteStatementAsync(cmd, sql, parameters, token).ConfigureAwait(false);
+                }
+
+                // Origins: a stored origin keeps its created time and its drain state.
+                HashSet<string> originKeep = new HashSet<string>(replacement.Origins.Where(o => o != null).Select(o => o.Identifier), StringComparer.Ordinal);
+                HashSet<string> originStored = await ReadKeysAsync(cmd, "SELECT identifier FROM origin_servers", token).ConfigureAwait(false);
+                foreach (string key in originStored.Where(k => !originKeep.Contains(k)).ToList())
+                    await DeleteByKeyAsync(cmd, "origin_servers", "identifier", key, token).ConfigureAwait(false);
+                foreach (OriginServerConfig origin in replacement.Origins.Where(o => o != null))
+                {
+                    await UpsertAsync(cmd, "origin_servers", "identifier", origin.Identifier, ConfigurationColumnValues(origin), originStored.Contains(origin.Identifier),
+                        new[] { "created_utc", "draining", "drain_started_utc" }, token).ConfigureAwait(false);
+                    await ExecuteStatementAsync(cmd, "DELETE FROM origin_labels WHERE origin_identifier = " + OneParameter(origin.Identifier, out List<KeyValuePair<string, object>> labelKey), labelKey, token).ConfigureAwait(false);
+                    foreach (KeyValuePair<string, string> label in origin.Labels)
+                    {
+                        if (String.IsNullOrEmpty(label.Key) || label.Value == null) continue;
+                        List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+                        string sql = "INSERT INTO origin_labels (origin_identifier, label_key, label_value) VALUES ("
+                            + AddParameter(parameters, origin.Identifier) + ", " + AddParameter(parameters, label.Key) + ", " + AddParameter(parameters, label.Value) + ")";
+                        await ExecuteStatementAsync(cmd, sql, parameters, token).ConfigureAwait(false);
+                    }
+                }
+
+                // HTTP endpoints keep their created time; their routes, mappings, and rewrites are inserted afresh.
+                HashSet<string> endpointKeep = new HashSet<string>(replacement.Endpoints.Where(e => e != null).Select(e => e.Identifier), StringComparer.Ordinal);
+                HashSet<string> endpointStored = await ReadKeysAsync(cmd, "SELECT identifier FROM api_endpoints", token).ConfigureAwait(false);
+                foreach (string key in endpointStored.Where(k => !endpointKeep.Contains(k)).ToList())
+                    await DeleteByKeyAsync(cmd, "api_endpoints", "identifier", key, token).ConfigureAwait(false);
+                foreach (ApiEndpointConfig endpoint in replacement.Endpoints.Where(e => e != null))
+                {
+                    await UpsertAsync(cmd, "api_endpoints", "identifier", endpoint.Identifier, ConfigurationColumnValues(endpoint), endpointStored.Contains(endpoint.Identifier),
+                        new[] { "created_utc" }, token).ConfigureAwait(false);
+                }
+                foreach (EndpointRoute route in replacement.Routes.Where(r => r != null))
+                    await InsertValuesAsync(cmd, "endpoint_routes", ConfigurationColumnValues(route), token).ConfigureAwait(false);
+                foreach (EndpointOriginMapping mapping in replacement.Mappings.Where(m => m != null))
+                    await InsertValuesAsync(cmd, "endpoint_origin_mappings", ConfigurationColumnValues(mapping), token).ConfigureAwait(false);
+                foreach (UrlRewrite rewrite in replacement.Rewrites.Where(r => r != null))
+                    await InsertValuesAsync(cmd, "url_rewrites", ConfigurationColumnValues(rewrite), token).ConfigureAwait(false);
+
+                // TCP endpoints and their typed child lists.
+                foreach (TcpEndpointConfig tcp in replacement.TcpEndpoints.Where(t => t != null))
+                {
+                    await UpsertAsync(cmd, "tcp_endpoints", "identifier", tcp.Identifier, ConfigurationColumnValues(tcp), tcpStored.Contains(tcp.Identifier),
+                        new[] { "created_utc" }, token).ConfigureAwait(false);
+                    string endpointKey = OneParameter(tcp.Identifier, out List<KeyValuePair<string, object>> listKey);
+                    await ExecuteStatementAsync(cmd, "DELETE FROM tcp_endpoint_origins WHERE endpoint_identifier = " + endpointKey, listKey, token).ConfigureAwait(false);
+                    await ExecuteStatementAsync(cmd, "DELETE FROM tcp_endpoint_cidrs WHERE endpoint_identifier = " + endpointKey, listKey, token).ConfigureAwait(false);
+                    HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+                    int order = 0;
+                    foreach (string origin in tcp.OriginServers)
+                    {
+                        if (String.IsNullOrEmpty(origin) || !seen.Add(origin)) continue;
+                        List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+                        string sql = "INSERT INTO tcp_endpoint_origins (endpoint_identifier, origin_identifier, sort_order) VALUES ("
+                            + AddParameter(parameters, tcp.Identifier) + ", " + AddParameter(parameters, origin) + ", " + AddParameter(parameters, order) + ")";
+                        await ExecuteStatementAsync(cmd, sql, parameters, token).ConfigureAwait(false);
+                        order++;
+                    }
+                    order = 0;
+                    foreach (string cidr in tcp.IpFilter.Cidrs)
+                    {
+                        if (String.IsNullOrWhiteSpace(cidr)) continue;
+                        List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+                        string sql = "INSERT INTO tcp_endpoint_cidrs (endpoint_identifier, sort_order, cidr) VALUES ("
+                            + AddParameter(parameters, tcp.Identifier) + ", " + AddParameter(parameters, order) + ", " + AddParameter(parameters, cidr.Trim()) + ")";
+                        await ExecuteStatementAsync(cmd, sql, parameters, token).ConfigureAwait(false);
+                        order++;
+                    }
+                }
+
+                // Blocked headers are names only, so they are replaced as a whole.
+                await ExecuteStatementAsync(cmd, "DELETE FROM blocked_headers", null, token).ConfigureAwait(false);
+                HashSet<string> headers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string header in replacement.BlockedHeaders)
+                {
+                    if (String.IsNullOrEmpty(header) || !headers.Add(header)) continue;
+                    List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+                    await ExecuteStatementAsync(cmd, "INSERT INTO blocked_headers (header_name) VALUES (" + AddParameter(parameters, header) + ")", parameters, token).ConfigureAwait(false);
+                }
+
+                // Every row left is part of the configuration the host defined.
+                foreach (string table in new[] { "origin_servers", "api_endpoints", "tcp_endpoints", "blocked_headers" })
+                {
+                    List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+                    await ExecuteStatementAsync(cmd, "UPDATE " + table + " SET settings_file = " + AddParameter(parameters, marked), parameters, token).ConfigureAwait(false);
+                }
+            }, token).ConfigureAwait(false);
+        }
+
+        /// <inheritdoc />
         public virtual async Task WriteAnalyticsAsync(string instanceId, string? version, int flushIntervalSeconds, DateTime flushUtc, IReadOnlyList<Analytics.AnalyticsStoredBucket> buckets, CancellationToken token = default)
         {
             ThrowIfDisposed();
@@ -1187,6 +1304,16 @@ namespace Switchboard.Core.Database
         /// <param name="token">Cancellation token.</param>
         /// <returns>Task.</returns>
         protected abstract Task RunInTransactionAsync(Func<DbCommand, Task> body, CancellationToken token);
+
+        /// <summary>
+        /// The column values the driver stores for a configuration row (an <see cref="OriginServerConfig"/>,
+        /// <see cref="ApiEndpointConfig"/>, <see cref="EndpointRoute"/>, <see cref="EndpointOriginMapping"/>,
+        /// <see cref="UrlRewrite"/>, or <see cref="TcpEndpointConfig"/>), by column name, in the dialect's value types:
+        /// the same values its insert writes. Used by <see cref="ReplaceConfigurationAsync"/>.
+        /// </summary>
+        /// <param name="record">Row. Cannot be null.</param>
+        /// <returns>Column values; a null value stores NULL. Never null.</returns>
+        protected abstract Dictionary<string, object?> ConfigurationColumnValues(object record);
 
         /// <summary>
         /// Map the current row of a reader produced by <see cref="CreateEnumerationCommandAsync"/> to a record.
@@ -1575,6 +1702,72 @@ namespace Switchboard.Core.Database
             cmd.Parameters.Clear();
             ApplyParameters(cmd, parameters);
             await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+
+        private static string OneParameter(object value, out List<KeyValuePair<string, object>> parameters)
+        {
+            parameters = new List<KeyValuePair<string, object>>();
+            return AddParameter(parameters, value);
+        }
+
+        private async Task<int> ExecuteStatementAsync(DbCommand cmd, string sql, List<KeyValuePair<string, object>>? parameters, CancellationToken token)
+        {
+            cmd.CommandText = sql;
+            cmd.Parameters.Clear();
+            if (parameters != null) ApplyParameters(cmd, parameters);
+            return await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+        }
+
+        private static async Task<HashSet<string>> ReadKeysAsync(DbCommand cmd, string sql, CancellationToken token)
+        {
+            HashSet<string> keys = new HashSet<string>(StringComparer.Ordinal);
+            cmd.CommandText = sql;
+            cmd.Parameters.Clear();
+            using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+            {
+                while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    if (!reader.IsDBNull(0)) keys.Add(reader.GetString(0));
+            }
+            return keys;
+        }
+
+        private async Task DeleteByKeyAsync(DbCommand cmd, string table, string keyColumn, string key, CancellationToken token)
+        {
+            string name = OneParameter(key, out List<KeyValuePair<string, object>> parameters);
+            await ExecuteStatementAsync(cmd, "DELETE FROM " + table + " WHERE " + keyColumn + " = " + name, parameters, token).ConfigureAwait(false);
+        }
+
+        private async Task InsertValuesAsync(DbCommand cmd, string table, Dictionary<string, object?> values, CancellationToken token)
+        {
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            List<string> columns = new List<string>();
+            List<string> names = new List<string>();
+            foreach (KeyValuePair<string, object?> kvp in values)
+            {
+                columns.Add(kvp.Key);
+                names.Add(AddParameter(parameters, kvp.Value ?? DBNull.Value));
+            }
+            await ExecuteStatementAsync(cmd, "INSERT INTO " + table + " (" + String.Join(", ", columns) + ") VALUES (" + String.Join(", ", names) + ")", parameters, token).ConfigureAwait(false);
+        }
+
+        // Update the stored row in place (leaving the key and the kept columns alone), or insert it when it is new.
+        private async Task UpsertAsync(DbCommand cmd, string table, string keyColumn, string key, Dictionary<string, object?> values, bool stored, string[] keep, CancellationToken token)
+        {
+            if (!stored)
+            {
+                await InsertValuesAsync(cmd, table, values, token).ConfigureAwait(false);
+                return;
+            }
+
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            List<string> assignments = new List<string>();
+            foreach (KeyValuePair<string, object?> kvp in values)
+            {
+                if (String.Equals(kvp.Key, keyColumn, StringComparison.Ordinal) || keep.Contains(kvp.Key, StringComparer.Ordinal)) continue;
+                assignments.Add(kvp.Key + " = " + AddParameter(parameters, kvp.Value ?? DBNull.Value));
+            }
+            string sql = "UPDATE " + table + " SET " + String.Join(", ", assignments) + " WHERE " + keyColumn + " = " + AddParameter(parameters, key);
+            await ExecuteStatementAsync(cmd, sql, parameters, token).ConfigureAwait(false);
         }
 
         private static string AddParameter(List<KeyValuePair<string, object>> parameters, object value)

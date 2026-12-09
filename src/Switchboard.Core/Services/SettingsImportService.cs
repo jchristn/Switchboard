@@ -645,7 +645,7 @@ namespace Switchboard.Core.Services
             return items;
         }
 
-        private OriginServerConfig MapOriginToConfig(OriginServer origin)
+        internal static OriginServerConfig MapOriginToConfig(OriginServer origin)
         {
             OriginServerConfig config = new OriginServerConfig(origin.Identifier)
             {
@@ -683,7 +683,7 @@ namespace Switchboard.Core.Services
             return config;
         }
 
-        private ApiEndpointConfig MapEndpointToConfig(ApiEndpoint endpoint)
+        internal static ApiEndpointConfig MapEndpointToConfig(ApiEndpoint endpoint)
         {
             ApiEndpointConfig config = new ApiEndpointConfig(endpoint.Identifier)
             {

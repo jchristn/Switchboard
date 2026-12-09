@@ -450,6 +450,25 @@ namespace Switchboard.Core.Database
         Task<List<ListenerRenameResult>> RenameListenerReferencesAsync(IReadOnlyList<ListenerRename> renames, Action? beforeCommit = null, CancellationToken token = default);
 
         /// <summary>
+        /// Replace the whole stored configuration in one transaction (7.1.0, used by
+        /// <see cref="SwitchboardDaemon.ApplyConfigurationAsync"/>): afterwards the origin, HTTP endpoint (routes, origin
+        /// mappings, URL rewrites), TCP endpoint, and blocked header tables hold exactly the rows given, each marked as
+        /// configuration the host defined (<c>settings_file</c>), and rows not given are deleted. A row whose key is
+        /// already stored is updated in place and keeps its created time; an origin also keeps its drain state, so a
+        /// drain survives the replacement. When any statement fails nothing is committed. Values are not validated
+        /// here. The default implementation throws <see cref="NotSupportedException"/>; the built-in drivers implement it.
+        /// </summary>
+        /// <param name="replacement">The configuration in stored form. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="replacement"/> is null.</exception>
+        /// <exception cref="NotSupportedException">Thrown by a driver that does not implement it.</exception>
+        Task ReplaceConfigurationAsync(ConfigurationReplacement replacement, CancellationToken token = default)
+        {
+            throw new NotSupportedException(GetType().Name + " does not support replacing the whole configuration.");
+        }
+
+        /// <summary>
         /// Replace this instance's rows of each analytics bucket and record the flush in <c>analytics_instances</c>, in
         /// one transaction. Each bucket's rows (rollups, setup rollups, counters, dimension counts) of the given tier,
         /// bucket start, and instance are deleted and the bucket's rollups inserted.

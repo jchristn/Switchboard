@@ -1,0 +1,278 @@
+#nullable enable
+
+namespace Switchboard.Core.Services
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using Switchboard.Core.Models;
+    using Switchboard.Core.Policies;
+    using Switchboard.Core.Settings;
+
+    /// <summary>
+    /// The whole-configuration check behind <c>POST /config/validate</c>, shared with
+    /// <see cref="SwitchboardDaemon.ApplyConfigurationAsync"/> (7.1.0) so both report the same codes for the same
+    /// problems. Stateless; thread safe.
+    /// </summary>
+    internal static class ConfigurationValidator
+    {
+        #region Internal-Methods
+
+        /// <summary>
+        /// Check a configuration in stored form. Issues come back in the order <c>POST /config/validate</c> has always
+        /// listed them; each carries the item that route returns (<see cref="ConfigurationIssue.Detail"/>).
+        /// </summary>
+        /// <param name="endpoints">HTTP endpoints. Cannot be null.</param>
+        /// <param name="origins">Origins. Cannot be null.</param>
+        /// <param name="routes">Routes. Cannot be null.</param>
+        /// <param name="mappings">Endpoint-origin mappings. Cannot be null.</param>
+        /// <param name="tcpEndpoints">TCP endpoints. Cannot be null.</param>
+        /// <param name="settings">The running settings (listeners, management, shared state store); null skips the
+        /// listener checks and treats the shared state store as Memory.</param>
+        /// <returns>Errors and warnings. Never null.</returns>
+        internal static List<ConfigurationIssue> Validate(
+            List<ApiEndpointConfig> endpoints,
+            List<OriginServerConfig> origins,
+            List<EndpointRoute> routes,
+            List<EndpointOriginMapping> mappings,
+            List<TcpEndpointConfig> tcpEndpoints,
+            SwitchboardSettings? settings)
+        {
+            List<ConfigurationIssue> issues = new List<ConfigurationIssue>();
+
+            HashSet<string> originIds = new HashSet<string>(
+                origins.Select(o => o.Identifier), StringComparer.OrdinalIgnoreCase);
+
+            // Every mapping's origin must reference an existing origin.
+            foreach (EndpointOriginMapping mapping in mappings)
+            {
+                if (!originIds.Contains(mapping.OriginIdentifier))
+                {
+                    string message = "Endpoint '" + mapping.EndpointIdentifier + "' references origin '"
+                        + mapping.OriginIdentifier + "' which does not exist.";
+                    issues.Add(new ConfigurationIssue("OriginNotFound", message, false, mapping.EndpointIdentifier, mapping.OriginIdentifier, null, new
+                    {
+                        code = "OriginNotFound",
+                        message,
+                        endpoint = mapping.EndpointIdentifier,
+                        origin = mapping.OriginIdentifier
+                    }));
+                }
+            }
+
+            // Every route pattern must parse; an invalid pattern (for example a catch-all that is
+            // not the last segment) never matches a request.
+            foreach (EndpointRoute route in routes)
+            {
+                if (!RouteMatcher.TryParsePattern(route.UrlPattern, out _, out string patternError))
+                {
+                    string message = "Endpoint '" + route.EndpointIdentifier + "' route " + route.HttpMethod + " '"
+                        + route.UrlPattern + "' is invalid: " + patternError;
+                    issues.Add(new ConfigurationIssue("InvalidRoutePattern", message, false, route.EndpointIdentifier, null, null, new
+                    {
+                        code = "InvalidRoutePattern",
+                        message,
+                        endpoint = route.EndpointIdentifier,
+                        pattern = route.UrlPattern
+                    }));
+                }
+            }
+
+            // Every endpoint must have at least one route.
+            HashSet<string> endpointsWithRoutes = new HashSet<string>(
+                routes.Select(r => r.EndpointIdentifier), StringComparer.OrdinalIgnoreCase);
+
+            foreach (ApiEndpointConfig endpoint in endpoints)
+            {
+                if (!endpointsWithRoutes.Contains(endpoint.Identifier))
+                {
+                    string message = "Endpoint '" + endpoint.Identifier + "' has no routes defined.";
+                    issues.Add(new ConfigurationIssue("NoRoutes", message, false, endpoint.Identifier, null, null, new
+                    {
+                        code = "NoRoutes",
+                        message,
+                        endpoint = endpoint.Identifier
+                    }));
+                }
+            }
+
+            // Endpoint and origin policies must be valid (CIDRs, regexes, templates, JWT and API key settings).
+            foreach (ApiEndpointConfig endpoint in endpoints)
+            {
+                List<string> bound = mappings
+                    .Where(m => String.Equals(m.EndpointIdentifier, endpoint.Identifier, StringComparison.OrdinalIgnoreCase))
+                    .Select(m => m.OriginIdentifier)
+                    .ToList();
+                foreach (string problem in PolicyValidator.ValidateEndpoint(endpoint, bound))
+                {
+                    string message = "Endpoint '" + endpoint.Identifier + "': " + problem;
+                    issues.Add(new ConfigurationIssue("InvalidEndpointPolicy", message, false, endpoint.Identifier, null, null, new
+                    {
+                        code = "InvalidEndpointPolicy",
+                        message,
+                        endpoint = endpoint.Identifier
+                    }));
+                }
+            }
+
+            foreach (OriginServerConfig origin in origins)
+            {
+                foreach (string problem in PolicyValidator.ValidateOrigin(origin, origin.Ssl, origin.Type))
+                {
+                    string message = "Origin '" + origin.Identifier + "': " + problem;
+                    issues.Add(new ConfigurationIssue("InvalidOriginPolicy", message, false, null, origin.Identifier, null, new
+                    {
+                        code = "InvalidOriginPolicy",
+                        message,
+                        origin = origin.Identifier
+                    }));
+                }
+            }
+
+            // Origin Type against the HTTP endpoints that map it, HealthFrom, and Labels.
+            Dictionary<string, OriginServerConfig> originsById = new Dictionary<string, OriginServerConfig>(StringComparer.Ordinal);
+            Dictionary<string, string?> healthFromById = new Dictionary<string, string?>(StringComparer.Ordinal);
+            foreach (OriginServerConfig origin in origins)
+            {
+                originsById[origin.Identifier] = origin;
+                healthFromById[origin.Identifier] = origin.HealthFrom;
+            }
+
+            foreach (EndpointOriginMapping mapping in mappings)
+            {
+                if (!originsById.TryGetValue(mapping.OriginIdentifier, out OriginServerConfig? mapped)) continue;
+                if (!OriginValidator.CheckEndpointOrigin(OriginTypeEnum.Http, mapping.EndpointIdentifier, mapped.Identifier, mapped.Type, out string? typeCode, out string? typeMessage))
+                {
+                    issues.Add(new ConfigurationIssue(typeCode ?? "", typeMessage ?? "", false, mapping.EndpointIdentifier, mapped.Identifier, null, new
+                    {
+                        code = typeCode,
+                        message = typeMessage,
+                        endpoint = mapping.EndpointIdentifier,
+                        origin = mapped.Identifier
+                    }));
+                }
+            }
+
+            foreach (OriginServerConfig origin in origins)
+            {
+                foreach (string problem in OriginValidator.ValidateHealthFrom(origin.Identifier, origin.HealthFrom, healthFromById))
+                {
+                    string message = "Origin '" + origin.Identifier + "': " + problem;
+                    issues.Add(new ConfigurationIssue(OriginValidator.InvalidHealthFromCode, message, false, null, origin.Identifier, null, new
+                    {
+                        code = OriginValidator.InvalidHealthFromCode,
+                        message,
+                        origin = origin.Identifier
+                    }));
+                }
+
+                foreach (string problem in OriginValidator.ValidateLabels(origin.Labels))
+                {
+                    string message = "Origin '" + origin.Identifier + "': " + problem;
+                    issues.Add(new ConfigurationIssue(OriginValidator.InvalidOriginLabelsCode, message, false, null, origin.Identifier, null, new
+                    {
+                        code = OriginValidator.InvalidOriginLabelsCode,
+                        message,
+                        origin = origin.Identifier
+                    }));
+                }
+            }
+
+            // Learned affinity and shared rate limits share nothing between instances with the Memory store (D22).
+            SharedStateStoreEnum sharedStore = settings?.SharedState.Store ?? SharedStateStoreEnum.Memory;
+            foreach (ApiEndpointConfig endpoint in endpoints)
+            {
+                foreach (string warning in Switchboard.Core.SharedState.SharedStateValidator.Warnings(sharedStore, endpoint))
+                {
+                    string message = "Endpoint '" + endpoint.Identifier + "': " + warning;
+                    issues.Add(new ConfigurationIssue(Switchboard.Core.SharedState.SharedStateValidator.WarningCode, message, true, endpoint.Identifier, null, null, new
+                    {
+                        code = Switchboard.Core.SharedState.SharedStateValidator.WarningCode,
+                        message,
+                        endpoint = endpoint.Identifier
+                    }));
+                }
+            }
+
+            // No two origins may share hostname+port with different identifiers.
+            foreach (IGrouping<string, OriginServerConfig> group in origins.GroupBy(
+                o => o.Hostname.ToLowerInvariant() + ":" + o.Port))
+            {
+                List<string> distinctIds = group.Select(o => o.Identifier).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (distinctIds.Count > 1)
+                {
+                    List<string> listed = distinctIds.Take(ManagementService.MaxValidationIssueOrigins).ToList();
+                    string more = distinctIds.Count > listed.Count ? " and " + (distinctIds.Count - listed.Count) + " more" : "";
+                    string message = "Origins " + String.Join(", ", listed) + more + " share the same address '"
+                        + group.Key + "'.";
+                    issues.Add(new ConfigurationIssue("DuplicateOriginAddress", message, true, null, null, null, new
+                    {
+                        code = "DuplicateOriginAddress",
+                        message,
+                        address = group.Key,
+                        originCount = distinctIds.Count,
+                        origins = listed
+                    }));
+                }
+            }
+
+            // Endpoint listener lists must be well formed.
+            foreach (ApiEndpointConfig endpoint in endpoints)
+            {
+                foreach (string problem in PolicyValidator.ValidateEndpointListeners(endpoint.Listeners))
+                {
+                    string message = "Endpoint '" + endpoint.Identifier + "': " + problem;
+                    issues.Add(new ConfigurationIssue("InvalidEndpointListeners", message, false, endpoint.Identifier, null, null, new
+                    {
+                        code = "InvalidEndpointListeners",
+                        message,
+                        endpoint = endpoint.Identifier
+                    }));
+                }
+            }
+
+            // TCP endpoints (v7): listener, one endpoint per listener, Tcp origins, modes, IP filter. A listener this
+            // instance does not have is a warning (D15: instances sharing a database can run different listeners).
+            Dictionary<string, OriginTypeEnum> tcpOriginTypes = new Dictionary<string, OriginTypeEnum>(StringComparer.Ordinal);
+            foreach (OriginServerConfig origin in origins) tcpOriginTypes[origin.Identifier] = origin.Type;
+            foreach (TcpEndpointConfig tcpEndpoint in tcpEndpoints.Where(t => t != null))
+            {
+                foreach (ListenerValidationIssue issue in TcpEndpointValidator.Validate(tcpEndpoint, settings?.Listeners, tcpOriginTypes, tcpEndpoints, true))
+                    issues.Add(FromListenerIssue(issue));
+            }
+
+            // The listeners this instance runs (from its settings file) and the management listener.
+            if (settings != null)
+            {
+                List<ListenerValidationIssue> listenerIssues = ListenerValidator.Validate(settings.Listeners, settings.Management);
+                ListenerValidationIssue? noListeners = ListenerValidator.CheckHttpListenersPresent(settings.Listeners, endpoints.Count);
+                if (noListeners != null) listenerIssues.Add(noListeners);
+                listenerIssues.AddRange(ListenerValidator.EndpointWarnings(
+                    settings.Listeners,
+                    endpoints.Select(e => new KeyValuePair<string, List<string>>(e.Identifier, e.Listeners))));
+                foreach (ListenerValidationIssue issue in listenerIssues)
+                    issues.Add(FromListenerIssue(issue));
+            }
+
+            return issues;
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static ConfigurationIssue FromListenerIssue(ListenerValidationIssue issue)
+        {
+            return new ConfigurationIssue(issue.Code, issue.Message, issue.IsWarning, issue.EndpointId, null, issue.ListenerId, new
+            {
+                code = issue.Code,
+                message = issue.Message,
+                listener = issue.ListenerId,
+                field = issue.Field,
+                endpoint = issue.EndpointId
+            });
+        }
+
+        #endregion
+    }
+}

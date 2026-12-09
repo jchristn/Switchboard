@@ -109,6 +109,17 @@
         }
 
         /// <summary>
+        /// Origin status and drain in process (7.1.0): list origins and DNS instances with health, drain state, and
+        /// activity; drain, undrain, and wait for an origin to go idle. The management API's drain routes use this same
+        /// object. Never null after construction; usable before <see cref="StartAsync"/> (health and activity are
+        /// reported once started).
+        /// </summary>
+        public SwitchboardOrigins Origins
+        {
+            get => _Origins;
+        }
+
+        /// <summary>
         /// New identifiers of running listeners renamed since startup through <c>PUT /settings</c>. The gateway and the TCP
         /// proxy let a renamed listener answer to its new identifier until a restart binds it under that identifier.
         /// Never null.
@@ -281,6 +292,7 @@
         private SwitchboardSettings _Settings = null;
         private volatile SwitchboardCallbacks _Callbacks = new SwitchboardCallbacks();
         private readonly object _CallbacksLock = new object();
+        private readonly object _LoopsLock = new object();
         private readonly SwitchboardHostOptions _Options;
         private int _StartRequested = 0;
         private int _Started = 0;
@@ -301,6 +313,7 @@
 
         private IDatabaseDriver _DatabaseDriver = null;
         private SwitchboardClient _Client = null;
+        private SwitchboardOrigins _Origins = null;
         private ManagementService _ManagementService = null;
         private RequestHistoryCaptureService _RequestHistoryService = null;
         private ManagementHistoryCaptureService _ManagementHistoryService = null;
@@ -598,6 +611,72 @@
             return ManagementService.DescribeListeners(_Settings, _Listeners.ToList(), _Drainables, _ListenerAliases);
         }
 
+        /// <summary>
+        /// Replace the whole running configuration with one defined in code (7.1.0): origins, HTTP endpoints, TCP
+        /// endpoints, and blocked headers. The configuration is validated first with the checks behind
+        /// <c>POST /config/validate</c>; any error throws <see cref="SwitchboardConfigurationException"/> and nothing
+        /// changes. Otherwise the database rows are replaced in one transaction and the running configuration follows in
+        /// the same step, so a later reload never brings back a removed resource. Warnings are logged.
+        /// Applied resources count as the host's own configuration, like settings-file resources: the management API
+        /// lists them with <c>Source</c> <c>SettingsFile</c> and refuses to change or delete them (409); drain and undrain
+        /// still work. An origin whose identifier was already running keeps its health, ejection, drain, and DNS-expanded
+        /// instances, so requests in flight and the next ones are not disturbed. A new origin takes traffic once its first
+        /// health check passes (as at startup), so to move traffic to a new origin with no gap, apply it first and route to
+        /// it in a later apply. Callable before <see cref="StartAsync"/>; the health checks follow once started.
+        /// Thread safe: applies, and the background reload, run one at a time.
+        /// </summary>
+        /// <param name="configuration">The whole configuration. Cannot be null; null entries in its lists are ignored.</param>
+        /// <param name="token">Cancellation token, honored until the rows are committed.</param>
+        /// <returns>Every warning found; empty when there were none. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="configuration"/> is null.</exception>
+        /// <exception cref="ObjectDisposedException">Thrown after <see cref="Dispose()"/>.</exception>
+        /// <exception cref="SwitchboardConfigurationException">Thrown when the configuration has an error; nothing changed.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled before the commit.</exception>
+        public async Task<List<ConfigurationIssue>> ApplyConfigurationAsync(SwitchboardConfiguration configuration, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(configuration);
+            ConfigurationReloadService reload = _ConfigurationReloadService;
+            ObjectDisposedException.ThrowIf(_IsDisposed || reload == null, this);
+            token.ThrowIfCancellationRequested();
+
+            ConfigurationReplacement rows = ConfigurationProjection.ToRows(configuration, DateTime.UtcNow);
+            List<ConfigurationIssue> issues = ConfigurationProjection.CheckIdentifiers(configuration);
+            issues.AddRange(ConfigurationValidator.Validate(rows.Endpoints, rows.Origins, rows.Routes, rows.Mappings, rows.TcpEndpoints, _Settings));
+            if (issues.Any(i => !i.IsWarning))
+            {
+                _Logging?.Warn(_Header + "configuration not applied: " + issues.Count(i => !i.IsWarning) + " error(s)");
+                throw new SwitchboardConfigurationException(issues);
+            }
+
+            List<ConfigurationIssue> warnings = issues.Where(i => i.IsWarning).ToList();
+            foreach (ConfigurationIssue warning in warnings)
+                _Logging?.Warn(_Header + "configuration warning " + warning.Code + ": " + warning.Message);
+
+            await reload.ReplaceAsync(rows, token).ConfigureAwait(false);
+            _Logging?.Info(_Header + "configuration applied: "
+                + rows.Origins.Count + " origin(s), "
+                + rows.Endpoints.Count + " endpoint(s), "
+                + rows.TcpEndpoints.Count + " TCP endpoint(s), "
+                + rows.BlockedHeaders.Count + " blocked header(s)");
+            return warnings;
+        }
+
+        /// <summary>
+        /// Read the stored configuration now instead of at the next poll (7.1.0), for a host that changed the database
+        /// through the management API or from another instance and wants the change live at once. Waits for an apply in
+        /// progress. Callable before <see cref="StartAsync"/>.
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>True when the configuration changed; false when it matched what was running.</returns>
+        /// <exception cref="ObjectDisposedException">Thrown after <see cref="Dispose()"/>.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
+        public async Task<bool> ReloadConfigurationAsync(CancellationToken token = default)
+        {
+            ConfigurationReloadService reload = _ConfigurationReloadService;
+            ObjectDisposedException.ThrowIf(_IsDisposed || reload == null, this);
+            return await reload.ReloadAsync(token).ConfigureAwait(false);
+        }
+
         #endregion
 
         #region Private-Methods
@@ -611,6 +690,28 @@
             _GatewayService?.SetCallbacks(callbacks);
             Switchboard.Core.Tcp.TcpProxyService tcpProxy = _TcpProxy;
             if (tcpProxy != null) tcpProxy.Callbacks = callbacks;
+        }
+
+        // E2.4: start the background loops of what is switched on now. Each start is idempotent, so this runs at start and
+        // again after every settings change; a loop that was started keeps running when its setting is switched off.
+        private void StartLoopsInUse()
+        {
+            SwitchboardSettings settings = _Settings;
+            if (settings == null) return;
+            lock (_LoopsLock)
+            {
+                bool analytics = settings.Analytics.Enable;
+                bool histories = settings.RequestHistory.Enable || settings.TcpSessionHistory.Enable
+                    || (settings.Management.Enable && settings.ManagementHistory.Enable);
+                if (analytics)
+                {
+                    _AnalyticsFlush?.Start();
+                    _AnalyticsSampler?.Start();
+                }
+                if (analytics || histories) _AnalyticsStorage?.Start();
+                if (settings.TcpSessionHistory.Enable) _TcpSessionService?.EnsureStarted();
+                if (settings.ManagementHistory.Enable) _ManagementHistoryService?.EnsureStarted();
+            }
         }
 
         // Fill of the fullest history writer queue (request, TCP session, management history). The writers share the
@@ -846,6 +947,16 @@
 
             _Logging.Info(_Header + "initializing database (" + _Settings.Database.Type + ")");
 
+            // E2.1: an in-memory store is private to this daemon and lost when it ends; with the management API on, changes
+            // made through it look saved but do not survive a restart, so that case is a warning.
+            if (_Settings.Database.IsInMemory())
+            {
+                string memory = "the database is in memory (Database.Filename " + DatabaseSettings.InMemoryFilename
+                    + "): configuration, users, credentials, history, and analytics are lost when this daemon is disposed or the process exits";
+                if (_Settings.Management.Enable) _Logging.Warn(_Header + memory + "; changes made through the management API do not survive a restart");
+                else _Logging.Info(_Header + memory);
+            }
+
             _DatabaseDriver = DatabaseDriverFactory.Create(_Settings.Database.Type, _Settings.Database.BuildConnectionString());
             _DatabaseDriver.OpenAsync().GetAwaiter().GetResult();
             _DatabaseDriver.InitializeSchemaAsync().GetAwaiter().GetResult();
@@ -853,6 +964,7 @@
                 _Logging.Warn(_Header + "removed " + kvp.Value + " orphan row(s) from " + kvp.Key + " whose endpoint, origin, or user no longer exists");
 
             _Client = SwitchboardClient.CreateAsync(_DatabaseDriver).GetAwaiter().GetResult();
+            _Origins = new SwitchboardOrigins(_Settings, _Client, () => _Logging);
 
             // Analytics (F1, F2, F7): the recorder is created even when Analytics.Enable is off, so it can be switched
             // on without a restart; off, every record call is one volatile read.
@@ -933,7 +1045,9 @@
                 CheckPortsNotInUse();
             }
 
-            _AnalyticsFlush.Start();
+            // E2.4: loops for analytics and the histories run only while they are on; StartLoopsInUse (at the end of
+            // this method, and after PUT /settings) starts the ones switched on later.
+            if (_Settings.Analytics.Enable) _AnalyticsFlush.Start();
 
             #region Services
 
@@ -1048,6 +1162,7 @@
                     _ManagementService.Readiness = _Readiness;
                     _ManagementService.ListenerSource = DescribeListeners;
                     _ManagementService.ListenerAliases = _ListenerAliases;
+                    _ManagementService.Origins = _Origins;
                     _ManagementService.IsSettingsFileEndpoint = _ConfigurationReloadService.IsSettingsFileEndpoint;
                     _ManagementService.IsSettingsFileOrigin = _ConfigurationReloadService.IsSettingsFileOrigin;
                     _ManagementService.IsSettingsFileTcpEndpoint = _ConfigurationReloadService.IsSettingsFileTcpEndpoint;
@@ -1188,10 +1303,10 @@
             if (learned != null) collector.AffinitySessions = () => AffinitySessionsByOrigin(learned.CountSessionsByOrigin(), _Settings.Origins);
             _AnalyticsSampler = new Switchboard.Core.Analytics.AnalyticsGaugeSampler(
                 _Settings, _DatabaseDriver, _AnalyticsFlush.InstanceId, collector.Collect, _Logging);
-            _AnalyticsSampler.Start();
             Switchboard.Core.Analytics.AnalyticsGaugeSampler storageSampler = _AnalyticsSampler;
             storage.MeasureInBackground = () => storageSampler.IsSharedSampler;
-            storage.Start();
+            if (_ManagementService != null) _ManagementService.SettingsApplied = StartLoopsInUse;
+            StartLoopsInUse();
             if (_AnalyticsQuery != null)
             {
                 _AnalyticsQuery.GaugeSamples = _AnalyticsReader.ReadGaugeSamplesAsync;

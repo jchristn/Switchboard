@@ -140,6 +140,11 @@ namespace Switchboard.Core.Analytics
         #region Public-Methods
 
         /// <summary>
+        /// True once the background measurement has been started (<see cref="Start"/>). The daemon starts it only while analytics or a history (request, TCP session, or management) is on (7.1.0).
+        /// </summary>
+        public bool IsRunning => Volatile.Read(ref _Loop) != null;
+
+        /// <summary>
         /// Start the background loop: a first measurement after <see cref="StartDelay"/>, logged once, then one each
         /// interval. Calling it again does nothing.
         /// </summary>

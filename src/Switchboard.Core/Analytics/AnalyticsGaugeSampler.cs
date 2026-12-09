@@ -108,6 +108,11 @@ namespace Switchboard.Core.Analytics
         #region Public-Methods
 
         /// <summary>
+        /// True once the sampling loop has been started (<see cref="Start"/>). The daemon starts it only while <c>Analytics.Enable</c> is true, or once it is switched on (7.1.0).
+        /// </summary>
+        public bool IsRunning => Volatile.Read(ref _Loop) != null;
+
+        /// <summary>
         /// Start the background loop. Calling it again does nothing.
         /// </summary>
         public void Start()

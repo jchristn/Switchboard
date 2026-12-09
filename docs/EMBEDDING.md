@@ -147,3 +147,119 @@ Before an embedding application ships, go through this list. Later releases add 
   output itself; with console logging off, nothing at all reaches it.
 - Decide what request history may keep. `RequestHistory` captures headers and, when enabled, bodies; header values
   pass through the secret redactor, bodies do not.
+
+## Configuration in code
+
+A host that owns its configuration usually has no use for a database server, or even a database file. Set the
+SQLite filename to `:memory:` and the daemon keeps everything in memory:
+
+```csharp
+settings.Database.Type = DatabaseTypeEnum.Sqlite;
+settings.Database.Filename = DatabaseSettings.InMemoryFilename;   // ":memory:"
+```
+
+A connection string with `Data Source=:memory:` works the same way. Each daemon gets a private database of its own
+(named `sb-` and a GUID), opened at construction and held open until `Dispose`, so two daemons in one process
+never see each other's rows, and nothing survives the daemon. That covers more than origins and endpoints: users,
+credentials, request and TCP session history, and analytics all live there too. The daemon logs the choice when it
+starts. With the management API on it logs a warning instead, because changes made through the API look saved and
+are gone at the next start.
+
+All of it takes memory. Request history with bodies grows with traffic until retention trims it, so a host that
+does not read history should turn it off. PostgreSQL has no in-memory mode; the setting applies to
+SQLite only.
+
+### Applying a configuration
+
+`ApplyConfigurationAsync` replaces the running configuration with one built in code:
+
+```csharp
+SwitchboardConfiguration config = new SwitchboardConfiguration
+{
+    Origins = new List<OriginServer> { nodeA, nodeB },
+    Endpoints = new List<ApiEndpoint> { api },
+    TcpEndpoints = new List<TcpEndpoint>(),
+    BlockedHeaders = new List<string> { "x-internal-token" }
+};
+
+List<ConfigurationIssue> warnings = await daemon.ApplyConfigurationAsync(config, token);
+```
+
+The types are the ones `SwitchboardSettings` uses, so code that builds settings today builds a configuration the
+same way (`SwitchboardConfiguration.FromSettings` copies the four lists from a settings object). The configuration
+is always the whole set. An apply does not merge: every origin, endpoint, TCP endpoint, and blocked header that is
+not in it is removed, including ones created earlier through the management API.
+
+Validation comes first, with the checks behind `POST /config/validate` (`OriginNotFound`, `NoRoutes`,
+`InvalidRoutePattern`, `InvalidEndpointPolicy`, `InvalidOriginPolicy`, the TCP endpoint and listener codes, and the
+rest) plus three that the API reports one resource at a time: `IdentifierRequired`, `DuplicateIdentifier`, and
+`InvalidRewritePattern`. Any error throws `SwitchboardConfigurationException` before a single row is written; its
+`Issues` list every problem with its code, message, and the endpoint, origin, or listener involved. Warnings (such
+as `DuplicateOriginAddress`) do not stop the apply. They are logged and returned.
+
+When the configuration is valid, the database rows are replaced in one transaction and the running configuration
+follows in the same step, under the lock the background reload also takes, so a reload a moment later never
+brings back something the apply removed. Applied resources count as the host's own,
+exactly like resources from a settings file: the management API and the dashboard list them with `Source`
+`SettingsFile` and refuse to change or delete them (`409`), and drain and undrain still work on them.
+
+An origin whose identifier was already running keeps its runtime object. Its health, ejection state, drain, DNS
+instances, and the requests in flight on it carry over, and its new settings (a different `MaxParallelRequests`,
+say) apply to that same object. A drain survives the apply as well. A new origin starts unhealthy and takes traffic
+after its first passing health check, as it would at startup. To move traffic onto a
+new origin with no gap, apply it first, wait until `daemon.Origins.List()` shows it healthy, then apply again with
+the endpoints pointing at it.
+
+`ApplyConfigurationAsync` works before `StartAsync`, which is the natural place for a host to load its
+configuration; health checks begin once the daemon starts. `ReloadConfigurationAsync` reads the stored
+configuration at once instead of at the next poll, for a host that changed rows some other way. Both are thread
+safe and run one at a time.
+
+### History and analytics switched off
+
+With `RequestHistory`, `TcpSessionHistory`, `ManagementHistory`, and `Analytics` all disabled, the daemon writes no
+history or analytics rows and runs none of their background loops: no history writers or retention cleanup, no
+analytics flush, janitor, or gauge sampling, and no storage measurement. A host that turns one of them on later
+through `PUT /settings` gets its loops started then. A kind that was off at startup also gets no retention
+cleanup until it is switched on, so rows an earlier run left behind stay until then.
+
+An in-memory daemon with `SettingsFilePath = null`, no log file (`Logging.LogFilename` empty), and these four off
+writes nothing to disk at all.
+
+## Origins and drain
+
+A host that turns the management API off still needs what it offered for origins, usually to restart a backend
+without failing requests. `daemon.Origins` provides it in process:
+
+| Member | What it does |
+|---|---|
+| `List()` | Every running origin with its health snapshot and its drain snapshot (in-flight requests, open TCP connections, idle), DNS instances included |
+| `GetDrainStatusAsync(id)` | The body of `GET /origins/{id}/drain`; null when there is no such origin |
+| `DrainAsync(id)` / `UndrainAsync(id)` | The same as `POST /origins/{id}/drain` and `/undrain`; `KeyNotFoundException` when there is no such origin |
+| `WaitForIdleAsync(id, token)` | Returns once nothing is in flight on the origin; polls every `IdlePollIntervalMs` (default 100, 10 to 10000) |
+
+An `id` is whatever the API accepts: the origin's GUID, its identifier, or the identifier of an instance expanded
+from DNS (`origin@address`). The management API's drain routes call these same methods, so the two never disagree.
+A drain made in process is stored in the database exactly like one made through the API, so every Switchboard
+instance on that database applies it on its next reload. An instance expanded from DNS is never stored, and its
+drain holds only on the daemon that made it.
+
+A rolling restart of one node looks like this:
+
+```csharp
+await daemon.Origins.DrainAsync("node-a", token);
+
+using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(token))
+{
+    limit.CancelAfter(TimeSpan.FromMinutes(2));
+    await daemon.Origins.WaitForIdleAsync("node-a", limit.Token);   // OperationCanceledException on timeout
+}
+
+await RestartNodeAsync("node-a");
+await daemon.Origins.UndrainAsync("node-a", token);
+```
+
+`WaitForIdleAsync` does not drain anything by itself. Call `DrainAsync` first, or new requests keep the origin
+busy for as long as traffic lasts. It counts what this daemon has in flight, so with several Switchboard
+instances in front of the node, wait on each. Undraining a node that has not passed a health check since its
+restart is safe: an unhealthy origin gets no traffic, drained or not, and it rejoins once its checks pass.
