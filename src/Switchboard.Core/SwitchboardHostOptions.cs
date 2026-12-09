@@ -28,8 +28,10 @@ namespace Switchboard.Core
         /// with the documented default password, and a credential with bearer token
         /// <see cref="Constants.DefaultAdminToken"/>) when the database has no users. False to create no user, no
         /// credential, and no token. With false and <c>Management.Enable</c> true, <c>Management.AdminToken</c> must be
-        /// set to a value other than <see cref="Constants.DefaultAdminToken"/>, or the constructor throws
-        /// <see cref="Settings.ManagementConfigurationException"/>.
+        /// set to a value other than <see cref="Constants.DefaultAdminToken"/> (and not only whitespace), or the constructor
+        /// throws <see cref="Settings.ManagementConfigurationException"/>. False does not remove a default administrator or
+        /// credential that an earlier start created in the same database: they keep working, and the constructor logs a
+        /// warning while the user has the default password or the credential accepts the default token.
         /// </summary>
         public bool SeedDefaultAdmin { get; set; } = true;
 

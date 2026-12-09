@@ -125,7 +125,7 @@ namespace Switchboard.Core.Caching
         /// <summary>
         /// Find the entry for a request.
         /// </summary>
-        /// <param name="baseKey">Key prefix for the URL (<see cref="HttpCacheRules.BaseKey"/>).</param>
+        /// <param name="baseKey">Key prefix for the URL (<see cref="HttpCacheRules.BaseKey(string, string, string, string)"/>).</param>
         /// <param name="requestHeaders">Request headers.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>The entry, fresh or stale, or null.</returns>

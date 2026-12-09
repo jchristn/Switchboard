@@ -31,6 +31,13 @@
         #region Public-Members
 
         /// <summary>
+        /// Code of the warning <see cref="ApplyConfigurationAsync"/> returns when the configuration was committed to the
+        /// database but loading it into the running configuration failed; the next reload applies it. Value is
+        /// <c>ConfigurationReloadPending</c>.
+        /// </summary>
+        public const string ConfigurationReloadPendingCode = "ConfigurationReloadPending";
+
+        /// <summary>
         /// Switchboard callbacks.  Attach handlers to these methods to integrate your application logic into Switchboard.
         /// Default is an empty instance; never null (assigning null installs an empty instance).
         /// <para>
@@ -381,8 +388,12 @@
         /// <param name="options">Host options; copied, so later changes to the instance have no effect.</param>
         /// <exception cref="ArgumentNullException">Thrown when settings or options is null.</exception>
         /// <exception cref="ManagementConfigurationException">Thrown when <see cref="SwitchboardHostOptions.SeedDefaultAdmin"/>
-        /// is false, <c>Management.Enable</c> is true, and <c>Management.AdminToken</c> is null, empty, or
+        /// is false, <c>Management.Enable</c> is true, and <c>Management.AdminToken</c> is null, empty, only whitespace, or
         /// <see cref="Constants.DefaultAdminToken"/>. Thrown before the database is opened; nothing is left running.</exception>
+        /// <remarks>With <see cref="SwitchboardHostOptions.SeedDefaultAdmin"/> false, a database seeded by an earlier start
+        /// still holds the default administrator and its credential. The constructor logs a warning when that user still
+        /// has the default password or that credential still accepts the default bearer token (never logging either);
+        /// remove or change them.</remarks>
         /// <exception cref="ListenerConfigurationException">Thrown when the listener configuration is invalid (for example
         /// endpoints with no <c>Listeners.Http</c>, or the management port shared with a listener), or, with
         /// <see cref="SwitchboardHostOptions.AutoStart"/> true, when a listener cannot bind. Nothing is left running.</exception>
@@ -442,6 +453,9 @@
 
                     _ConfigurationReloadService?.Dispose();
                     _ConfigurationReloadService = null;
+
+                    // Health probes stop with the daemon (they used to keep probing origins after Dispose).
+                    StopHealthChecks();
 
                     _OriginExpansion?.Dispose();
                     _OriginExpansion = null;
@@ -611,6 +625,9 @@
             }
 
             await StopListenersAsync(TimeSpan.FromMilliseconds(drainMs), token).ConfigureAwait(false);
+
+            // Nothing is served any more, so origins are no longer probed.
+            StopHealthChecks();
         }
 
         /// <summary>
@@ -655,7 +672,11 @@
         /// </summary>
         /// <param name="configuration">The whole configuration. Cannot be null; null entries in its lists are ignored.</param>
         /// <param name="token">Cancellation token, honored until the rows are committed.</param>
-        /// <returns>Every warning found; empty when there were none. Never null.</returns>
+        /// <returns>Every warning found; empty when there were none. Never null. Includes a
+        /// <see cref="ConfigurationReloadPendingCode"/> warning when the configuration was committed but loading it into the
+        /// running configuration failed (for example a database read error right after the commit): the apply is not undone
+        /// and is not reported as failed; the background reload (every few seconds once started) or
+        /// <see cref="ReloadConfigurationAsync"/> makes it live.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="configuration"/> is null.</exception>
         /// <exception cref="ObjectDisposedException">Thrown after <see cref="Dispose()"/>.</exception>
         /// <exception cref="SwitchboardConfigurationException">Thrown when the configuration has an error; nothing changed.</exception>
@@ -680,12 +701,23 @@
             foreach (ConfigurationIssue warning in warnings)
                 _Logging?.Warn(_Header + "configuration warning " + warning.Code + ": " + warning.Message);
 
-            await reload.ReplaceAsync(rows, token).ConfigureAwait(false);
+            Exception reloadFailure = await reload.ReplaceAsync(rows, token).ConfigureAwait(false);
             _Logging?.Info(_Header + "configuration applied: "
                 + rows.Origins.Count + " origin(s), "
                 + rows.Endpoints.Count + " endpoint(s), "
                 + rows.TcpEndpoints.Count + " TCP endpoint(s), "
-                + rows.BlockedHeaders.Count + " blocked header(s)");
+                + rows.BlockedHeaders.Count + " blocked header(s)"
+                + (reloadFailure != null ? "; the running configuration follows at the next reload" : ""));
+            if (reloadFailure != null)
+            {
+                // The rows are committed, so the apply succeeded; only the step that makes them live failed, and the
+                // background reload (or ReloadConfigurationAsync) retries it.
+                warnings.Add(new ConfigurationIssue(
+                    ConfigurationReloadPendingCode,
+                    "The configuration was saved, but loading it into the running configuration failed (" + reloadFailure.GetType().Name
+                        + "); the next configuration reload applies it. Call ReloadConfigurationAsync to retry now.",
+                    true));
+            }
             return warnings;
         }
 
@@ -708,6 +740,16 @@
         #endregion
 
         #region Private-Methods
+
+        // Stop the health probes: detach the service from the reload and DNS expansion loops, then dispose it. Idempotent.
+        private void StopHealthChecks()
+        {
+            HealthCheckService health = Interlocked.Exchange(ref _HealthCheckService, null);
+            if (health == null) return;
+            if (_ConfigurationReloadService != null) _ConfigurationReloadService.HealthCheckService = null;
+            if (_OriginExpansion != null) _OriginExpansion.HealthCheckService = null;
+            health.Dispose();
+        }
 
         // Log a warning for every HTTP endpoint whose Hooks policy names a decision handler or WebSocket interceptor, and
         // every TCP endpoint whose Handler names a key, that the given callbacks cannot resolve (D2). Runs in the start
@@ -854,17 +896,28 @@
                 + ") and credential " + adminCredential.GUID + " with the documented default password and bearer token; change both before exposing Switchboard");
         }
 
-        private void WarnIfDefaultAdminPassword()
+        // Warn about default credentials that still work: the default administrator's password always, and, when the host
+        // turned seeding off (E1.5), the default bearer token too, since a database seeded by an earlier start keeps both.
+        // Neither the password nor the token is ever logged.
+        private void WarnIfDefaultCredentials()
         {
+            string seedingOff = _Options.SeedDefaultAdmin ? "" : " (SeedDefaultAdmin is false, but an earlier start seeded it)";
             try
             {
                 Models.UserMaster admin = _Client.Users.GetByUsernameAsync(Constants.DefaultAdminUsername).GetAwaiter().GetResult();
                 if (admin != null && admin.Active && PasswordHasher.Verify(Constants.DefaultAdminPassword, admin.PasswordHash))
-                    _Logging.Warn(_Header + "user '" + admin.Username + "' still has the default password; change it on the Users page or with PUT /me/password before exposing Switchboard");
+                    _Logging.Warn(_Header + "user '" + admin.Username + "' still has the default password" + seedingOff + "; change it on the Users page or with PUT /me/password, or deactivate the user, before exposing Switchboard");
+
+                if (!_Options.SeedDefaultAdmin && _Client.Credentials is Client.Implementations.CredentialMethods credentials)
+                {
+                    Models.Credential stale = credentials.FindUsableByBearerTokenAsync(Constants.DefaultAdminToken).GetAwaiter().GetResult();
+                    if (stale != null)
+                        _Logging.Warn(_Header + "credential " + stale.GUID + " still accepts the documented default bearer token" + seedingOff + "; delete it, deactivate it, or regenerate its token before exposing Switchboard");
+                }
             }
             catch (Exception e) when (e is InvalidOperationException || e is System.Data.Common.DbException)
             {
-                _Logging.Warn(_Header + "could not check the default administrator password: " + e.Message);
+                _Logging.Warn(_Header + "could not check for default administrator credentials: " + e.Message);
             }
         }
 
@@ -970,14 +1023,15 @@
 
             // E1.5: a host that turns default seeding off must not leave the management API open to the documented
             // default token. AdminToken defaults to that token, so an explicit choice cannot be told from the default.
+            // A whitespace-only token counts as not set.
             if (!_Options.SeedDefaultAdmin && _Settings.Management.Enable
-                && (String.IsNullOrEmpty(_Settings.Management.AdminToken)
-                    || String.Equals(_Settings.Management.AdminToken, Constants.DefaultAdminToken, StringComparison.Ordinal)))
+                && (String.IsNullOrWhiteSpace(_Settings.Management.AdminToken)
+                    || String.Equals(_Settings.Management.AdminToken.Trim(), Constants.DefaultAdminToken, StringComparison.Ordinal)))
             {
                 throw new ManagementConfigurationException(
                     ManagementConfigurationException.CodeAdminTokenRequired,
                     ManagementConfigurationException.CodeAdminTokenRequired + ": SeedDefaultAdmin is false and Management.Enable is true, but Management.AdminToken is "
-                        + (String.IsNullOrEmpty(_Settings.Management.AdminToken) ? "not set" : "the documented default")
+                        + (String.IsNullOrWhiteSpace(_Settings.Management.AdminToken) ? "not set" : "the documented default")
                         + ". Set Management.AdminToken to a secret of your own, or set Management.Enable to false.");
             }
 
@@ -1049,7 +1103,7 @@
 
             // Check if this is first startup (no users exist). An embedding host can turn seeding off (E1.5).
             if (_Options.SeedDefaultAdmin) CreateDefaultAdminIfNeeded();
-            WarnIfDefaultAdminPassword();
+            WarnIfDefaultCredentials();
 
             // Import configuration from settings file to database
             ImportSettingsToDatabase();
@@ -1121,6 +1175,8 @@
                 _Logging.Info(_Header + "telemetry enabled");
             }
 
+            // Started once: a second start step (which StartAsync refuses) would otherwise leave the first probing.
+            _HealthCheckService?.Dispose();
             _HealthCheckService = new HealthCheckService(
                 _Settings,
                 _Logging,

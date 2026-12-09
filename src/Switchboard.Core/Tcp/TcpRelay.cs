@@ -7,6 +7,7 @@ namespace Switchboard.Core.Tcp
     using System.IO;
     using System.Net.Security;
     using System.Net.Sockets;
+    using System.Runtime.ExceptionServices;
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Models.Analytics;
@@ -53,13 +54,26 @@ namespace Switchboard.Core.Tcp
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="client"/> or <paramref name="origin"/> is null.</exception>
         /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
         /// <exception cref="IOException">Thrown when both directions stopped because a stream was closed elsewhere.</exception>
+        /// <exception cref="Exception">Any other exception a stream's read, write, or end-of-stream call throws (for example
+        /// an <see cref="InvalidOperationException"/> from a custom stream) is rethrown with its own type and stack, after
+        /// both streams were reset as for a failure and both directions stopped, so no pooled buffer or direction is left
+        /// running. The side whose stream threw is recorded as <see cref="TcpCloseReasonEnum.ClientRst"/> or
+        /// <see cref="TcpCloseReasonEnum.OriginRst"/>.</exception>
         public static async Task<TcpCloseReasonEnum> PumpAsync(Stream client, Stream origin, CancellationToken token = default)
         {
             ArgumentNullException.ThrowIfNull(client);
             ArgumentNullException.ThrowIfNull(origin);
             token.ThrowIfCancellationRequested();
 
-            TcpCloseReasonEnum? observed = await RunAsync(client, origin, token).ConfigureAwait(false);
+            TcpPumpState state = new TcpPumpState();
+            TcpCloseReasonEnum? observed = await RunAsync(client, origin, state, token).ConfigureAwait(false);
+            Exception? fault = state.Fault;
+            if (fault != null && observed.HasValue)
+            {
+                if (client is TcpSocketStream faultedSession) faultedSession.Connection.NoteObserved(observed.Value);
+                else if (origin is TcpSocketStream faultedOrigin) faultedOrigin.Connection.NoteObserved(observed.Value);
+                ExceptionDispatchInfo.Capture(fault).Throw();
+            }
             if (!observed.HasValue)
             {
                 token.ThrowIfCancellationRequested();
@@ -77,9 +91,15 @@ namespace Switchboard.Core.Tcp
 
         // Relay both directions. Returns the side that ended first (both ended) or failed first, or null when the relay was
         // stopped (the token, or streams closed elsewhere). A failure resets both streams before the other direction stops.
-        internal static async Task<TcpCloseReasonEnum?> RunAsync(Stream client, Stream origin, CancellationToken token)
+        // Never throws for a stream failure: any exception a stream throws ends its direction as a reset of that side (kept
+        // in the state's Fault), and both directions are always awaited, so their pooled buffers are returned.
+        internal static Task<TcpCloseReasonEnum?> RunAsync(Stream client, Stream origin, CancellationToken token)
         {
-            TcpPumpState state = new TcpPumpState();
+            return RunAsync(client, origin, new TcpPumpState(), token);
+        }
+
+        internal static async Task<TcpCloseReasonEnum?> RunAsync(Stream client, Stream origin, TcpPumpState state, CancellationToken token)
+        {
             using (CancellationTokenSource stop = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
                 Task<TcpPumpResultEnum> up = PumpOneAsync(client, origin, state, true, stop.Token);
@@ -88,7 +108,7 @@ namespace Switchboard.Core.Tcp
                 // When one direction fails, the other is stopped at once (a reset closes the whole connection).
                 Task<TcpPumpResultEnum> first = await Task.WhenAny(up, down).ConfigureAwait(false);
                 bool upFirst = first == up;
-                TcpCloseReasonEnum? observed = Classify(upFirst, first.Result);
+                TcpCloseReasonEnum? observed = Classify(upFirst, ResultOf(first));
                 if (observed.HasValue)
                 {
                     try { stop.Cancel(); } catch (AggregateException) { }
@@ -96,7 +116,15 @@ namespace Switchboard.Core.Tcp
                     Abort(origin);
                 }
 
-                TcpPumpResultEnum[] results = await Task.WhenAll(up, down).ConfigureAwait(false);
+                try
+                {
+                    await Task.WhenAll(up, down).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // PumpOneAsync does not fault; ResultOf below treats a faulted direction as a reset regardless.
+                }
+                TcpPumpResultEnum[] results = new TcpPumpResultEnum[] { ResultOf(up), ResultOf(down) };
                 if (!observed.HasValue)
                 {
                     // The first direction ended normally; the second may still have failed.
@@ -134,16 +162,25 @@ namespace Switchboard.Core.Tcp
 
         #region Private-Methods
 
+        // The result of a finished direction; one that faulted (which PumpOneAsync does not) counts as a reset of its source.
+        private static TcpPumpResultEnum ResultOf(Task<TcpPumpResultEnum> direction)
+        {
+            return direction.IsCompletedSuccessfully ? direction.Result : TcpPumpResultEnum.SourceReset;
+        }
+
         // Relay one direction. SourceEnded when the source ended its stream normally (the end is passed on); SourceReset or
-        // DestinationReset on a reset or error of that side; Cancelled when stopped or a stream was closed.
+        // DestinationReset on a reset or error of that side; Cancelled when stopped or a stream was closed. Any other exception
+        // (a stream that throws something unexpected) is a reset of the side that threw, kept as the state's Fault.
         private static async Task<TcpPumpResultEnum> PumpOneAsync(Stream source, Stream destination, TcpPumpState state, bool clientToOrigin, CancellationToken token)
         {
             byte[] buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+            bool reading = true;
             try
             {
                 while (true)
                 {
                     int read;
+                    reading = true;
                     try
                     {
                         read = await source.ReadAsync(new Memory<byte>(buffer, 0, BufferSize), token).ConfigureAwait(false);
@@ -157,6 +194,7 @@ namespace Switchboard.Core.Tcp
                         return token.IsCancellationRequested ? TcpPumpResultEnum.Cancelled : TcpPumpResultEnum.SourceReset;
                     }
 
+                    reading = false;
                     if (read == 0)
                     {
                         state.NoteFin(clientToOrigin);
@@ -185,6 +223,12 @@ namespace Switchboard.Core.Tcp
             catch (OperationCanceledException)
             {
                 return TcpPumpResultEnum.Cancelled;
+            }
+            catch (Exception e)
+            {
+                if (token.IsCancellationRequested) return TcpPumpResultEnum.Cancelled;
+                state.NoteFault(e);
+                return reading ? TcpPumpResultEnum.SourceReset : TcpPumpResultEnum.DestinationReset;
             }
             finally
             {

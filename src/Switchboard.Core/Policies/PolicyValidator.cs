@@ -490,9 +490,9 @@ namespace Switchboard.Core.Policies
             if (hooks == null) return;
 
             if (hooks.DecisionHandler != null && !EndpointHooksPolicy.IsValidKey(hooks.DecisionHandler))
-                errors.Add("Hooks.DecisionHandler '" + hooks.DecisionHandler + "' is not valid; use 1 to 128 letters, digits, '_', '-', '.', or ':'.");
+                errors.Add("Hooks.DecisionHandler '" + hooks.DecisionHandler + "' is not valid; " + HookKeyRules.Description + ".");
             if (hooks.WebSocketInterceptor != null && !EndpointHooksPolicy.IsValidKey(hooks.WebSocketInterceptor))
-                errors.Add("Hooks.WebSocketInterceptor '" + hooks.WebSocketInterceptor + "' is not valid; use 1 to 128 letters, digits, '_', '-', '.', or ':'.");
+                errors.Add("Hooks.WebSocketInterceptor '" + hooks.WebSocketInterceptor + "' is not valid; " + HookKeyRules.Description + ".");
 
             int patterns = 0;
             foreach (KeyValuePair<string, List<string>> kvp in hooks.DecisionBodyRoutes)

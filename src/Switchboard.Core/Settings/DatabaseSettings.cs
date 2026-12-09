@@ -115,14 +115,27 @@ namespace Switchboard.Core.Settings
         public bool IsInMemory()
         {
             if (Type != DatabaseTypeEnum.Sqlite) return false;
-            if (String.IsNullOrWhiteSpace(ConnectionString)) return String.Equals(Filename.Trim(), InMemoryFilename, StringComparison.OrdinalIgnoreCase);
+            if (String.IsNullOrWhiteSpace(ConnectionString)) return IsInMemoryDataSource(Filename);
             foreach (string part in ConnectionString.Split(';', StringSplitOptions.RemoveEmptyEntries))
             {
                 string trimmed = part.Trim();
                 if (trimmed.StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase))
-                    return String.Equals(trimmed.Substring("Data Source=".Length).Trim(), InMemoryFilename, StringComparison.OrdinalIgnoreCase);
+                    return IsInMemoryDataSource(trimmed.Substring("Data Source=".Length));
             }
-            return String.Equals(ConnectionString.Trim(), InMemoryFilename, StringComparison.OrdinalIgnoreCase);
+            return IsInMemoryDataSource(ConnectionString);
+        }
+
+        /// <summary>
+        /// True when a SQLite data source (a file name, or the value of a connection string's <c>Data Source</c>) is
+        /// <see cref="InMemoryFilename"/>, ignoring case and surrounding whitespace. The one check used by
+        /// <see cref="IsInMemory"/> and the SQLite driver, so both always agree.
+        /// </summary>
+        /// <param name="dataSource">Data source; may be null.</param>
+        /// <returns>True for an in-memory data source.</returns>
+        public static bool IsInMemoryDataSource(string? dataSource)
+        {
+            if (dataSource == null) return false;
+            return String.Equals(dataSource.Trim(), InMemoryFilename, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

@@ -477,16 +477,30 @@ namespace Switchboard.Core.Tcp
         }
 
         /// <summary>
-        /// Close every connection at once (<see cref="TcpCloseReasonEnum.ShutDown"/>) and stop the sweep. Thread-safe and
-        /// idempotent.
+        /// Close every connection at once (<see cref="TcpCloseReasonEnum.ShutDown"/>) and stop the sweep, then wait for the
+        /// connections to finish closing, so their session records and completion summaries are handed on before the
+        /// history writer and the completion queue stop. A plain relay is waited for up to 2 seconds. A TCP session handler
+        /// is waited for through its whole exit window: <see cref="HandlerExitGraceMs"/> to return, then its sockets are
+        /// reset and it gets <see cref="HandlerAbandonMs"/> more before it is abandoned and its session recorded (so
+        /// Dispose can take up to about 9 seconds when a handler ignores its token). Thread-safe and idempotent.
         /// </summary>
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _Disposed, 1) == 1) return;
-            foreach (TcpProxyConnection c in _Connections.Values) c.RequestClose(TcpCloseReasonEnum.ShutDown);
+            bool handlers = false;
+            foreach (TcpProxyConnection c in _Connections.Values)
+            {
+                // A connection still being set up counts when its listener's endpoint names a handler.
+                if (c.IsHandlerSession || !String.IsNullOrEmpty(FindEndpoint(c.ListenerId)?.Handler)) handlers = true;
+                c.RequestClose(TcpCloseReasonEnum.ShutDown);
+            }
             try { _Cts.Cancel(); } catch (ObjectDisposedException) { }
             try { _SweepTask.Wait(TimeSpan.FromSeconds(2)); } catch (AggregateException) { }
-            WaitForIdleAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+
+            // A handler session ends after its exit grace, the socket reset, its abandon window, and a graceful close.
+            int waitMs = handlers ? HandlerExitGraceMs + HandlerAbandonMs + GracefulCloseTimeoutMs + 2000 : 2000;
+            if (!WaitForIdleAsync(TimeSpan.FromMilliseconds(waitMs)).GetAwaiter().GetResult())
+                _Logging?.Warn(_Header + _Connections.Count + " connection(s) still closing after " + waitMs + " ms at shutdown");
             _Cts.Dispose();
         }
 
@@ -585,7 +599,7 @@ namespace Switchboard.Core.Tcp
                     return;
                 }
 
-                OriginServer? origin = await ConnectAsync(connection, endpoint, live, connection.Token).ConfigureAwait(false);
+                OriginServer? origin = (await ConnectAsync(connection, endpoint, live, connection.Token).ConfigureAwait(false))?.Origin;
                 if (origin == null)
                 {
                     TcpCloseReasonEnum reason;
@@ -855,9 +869,11 @@ namespace Switchboard.Core.Tcp
         // Try the candidates in order. The origin's connection count is taken before the attempt, so concurrent
         // connections cannot pass MaxParallelRequests together; a failed attempt gives it back. Candidates come from the
         // live endpoint, whose round-robin cursor is shared by every connection; the snapshot's own cursor starts over
-        // on every clone, which sent every new connection to the first origin. When no origin connects,
-        // connection.DialFailure says why: the last dial failure, or NoHealthyOrigin when none could be tried.
-        private async Task<OriginServer?> ConnectAsync(TcpProxyConnection connection, TcpEndpoint endpoint, TcpEndpoint live, CancellationToken token)
+        // on every clone, which sent every new connection to the first origin. When no origin connects (null),
+        // connection.DialFailure says why: the last dial failure, or NoHealthyOrigin when none could be tried. The
+        // successful attempt carries its own socket; only the plain relay also keeps it on the connection
+        // (OriginSocket), since a handler session may hold several origin connections.
+        private async Task<TcpDialAttempt?> ConnectAsync(TcpProxyConnection connection, TcpEndpoint endpoint, TcpEndpoint live, CancellationToken token)
         {
             List<OriginServer> candidates = TcpOriginSelector.Candidates(live, _Settings.Origins, DateTime.UtcNow);
             string? firstFailed = null;
@@ -900,13 +916,14 @@ namespace Switchboard.Core.Tcp
                     continue;
                 }
 
-                connection.OriginSocket = attempt.Socket;
+                attempt.Origin = origin;
+                if (!connection.IsHandlerSession) connection.OriginSocket = attempt.Socket;
                 connection.Origin = origin;
                 connection.OriginEndPoint = attempt.RemoteEndPoint;
                 connection.DnsMs = attempt.DnsMs;
                 connection.TcpConnectMs = attempt.TcpConnectMs;
                 if (firstFailed != null) TcpTelemetry.RecordFailover(connection.ListenerId, endpoint.Identifier, firstFailed, origin.Identifier);
-                return origin;
+                return attempt;
             }
 
             if (connection.DialFailure == null) connection.DialFailure = TcpCloseReasonEnum.NoHealthyOrigin;
@@ -1393,7 +1410,8 @@ namespace Switchboard.Core.Tcp
         }
 
         // TcpSessionContext.DialOriginAsync: the relay's origin choice, failover, passive ejection, connection caps, and
-        // PROXY v2 header, for one more origin connection of a handler session.
+        // PROXY v2 header, for one more origin connection of a handler session. The context runs one dial at a time (the
+        // connection's dial bookkeeping is shared); the socket comes from the dial attempt itself.
         internal async Task<TcpOriginConnection> DialForHandlerAsync(TcpSessionContext context, CancellationToken token)
         {
             TcpProxyConnection connection = context.Connection;
@@ -1402,8 +1420,9 @@ namespace Switchboard.Core.Tcp
             {
                 linked.Token.ThrowIfCancellationRequested();
                 connection.DialFailure = null;
-                OriginServer? origin = await ConnectAsync(connection, endpoint, context.LiveEndpoint, linked.Token).ConfigureAwait(false);
-                if (origin == null)
+                TcpDialAttempt? dialed = await ConnectAsync(connection, endpoint, context.LiveEndpoint, linked.Token).ConfigureAwait(false);
+                OriginServer? origin = dialed?.Origin;
+                if (dialed == null || origin == null)
                 {
                     linked.Token.ThrowIfCancellationRequested();
                     TcpCloseReasonEnum reason = connection.DialFailure ?? TcpCloseReasonEnum.NoHealthyOrigin;
@@ -1418,7 +1437,7 @@ namespace Switchboard.Core.Tcp
                     throw new TcpOriginDialException(reason, "No origin of TCP endpoint '" + endpoint.Identifier + "' could be connected (" + label + ").");
                 }
 
-                Socket socket = connection.OriginSocket!;
+                Socket socket = dialed.Socket!;
                 try
                 {
                     await SendProxyHeaderAsync(connection, endpoint, origin, socket, linked.Token).ConfigureAwait(false);
@@ -1433,7 +1452,7 @@ namespace Switchboard.Core.Tcp
 
                 if (!connection.OriginConnectedUtc.HasValue) MarkOriginConnected(connection, endpoint, origin);
                 TcpSocketStream stream = new TcpSocketStream(socket, connection, false, false, false, default, default, null);
-                TcpOriginConnection result = new TcpOriginConnection(stream, origin, connection.OriginEndPoint, context);
+                TcpOriginConnection result = new TcpOriginConnection(stream, origin, dialed.RemoteEndPoint, context);
                 if (!context.Opened(result))
                 {
                     result.Close(true);

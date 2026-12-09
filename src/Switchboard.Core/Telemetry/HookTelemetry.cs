@@ -80,6 +80,9 @@ namespace Switchboard.Core.Telemetry
             public const string Error = "error";
             /// <summary>The hook did not finish within its timeout (decision hook, WebSocket interceptors, response and event transforms).</summary>
             public const string Timeout = "timeout";
+            /// <summary>The client went away while the decision hook ran; the request ended as a client disconnect (499),
+            /// not a hook error.</summary>
+            public const string Cancelled = "cancelled";
             /// <summary>Configuration names a key the process has no handler for; no hook ran.</summary>
             public const string NotRegistered = "not_registered";
             /// <summary>The response transform ran and the response was sent with its changes.</summary>
@@ -118,7 +121,7 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _InvocationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session, websocket, response, event, request_completed, tcp_session_completed) and outcome (continue, respond, ok, forward, replace, drop, reply, close, transform, unbufferable, error, timeout, not_registered).");
+            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session, websocket, response, event, request_completed, tcp_session_completed) and outcome (continue, respond, ok, forward, replace, drop, reply, close, transform, unbufferable, error, timeout, cancelled, not_registered).");
         private static readonly Histogram<double> _DurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
             "switchboard_hook_duration_seconds", "s", "Time spent in a hook in seconds, by hook. TCP session handlers are not recorded here; their sessions are on switchboard_tcp_connection_duration_seconds.");
         private static readonly Counter<long> _ErrorsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(

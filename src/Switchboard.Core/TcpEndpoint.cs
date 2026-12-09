@@ -143,9 +143,10 @@ namespace Switchboard.Core
         /// or null to relay bytes. The embedding application registers a factory under the key in
         /// <c>SwitchboardCallbacks.TcpSessionHandlers</c>; configuration only names it. A key with no registered
         /// factory closes each connection at accept (close reason <c>HandlerError</c>) and is reported by
-        /// <c>/config/validate</c> as <c>HookHandlerNotRegistered</c>. At most <see cref="MaxHandlerLength"/> (64)
-        /// characters, no white space or control characters. Leading and trailing white space is removed; null, empty,
-        /// or white space sets null. Default is null.
+        /// <c>/config/validate</c> as <c>HookHandlerNotRegistered</c>. Follows <see cref="Policies.HookKeyRules"/>, as
+        /// HTTP hook keys do: 1 to <see cref="MaxHandlerLength"/> (64) characters of letters, digits, <c>_</c>, <c>-</c>,
+        /// <c>.</c>, and <c>:</c>. Leading and trailing white space is removed; null, empty, or white space sets null.
+        /// Default is null.
         /// </summary>
         public string? Handler
         {
@@ -156,7 +157,7 @@ namespace Switchboard.Core
         /// <summary>
         /// Longest <see cref="Handler"/> key, in characters. Value is 64.
         /// </summary>
-        public const int MaxHandlerLength = 64;
+        public const int MaxHandlerLength = Policies.HookKeyRules.MaxLength;
 
         #endregion
 

@@ -166,10 +166,12 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
   `ConfigurationReloadService.ReplaceAsync`: `IDatabaseDriver.ReplaceConfigurationAsync` (one transaction in
   `DatabaseDriverBase`, per-driver `ConfigurationColumnValues`; origins keep `created_utc` and their drain; every row
   marked `settings_file`) and then the baseline swap (kept origins reuse their runtime object) and a reload, all under
-  `_ReloadGate`, which `ReloadAsync` also takes. Applied resources are the new baseline, so `IsSettingsFile*` reports
+  `_ReloadGate`, which `ReloadAsync` also takes. `ReplaceAsync` returns the exception of a reload that failed after
+  the commit (test seam `AfterReplaceCommitted`) instead of throwing; it clears `_LastSignature` so the next poll
+  retries, and the daemon turns it into a `ConfigurationReloadPending` warning. Applied resources are the new baseline, so `IsSettingsFile*` reports
   them as settings-file resources. In memory: `Database.Filename` `:memory:` (`DatabaseSettings.InMemoryFilename`);
   `SqliteDatabaseDriver` renames it to a private shared-cache memory database `sb-<guid>` held open by the driver's
-  one connection (`IsInMemory`). Loops of what is off do not run (`SwitchboardDaemon.StartLoopsInUse`, at start and
+  one connection (`IsInMemory`; both checks use `DatabaseSettings.IsInMemoryDataSource`, trimmed, any case). Loops of what is off do not run (`SwitchboardDaemon.StartLoopsInUse`, at start and
   from `ManagementService.SettingsApplied` after `PUT /settings`): analytics flush and sampler only with
   `Analytics.Enable`, storage measurement with analytics or any history on, TCP session and management history
   writers and cleanup lazily (`EnsureStarted`, also on the first `Submit`); each service has `IsRunning`. Tests:
@@ -209,7 +211,7 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **GatewayService**: The request pipeline (`DefaultRoute`, `OptionsRoute`, `ProxyRequest`, `ProxyWebSocketAsync`)
 - **RouteMatcher**: Parses route/rewrite patterns (cached `UrlPattern`s from UrlMatcher) and picks the endpoint for a request: host tier and match conditions (`FindEndpoint(endpoints, method, url, facts)`), then catch-all (`{*name}`) precedence
 - **OriginSelector**: The origin selection pipeline (pinning, canary, availability, priority, cookie, sticky rendezvous hash, mode)
-- **HealthCheckService**: Monitors origin server availability (with `HealthProbeEvaluator` for `HealthCheckRules`)
+- **HealthCheckService**: Monitors origin server availability (with `HealthProbeEvaluator` for `HealthCheckRules`); the daemon disposes it in `StopAsync` and `Dispose` (`StopHealthChecks`), so probes stop with the daemon
 - **ManagementService**: The management REST API, including policy validation (`400`) and settings hot-apply
 
 ### Listeners and the management listener (v7)
@@ -586,8 +588,8 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   public `TcpRelay.PumpAsync`: one pump per direction with `ArrayPool` buffers, the side whose FIN came first
   recorded in `TcpPumpState`. A FIN on one side shuts down sending on the other and the opposite direction
   continues; a reset or error resets both (linger 0). Connect results go to `TcpOriginSelector.RecordConnectResult`.
-- TCP session handlers (E8, v7.1.0): `TcpEndpoint.Handler` (key, trimmed, at most `MaxHandlerLength` 64, no white
-  space; column `tcp_endpoints.handler`, migrated on both drivers) names an `ITcpSessionHandlerFactory` in
+- TCP session handlers (E8, v7.1.0): `TcpEndpoint.Handler` (key, trimmed; `Policies.HookKeyRules`: 1 to 64 of
+  `A-Z a-z 0-9 _ - . :`, the rule `EndpointHooksPolicy` keys use too; column `tcp_endpoints.handler`, migrated on both drivers) names an `ITcpSessionHandlerFactory` in
   `SwitchboardCallbacks.TcpSessionHandlers` (ordinal `ConcurrentDictionary`). `TcpProxyService.Callbacks` is set by
   `SwitchboardDaemon` (construction and the `Callbacks` setter). `HandleAsync` resolves the key after the IP
   filter: none registered closes with RST and `HandlerError` (connections outcome `handler_not_registered`, warned
@@ -598,6 +600,11 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   `TcpOriginDialException` with the dial's close reason) and returns a `TcpOriginConnection` (origin set as
   `TcpProxyConnection.HandlerOrigin` for the drain sweep). A handler that ignores cancellation gets
   `HandlerExitGraceMs` (1000) before its sockets are aborted and `HandlerAbandonMs` (5000) before it is abandoned.
+  `TcpProxyService.Dispose` waits that whole window (plus the graceful close) when handler sessions are open, so a
+  session row and summary are written before history and the completion queue stop. `DialOriginAsync` calls are
+  serialized per session (`_DialGate`); `ConnectAsync` returns the `TcpDialAttempt` (socket, origin) and sets
+  `connection.OriginSocket` only for relay sessions. `TcpRelay.RunAsync` catches any exception per direction
+  (`TcpPumpState.NoteFault`), resets both sides, awaits both pumps, and `PumpAsync` rethrows the first fault.
   `ClassifyHandlerEnd`: a proxy-requested close keeps its reason; a clean return keeps the relay's
   `ObservedReason`, else `HandlerClosed`; a dial exception keeps its reason; client or origin stream errors are
   `ClientRst`/`OriginRst`; anything else is `HandlerError`. `HandlerClosed` and `Drained` close gracefully (FIN,
@@ -832,7 +839,10 @@ gateway-only (the management API rejects them); credential/user changes through 
     and `HookTelemetry` hook `websocket` (span `hook websocket` per message)
     - **Response cache** (`Cache.Enabled`, GET/HEAD): a fresh entry is sent from the cache (`X-Cache: HIT`);
       `only-if-cached` with nothing cached → 504; concurrent misses coalesce behind one origin request. Skipped
-      (`CacheRequestState.Bypass`, no lookup and no store) when `facts.ResponseTransform` is set (E5, plan Q4)
+      (`CacheRequestState.Bypass`, no lookup and no store) when `facts.ResponseTransform` is set (E5, plan Q4),
+      and when a `Continue` decision rewrites the request (`GatewayDecision.RewritesRequest`: path, query, set or
+      removed headers, replacement body) without `CacheVaryKey`; with `CacheVaryKey` the base key gets
+      `vary={key}|` (`HttpCacheRules.BaseKey` five-argument overload), so purges by URL still cover it
 12. **Origin Selection and retry loop**: `FindOriginServer()` → `OriginSelector`; a `Reject` pinning rule with
     an unavailable origin → 503. Per-origin concurrency check → 429. Idempotent methods retry up to
     `MaxRetries` with backoff, `Retry-After`, and the retry budget; other methods (POST, PATCH) retry only when

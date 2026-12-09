@@ -117,6 +117,8 @@
 
                     lock (_MonitorsLock)
                     {
+                        // Under the lock, so a Reconcile running now cannot start a monitor once this returns.
+                        _IsDisposed = true;
                         foreach (OriginMonitor monitor in _Monitors.Values)
                         {
                             try { monitor.Cts.Cancel(); } catch { }
@@ -159,6 +161,9 @@
 
             lock (_MonitorsLock)
             {
+                // Checked again under the lock: Dispose marks the service disposed under it, so no monitor starts after.
+                if (_IsDisposed) return;
+
                 Dictionary<string, List<OriginServer>> desired = new Dictionary<string, List<OriginServer>>();
                 if (_Settings?.Origins != null)
                 {
@@ -258,7 +263,7 @@
         // monitor. The probe interval is the smallest interval among the current subscribers.
         private async Task MonitorLoop(string key, OriginMonitor monitor, CancellationToken token)
         {
-            _Logging.Debug(_Header + "starting health monitor for " + key);
+            _Logging?.Debug(_Header + "starting health monitor for " + key);
 
             // Monitors are keyed by the probe target including its rules, so the rules are fixed for the
             // lifetime of this loop. A configured status set disables redirects so 3xx can be matched.
@@ -285,7 +290,7 @@
                 catch (OriginTlsException e)
                 {
                     // Probes then fail TLS validation and the origin is marked unhealthy, which is what it is.
-                    _Logging.Warn(_Header + "origin " + tlsOrigin.Identifier + ": " + e.Message);
+                    _Logging?.Warn(_Header + "origin " + tlsOrigin.Identifier + ": " + e.Message);
                     handler.SslOptions.RemoteCertificateValidationCallback = (sender, certificate, chain, errors) => false;
                 }
             }
@@ -381,9 +386,9 @@
                     }
 
                     if (success)
-                        _Logging.Debug(_Header + "health check succeeded for " + url + " (" + subscribers.Length + " origin(s))");
+                        _Logging?.Debug(_Header + "health check succeeded for " + url + " (" + subscribers.Length + " origin(s))");
                     else
-                        _Logging.Debug(_Header + "health check failed for " + url + " (" + subscribers.Length + " origin(s)) reason " + reason + ": " + error);
+                        _Logging?.Debug(_Header + "health check failed for " + url + " (" + subscribers.Length + " origin(s)) reason " + reason + ": " + error);
 
                     int interval = Int32.MaxValue;
                     foreach (OriginServer origin in subscribers)
@@ -400,7 +405,7 @@
                 }
             }
 
-            _Logging.Debug(_Header + "stopping health monitor for " + key);
+            _Logging?.Debug(_Header + "stopping health monitor for " + key);
         }
 
         /// <summary>
@@ -539,7 +544,7 @@
                     origin.Healthy = true;
                     origin.LastHealthyUtc = now;
                     origin.LastStateChangeUtc = now;
-                    _Logging.Info(_Header + "origin " + origin.Identifier + " is now healthy");
+                    _Logging?.Info(_Header + "origin " + origin.Identifier + " is now healthy");
                 }
 
                 // Only the origin's own check counts; a monitored origin owns its state (HealthFrom followers are
@@ -553,7 +558,7 @@
 
             if (returnedEarly)
             {
-                _Logging.Info(_Header + EarlyReturnMessage(origin));
+                _Logging?.Info(_Header + EarlyReturnMessage(origin));
                 SwitchboardTelemetry.RecordEjectionEarlyReturn(origin.Identifier);
                 CountOrigin(Switchboard.Core.Analytics.AnalyticsCounterNames.EarlyReturns, origin);
             }
@@ -591,7 +596,7 @@
                     origin.Healthy = false;
                     origin.LastUnhealthyUtc = now;
                     origin.LastStateChangeUtc = now;
-                    _Logging.Warn(_Header + "origin " + origin.Identifier + " is now unhealthy: " + (errorMessage ?? "check failed"));
+                    _Logging?.Warn(_Header + "origin " + origin.Identifier + " is now unhealthy: " + (errorMessage ?? "check failed"));
                 }
 
                 // A failing check restarts the count toward an early return from passive ejection.
