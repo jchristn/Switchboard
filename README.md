@@ -3,7 +3,7 @@
 
   # Switchboard
 
-  **A lightweight reverse proxy and API gateway for .NET**
+  **A reverse proxy, API gateway, and TCP proxy for .NET. Run it as a server, or embed it in your own application.**
 
   [![NuGet Version](https://img.shields.io/nuget/v/SwitchboardApplicationProxy.svg?style=flat)](https://www.nuget.org/packages/SwitchboardApplicationProxy/) [![NuGet Downloads](https://img.shields.io/nuget/dt/SwitchboardApplicationProxy.svg)](https://www.nuget.org/packages/SwitchboardApplicationProxy/) [![Docker Hub](https://img.shields.io/badge/docker-jchristn77%2Fswitchboard-blue.svg)](https://hub.docker.com/repository/docker/jchristn77/switchboard/general) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 </div>
@@ -12,9 +12,18 @@
 
 ## Overview
 
-Switchboard is a **production-ready reverse proxy and API gateway** that combines enterprise-grade features with .NET simplicity. Route traffic to multiple backends, automatically handle failures, enforce rate limits, and implement custom authentication, with minimal configuration.
+Switchboard sits in front of your HTTP and TCP services. It routes each request to a healthy origin, enforces the
+endpoint's policies (API keys, JWT, rate limits, CORS, IP filters, retries, caching), relays raw TCP connections
+for protocols such as Redis and PostgreSQL, and keeps request history and analytics in its own database, where the
+management API and a web dashboard in 14 languages can read them. You can run it as a container or a standalone
+server. You can also add the `SwitchboardApplicationProxy` NuGet package and run the same gateway inside your own
+.NET process, where your code decides, rewrites, and meters each request, WebSocket message, and TCP session.
 
-**🚀 Flexible Deployment:** Embed directly into your .NET application as a library or run as a standalone server.
+It is meant for teams that want one front door for their services without putting together a separate reverse
+proxy, API gateway, TCP load balancer, and metrics pipeline. One container with a SQLite file is a complete
+deployment: changes made through the API or the dashboard apply without a restart (listeners excepted), and analytics need
+no other service. OpenTelemetry export and the bundled Grafana dashboards are optional. For more
+than one instance, point them at PostgreSQL, and use Redis or PepperX for shared rate limits and a shared cache.
 
 **Free and open source.** Switchboard is released under the [MIT license](LICENSE.md). There is no paid tier,
 no enterprise edition, and no feature held back: everything in this README, including every capability in the
@@ -24,7 +33,9 @@ no enterprise edition, and no feature held back: everything in this README, incl
 
 ## Table of Contents
 
-- [What is Switchboard?](#what-is-switchboard)
+- [Why Switchboard](#why-switchboard)
+- [Quick Start](#quick-start)
+- [New in v7.1.0](#new-in-v710)
 - [New in v7.0.1](#new-in-v701)
 - [New in v7.0.0](#new-in-v700)
 - [Key Features](#key-features)
@@ -33,7 +44,6 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - [When to Use Switchboard](#when-to-use-switchboard)
 - [What It Does](#what-it-does)
 - [What It Doesn't Do](#what-it-doesnt-do)
-- [Quick Start](#quick-start)
 - [Installation](#installation)
 - [Usage Examples](#usage-examples)
   - [Integrated (Library)](#integrated-library)
@@ -90,22 +100,30 @@ no enterprise edition, and no feature held back: everything in this README, incl
 
 ---
 
-## What is Switchboard?
+<a id="what-is-switchboard"></a>
 
-Switchboard is a **lightweight application proxy** that combines reverse proxy and API gateway functionality for .NET applications. It acts as an intelligent intermediary between your clients and backend services, providing:
+## Why Switchboard
 
-- **Traffic routing** to multiple origin servers, by listener, path, host name, headers, query parameters, and cookies
-- **TCP proxying** for raw TCP protocols (Redis/RESP, databases, MQTT) on TCP listeners
-- **Automatic health checking** and failover
-- **Load balancing** across healthy backends, with stable session affinity and explicit pinning
-- **Rate limiting** per client and per origin to protect your services, per instance or shared across instances
-- **Authentication and authorization** with built-in API keys and JWT validation, or flexible callbacks
-- **Edge policies**: header rules, CORS, IP allow and deny lists, trusted proxies, maintenance mode, and custom error pages
-- **URL rewriting** for API versioning
-- **Protocol support** for HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, server-sent events (SSE), and raw TCP
-- **Analytics** for every listener, protocol, endpoint, and origin, kept in the database with no telemetry stack needed
+The server and the Docker image are the library plus a settings file. A deployment can start as a container and
+later move into an application that needs its own logic per request, keeping its configuration, database, and
+dashboard. With a proxy library alone you would write the routing, health checks, admin API, and dashboard yourself;
+Switchboard includes them, and when no setting expresses what you need, a hook can.
 
-Built on **.NET 10.0**, Switchboard is designed for developers who need a simple, embeddable gateway without the complexity of heavyweight solutions.
+| Area | What is built in |
+|---|---|
+| Gateway and policies | Routing by path pattern (`/users/{id}`, `/api/{*rest}`), host name, and header, query, or cookie conditions; API keys (static or scoped credentials) and JWT validation (HMAC or JWKS); per-client rate limits; CORS; IP allow and deny lists; header rules with templates; URL rewriting; maintenance mode and templated error bodies ([POLICIES.md](docs/POLICIES.md)) |
+| Traffic and resilience | Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA) balancing with priority tiers, weighted canary, sticky sessions, signed affinity cookies, and pinning rules; active health checks and passive ejection; retries with backoff, jitter, `Retry-After`, and a retry budget; connect, header, and idle timeouts; origin drain; HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, server-sent events, and gRPC ([LOAD_BALANCING.md](docs/LOAD_BALANCING.md)) |
+| L4 TCP | TCP listeners and endpoints for Redis, databases, MQTT, or any TCP protocol, with half-close, connection limits, idle and lifetime limits, IP filters, draining, PROXY protocol v2 to origins and from a load balancer in front, SNI capture, and a history row per connection ([TCP Proxy](#tcp-proxy)) |
+| Caching and shared state | RFC 9111 response cache per endpoint (revalidation, `Vary`, stale-while-revalidate, stale-if-error, miss coalescing, purge API) in memory, Redis, or PepperX; rate limits and learned affinity (for example `MCP-Session-Id`) shared across instances ([CACHING.md](docs/CACHING.md), [REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)) |
+| Security and TLS | TLS and mTLS per listener; certificates from Let's Encrypt or any ACME service, issued and renewed automatically; origin TLS with a private CA, server name, and client certificates; trusted proxies for forwarded headers; secrets masked in API responses ([Automatic TLS](#automatic-tls-acme--lets-encrypt)) |
+| Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
+| Operations and dashboard | Management REST API with an OpenAPI document and Swagger UI; React dashboard in 14 languages (Arabic and Persian right to left) with dark mode, a setup wizard, and an API explorer; configuration in a JSON file and in SQLite or PostgreSQL, with API and dashboard changes applied live; liveness and readiness probes, instance drain, and graceful shutdown; several instances on one database ([DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md), [HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md)) |
+| Embedding and extensibility | The NuGet package with an explicit lifecycle (`SwitchboardHostOptions`, `StartAsync`, `StopAsync`) and configuration built in code; a decision hook that can allow, deny, answer, or rewrite each request and read small bodies; response and server-sent event transforms; WebSocket message interception; TCP session handlers; completion callbacks for metering and audit; origin drain from code ([EMBEDDING.md](docs/EMBEDDING.md)) |
+
+Switchboard has no scripting language, service mesh control plane, or web application firewall.
+[What It Doesn't Do](#what-it-doesnt-do) lists the gaps, and
+[How Switchboard Compares](#how-switchboard-compares) sets it next to NGINX, Traefik, HAProxy, Envoy, Caddy, Kong,
+and YARP feature by feature.
 
 <details>
 <summary><strong>📸 Screenshots: a tour of the management dashboard</strong></summary>
@@ -162,6 +180,107 @@ bearer token.
 </details>
 
 ---
+
+## Quick Start
+
+### Docker Compose: server, dashboard, and Grafana
+
+The `Docker/` folder holds a demo configuration that is ready to run:
+
+```bash
+git clone https://github.com/jchristn/switchboard.git
+cd switchboard/Docker
+docker compose up -d
+curl http://localhost:8000/_sb/health
+```
+
+Open the dashboard at `http://localhost:3000`, enter the server URL `http://localhost:9000`, and sign in with email
+`admin@switchboard` and password `password`. The setup wizard then walks you through your first origin and
+endpoint. Grafana is on `http://localhost:3001`. These credentials are public defaults; change them before
+exposing Switchboard (see [Docker](#docker)).
+
+### From source: the standalone server
+
+The first start writes a default `sb.json` (gateway listener on
+`localhost:8000`, management API on port 9000, SQLite in `sb.db`) next to the binary:
+
+```bash
+git clone https://github.com/jchristn/switchboard.git
+cd switchboard/src
+dotnet build
+cd Switchboard.Server/bin/Debug/net10.0
+dotnet Switchboard.Server.dll
+```
+
+From another terminal, `curl http://localhost:8000/_sb/health` answers `200`. Add origins and endpoints to
+`sb.json` (see [Standalone Server](#standalone-server)) or through the management API.
+
+### In your own application: the NuGet package
+
+```bash
+dotnet add package SwitchboardApplicationProxy
+```
+
+[Integrated (Library)](#integrated-library) shows a complete program. To see every hook working first, run the
+sample gateway from a clone (`cd src/SampleGateway && dotnet run`): it brings its own origins and prints a `curl`,
+`websocat`, or `nc` command for each feature.
+
+Gateway traffic uses port 8000 (the HTTP listener); the management API, OpenAPI document, Swagger UI, and
+dashboard connection use port 9000. If another program already serves one of these ports, startup stops with
+`ListenerPortInUse` naming the port; change `Listeners.Http[0].Port` or `Management.Port` in `sb.json` (see
+[Startup errors](docs/V6_TO_V7_MIGRATION.md#startup-errors-and-warnings)).
+
+Upgrading a v6 installation? Read [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md) first: a v6 `sb.json`
+with endpoints needs a `Listeners` section before v7 will start.
+
+---
+
+## New in v7.1.0
+
+v7.1.0 is for applications that run Switchboard in their own process: they can now put their own code at each
+step of a request, a WebSocket conversation, and a TCP session. A configuration that
+assigns no hook behaves as it did in v7.0.x, apart from the `HEAD` fix below, and nothing needs to change when
+upgrading ([upgrade notes](docs/MIGRATION.md#upgrading-from-v70x-to-v710)). [docs/EMBEDDING.md](docs/EMBEDDING.md)
+documents all of it.
+
+**Hooks**
+- A decision hook (`Callbacks.DecideRequest`, named in an endpoint's `Hooks` policy) sees each request after
+  authentication and can let it through, refuse it, answer it with any status and body, or rewrite its path, query,
+  and headers. It can also set an identity for rate limits and affinity, and tag the request in history. With
+  `Hooks.DecisionBodyLimitBytes` it reads and can replace request bodies up to a bounded size; larger bodies keep
+  streaming
+- Response transforms (`ResponseMode`, `Callbacks.TransformResponse`): change the status, headers, or body of the
+  origin's response, or each server-sent event (`Callbacks.TransformEvent`), before it reaches the client
+- WebSocket message interception (`Hooks.WebSocketInterceptor`): forward, replace, drop, answer, or close on each
+  message in either direction
+- TCP session handlers (a TCP endpoint's `Handler`): the application owns the connection, for example to answer a
+  login itself, and dials origins and relays with `TcpRelay.PumpAsync`
+- Completion callbacks (`Callbacks.RequestCompleted`, `Callbacks.TcpSessionCompleted`): one summary per request and
+  per TCP session, delivered off the request path, for metering and audit
+
+**Embedding**
+- An explicit lifecycle: `new SwitchboardDaemon(settings, SwitchboardHostOptions)` with `AutoStart = false`, then
+  `StartAsync` and `StopAsync`, so callbacks are in place before the first connection. Options turn off the default
+  administrator and every settings file read and write
+- Configuration in code: `ApplyConfigurationAsync` validates and swaps origins, endpoints, and TCP endpoints in
+  one step, and `"Filename": ":memory:"` keeps the database in memory for the life of the daemon
+- Origin status and drain from code (`SwitchboardDaemon.Origins`), the same operations as the management API
+- `src/SampleGateway`, a runnable multi-tenant gateway that uses every hook, and a rewritten
+  [embedding guide](docs/EMBEDDING.md) whose code is checked against the sample in CI
+
+**TCP and operations**
+- Inbound PROXY protocol v2 on TCP listeners (`AcceptProxyProtocol`, `TrustedProxies`): behind an L4 load
+  balancer, IP filters, session history, and analytics see the real client
+  ([Behind a load balancer](#behind-a-load-balancer-inbound-proxy-protocol))
+- Hook metrics (`switchboard_hook_invocations_total`, `switchboard_hook_duration_seconds`,
+  `switchboard_hook_errors_total`) with spans and Grafana panels; request history tags in the API and dashboard
+- With no hook assigned, benchmarks found no measurable difference from v7.0.1, and the CI
+  benchmark gate runs its routing and integrity probes through an embedded daemon with no hook assigned. Each hook's
+  measured cost is in [EMBEDDING.md](docs/EMBEDDING.md#performance)
+
+**Fixes**
+- A proxied `HEAD` now carries the origin's `Content-Length` instead of `0`, over HTTP/1.1, HTTP/2, and HTTP/3
+- Health checks stop with the daemon, and other fixes listed in the [change log](CHANGELOG.md)
 
 ## New in v7.0.1
 
@@ -220,9 +339,10 @@ field by field in **[POLICIES.md](docs/POLICIES.md)**. v6.0.1 fixed large reques
 - ✅ **Intelligent Load Balancing**: Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA), with priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](docs/LOAD_BALANCING.md))
 - ✅ **Observability**: OpenTelemetry metrics + traces over OTLP, with a bundled Prometheus/Tempo/Loki/Grafana stack ([details](#observability))
 - ✅ **Automatic Health Checks**: Continuous monitoring with configurable thresholds, expected status codes, body match, custom headers, `Host`, and port
+- ✅ **Response Caching**: RFC 9111 caching per endpoint with revalidation, `Vary`, stale serving, miss coalescing, and a purge API, in memory, Redis, or PepperX ([details](docs/CACHING.md))
 - ✅ **Rate Limiting**: Per-client token buckets (by IP, header, identity, and more), limits shared across instances through Redis or [PepperX](https://github.com/jchristn/pepperx) ([setup](docs/REDIS_AND_PEPPERX.md)), and per-origin concurrency limits
 - ✅ **Listeners**: Any number of HTTP listeners, each with its own port, TLS, and protocols, and a separate management listener ([details](#listeners))
-- ✅ **TCP Proxy**: Layer 4 relay with half-close, connection limits, IP filters, draining, and PROXY protocol v2 ([details](#tcp-proxy))
+- ✅ **TCP Proxy**: Layer 4 relay with half-close, connection limits, IP filters, draining, and PROXY protocol v2 to origins and from a load balancer in front ([details](#tcp-proxy))
 - ✅ **Analytics**: Traffic, latency, errors, and connections per listener, endpoint, and origin, stored in the database ([details](docs/ANALYTICS.md))
 - ✅ **Authentication**: Built-in API keys and JWT validation (HMAC or JWKS), or callback-based auth/authz, with context forwarding
 - ✅ **Access Control**: Per-endpoint IP allow and deny lists, trusted proxies, and configurable CORS
@@ -233,7 +353,7 @@ field by field in **[POLICIES.md](docs/POLICIES.md)**. v6.0.1 fixed large reques
 - ✅ **Maintenance and Error Pages**: Per-endpoint maintenance mode and templated error bodies ([details](docs/POLICIES.md))
 - ✅ **Logging**: Built-in syslog integration with multiple severity levels
 - ✅ **Docker Ready**: Server and Dashboard available on Docker Hub ([switchboard](https://hub.docker.com/r/jchristn77/switchboard), [switchboard-ui](https://hub.docker.com/r/jchristn77/switchboard-ui))
-- ✅ **Embeddable**: Integrate directly into your application via NuGet, with a request decision hook for custom authentication, policy engines, and multi-tenant routing, WebSocket message interception for per-message authorization and rewriting, and completion callbacks with one summary per request and TCP session for metering and audit ([details](docs/EMBEDDING.md))
+- ✅ **Embeddable**: Integrate directly into your application via NuGet, with a request decision hook for custom authentication, policy engines, and multi-tenant routing, response and server-sent event transforms, WebSocket message interception for per-message authorization and rewriting, TCP session handlers, and completion callbacks with one summary per request and TCP session for metering and audit ([details](docs/EMBEDDING.md))
 - ✅ **OpenAPI Support**: Auto-generate OpenAPI 3.0.3 docs with Swagger UI
 - ✅ **Management API**: RESTful API for runtime configuration changes
 - ✅ **Web Dashboard**: React-based UI for configuration and monitoring
@@ -334,14 +454,15 @@ what ships in v7.0.1; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
 
 ## Who is it for?
 
-Switchboard is designed for:
+Switchboard is a good fit for:
 
-- **Backend Developers** building microservices architectures
-- **DevOps Engineers** needing lightweight reverse proxy solutions
-- **API Platform Teams** implementing centralized gateways
-- **.NET Developers** who want embeddable proxy functionality
-- **System Architects** designing high-availability systems
-- **Startups** seeking simple, cost-effective infrastructure
+- Teams running several HTTP, gRPC, or TCP services that want routing, authentication, rate limits, and health
+  checks at one front door, configured through a dashboard or an API instead of a configuration language
+- .NET developers building a gateway into a product, such as a multi-tenant SaaS front end, a metering layer, or
+  a protocol-aware TCP proxy, who want their own code to decide each request while Switchboard does the proxying
+- Operators of stateful backends (Redis, PostgreSQL, MQTT) that need TCP load balancing, draining, and PROXY
+  protocol next to their HTTP APIs
+- Small teams that want request history and analytics from the gateway itself, without running a metrics stack
 
 ---
 
@@ -385,6 +506,7 @@ Switchboard provides:
 11. **Retries and Timeouts**: Retry idempotent requests with backoff, jitter, `Retry-After`, and a retry budget; separate connect, header, and idle timeouts
 12. **Response Compression**: Brotli, gzip, or deflate for clients that accept it, including streamed responses
 13. **Logging and Telemetry**: Request history, TCP session history, built-in analytics, syslog logging, and OpenTelemetry metrics and traces
+14. **Extensibility**: When embedded, runs the application's own code at each hook point: request decisions, response and event transforms, WebSocket messages, TCP sessions, and completion summaries (see [EMBEDDING.md](docs/EMBEDDING.md))
 
 ---
 
@@ -393,58 +515,17 @@ Switchboard provides:
 Switchboard is **intentionally lightweight**. As of v7.0.1 it does not include:
 
 - ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](docs/POLICIES.md#grpc-proxying))
-- ❌ Request or response **body** transformation (headers and URLs can be rewritten; bodies pass through unchanged)
+- ❌ Body transformation from the settings file: the standalone server passes bodies through unchanged (headers and URLs can be rewritten). An application that embeds Switchboard can rewrite request bodies, responses, and server-sent events in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
 - ❌ Traffic mirroring or shadowing
 - ❌ Wildcard certificates and DNS-01 validation for automatic TLS (HTTP-01 certificates for exact host names are built in)
 - ❌ Service discovery through Consul, Kubernetes, or DNS SRV records: origins are configured explicitly. An origin can expand its host name into one instance per A or AAAA address (`Connection.ExpandAddresses`)
-- ❌ A web application firewall, bot detection, or request body inspection
-- ❌ A plugin or scripting system (extend Switchboard through its .NET callbacks when embedding it)
+- ❌ A web application firewall or bot detection (an embedding application's decision hook can read request bodies up to 16 MiB and refuse requests, but no rules ship with Switchboard)
+- ❌ A plugin or scripting system (extend Switchboard in .NET code when embedding it; see [EMBEDDING.md](docs/EMBEDDING.md))
 - ❌ OAuth flows or token issuance (Switchboard validates JWTs; it does not issue them)
 - ❌ GraphQL federation or service mesh control planes
 - ❌ UDP proxying (TCP is proxied; see [TCP Proxy](#tcp-proxy)), and TLS termination or SNI routing on TCP listeners (TCP bytes are relayed unchanged)
 
 For these, pair Switchboard with specialized tools or use a full-featured gateway.
-
----
-
-## Quick Start
-
-### 1. Install via NuGet (Integrated)
-
-```bash
-dotnet add package SwitchboardApplicationProxy
-```
-
-### 2. Run as Standalone Server
-
-```bash
-# Clone the repository
-git clone https://github.com/jchristn/switchboard.git
-cd switchboard/src
-
-# Build the solution
-dotnet build
-
-# Run the server
-cd Switchboard.Server/bin/Debug/net10.0
-dotnet Switchboard.Server.dll
-```
-
-### 3. Run with Docker
-
-```bash
-docker pull jchristn77/switchboard
-docker run -p 8000:8000 -p 9000:9000 -v $(pwd)/sb.json:/app/sb.json jchristn77/switchboard
-```
-
-Visit `http://localhost:8000/` to confirm Switchboard is running. Gateway traffic uses port 8000 (the HTTP
-listener); the management API, OpenAPI document, Swagger UI, and dashboard connection use port 9000. If another
-program already serves one of these ports, startup stops with `ListenerPortInUse` naming the port; change
-`Listeners.Http[0].Port` or `Management.Port` in `sb.json` (see
-[Startup errors](docs/V6_TO_V7_MIGRATION.md#startup-errors-and-warnings)).
-
-Upgrading a v6 installation? Read [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md) first: a v6 `sb.json`
-with endpoints needs a `Listeners` section before v7 will start.
 
 ---
 

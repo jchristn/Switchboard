@@ -2,11 +2,13 @@
 
 # Switchboard
 
-Switchboard is a lightweight application proxy that combines a reverse proxy, an API gateway, and a TCP
-proxy. It sits in front of your backend services and handles routing, load balancing, health checking, rate
-limiting, authentication (API keys, JWT, or callbacks), CORS, header rewriting, WebSockets, and raw TCP
-relaying. It is configured from a JSON file or a database and managed at runtime through a management API
-and a web dashboard. It is free and open source under the MIT license, with no paid tier.
+Switchboard is a reverse proxy, API gateway, and TCP proxy. It sits in front of your HTTP and TCP services, routes
+each request to a healthy origin, enforces the endpoint's policies (API keys, JWT, rate limits, CORS, IP filters,
+retries, caching), relays raw TCP connections for protocols such as Redis and PostgreSQL, and keeps request history
+and analytics in its own database, where the management API and a web dashboard in 14 languages can read them.
+One container with a SQLite file is a complete deployment; OpenTelemetry export and Grafana dashboards are
+optional. The same gateway is also a .NET library (`SwitchboardApplicationProxy` on NuGet) that an application can
+run in its own process and extend with hooks. It is free and open source under the MIT license, with no paid tier.
 
 Two images make up a deployment:
 
@@ -24,7 +26,22 @@ standalone binary, or as these containers.
 
 ## What's inside
 
-v7.0.1 is a fix release: the first start no longer prints the default administrator's password and bearer
+New in v7.1.0:
+
+- TCP listeners can accept the PROXY protocol v2 header from a Layer 4 load balancer in front
+  (`AcceptProxyProtocol`, with the balancer's addresses in `TrustedProxies`), so IP filtering, TCP session history,
+  and analytics see the real client instead of the balancer.
+- A proxied `HEAD` carries the origin's `Content-Length` instead of `0`.
+- Request history tags, filterable in the API and the dashboard, and hook metrics with Grafana panels.
+- For applications that embed the library: a decision hook that can allow, deny, answer, or rewrite each request
+  (with bounded access to request bodies), response and server-sent event transforms, WebSocket message
+  interception, TCP session handlers, completion callbacks, an explicit lifecycle (`SwitchboardHostOptions`,
+  `StartAsync`, `StopAsync`), configuration built in code with an in-memory database, and origin drain from code.
+  See the [embedding guide](https://github.com/jchristn/switchboard/blob/main/docs/EMBEDDING.md).
+- Apart from the `HEAD` fix, a configuration that assigns no hook behaves as in v7.0.x, and nothing needs to change
+  when upgrading.
+
+v7.0.1 was a fix release: the first start no longer prints the default administrator's password and bearer
 token to standard output.
 
 New in v7.0.0:
@@ -45,10 +62,6 @@ New in v7.0.0:
   history and management API history.
 - A readiness probe (`/_sb/ready`) and graceful shutdown, and keep-alive on by default for HTTP listeners.
 
-Coming in v7.1.0: TCP listeners can accept the PROXY protocol v2 header from a Layer 4 load balancer in front
-(`AcceptProxyProtocol`, with the balancer's addresses in `TrustedProxies`), so IP filtering, TCP session history,
-and analytics see the real client instead of the balancer.
-
 Carried over from v6:
 
 - Reverse proxy with parameterized URL matching (`/users/{id}`), catch-all routes (`/api/{*rest}`), host
@@ -62,7 +75,7 @@ Carried over from v6:
 - RFC 9111 response caching per endpoint (revalidation, `Vary`, miss coalescing, purge API) in memory, in a
   shared [PepperX](https://hub.docker.com/r/jchristn77/pepperx-server) node (Durable or Memory mode), or in Redis
   (`compose.redis.yaml`, `compose.pepperx-ram.yaml`, `compose.pepperx-disk.yaml`). See
-  [CACHING.md](https://github.com/jchristn/switchboard/blob/main/CACHING.md)
+  [CACHING.md](https://github.com/jchristn/switchboard/blob/main/docs/CACHING.md)
 - Active health checks with expected status codes, body match, custom headers, `Host`, and port
 - Built-in API key authentication (static keys or scoped credentials) and JWT validation (HMAC or JWKS),
   or a pluggable authentication callback, with an auth-context header forwarded to origins
@@ -85,7 +98,7 @@ Carried over from v6:
   Arabic and Persian)
 - SQLite (the default) or PostgreSQL for configuration storage
 
-Every policy is documented in [POLICIES.md](https://github.com/jchristn/switchboard/blob/main/POLICIES.md).
+Every policy is documented in [POLICIES.md](https://github.com/jchristn/switchboard/blob/main/docs/POLICIES.md).
 
 > **Upgrading from v6:** the gateway now listens on the ports in `Listeners.Http`, and the management API and
 > dashboard connection move to port 9000. A v6 `sb.json` with endpoints does not start until it has a listener.
@@ -197,10 +210,10 @@ so adding or changing one needs a restart.
 
 - Source, full documentation, and issues: https://github.com/jchristn/switchboard
 - v6 to v7 upgrade guide: https://github.com/jchristn/switchboard/blob/main/docs/V6_TO_V7_MIGRATION.md
-- REST API reference: https://github.com/jchristn/switchboard/blob/main/REST_API.md
-- Policy reference: https://github.com/jchristn/switchboard/blob/main/POLICIES.md
-- Load balancing: https://github.com/jchristn/switchboard/blob/main/LOAD_BALANCING.md
-- Analytics: https://github.com/jchristn/switchboard/blob/main/ANALYTICS.md
+- REST API reference: https://github.com/jchristn/switchboard/blob/main/docs/REST_API.md
+- Policy reference: https://github.com/jchristn/switchboard/blob/main/docs/POLICIES.md
+- Load balancing: https://github.com/jchristn/switchboard/blob/main/docs/LOAD_BALANCING.md
+- Analytics: https://github.com/jchristn/switchboard/blob/main/docs/ANALYTICS.md
 - High availability (several instances, keepalived, Kubernetes): https://github.com/jchristn/switchboard/blob/main/docs/HIGH_AVAILABILITY.md
 - Changelog: https://github.com/jchristn/switchboard/blob/main/CHANGELOG.md
 
