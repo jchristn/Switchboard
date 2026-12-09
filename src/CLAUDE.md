@@ -275,7 +275,8 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
 - Large bodies (v6.0.1): `Constants.BufferedBodyLimit` (1 MiB). `GatewayService.IsStreamedRequestBody` is true for
   gRPC, chunked uploads, and a declared `Content-Length` over the limit, unless the body was already read
   (`IsRequestBodyBuffered` inspects Watson's private `_DataAsBytes`, since reading `DataAsBytes` would read the
-  body). Never touch `ctx.Request.DataAsBytes` on a streamed body. `ProxyRequest` streams such bodies
+  body). Never touch `ctx.Request.DataAsBytes` on a streamed body. A body the decision hook buffered (E4, up to
+  16 MiB) counts as read, so it is not streamed. `ProxyRequest` streams such bodies
   (`DeclaredLengthReader`/`WithIdleTimeout`), and a request whose streamed body `Started` is never retried
   (`DefaultRoute`) or deferred for a retry. Responses with a `Content-Length` over the limit (or over
   `Cache.MaxEntryBytes` when cacheable) are `largeResponse`: not read, retried unread on a retryable status,
@@ -761,7 +762,17 @@ gateway-only (the management API rejects them); credential/user changes through 
    on every attempt; `State` rides along for later hooks) and applies `Identity`/`Claims` to `facts.Identity` and a
    new `AuthContext`. Fail closed: no `DecideRequest` → 503, exception, null, or invalid decision → 500, timeout →
    504; logs carry the request ID and exception type only. `HistoryTags` and `CaptureBodies` go to the
-   `RequestCaptureContext`. Telemetry: `HookTelemetry` (`switchboard_hook_*`, span `hook decision`)
+   `RequestCaptureContext`. Telemetry: `HookTelemetry` (`switchboard_hook_*`, span `hook decision`). A `Respond`
+   below 400 sets analytics source `Hook` only; 400 and up also go through `RecordGatewayResponse` (`hook_respond`).
+   E4 body access: before the context is built, `PrepareDecisionBodyAsync` (only with `DecideRequest` assigned and an
+   endpoint) decides `BodyState`: `Streamed` (limit 0, route outside `Hooks.DecisionBodyRoutes` via
+   `RouteMatcher.MatchesAny`, chunked, gRPC, WebSocket upgrade), `TooLarge` (length over `DecisionBodyLimitBytes` or
+   `MaxRequestBodySize`, or decoded length over the limit), else `Buffered`: reads with `ctx.Request.ReadBodyAsync`
+   unless `IsRequestBodyBuffered` (HTTP/2 and HTTP/3 pre-buffered), which marks it buffered for the rest of the
+   pipeline (sent from memory, retryable), then `TryDecodeRequestBodyAsync` (the shared `DecompressRequests` step;
+   the later Request-Decompression region skips when `state.RequestCodings` is set). `ProxyAttemptState` is created
+   before the hook for this. `ProxyRequest` sends `facts.Decision.ReplacementBody` (and `ReplacementContentType`) as
+   `ByteArrayContent` on every attempt
 8. **Rate Limit** → 429 `SlowDown`
 9. **Body size** → 413
 10. **Affinity cookie** decoded and verified (`AffinityCookieCodec`)
@@ -777,7 +788,8 @@ gateway-only (the management API rejects them); credential/user changes through 
     Telemetry: `WebSocketInterceptionTelemetry` (`switchboard_ws_messages_intercepted_total{direction,verdict}`)
     and `HookTelemetry` hook `websocket` (span `hook websocket` per message)
     - **Response cache** (`Cache.Enabled`, GET/HEAD): a fresh entry is sent from the cache (`X-Cache: HIT`);
-      `only-if-cached` with nothing cached → 504; concurrent misses coalesce behind one origin request
+      `only-if-cached` with nothing cached → 504; concurrent misses coalesce behind one origin request. Skipped
+      (`CacheRequestState.Bypass`, no lookup and no store) when `facts.ResponseTransform` is set (E5, plan Q4)
 12. **Origin Selection and retry loop**: `FindOriginServer()` → `OriginSelector`; a `Reject` pinning rule with
     an unavailable origin → 503. Per-origin concurrency check → 429. Idempotent methods retry up to
     `MaxRetries` with backoff, `Retry-After`, and the retry budget; other methods (POST, PATCH) retry only when
@@ -791,12 +803,29 @@ gateway-only (the management API rejects them); credential/user changes through 
     decision's `RemoveHeaders`/`SetHeaders` (`ApplyDecisionHeaders`; blocked headers win either way). The path and query
     come from `BuildOriginPathAndQuery`: `RewriteUrls`, then the decision's `RewritePath`/`RewriteQuery`. Timeouts → 504 `GatewayTimeout` (`connect`, `response_headers`); idle timeout aborts
     a stream. No successful origin → 502
-15. **Response Handling**: hop-by-hop headers stripped, `x-sb-origin-id` and `x-sb-request-id` added, CORS
+15. **Response Transform** (E5, `GatewayService.ResponseTransform.cs`): `RunDecisionHookAsync` turns a `Continue` decision with
+    `ResponseMode` != `None` into `facts.ResponseTransform` (`ResponseTransformPlan`: mode, limit, unbufferable rule,
+    the delegates read once, `HookTimeoutMs`, State); a missing delegate is an invalid decision (500 before the origin).
+    In `ProxyRequest` it is null for gRPC and stale-while-revalidate refreshes; `Buffered`/`EventStream` send
+    `Accept-Encoding: identity`, and a `Buffered` length within `ResponseBufferLimitBytes` overrides the 1 MiB
+    large-response relay. The `Response-Transform` region runs after the retry-deferral check, stale-if-error, the
+    cache store, and the refresh return, before Capture, `LearnAsync` (which reads the origin's header captured
+    before), and decorations: `StripHopByHop`, then `TransformOriginResponseAsync` (no body, i.e. HEAD/204/304 →
+    HeadersOnly; `Buffered` needs the body in memory, decodes gzip/deflate/br via `RequestDecompressor`, else
+    `OnUnbufferableResponse`: PassThrough → HeadersOnly, Fail502 → 502 policy `response_unbufferable`). `EventStream`
+    on a `text/event-stream` body sets `transformEvents`, and the chunk relay calls `RelayTransformedEventsAsync`
+    (`ServerSentEventParser` → `GatewayServerSentEvent` → `TransformEvent` per event, one `SendChunk` per read).
+    Failures: before any byte `SendTransformErrorAsync` (500 `hook_error`, 504 `hook_timeout`, 502 for unbufferable and
+    `event_too_large`); after bytes, `AbortClientConnection`. Cache invalidation uses the origin's status. Telemetry
+    `HookTelemetry` hooks `response`/`event`, spans `hook response`/`hook event`. HEAD: the transform gets HeadersOnly
+    and the send uses the HEAD branch (origin `Content-Length`, no body) between the compressed and buffered sends. The completion
+    summary's status is the transformed one and `BytesOut` the body sent (for `EventStream`, `EventRelayProgress.BytesSent`)
+16. **Response Handling**: hop-by-hop headers stripped, `x-sb-origin-id` and `x-sb-request-id` added, CORS
     applied (replacing upstream CORS headers only when the policy is enabled), `RateLimit-*` headers, affinity
     `Set-Cookie`, then response `HeaderRules`, then `Compression` (`ResponseCompressor.Decide`; chunked bodies
     through `StreamingCompressor`, never SSE). Streamed responses (chunked, SSE, or unknown length) are relayed as raw bytes, chunk by chunk as each read completes, nothing held back and nothing re-framed. Responses with a `Content-Length` over the buffered limit are relayed as they arrive with that `Content-Length`. Every error Switchboard
     generates goes through `ErrorResponseRenderer` with `SwitchboardSettings.ErrorResponses`
-16. **Recording**: `DefaultRoute`'s finally block records the request metrics (`SwitchboardTelemetry.RecordRequest`,
+17. **Recording**: `DefaultRoute`'s finally block records the request metrics (`SwitchboardTelemetry.RecordRequest`,
     with the listener label), the analytics record (`RecordAnalytics`; `OptionsRoute` also records a rejected CORS
     preflight), and queues the history record (`RequestHistoryCaptureService.Submit`). With `Callbacks.RequestCompleted`
     assigned (E6, v7.1.0), it also builds a `GatewayRequestSummary` (`GatewayService.Completion.cs`, `ReportCompletion`)
@@ -830,7 +859,8 @@ including `AcceptanceLoad`, whose length is `SWITCHBOARD_TEST_COMPLETION_LOAD_SE
   v6.0.0 they were in fact read in full through `DataAsBytes` first); chunked
   or unknown-length responses are relayed as raw bytes with `ctx.Response.SendChunk` as each read completes
 - **Server-Sent Events (SSE)**: detected by content-type `text/event-stream` and relayed the same way, as raw
-  bytes (never parsed or re-serialized, so `id:`/`event:`/`retry:`/comments survive)
+  bytes (never parsed or re-serialized, so `id:`/`event:`/`retry:`/comments survive), except under an `EventStream`
+  response transform (step 15), where events are parsed and unchanged events are still sent byte for byte
 - **WebSockets**: `GET` with `Upgrade: websocket` on a matched route, tunneled after the normal policy checks;
   relayed as messages through an application interceptor when the endpoint names `Hooks.WebSocketInterceptor`
 - **gRPC**: HTTP/2+ with `application/grpc` (`GrpcProtocol`). Always streamed, trailers relayed (`RelayTrailers`),

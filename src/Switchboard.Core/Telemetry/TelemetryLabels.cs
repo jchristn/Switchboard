@@ -57,12 +57,17 @@ namespace Switchboard.Core.Telemetry
             public const string NotCached = "not_cached";
             /// <summary>The decision hook answered the request (<c>GatewayDecision.Respond</c>).</summary>
             public const string HookRespond = "hook_respond";
-            /// <summary>The decision hook threw, returned no decision, or returned an invalid one (500).</summary>
+            /// <summary>The decision hook threw, returned no decision, or returned an invalid one, or a response or event
+            /// transform threw or left an invalid result before the response started (500).</summary>
             public const string HookError = "hook_error";
-            /// <summary>The decision hook did not finish within its timeout (504).</summary>
+            /// <summary>The decision hook, or a response or event transform before the response started, did not finish
+            /// within its timeout (504).</summary>
             public const string HookTimeout = "hook_timeout";
             /// <summary>The endpoint names a hook key that this process has not registered (503).</summary>
             public const string HookNotRegistered = "hook_not_registered";
+            /// <summary>A response or server-sent event that a response transform needed in memory had no length or was
+            /// over <c>ResponseBufferLimitBytes</c> (502).</summary>
+            public const string ResponseUnbufferable = "response_unbufferable";
         }
 
         #endregion

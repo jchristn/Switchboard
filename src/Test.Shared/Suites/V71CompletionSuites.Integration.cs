@@ -195,6 +195,80 @@ namespace Test.Shared
                         Check.True(all[2].State == null && all[3].State == null, "no decision, no state");
                     }),
 
+                Http(s, "BufferedTransform", "A Buffered response transform that changes the status and the body size is summarized with the status and bytes the client got",
+                    settings => settings.Endpoints[0].Hooks.DecisionHandler = Handler, async (h, sink) =>
+                    {
+                        const string replaced = "transformed body, longer than the origin's own answer to this request";
+                        h.Daemon!.Callbacks.DecideRequest = (c, t) =>
+                        {
+                            GatewayDecision d = GatewayDecision.Continue();
+                            d.ResponseMode = GatewayResponseModeEnum.Buffered;
+                            return Task.FromResult(d);
+                        };
+                        h.Daemon.Callbacks.TransformResponse = (r, t) =>
+                        {
+                            r.StatusCode = 203;
+                            r.ReplaceBodyText(replaced, "text/plain");
+                            return Task.CompletedTask;
+                        };
+
+                        using HttpResponseMessage resp = await _Http.GetAsync(h.Url("/api/users")).ConfigureAwait(false);
+                        string text = await resp.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        Check.Equal(203, (int)resp.StatusCode, "transformed status");
+                        Check.Equal(replaced, text, "transformed body");
+                        GatewayRequestSummary r = await sink.SingleAsync().ConfigureAwait(false);
+                        Check.Equal(203, r.StatusCode, "summary status is the transformed one");
+                        Check.Equal((long)Encoding.UTF8.GetByteCount(replaced), r.BytesOut, "summary bytes out are the transformed body's");
+                        Check.Equal(ResponseSourceEnum.Origin, r.ResponseSource, "source");
+                        Check.True(r.ErrorCategory == null, "no error");
+                    }),
+
+                Http(s, "EventStreamTransform", "An EventStream transform that changes every event is summarized with the bytes the client got, not the bytes the origin sent",
+                    settings => settings.Endpoints[0].Hooks.DecisionHandler = Handler, async (h, sink) =>
+                    {
+                        h.Daemon!.Callbacks.DecideRequest = (c, t) =>
+                        {
+                            GatewayDecision d = GatewayDecision.Continue();
+                            d.ResponseMode = GatewayResponseModeEnum.EventStream;
+                            return Task.FromResult(d);
+                        };
+                        h.Daemon.Callbacks.TransformEvent = (e, t) =>
+                        {
+                            e.Event.Data = "x";
+                            return Task.CompletedTask;
+                        };
+
+                        using HttpResponseMessage resp = await _Http.GetAsync(h.Url("/events")).ConfigureAwait(false);
+                        byte[] got = await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                        Check.Equal(200, (int)resp.StatusCode, "streamed");
+                        Check.True(got.Length > 0 && Encoding.UTF8.GetString(got).Contains("data: x", StringComparison.Ordinal), "events transformed");
+                        GatewayRequestSummary r = await sink.SingleAsync().ConfigureAwait(false);
+                        Check.Equal((long)got.Length, r.BytesOut, "summary bytes out are the bytes sent");
+                    }),
+
+                Http(s, "ReplacedRequestBody", "A request body the decision hook replaces is summarized with the bytes the client sent",
+                    settings =>
+                    {
+                        settings.Endpoints[0].Hooks.DecisionHandler = Handler;
+                        settings.Endpoints[0].Hooks.DecisionBodyLimitBytes = 4096;
+                    }, async (h, sink) =>
+                    {
+                        h.Daemon!.Callbacks.DecideRequest = (c, t) =>
+                        {
+                            Check.Equal(GatewayBodyStateEnum.Buffered, c.BodyState, "the hook saw the body");
+                            return Task.FromResult(GatewayDecision.Continue().ReplaceBody(Encoding.UTF8.GetBytes("{}"), "application/json"));
+                        };
+
+                        string sent = "{\"name\":\"" + new string('x', 300) + "\"}";
+                        using HttpResponseMessage resp = await _Http.PostAsync(h.Url("/api/users"), new StringContent(sent, Encoding.UTF8, "application/json")).ConfigureAwait(false);
+                        await resp.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                        Check.True((int)resp.StatusCode < 500, "proxied (" + (int)resp.StatusCode + ")");
+                        GatewayRequestSummary r = await sink.SingleAsync().ConfigureAwait(false);
+                        Check.Equal((long)Encoding.UTF8.GetByteCount(sent), r.BytesIn, "bytes in are what the client sent, not the replacement");
+                        Check.Equal("POST", r.Method, "method");
+                        Check.Equal("/api/users", r.OriginPath, "sent to the origin");
+                    }),
+
                 Http(s, "PolicyRejections", "IP filter, maintenance, authentication, rate limit, body size, and unmatched requests each yield one categorized summary",
                     settings =>
                     {

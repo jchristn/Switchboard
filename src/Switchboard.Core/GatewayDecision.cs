@@ -19,9 +19,11 @@ namespace Switchboard.Core
     /// with 500, as a hook exception does. Messages never contain the values that failed, so they are safe to log.
     /// </para>
     /// <para>
-    /// <see cref="ResponseMode"/>, <see cref="ResponseBufferLimitBytes"/>, and <see cref="OnUnbufferableResponse"/> are
-    /// carried since 7.1.0 for the response transform hook (plan item E5); until it lands they change nothing.
-    /// <see cref="ReplaceBody"/> needs a buffered request body (plan item E4); without one it fails closed.
+    /// <see cref="ResponseMode"/>, <see cref="ResponseBufferLimitBytes"/>, and <see cref="OnUnbufferableResponse"/> ask for
+    /// the response transforms (<see cref="SwitchboardCallbacks.TransformResponse"/> and
+    /// <see cref="SwitchboardCallbacks.TransformEvent"/>) on a <see cref="GatewayDecisionKindEnum.Continue"/> decision.
+    /// <see cref="ReplaceBody"/> needs a buffered request body (<see cref="GatewayBodyStateEnum.Buffered"/>); without one
+    /// it fails closed.
     /// </para>
     /// Serializes to and from JSON except <see cref="State"/>, which is never serialized. Not thread-safe; build one per
     /// request.
@@ -127,8 +129,7 @@ namespace Switchboard.Core
 
         /// <summary>
         /// Replacement request body set by <see cref="ReplaceBody"/>; null keeps the body. Only a body the hook saw
-        /// (<see cref="GatewayBodyStateEnum.Buffered"/>, plan item E4) can be replaced; otherwise the request fails closed
-        /// with 500.
+        /// (<see cref="GatewayBodyStateEnum.Buffered"/>) can be replaced; otherwise the request fails closed with 500.
         /// </summary>
         public byte[]? ReplacementBody { get; set; } = null;
 
@@ -160,14 +161,22 @@ namespace Switchboard.Core
         public object? State { get; set; } = null;
 
         /// <summary>
-        /// How the response transform hook sees the origin's response. Default is
-        /// <see cref="GatewayResponseModeEnum.None"/>. Carried since 7.1.0; the transforms are plan item E5.
+        /// How the response transforms see the origin's response (see <see cref="GatewayResponseModeEnum"/>). Default is
+        /// <see cref="GatewayResponseModeEnum.None"/>, which runs no transform. Any other value on a
+        /// <see cref="GatewayDecisionKindEnum.Continue"/> decision also bypasses the response cache for this request
+        /// (lookup and store), and needs the matching delegate: <see cref="SwitchboardCallbacks.TransformResponse"/> for
+        /// <c>HeadersOnly</c> and <c>Buffered</c>, <see cref="SwitchboardCallbacks.TransformEvent"/> for
+        /// <c>EventStream</c>; a decision without it fails closed with 500. Ignored on a
+        /// <see cref="GatewayDecisionKindEnum.Respond"/> decision, a WebSocket upgrade, and a gRPC call.
         /// </summary>
         public GatewayResponseModeEnum ResponseMode { get; set; } = GatewayResponseModeEnum.None;
 
         /// <summary>
-        /// Largest response body, or server-sent event, buffered for a response transform, in bytes. Default is 1 MiB.
-        /// Minimum is 1 KiB. Maximum is 64 MiB. Values are clamped. Used from plan item E5.
+        /// Largest response body (<see cref="GatewayResponseModeEnum.Buffered"/>), or single server-sent event
+        /// (<see cref="GatewayResponseModeEnum.EventStream"/>), held in memory for a response transform, in bytes. A
+        /// response body with a <c>Content-Length</c> up to this size is read into memory even when it is larger than the
+        /// 1 MiB above which responses are otherwise relayed as they arrive. Default is 1 MiB. Minimum is 1 KiB. Maximum is
+        /// 64 MiB. Values are clamped.
         /// </summary>
         public long ResponseBufferLimitBytes
         {
@@ -176,8 +185,10 @@ namespace Switchboard.Core
         }
 
         /// <summary>
-        /// What happens when a response cannot be buffered for a <see cref="GatewayResponseModeEnum.Buffered"/> transform.
-        /// Default is <see cref="UnbufferableResponseEnum.PassThrough"/>. Used from plan item E5.
+        /// What happens when a response cannot be buffered for a <see cref="GatewayResponseModeEnum.Buffered"/> transform
+        /// (no <c>Content-Length</c>, larger than <see cref="ResponseBufferLimitBytes"/>, or compressed with a coding
+        /// Switchboard cannot decode), or an <see cref="GatewayResponseModeEnum.EventStream"/> stream cannot be parsed
+        /// (compressed). Default is <see cref="UnbufferableResponseEnum.PassThrough"/>.
         /// </summary>
         public UnbufferableResponseEnum OnUnbufferableResponse { get; set; } = UnbufferableResponseEnum.PassThrough;
 
@@ -263,8 +274,12 @@ namespace Switchboard.Core
         #region Public-Methods
 
         /// <summary>
-        /// Replace the request body sent to the origin. Only a body the hook saw (<see cref="GatewayBodyStateEnum.Buffered"/>,
-        /// plan item E4) can be replaced; replacing any other body fails the request closed with 500.
+        /// Replace the request body sent to the origin. Only a body the hook saw (<see cref="GatewayBodyStateEnum.Buffered"/>)
+        /// can be replaced; replacing any other body fails the request closed with 500. The new body is sent on every
+        /// attempt with its own <c>Content-Length</c>. When the endpoint decoded the body for the hook
+        /// (<c>Compression.DecompressRequests</c>), it is sent without the client's <c>Content-Encoding</c>; otherwise the
+        /// client's <c>Content-Encoding</c> is kept, and a hook that replaces an encoded body with plain bytes removes it
+        /// with <see cref="RemoveHeader"/>. Request history records the body as received, not the replacement.
         /// </summary>
         /// <param name="body">New body; null sends an empty body.</param>
         /// <param name="contentType">Content type to send; null keeps the request's.</param>

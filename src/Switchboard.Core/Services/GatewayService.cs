@@ -509,7 +509,7 @@
                     // usual 400 (or the 404 naming the management port).
                     if (callbacks != null && callbacks.DecideUnmatchedRequests && callbacks.DecideRequest != null)
                     {
-                        GatewayDecision unmatched = await RunDecisionHookAsync(ctx, facts, null, null, null, captureContext, callbacks).ConfigureAwait(false);
+                        GatewayDecision unmatched = await RunDecisionHookAsync(ctx, facts, null, null, null, captureContext, callbacks, null).ConfigureAwait(false);
                         if (unmatched == null) return;
                     }
 
@@ -600,15 +600,17 @@
 
                 #endregion
 
+                ProxyAttemptState state = new ProxyAttemptState();
+
                 #region Decision-Hook
 
                 // E3: the application's decision hook, for endpoints that name a handler. Runs after authentication
-                // and before rate limiting, so an identity it sets drives the limit, affinity, and pinning.
-                // E4 (body buffering for the hook) reads the body here, before RunDecisionHookAsync builds the context.
+                // and before rate limiting, so an identity it sets drives the limit, affinity, and pinning. E4: when the
+                // endpoint opts in (Hooks.DecisionBodyLimitBytes), RunDecisionHookAsync reads the body first.
                 string decisionHandler = endpoint.Hooks.DecisionHandler;
                 if (decisionHandler != null)
                 {
-                    GatewayDecision decision = await RunDecisionHookAsync(ctx, facts, endpoint, decisionHandler, authContext, captureContext, callbacks).ConfigureAwait(false);
+                    GatewayDecision decision = await RunDecisionHookAsync(ctx, facts, endpoint, decisionHandler, authContext, captureContext, callbacks, state).ConfigureAwait(false);
                     if (decision == null) return;
                     authContext = ApplyContinueDecision(decision, facts, authContext);
                 }
@@ -616,8 +618,6 @@
                 #endregion
 
                 #region Rate-Limit
-
-                ProxyAttemptState state = new ProxyAttemptState();
 
                 if (endpoint.RateLimit.Enabled)
                 {
@@ -655,37 +655,9 @@
 
                 // A compressed body is decoded once, before an origin is chosen, so every attempt sends the same
                 // decoded bytes. A streamed body (chunked, or a large declared length) is decoded as it is forwarded
-                // (see ProxyRequest).
-                if (endpoint.Compression.DecompressRequests
-                    && !IsGrpcRequest(ctx)
-                    && RequestDecompressor.TryParse(ctx.Request.Headers?.Get("Content-Encoding"), out List<CompressionEncodingEnum> requestCodings))
-                {
-                    state.RequestCodings = requestCodings;
-                    string requestEncoding = String.Join(", ", requestCodings.Select(ResponseCompressor.Token));
-                    if (!IsStreamedRequestBody(ctx))
-                    {
-                        byte[] compressedBody = ctx.Request.DataAsBytes ?? Array.Empty<byte>();
-                        try
-                        {
-                            state.DecodedRequestBody = RequestDecompressor.Decompress(compressedBody, requestCodings, DecompressedBodyLimit(endpoint));
-                        }
-                        catch (RequestBodyTooLargeException tooLarge)
-                        {
-                            _Logging.Warn(_Header + "decompressed request body from " + facts.ClientIp + " passed the limit of " + tooLarge.MaxBytes + " bytes for endpoint " + endpoint.Identifier);
-                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large", policy: TelemetryLabels.Policy.BodyTooLarge).ConfigureAwait(false);
-                            return;
-                        }
-                        catch (InvalidDataException)
-                        {
-                            _Logging.Warn(_Header + "request body from " + facts.ClientIp + " could not be decoded as " + requestEncoding + " for endpoint " + endpoint.Identifier);
-                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadRequest, "The request body could not be decoded as " + requestEncoding, captureContext, captureMessage: "Request body could not be decoded", policy: TelemetryLabels.Policy.BadContentEncoding).ConfigureAwait(false);
-                            return;
-                        }
-                        _Logging.Debug(_Header + "decoded " + requestEncoding + " request body: " + compressedBody.Length + " to " + state.DecodedRequestBody.Length + " bytes");
-                    }
-                    SwitchboardTelemetry.RecordRequestDecompressed(endpoint.Identifier, requestEncoding);
-                    CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.RequestsDecompressed, facts, endpoint.Identifier);
-                }
+                // (see ProxyRequest). A body buffered for the decision hook was decoded before the hook (E4).
+                if (state.RequestCodings == null && endpoint.Compression.DecompressRequests && !await TryDecodeRequestBodyAsync(ctx, facts, endpoint, state, captureContext).ConfigureAwait(false))
+                    return;
 
                 #endregion
 
@@ -722,7 +694,10 @@
 
                 if (endpoint.Cache.Enabled && ResponseCache != null)
                 {
-                    if (await TryServeFromCacheAsync(ctx, facts, endpoint, authContext, captureContext, requestGuid, state).ConfigureAwait(false))
+                    // Q4: a request whose decision asks for a response transform neither reads nor fills the cache.
+                    if (facts.ResponseTransform != null)
+                        state.Cache = new CacheRequestState { Policy = endpoint.Cache, Bypass = true };
+                    else if (await TryServeFromCacheAsync(ctx, facts, endpoint, authContext, captureContext, requestGuid, state).ConfigureAwait(false))
                         return;
                 }
 
@@ -2703,6 +2678,48 @@
         }
 
         /// <summary>
+        /// Apply <c>Compression.DecompressRequests</c> to a request whose <c>Content-Encoding</c> names codings Switchboard
+        /// decodes: sets <see cref="ProxyAttemptState.RequestCodings"/> and, for a buffered body, decodes it once into
+        /// <see cref="ProxyAttemptState.DecodedRequestBody"/> (a streamed body is decoded as it is forwarded). Returns false
+        /// when the request has been answered: 413 when the decoded body passes the limit, 400 when it cannot be decoded.
+        /// Never reads a streamed body.
+        /// </summary>
+        private async Task<bool> TryDecodeRequestBodyAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, ProxyAttemptState state, RequestCaptureContext captureContext)
+        {
+            if (!endpoint.Compression.DecompressRequests
+                || IsGrpcRequest(ctx)
+                || !RequestDecompressor.TryParse(ctx.Request.Headers?.Get("Content-Encoding"), out List<CompressionEncodingEnum> requestCodings))
+                return true;
+
+            state.RequestCodings = requestCodings;
+            string requestEncoding = String.Join(", ", requestCodings.Select(ResponseCompressor.Token));
+            if (!IsStreamedRequestBody(ctx))
+            {
+                byte[] compressedBody = ctx.Request.DataAsBytes ?? Array.Empty<byte>();
+                try
+                {
+                    state.DecodedRequestBody = RequestDecompressor.Decompress(compressedBody, requestCodings, DecompressedBodyLimit(endpoint));
+                }
+                catch (RequestBodyTooLargeException tooLarge)
+                {
+                    _Logging.Warn(_Header + "decompressed request body from " + facts.ClientIp + " passed the limit of " + tooLarge.MaxBytes + " bytes for endpoint " + endpoint.Identifier);
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large", policy: TelemetryLabels.Policy.BodyTooLarge).ConfigureAwait(false);
+                    return false;
+                }
+                catch (InvalidDataException)
+                {
+                    _Logging.Warn(_Header + "request body from " + facts.ClientIp + " could not be decoded as " + requestEncoding + " for endpoint " + endpoint.Identifier);
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadRequest, "The request body could not be decoded as " + requestEncoding, captureContext, captureMessage: "Request body could not be decoded", policy: TelemetryLabels.Policy.BadContentEncoding).ConfigureAwait(false);
+                    return false;
+                }
+                _Logging.Debug(_Header + "decoded " + requestEncoding + " request body: " + compressedBody.Length + " to " + state.DecodedRequestBody.Length + " bytes");
+            }
+            SwitchboardTelemetry.RecordRequestDecompressed(endpoint.Identifier, requestEncoding);
+            CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.RequestsDecompressed, facts, endpoint.Identifier);
+            return true;
+        }
+
+        /// <summary>
         /// The largest decoded request body an endpoint accepts with <c>Compression.DecompressRequests</c>: the
         /// smaller of <c>MaxRequestBodySize</c> and <c>Compression.MaxDecompressedRequestBytes</c> that is set, or 0
         /// for no limit.
@@ -3391,6 +3408,9 @@
             // does not cancel it.
             bool refreshOnly = state.Cache != null && state.Cache.RefreshOnly;
             CancellationToken clientToken = refreshOnly ? CancellationToken.None : ClientToken(ctx);
+            // E5: the response transform the decision asked for; a cache refresh never runs one (and a request with one
+            // bypasses the cache, so it never refreshes).
+            ResponseTransformPlan transformPlan = refreshOnly ? null : facts?.ResponseTransform;
             bool clientDisconnected = false;
             object timerLock = new object();
             bool headersArrived = false;
@@ -3461,7 +3481,14 @@
 
                         ClientBodyContent streamedBody = null;
                         bool grpcRequest = IsGrpcRequest(ctx);
-                        if (grpcRequest)
+                        // E4: a body the decision hook replaced (only ever a buffered one) is sent from memory on every
+                        // attempt, with its own Content-Length.
+                        byte[] replacementBody = facts?.Decision?.ReplacementBody;
+                        if (replacementBody != null)
+                        {
+                            req.Content = new ByteArrayContent(replacementBody);
+                        }
+                        else if (grpcRequest)
                         {
                             // gRPC bodies are never buffered (see BufferRequestBodyAsync): messages go to the origin
                             // as the client sends them, which client-streaming and bidirectional calls need.
@@ -3547,6 +3574,7 @@
                         if (req.Content != null)
                         {
                             string requestContentType = !String.IsNullOrEmpty(ctx.Request.ContentType) ? ctx.Request.ContentType : Constants.BinaryContentType;
+                            if (replacementBody != null && facts.Decision.ReplacementContentType != null) requestContentType = facts.Decision.ReplacementContentType;
                             req.Content.Headers.TryAddWithoutValidation("Content-Type", requestContentType);
                         }
 
@@ -3555,6 +3583,9 @@
                         #region Request-Headers
 
                         NameValueCollection outgoing = BuildOutgoingHeaders(ctx, ep, facts, authResult, requestGuid);
+                        // E5.3: a transform that reads the body asks the origin for an uncompressed one; the endpoint's
+                        // compression policy applies after the transform. gRPC ignores response transforms (D5).
+                        if (transformPlan != null && transformPlan.WantsIdentity && !grpcRequest) outgoing.Set("Accept-Encoding", "identity");
                         string hostOverride = OriginHostOverride(ctx, ep, outgoing);
                         if (state.Cache != null && !state.Cache.Bypass) ApplyCacheConditionals(outgoing, state.Cache);
                         foreach (string key in outgoing.AllKeys)
@@ -3631,6 +3662,11 @@
                             {
                                 _Logging.Debug(_Header + "request body logging skipped for streamed request body");
                             }
+                            else if (replacementBody != null)
+                            {
+                                // Hook output is never logged (plan D8).
+                                _Logging.Debug(_Header + "request body replaced by the decision hook (" + replacementBody.Length + " bytes)");
+                            }
                             else if (ctx.Request.DataAsBytes != null)
                             {
                                 _Logging.Debug(
@@ -3696,6 +3732,8 @@
                         bool grpc = GrpcProtocol.IsGrpcContentType(originContentType);
                         bool isStreamingResponse = hasBody
                             && (sse || grpc || originChunked || resp.Content?.Headers.ContentLength == null);
+                        // D5: gRPC responses ignore ResponseMode.
+                        ResponseTransformPlan responseTransform = grpc ? null : transformPlan;
 
                         // A body of known length is held in memory only up to the buffered limit (or the cache's
                         // largest entry, when the response may be stored); a larger one is relayed as it arrives,
@@ -3705,6 +3743,13 @@
                         long bufferLimit = Constants.BufferedBodyLimit;
                         if (state.Cache != null && !state.Cache.Bypass && state.Cache.CanStore && state.Cache.Policy != null)
                             bufferLimit = Math.Max(bufferLimit, state.Cache.Policy.MaxEntryBytes);
+                        // E5.1: a buffered transform takes precedence over the large-response relay, up to its own limit.
+                        if (responseTransform != null
+                            && responseTransform.Mode == GatewayResponseModeEnum.Buffered
+                            && hasBody
+                            && !isStreamingResponse
+                            && originLength <= responseTransform.LimitBytes)
+                            bufferLimit = Math.Max(bufferLimit, responseTransform.LimitBytes);
                         bool largeResponse = hasBody && !isStreamingResponse && originLength > bufferLimit;
 
                         // A buffered body is read under the same response timer as the headers, as before.
@@ -3851,6 +3896,47 @@
 
                         #endregion
 
+                        #region Response-Transform
+
+                        // E5: the final response (never one deferred for a retry, above) goes to the response transform
+                        // after hop-by-hop headers are removed and before Switchboard's own headers, the response header
+                        // rules, and compression, so the transform cannot remove those. Learned affinity reads the
+                        // origin's header before the transform can hide it.
+                        int originStatusCode = statusCode;
+                        bool transformEvents = false;
+                        string learnedFromOrigin = null;
+                        if (responseTransform != null)
+                        {
+                            if (LearnedAffinity != null && Switchboard.Core.SharedState.LearnedAffinityService.IsEnabled(ep))
+                                learnedFromOrigin = originHeaders.Get(ep.Affinity.LearnFromResponseHeader);
+                            HeaderRuleApplier.StripHopByHop(originHeaders);
+                            OriginResponseView view = new OriginResponseView
+                            {
+                                OriginStatusCode = statusCode,
+                                StatusCode = statusCode,
+                                ContentType = originContentType,
+                                Headers = originHeaders,
+                                Body = body,
+                                HasBody = hasBody,
+                                BodyInMemory = hasBody && !isStreamingResponse && !largeResponse,
+                                ContentLength = resp.Content?.Headers.ContentLength ?? -1,
+                                IsEventStream = sse
+                            };
+                            if (!await TransformOriginResponseAsync(ctx, facts, ep, origin, responseTransform, view, captureContext, clientToken).ConfigureAwait(false))
+                                return ProxyOutcome.Completed;
+
+                            statusCode = view.StatusCode;
+                            originContentType = view.ContentType;
+                            transformEvents = view.TransformEvents;
+                            if (view.BodyReplaced)
+                            {
+                                hasBody = !isHead && statusCode >= 200 && statusCode != 204 && statusCode != 304;
+                                body = hasBody ? view.Body : Array.Empty<byte>();
+                            }
+                        }
+
+                        #endregion
+
                         #region Capture-Response-Data
 
                         if (captureContext != null)
@@ -3901,7 +3987,8 @@
                             && ctx.Request.Method != HttpMethod.DELETE
                             && !origin.IsDraining)
                         {
-                            await LearnedAffinity.LearnAsync(ep, origin.Identifier, originHeaders.Get(ep.Affinity.LearnFromResponseHeader), state.LearnedKey, state.LearnedHitOrigin).ConfigureAwait(false);
+                            string learnedValue = responseTransform != null ? learnedFromOrigin : originHeaders.Get(ep.Affinity.LearnFromResponseHeader);
+                            await LearnedAffinity.LearnAsync(ep, origin.Identifier, learnedValue, state.LearnedKey, state.LearnedHitOrigin).ConfigureAwait(false);
                         }
 
                         #region Set-Headers
@@ -3957,7 +4044,7 @@
                         #region Send-Response
 
                         // Before the response is sent, so a client that reads it and then asks again sees fresh data.
-                        await InvalidateAfterUnsafeRequestAsync(ctx, facts, statusCode).ConfigureAwait(false);
+                        await InvalidateAfterUnsafeRequestAsync(ctx, facts, originStatusCode).ConfigureAwait(false);
 
                         responseStarted = true;
                         if (facts != null && !refreshOnly) facts.AnalyticsMarks.FirstByteTicks = Stopwatch.GetTimestamp();
@@ -3979,28 +4066,53 @@
                                     : null;
 
                                 Stream originStream = await resp.Content.ReadAsStreamAsync(CancellationToken.None).ConfigureAwait(false);
-                                byte[] buffer = new byte[16384];
-                                while (true)
+                                if (transformEvents)
                                 {
-                                    idleCts?.CancelAfter(ep.Timeouts.IdleTimeoutMs);
-                                    int read = await originStream.ReadAsync(buffer, 0, buffer.Length, idleCts?.Token ?? clientToken).ConfigureAwait(false);
-                                    if (read <= 0) break;
-                                    relayedBytes += read;
-
-                                    byte[] data = new byte[read];
-                                    Buffer.BlockCopy(buffer, 0, data, 0, read);
-                                    if (chunkCompressor != null) data = chunkCompressor.Write(data);
-
-                                    // An empty non-final chunk would end the chunked body early. A failed write means the
-                                    // client is gone: stop reading, and the origin response is disposed (closing its
-                                    // connection) on the way out.
-                                    if (data.Length > 0 && !await ctx.Response.SendChunk(data, false, clientToken).ConfigureAwait(false))
+                                    // E5: server-sent events go through the event transform one complete event at a time.
+                                    EventRelayProgress progress = new EventRelayProgress();
+                                    ProxyOutcome? stopped;
+                                    try
                                     {
-                                        clientDisconnected = true;
-                                        LogClientDisconnected(origin, ep, requestGuid, "relaying the response (" + relayedBytes + " bytes read from the origin)");
-                                        return ProxyOutcome.ClientDisconnected;
+                                        stopped = await RelayTransformedEventsAsync(ctx, facts, ep, origin, responseTransform, originStream, idleCts, clientToken, requestGuid, captureContext, progress).ConfigureAwait(false);
                                     }
-                                    if (sse) sseEvents.Observe(new ReadOnlySpan<byte>(buffer, 0, read));
+                                    finally
+                                    {
+                                        // Bytes sent to the client, as the summary and analytics report them. A stream
+                                        // answered with an error before it started keeps the error's own count.
+                                        relayedBytes = ctx.Response.ResponseStarted || progress.BytesSent > 0 ? progress.BytesSent : -1;
+                                        sseEvents = progress.Events;
+                                    }
+                                    if (stopped.HasValue)
+                                    {
+                                        if (stopped.Value == ProxyOutcome.ClientDisconnected) clientDisconnected = true;
+                                        return stopped.Value;
+                                    }
+                                }
+                                else
+                                {
+                                    byte[] buffer = new byte[16384];
+                                    while (true)
+                                    {
+                                        idleCts?.CancelAfter(ep.Timeouts.IdleTimeoutMs);
+                                        int read = await originStream.ReadAsync(buffer, 0, buffer.Length, idleCts?.Token ?? clientToken).ConfigureAwait(false);
+                                        if (read <= 0) break;
+                                        relayedBytes += read;
+
+                                        byte[] data = new byte[read];
+                                        Buffer.BlockCopy(buffer, 0, data, 0, read);
+                                        if (chunkCompressor != null) data = chunkCompressor.Write(data);
+
+                                        // An empty non-final chunk would end the chunked body early. A failed write means the
+                                        // client is gone: stop reading, and the origin response is disposed (closing its
+                                        // connection) on the way out.
+                                        if (data.Length > 0 && !await ctx.Response.SendChunk(data, false, clientToken).ConfigureAwait(false))
+                                        {
+                                            clientDisconnected = true;
+                                            LogClientDisconnected(origin, ep, requestGuid, "relaying the response (" + relayedBytes + " bytes read from the origin)");
+                                            return ProxyOutcome.ClientDisconnected;
+                                        }
+                                        if (sse) sseEvents.Observe(new ReadOnlySpan<byte>(buffer, 0, read));
+                                    }
                                 }
 
                                 byte[] finalChunk = Array.Empty<byte>();

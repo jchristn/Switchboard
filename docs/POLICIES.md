@@ -96,16 +96,17 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 5 | [Maintenance](#maintenance) | `503` (or the configured status) |
 | 6 | `BlockHttp10` | `505` `UnsupportedHttpVersion` |
 | 7 | [Authentication](#authentication), on routes in the endpoint's `Authenticated` group only | `401` `AuthenticationFailed` or `TokenExpired`; `403` `Forbidden` with `LegacyDenialStatus` `DistinguishForbidden` |
-| 7a | [Decision hook](#hooks), on every route of an endpoint whose `Hooks.DecisionHandler` names a key (v7.1.0) | The hook's own answer (`Respond`), `500` `InternalError`, `503` `ServiceUnavailable`, or `504` `GatewayTimeout` |
+| 7a | [Decision hook](#hooks), on every route of an endpoint whose `Hooks.DecisionHandler` names a key (v7.1.0). With `Hooks.DecisionBodyLimitBytes`, the request body is read first, and decoded when `Compression.DecompressRequests` applies ([Request bodies in the hook](#request-bodies-in-the-hook)) | The hook's own answer (`Respond`), `500` `InternalError`, `503` `ServiceUnavailable`, or `504` `GatewayTimeout`; for a body read for the hook, `400` `BadRequest` or `413` `TooLarge` from decoding |
 | 8 | [RateLimit](#ratelimit) | `429` `SlowDown` |
 | 9 | `MaxRequestBodySize` | `413` `TooLarge` |
 | 10 | Read and verify the [affinity cookie](#affinity) | |
 | 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)), message by message through the interceptor when `Hooks.WebSocketInterceptor` names one | `503` `ServiceUnavailable` when no interceptor is registered under the key |
-| 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17 | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
+| 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17. Skipped, along with the store after step 15, when the decision asks for a [response transform](#response-transforms) | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
 | 12 | Origin selection: [PinningRules](#pinningrules), [learned affinity](#learned-affinity), canary, availability (draining origins keep their pins until `Affinity.DrainTimeoutMs`), priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
 | 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
 | 14 | Build the forwarded request: the path and query (`RewriteUrls`, then the decision's `RewritePath` and `RewriteQuery`), forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules), the decision's `RemoveHeaders` and `SetHeaders` (blocked headers still win), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
 | 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop; when the origin's response headers arrive, the value of `Affinity.LearnFromResponseHeader` is recorded for that origin | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered) |
+| 15a | [Response transform](#response-transforms), when the decision set `ResponseMode` (v7.1.0): hop-by-hop headers are stripped, then `TransformResponse` sees the final origin response (never one that is retried); `EventStream` hands each server-sent event to `TransformEvent` while the body is relayed | `500` `InternalError` or `504` `GatewayTimeout` when the transform fails, `502` `BadGateway` for a response it cannot buffer under `Fail502` or an event over the limit; once bytes were sent, a failing event stream is closed |
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
 | 17 | [Compression](#compression) of the response body, when the client accepts it | |
 | 18 | Write request history as the endpoint's [History](#history) policy allows (`SampleRate`, with errors kept by default) | |
@@ -120,9 +121,16 @@ Consequences worth knowing:
 - The decision hook runs after authentication and before rate limiting, so an `Identity` it returns is the key
   for `AuthIdentity` rate limits, sticky affinity, and pinning rules. A request the hook answers never counts
   against the rate limit.
-- Every response Switchboard generates (steps 3 to 15) carries `x-sb-request-id`, the CORS headers of the
+- A body read for the decision hook is read before rate limiting, and a compressed one is decoded there too, so
+  decoding errors (`400`, `413`) come before step 8 on those requests. The `MaxRequestBodySize` check stays at
+  step 9, but the hook never reads a body whose declared length is over it.
+- Every response Switchboard generates (steps 3 to 15a) carries `x-sb-request-id`, the CORS headers of the
   effective policy, and the endpoint's response-phase header rules, and its body can be replaced by an
   [ErrorResponses](#errorresponses) template.
+- A response transform runs before step 16, so it cannot remove `x-sb-*`, CORS, `RateLimit-*`, or the affinity
+  cookie, and response header rules and compression apply to what it returns. Learned affinity reads the
+  origin's header before the transform can hide it. Responses Switchboard generates, `Respond` answers, and
+  cache hits never reach a transform.
 
 ---
 
@@ -136,10 +144,10 @@ Consequences worth knowing:
 | 403 | `Forbidden` | The endpoint's IP filter rejected the client; the auth callback authenticated the caller but denied authorization, with `Callbacks.LegacyDenialStatus` set to `DistinguishForbidden` |
 | 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize` (a 64-bit value; `0` for no limit): a declared `Content-Length` is checked up front; a body with none (HTTP/1.1 chunked, gRPC) is counted as it streams and stopped when it passes the limit, before the excess reaches the origin |
 | 429 | `SlowDown` | Endpoint rate limit exhausted, or the selected origin's concurrency threshold reached |
-| 500 | `InternalError` | The [decision hook](#hooks) threw, returned nothing, or returned a decision that failed validation |
-| 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout |
+| 500 | `InternalError` | The [decision hook](#hooks) threw, returned nothing, or returned a decision that failed validation (including one that asks for a response transform the application has not assigned); a [response transform](#response-transforms) threw or left an invalid response or event before the response started |
+| 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout; a response a transform needed in memory had no length or was over its limit under `OnUnbufferableResponse` `Fail502`, or a server-sent event was over the limit before the response started |
 | 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), a `Reject` pinning rule's origin is unavailable, or the endpoint names a decision handler the process has not registered |
-| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers; a `Cache-Control: only-if-cached` request whose response is not cached; the decision hook passed its timeout |
+| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers; a `Cache-Control: only-if-cached` request whose response is not cached; the decision hook, or a response transform before the response started, passed its timeout |
 | 505 | `UnsupportedHttpVersion` | HTTP/1.0 request on an endpoint with `BlockHttp10` |
 
 A decision hook can also answer with any status from 200 to 599 and a body of its own. Those answers are not
@@ -156,7 +164,8 @@ The default body is the standard error JSON:
 }
 ```
 
-Responses relayed from origins are never rewritten.
+Responses relayed from origins are never rewritten, except by a [response transform](#response-transforms) the
+embedding application registers.
 
 ---
 
@@ -1039,6 +1048,8 @@ cannot read compressed request bodies. It does not depend on `Enabled`, which co
 - **gRPC** calls are never decoded: gRPC compresses each message itself (`grpc-encoding`).
 - Request history captures the decoded body. Each decoded request counts once in
   `switchboard_decompressed_requests_total` (by endpoint and encoding).
+- A body read for the [decision hook](#request-bodies-in-the-hook) is decoded before the hook, so the hook sees
+  the decoded bytes.
 
 ### Cache
 
@@ -1198,8 +1209,8 @@ accept it like any other policy.
 |---|---|---|---|---|
 | `DecisionHandler` | string | `null` | 1-128 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, `Callbacks.DecideRequest` runs for every route of the endpoint and receives the key |
 | `DecisionTimeoutMs` | int | `null` | 100-60,000 | Time the hook gets per request; `null` uses `Callbacks.HookTimeoutMs` (default 5000) |
-| `DecisionBodyLimitBytes` | long | `0` | 0-16 MiB | Largest request body read into memory for the hook. Stored and validated since 7.1.0; buffering arrives with plan item E4 |
-| `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are buffered; empty means every route. Used from plan item E4 |
+| `DecisionBodyLimitBytes` | long | `0` | 0-16 MiB | Largest request body read into memory so the hook can see and replace it. `0` reads nothing for the hook. See [Request bodies in the hook](#request-bodies-in-the-hook) |
+| `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are read for the hook; empty means every route. Methods match without regard to case |
 | `WebSocketInterceptor` | string | `null` | as `DecisionHandler` | Key of a WebSocket interceptor factory in `Callbacks.WebSocketInterceptors`. When set, WebSocket connections are relayed message by message through it; see [WebSocket interception](#websocket-interception) |
 | `WebSocketMaxMessageBytes` | int | `1048576` | 1 KiB-64 MiB | Largest WebSocket message an interceptor is handed, after reassembly; a larger one closes the connection with `1009` |
 
@@ -1207,7 +1218,12 @@ Numbers outside their range are clamped. A malformed key, an invalid method, or 
 rejected with `400` like other policy errors.
 
 ```json
-"Hooks": { "DecisionHandler": "tenant-gate", "DecisionTimeoutMs": 1500 }
+"Hooks": {
+  "DecisionHandler": "tenant-gate",
+  "DecisionTimeoutMs": 1500,
+  "DecisionBodyLimitBytes": 65536,
+  "DecisionBodyRoutes": { "POST": [ "/rpc", "/v1/{tenant}/batch" ] }
+}
 ```
 
 #### The decision hook
@@ -1239,8 +1255,78 @@ endpoint that names a handler while `DecideRequest` is unassigned answers `503`.
 ID and never the headers, body, or state. [EMBEDDING.md](EMBEDDING.md) has the full callback reference and an
 example.
 
-`ResponseMode`, `ResponseBufferLimitBytes`, and `OnUnbufferableResponse` are accepted and validated on a decision
-today and take effect with the response transform hook (plan item E5).
+A `Continue` decision can also ask for a [response transform](#response-transforms) with `ResponseMode`.
+
+#### Request bodies in the hook
+
+Request bodies stream past the hook by default. An endpoint lets the hook see them by setting
+`DecisionBodyLimitBytes`, and can narrow that to some routes with `DecisionBodyRoutes`. The hook's context then
+reports one of four `BodyState` values:
+
+| `BodyState` | When | What happens to the body |
+|---|---|---|
+| `None` | The request has no body | |
+| `Buffered` | The route is covered, the request is not gRPC or chunked, and its `Content-Length` is within both `DecisionBodyLimitBytes` and `MaxRequestBodySize` | Read into memory before the hook and handed over in `Body`. It is sent to the origin from memory and can be retried |
+| `TooLarge` | As `Buffered`, but the length is over `DecisionBodyLimitBytes` or `MaxRequestBodySize`, or the decoded body is over `DecisionBodyLimitBytes` | Nothing more is read. It streams to the origin as usual, or is answered `413` at step 9 when over `MaxRequestBodySize` |
+| `Streamed` | `DecisionBodyLimitBytes` is `0`, the route is outside `DecisionBodyRoutes`, a chunked upload, or any gRPC call | Nothing is read. It streams to the origin as usual |
+
+Notes:
+
+- HTTP/2 and HTTP/3 bodies up to 1 MiB are already in memory when routing starts. The hook gets them without a
+  second read. A larger one that declares its length is read once, here, when within the limit.
+- With `Compression.DecompressRequests` and a `Content-Encoding` the gateway decodes, the body is decoded before
+  the hook, and the hook sees the decoded bytes. A body that cannot be decoded gets `400`; one that decodes past
+  the limit of [Request bodies](#request-bodies) gets `413`. Neither reaches the hook.
+- `ReplaceBody(body, contentType)` sends a new body on every attempt, with its own `Content-Length`. Only a
+  `Buffered` body can be replaced; replacing any other fails the request with `500`. A decoded body's replacement
+  is sent without the client's `Content-Encoding`. Without decoding, the client's `Content-Encoding` is kept, so a
+  hook that replaces an encoded body with plain bytes also removes that header with `RemoveHeaders`.
+- A buffered body is retried under the usual [RetryPolicy](#retrypolicy) rules, including bodies over 1 MiB that
+  would otherwise stream and not be retried.
+- Request history captures a buffered body as received (decoded when decoded), not the replacement, under the
+  endpoint's capture settings. `CaptureBodies = false` on the decision keeps it out.
+- Reading the body takes as long as the client takes to send it, before the hook's timeout starts.
+
+#### Response transforms
+
+A decision can ask for the origin's response to pass through the application on its way back (v7.1.0), by setting
+`ResponseMode` on a `Continue` decision. Nothing here is configured on the endpoint; the decision chooses per
+request.
+
+| `ResponseMode` | What the application sees | Callback |
+|---|---|---|
+| `None` (default) | Nothing; the response is relayed as before | |
+| `HeadersOnly` | The status and headers; it may change the headers (for example rewrite `Location`). The body streams as usual | `TransformResponse` |
+| `Buffered` | The status, headers, and whole body; it may change all three. Only for a response with a `Content-Length` up to `ResponseBufferLimitBytes` (default 1 MiB, at most 64 MiB) | `TransformResponse` |
+| `EventStream` | Each complete server-sent event of a `text/event-stream` response; it may forward, change, or drop each one. Events are parsed across reads, up to `ResponseBufferLimitBytes` per event | `TransformEvent` (and `TransformResponse`, if assigned, for the head) |
+
+Rules:
+
+- Order: the transform sees the final origin response after hop-by-hop headers are stripped and before step 16
+  (`x-sb-*`, CORS, `RateLimit-*`, the affinity cookie, response header rules) and step 17 (compression), so it
+  cannot remove what Switchboard adds and compression applies to what it returns. `Content-Length` is computed
+  from the body it returns.
+- For `Buffered` and `EventStream`, the origin is asked for `Accept-Encoding: identity`. If the origin compresses
+  anyway, a `Buffered` body in gzip, deflate, or br is decoded for the transform (and its `Content-Encoding`
+  removed); a compressed event stream cannot be parsed.
+- A response `Buffered` cannot hold (no `Content-Length`, over the limit, or an encoding it cannot decode) follows
+  `OnUnbufferableResponse`: `PassThrough` (default) relays it untouched with `HeadersOnly` semantics, `Fail502`
+  answers `502` `BadGateway` and counts policy `response_unbufferable`. A `Buffered` transform takes precedence
+  over the 1 MiB large-response relay up to its own limit.
+- Responses without a body (`HEAD`, `204`, `304`) get `HeadersOnly` semantics in every mode. gRPC responses, WebSocket
+  upgrades, `Respond` answers, responses Switchboard generates, and cache hits are never transformed.
+- A request whose decision sets a `ResponseMode` other than `None` bypasses the [Cache](#cache): no lookup, no
+  store (`X-Cache: BYPASS`). A response deferred for a [retry](#retrypolicy) is never transformed; the transform
+  runs once, on the response that is sent.
+- Server-sent events: an event the transform leaves unchanged is sent byte for byte. A changed event keeps its
+  unchanged lines as they were and writes changed lines as `name: value` with the origin's line ending. Blank
+  lines between events and a leading byte order mark pass through. An unfinished event at the end of the stream
+  is dropped, as browsers drop it. An event over the limit fails the stream.
+- Failures are closed. Before any byte is sent, an exception or an invalid result answers `500` and a timeout
+  (`Callbacks.HookTimeoutMs`, per response or per event) answers `504`. Once an event stream has started, a
+  failing event closes the client connection so the client sees the stream end early. The origin is not counted
+  as failed for passive health checks.
+- Request history records the response as sent to the client, after the transform.
 
 #### WebSocket interception
 
@@ -1689,17 +1775,20 @@ Added in v7.1.0:
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `switchboard_hook_invocations_total` | hook (`decision`, `websocket`, `tcp_session`, `request_completed`, `tcp_session_completed`), outcome (`continue`, `respond`, `forward`, `replace`, `drop`, `reply`, `close`, `ok`, `error`, `timeout`, `not_registered`) | [Decision hook](#hooks) calls, [WebSocket interceptor](#websocket-interception) calls (one per message), TCP session handler runs (one per connection; see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)), and [completion callback](EMBEDDING.md#completion-callbacks) calls (one per summary) by result |
+| `switchboard_hook_invocations_total` | hook (`decision`, `response`, `event`, `websocket`, `tcp_session`, `request_completed`, `tcp_session_completed`), outcome (`continue`, `respond`, `transformed`, `forwarded`, `dropped`, `unbufferable`, `forward`, `replace`, `drop`, `reply`, `close`, `ok`, `error`, `timeout`, `not_registered`) | [Decision hook](#hooks) calls, [response transform](#response-transforms) calls (one per response, and one per server-sent event for `event`), [WebSocket interceptor](#websocket-interception) calls (one per message), TCP session handler runs (one per connection; see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)), and [completion callback](EMBEDDING.md#completion-callbacks) calls (one per summary) by result |
 | `switchboard_hook_duration_seconds` (histogram) | hook | Time spent in the hook (not recorded for `tcp_session`) |
-| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_verdict`, `timeout`, `not_registered`, `cancelled`) | Requests and WebSocket connections a hook failed closed, and completion callbacks that threw |
+| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_response`, `event_too_large`, `invalid_verdict`, `timeout`, `not_registered`, `cancelled`) | Requests, streams, and WebSocket connections a hook failed closed, and completion callbacks that threw |
 | `switchboard_ws_messages_intercepted_total` | direction (`client_to_origin`, `origin_to_client`), verdict (`forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large`) | Messages on intercepted WebSocket connections |
 | `switchboard_completion_dropped_total` | kind (`request`, `tcp_session`) | Completion summaries dropped because the completion queue was full or the daemon had stopped |
 
 Labels never carry an endpoint, identity, tenant, or handler key. Each call is traced as a child span named
-`hook decision` or, once per intercepted WebSocket message, `hook websocket`, whose status is set to Ok or Error.
-A `Respond` answer is also counted in `switchboard_gateway_rejections_total` with policy `hook_respond`, and hook
-failures with `hook_error`, `hook_timeout`, or `hook_not_registered` (also used for a WebSocket upgrade refused
-because no interceptor is registered).
+`hook decision`, `hook response`, `hook event`, or, once per intercepted WebSocket message, `hook websocket`, whose
+status is set to Ok or Error. A `Respond` answer with a status of 400 or more is also counted in
+`switchboard_gateway_rejections_total` with policy `hook_respond`, and hook and transform failures with
+`hook_error`, `hook_timeout`, or `hook_not_registered` (also used for a WebSocket upgrade refused because no
+interceptor is registered); a response a transform could not buffer under `Fail502` counts with
+`response_unbufferable`. A `Respond` answer below 400 is not a rejection: it is counted as a completed request,
+with response source `Hook` in analytics.
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 

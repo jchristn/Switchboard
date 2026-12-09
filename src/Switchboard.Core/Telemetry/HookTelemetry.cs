@@ -34,6 +34,10 @@ namespace Switchboard.Core.Telemetry
             public const string TcpSession = "tcp_session";
             /// <summary>A WebSocket interceptor (<see cref="SwitchboardCallbacks.WebSocketInterceptors"/>), once per message.</summary>
             public const string WebSocket = "websocket";
+            /// <summary>The response transform (<see cref="SwitchboardCallbacks.TransformResponse"/>); one invocation per transformed response.</summary>
+            public const string Response = "response";
+            /// <summary>The event transform (<see cref="SwitchboardCallbacks.TransformEvent"/>); one invocation per server-sent event.</summary>
+            public const string Event = "event";
             /// <summary>The request completion callback (<see cref="SwitchboardCallbacks.RequestCompleted"/>); one invocation per delivered summary.</summary>
             public const string RequestCompleted = "request_completed";
             /// <summary>The TCP session completion callback (<see cref="SwitchboardCallbacks.TcpSessionCompleted"/>); one invocation per delivered summary.</summary>
@@ -74,10 +78,19 @@ namespace Switchboard.Core.Telemetry
             public const string Close = "close";
             /// <summary>The hook threw, returned nothing, or returned an invalid decision.</summary>
             public const string Error = "error";
-            /// <summary>The hook did not finish within its timeout (decision hook and WebSocket interceptors).</summary>
+            /// <summary>The hook did not finish within its timeout (decision hook, WebSocket interceptors, response and event transforms).</summary>
             public const string Timeout = "timeout";
             /// <summary>Configuration names a key the process has no handler for; no hook ran.</summary>
             public const string NotRegistered = "not_registered";
+            /// <summary>The response transform ran and the response was sent with its changes.</summary>
+            public const string Transformed = "transformed";
+            /// <summary>The event transform forwarded the event (changed or not).</summary>
+            public const string Forwarded = "forwarded";
+            /// <summary>The event transform dropped the event.</summary>
+            public const string Dropped = "dropped";
+            /// <summary>The response could not be buffered for the transform and was answered with 502
+            /// (<c>OnUnbufferableResponse</c> <c>Fail502</c>); no hook ran.</summary>
+            public const string Unbufferable = "unbufferable";
         }
 
         /// <summary>
@@ -97,6 +110,11 @@ namespace Switchboard.Core.Telemetry
             public const string InvalidVerdict = "invalid_verdict";
             /// <summary>The client went away while the hook ran.</summary>
             public const string Cancelled = "cancelled";
+            /// <summary>The response transform left a status, headers, or body that failed validation, or the event
+            /// transform an event that failed validation.</summary>
+            public const string InvalidResponse = "invalid_response";
+            /// <summary>A server-sent event was larger than <c>ResponseBufferLimitBytes</c>; the stream failed.</summary>
+            public const string EventTooLarge = "event_too_large";
         }
 
         #endregion
@@ -104,11 +122,11 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _InvocationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session, websocket, request_completed, tcp_session_completed) and outcome (continue, respond, ok, forward, replace, drop, reply, close, error, timeout, not_registered).");
+            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session, websocket, response, event, request_completed, tcp_session_completed) and outcome (continue, respond, ok, forward, replace, drop, reply, close, transformed, forwarded, dropped, unbufferable, error, timeout, not_registered).");
         private static readonly Histogram<double> _DurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
             "switchboard_hook_duration_seconds", "s", "Time spent in a hook in seconds, by hook. TCP session handlers are not recorded here; their sessions are on switchboard_tcp_connection_duration_seconds.");
         private static readonly Counter<long> _ErrorsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request or connection (fail closed), by hook and reason (exception, timeout, invalid_decision, invalid_verdict, not_registered, cancelled). A completion callback that throws is counted here; its summary is not retried.");
+            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request, a stream, or a connection (fail closed), by hook and reason (exception, timeout, invalid_decision, invalid_verdict, invalid_response, event_too_large, not_registered, cancelled). A completion callback that throws is counted here; its summary is not retried.");
         private static readonly Counter<long> _CompletionDroppedTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
             "switchboard_completion_dropped_total", "{summary}", "Completion summaries dropped instead of being handed to the embedding application's callback, by kind (request, tcp_session): the completion queue was full, or the daemon had stopped.");
 

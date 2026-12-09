@@ -195,6 +195,35 @@ namespace Switchboard.Core
         }
 
         /// <summary>
+        /// Check whether a request matches any pattern of a route table keyed by HTTP method, in the syntax of endpoint
+        /// routes (for example <c>Hooks.DecisionBodyRoutes</c>). Methods compare without regard to case. Invalid
+        /// patterns never match.
+        /// </summary>
+        /// <param name="routes">HTTP method to route patterns. May be null or empty, which matches nothing.</param>
+        /// <param name="method">HTTP method, for example POST.</param>
+        /// <param name="url">Request path without the query string.</param>
+        /// <returns>True when a pattern for the method matches the path.</returns>
+        public static bool MatchesAny(IDictionary<string, List<string>> routes, string method, string url)
+        {
+            if (routes == null || routes.Count == 0) return false;
+            if (String.IsNullOrEmpty(method) || String.IsNullOrEmpty(url)) return false;
+
+            Matcher matcher = null;
+            foreach (KeyValuePair<string, List<string>> entry in routes)
+            {
+                if (entry.Value == null || !String.Equals(entry.Key, method, StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (string patternText in entry.Value)
+                {
+                    if (!TryParsePattern(patternText, out UrlPattern pattern, out _)) continue;
+                    matcher ??= new Matcher(url);
+                    if (matcher.Match(pattern, out NameValueCollection _)) return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
         /// Select the rewrite rule that applies to a URL from a set of source-to-target rules. Rules
         /// without a catch-all are tried first in order, then the most specific matching catch-all.
         /// Invalid source patterns are ignored.

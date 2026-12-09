@@ -144,7 +144,11 @@ PepperX Memory-mode node or Redis server that refuses writes (see [PepperX Memor
 and [Redis](#redis)).
 
 **Requests that skip the cache** (`X-Cache: BYPASS`): `Cache-Control: no-store`, gRPC, and authenticated requests (an `Authenticated` route, or any `Authorization` header) unless
-`CacheAuthenticated` is true. Methods other than `GET` and `HEAD` never use the cache.
+`CacheAuthenticated` is true. Methods other than `GET` and `HEAD` never use the cache. In an embedding
+application, a request whose [decision hook](POLICIES.md#hooks) asks for a
+[response transform](POLICIES.md#response-transforms) (`ResponseMode` other than `None`) also bypasses the cache:
+it is not answered from the cache, and its response, transformed or not, is not stored, so one client's
+transformed response is never served to another.
 
 ---
 
@@ -753,7 +757,7 @@ restart Switchboard.
 | Symptom | Likely cause |
 |---|---|
 | Every response is `X-Cache: MISS` | The response is not storable: check `switchboard_cache_not_stored_total` by reason (often `not_fresh`: no `max-age` and `DefaultTtlSeconds` is `0`, or `set_cookie`) |
-| `BYPASS` on every request | An `Authorization` header or an `Authenticated` route without `CacheAuthenticated`, or the client sends `Cache-Control: no-store` |
+| `BYPASS` on every request | An `Authorization` header or an `Authenticated` route without `CacheAuthenticated`, the client sends `Cache-Control: no-store`, or an embedding application's decision hook asks for a response transform |
 | `store_failed` rising, `MISS` after a while | The store is full and refuses writes: set an eviction policy (PepperX Memory mode, Redis `maxmemory-policy`) |
 | `store_failed` and a warning every minute | The store is unreachable or slower than `TimeoutMs`: check the address from inside the Switchboard container |
 | Hits on one instance only | `Memory` store, or instances pointing at different containers, key prefixes, or databases |

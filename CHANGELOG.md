@@ -19,6 +19,31 @@ in v7.0.1.
   exception or an invalid decision, 504 on a timeout (`Callbacks.HookTimeoutMs`, default 5000 ms, or
   `Hooks.DecisionTimeoutMs`), and 503 when an endpoint names a handler that no hook serves. See
   [docs/EMBEDDING.md](docs/EMBEDDING.md) and [docs/POLICIES.md](docs/POLICIES.md#hooks).
+- **Request bodies in the decision hook** (plan item E4). An endpoint that sets `Hooks.DecisionBodyLimitBytes`
+  (up to 16 MiB), optionally narrowed to some routes with `Hooks.DecisionBodyRoutes`, has request bodies within
+  that limit and within `MaxRequestBodySize` read before the hook and handed over in
+  `GatewayDecisionContext.Body` (`BodyState` `Buffered`). Larger bodies report `TooLarge`, and chunked uploads,
+  gRPC calls, and other routes report `Streamed`; none of them is read, so large uploads keep streaming. With
+  `Compression.DecompressRequests` the hook sees the decoded body. `GatewayDecision.ReplaceBody` sends a new body
+  with its own `Content-Length` on every attempt (without the client's `Content-Encoding` when the body was
+  decoded), and a buffered body can be retried. See [docs/POLICIES.md](docs/POLICIES.md#request-bodies-in-the-hook).
+- **Response transforms** (plan item E5). A `Continue` decision can set `ResponseMode` to have the origin's
+  response pass through the application: `HeadersOnly` (`Callbacks.TransformResponse` may change the headers, for
+  example `Location`), `Buffered` (it may change the status, headers, and body of a response with a
+  `Content-Length` up to `ResponseBufferLimitBytes`, 1 MiB by default and at most 64 MiB), or `EventStream`
+  (`Callbacks.TransformEvent` may forward, change, or drop each server-sent event, parsed across reads; unchanged
+  events are sent byte for byte). The transform runs once, on the response that is sent, never on one that is
+  retried, and before Switchboard adds `x-sb-*`, CORS, `RateLimit-*`, the affinity cookie, response header rules,
+  and compression. For `Buffered` and `EventStream` the origin is asked for `Accept-Encoding: identity`, and a
+  gzip, deflate, or br body is decoded for a `Buffered` transform when the origin compresses anyway. A response
+  that cannot be buffered is passed through with `HeadersOnly` semantics, or answered 502 with
+  `OnUnbufferableResponse = Fail502` (rejection policy `response_unbufferable`). HEAD, 204, and 304 get
+  `HeadersOnly` semantics; gRPC, WebSocket upgrades, `Respond` answers, and gateway errors are never transformed.
+  A request that asks for a transform bypasses the response cache. Failures are closed: 500 for an exception or
+  an invalid result and 504 for a timeout before any byte is sent; once an event stream has started, it is
+  closed. A decision that asks for a transform whose delegate is unassigned answers 500 before the origin is
+  contacted. See [docs/EMBEDDING.md](docs/EMBEDDING.md#response-transforms) and
+  [docs/POLICIES.md](docs/POLICIES.md#response-transforms).
 - **`Callbacks.DecideUnmatchedRequests`** hands requests that match no endpoint to the hook, so an application
   can serve routes of its own. `Continue()` falls through to the usual 400.
 - **`Callbacks.LegacyDenialStatus`.** With `DistinguishForbidden`, a result from `AuthenticateAndAuthorize`
@@ -33,10 +58,14 @@ in v7.0.1.
   assigned, for an endpoint whose handler key the running process cannot resolve. The warning carries `endpoint`,
   `handler`, and `hook` (`Decision`, `WebSocket` for `Hooks.WebSocketInterceptor`, or `TcpSession` for a TCP
   endpoint's `Handler`; see below). The dashboard shows it on the overview.
-- **Analytics response source `Hook`** for answers produced by the hook.
+- **Analytics response source `Hook`** for answers produced by the hook. Only answers with a status of 400 or more
+  also count in `switchboard_gateway_rejections_total` (policy `hook_respond`).
 - **Telemetry:** `switchboard_hook_invocations_total{hook,outcome}`, `switchboard_hook_duration_seconds{hook}`,
-  `switchboard_hook_errors_total{hook,reason}`, shared by every hook (`decision`, `tcp_session`, `websocket`), a
-  `hook decision` span per call, and three panels on the "33 Policies and security" Grafana dashboard.
+  `switchboard_hook_errors_total{hook,reason}`, shared by every hook (`decision`, `tcp_session`, `websocket`,
+  `response`, `event`), a `hook decision` span per call, and three panels on the "33 Policies and security"
+  Grafana dashboard. Response transforms add outcomes `transformed`, `forwarded`, `dropped`, and `unbufferable`,
+  reasons `invalid_response` and `event_too_large`, spans `hook response` and `hook event`, and a "Response
+  transforms" row on the "12 HTTP gateway" Grafana dashboard.
 - **Dashboard:** the endpoint form and view show the `Hooks` policy read-only, request history shows tags and
   filters by them, and the overview shows the new warning, in all 14 languages.
 - **Inbound PROXY protocol v2 on TCP listeners.** Behind an L4 load balancer (AWS NLB, HAProxy, another

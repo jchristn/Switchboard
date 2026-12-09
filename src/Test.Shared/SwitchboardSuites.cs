@@ -141,6 +141,10 @@ namespace Test.Shared
                 suites.AddRange(V71WebSocketInterceptionSuites.Integration);
                 suites.AddRange(V71CompletionSuites.Unit);
                 suites.AddRange(V71CompletionSuites.Integration);
+                suites.AddRange(V71DecisionBodySuites.Unit);
+                suites.AddRange(V71DecisionBodySuites.Integration);
+                suites.AddRange(V71ResponseTransformSuites.Unit);
+                suites.AddRange(V71ResponseTransformSuites.Integration);
                 suites.AddRange(V71FixesSuites.Unit);
                 suites.AddRange(V71FixesSuites.Integration);
                 return suites;
@@ -213,6 +217,8 @@ namespace Test.Shared
                     .Concat(V71TcpHandlerSuites.Unit)
                     .Concat(V71WebSocketInterceptionSuites.Unit)
                     .Concat(V71CompletionSuites.Unit)
+                    .Concat(V71DecisionBodySuites.Unit)
+                    .Concat(V71ResponseTransformSuites.Unit)
                     .Concat(V71FixesSuites.Unit)
                     .ToList();
             }
