@@ -24,6 +24,9 @@ namespace Test.Shared.Harness
     /// <item><c>GET /stalled/{size}</c>: declares the size, sends half, sends nothing more for 5 seconds.</item>
     /// <item><c>GET /text/{size}</c>: compressible <c>text/plain</c> (see <see cref="TextByte"/>).</item>
     /// <item><c>GET /cacheable/{size}</c>: the pattern with <c>Cache-Control: max-age=60</c>.</item>
+    /// <item>Any method on a path under <c>/echo</c> (bodies up to 32 MiB): answers the body it received, byte for byte,
+    /// with <c>X-Got-Content-Length</c>, <c>X-Got-Content-Type</c>, and <c>X-Got-Content-Encoding</c> (each <c>-</c> when
+    /// absent) and <c>X-Got-Chunked</c>.</item>
     /// <item>Any other method, or a path under <c>/upload</c>: reads the body (Content-Length or chunked), counting
     /// it in <see cref="UploadBytesReceived"/> and checking it against the pattern, then answers
     /// <c>received {bytes} ok</c> (or <c>mismatch</c>).</item>
@@ -230,6 +233,12 @@ namespace Test.Shared.Harness
                         return;
                     }
 
+                    if (parts.Length >= 1 && parts[0] == "echo")
+                    {
+                        await EchoAsync(stream, reader, contentLength, chunked, lines).ConfigureAwait(false);
+                        return;
+                    }
+
                     if (method == "GET" && parts.Length >= 2 && parts[0] != "upload")
                     {
                         long size = Int64.Parse(parts[1], CultureInfo.InvariantCulture);
@@ -340,6 +349,57 @@ namespace Test.Shared.Harness
             }
 
             return (received, matches);
+        }
+
+        private async Task EchoAsync(NetworkStream stream, BufferedReader reader, string? contentLength, bool chunked, string[] lines)
+        {
+            const int maxEcho = 32 * 1024 * 1024;
+            MemoryStream body = new MemoryStream();
+            byte[] buffer = new byte[65536];
+
+            async Task CopyAsync(long count)
+            {
+                if (body.Length + count > maxEcho) throw new IOException("echo body too large");
+                long left = count;
+                while (left > 0)
+                {
+                    int read = await reader.ReadAsync(buffer, (int)Math.Min(buffer.Length, left)).ConfigureAwait(false);
+                    if (read <= 0) throw new IOException("body ended early");
+                    body.Write(buffer, 0, read);
+                    left -= read;
+                }
+            }
+
+            if (chunked)
+            {
+                while (true)
+                {
+                    string? sizeLine = await reader.ReadLineAsync().ConfigureAwait(false);
+                    if (sizeLine == null) throw new IOException("chunked body ended early");
+                    long size = Int64.Parse(sizeLine.Split(';')[0].Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+                    if (size == 0)
+                    {
+                        while (!String.IsNullOrEmpty(await reader.ReadLineAsync().ConfigureAwait(false))) { }
+                        break;
+                    }
+                    await CopyAsync(size).ConfigureAwait(false);
+                    await reader.ReadLineAsync().ConfigureAwait(false);
+                }
+            }
+            else if (contentLength != null)
+            {
+                await CopyAsync(Int64.Parse(contentLength, CultureInfo.InvariantCulture)).ConfigureAwait(false);
+            }
+
+            Interlocked.Increment(ref _CompletedUploads);
+            string extra = "X-Got-Content-Length: " + (contentLength ?? "-") + "\r\n"
+                + "X-Got-Content-Type: " + (Header(lines, "Content-Type") ?? "-") + "\r\n"
+                + "X-Got-Content-Encoding: " + (Header(lines, "Content-Encoding") ?? "-") + "\r\n"
+                + "X-Got-Chunked: " + (chunked ? "yes" : "no") + "\r\n";
+            byte[] payload = body.ToArray();
+            await WriteHeadAsync(stream, 200, payload.Length, "application/octet-stream", extra).ConfigureAwait(false);
+            await stream.WriteAsync(payload, 0, payload.Length).ConfigureAwait(false);
+            await stream.FlushAsync().ConfigureAwait(false);
         }
 
         private async Task WritePatternAsync(NetworkStream stream, int status, long declared, long size, string? extraHeaders)

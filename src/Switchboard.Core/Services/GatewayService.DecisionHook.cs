@@ -4,6 +4,7 @@ namespace Switchboard.Core.Services
     using System.Collections.Generic;
     using System.Collections.Specialized;
     using System.Diagnostics;
+    using System.IO;
     using System.Text;
     using System.Threading;
     using System.Threading.Tasks;
@@ -15,9 +16,10 @@ namespace Switchboard.Core.Services
     using SwitchboardAuthorizationResultEnum = Switchboard.Core.AuthorizationResultEnum;
 
     /// <summary>
-    /// The decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/>, plan item E3): running it with a timeout,
-    /// failing closed, answering <see cref="GatewayDecisionKindEnum.Respond"/> decisions, and applying
-    /// <see cref="GatewayDecisionKindEnum.Continue"/> decisions to the request sent to the origin.
+    /// The decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/>, plan items E3 and E4): reading the request
+    /// body for the hook when the endpoint opts in, running the hook with a timeout, failing closed, answering
+    /// <see cref="GatewayDecisionKindEnum.Respond"/> decisions, and applying <see cref="GatewayDecisionKindEnum.Continue"/>
+    /// decisions to the request sent to the origin.
     /// </summary>
     public partial class GatewayService
     {
@@ -27,7 +29,9 @@ namespace Switchboard.Core.Services
         /// Run the decision hook for a request. Returns the validated decision when the request goes on
         /// (<see cref="GatewayDecisionKindEnum.Continue"/>), or null when the request has been answered: by a
         /// <see cref="GatewayDecisionKindEnum.Respond"/> decision, or with 503 (no hook assigned), 504 (timeout), or 500
-        /// (exception, null, or invalid decision). History tags and body capture apply in both cases.
+        /// (exception, null, or invalid decision). History tags and body capture apply in both cases. With an endpoint and
+        /// <paramref name="state"/>, the body is first read for the hook as <see cref="PrepareDecisionBodyAsync"/> describes,
+        /// which may also answer the request (400 or 413 for a compressed body, or a client that went away).
         /// </summary>
         private async Task<GatewayDecision> RunDecisionHookAsync(
             HttpContextBase ctx,
@@ -36,7 +40,8 @@ namespace Switchboard.Core.Services
             string handlerKey,
             AuthContext legacyAuth,
             RequestCaptureContext captureContext,
-            SwitchboardCallbacks callbacks)
+            SwitchboardCallbacks callbacks,
+            ProxyAttemptState state)
         {
             string endpointId = endpoint?.Identifier;
             Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>> decide = callbacks?.DecideRequest;
@@ -50,10 +55,19 @@ namespace Switchboard.Core.Services
                 return null;
             }
 
+            // E4: read the body for the hook before its timeout starts; reading is bounded by the client, not the hook.
+            GatewayBodyStateEnum bodyState = HasRequestBody(ctx) ? GatewayBodyStateEnum.Streamed : GatewayBodyStateEnum.None;
+            if (endpoint != null && state != null && bodyState != GatewayBodyStateEnum.None)
+            {
+                GatewayBodyStateEnum? prepared = await PrepareDecisionBodyAsync(ctx, facts, endpoint, state, captureContext).ConfigureAwait(false);
+                if (prepared == null) return null;
+                bodyState = prepared.Value;
+            }
+
             int timeoutMs = endpoint?.Hooks.DecisionTimeoutMs ?? callbacks.HookTimeoutMs;
             CancellationToken clientToken = ClientToken(ctx);
             Activity activity = HookTelemetry.Start(HookTelemetry.HookName.Decision, endpointId);
-            GatewayDecisionContext context = BuildDecisionContext(ctx, facts, endpoint, handlerKey, legacyAuth, activity);
+            GatewayDecisionContext context = BuildDecisionContext(ctx, facts, endpoint, handlerKey, legacyAuth, activity, bodyState, state);
 
             long started = Stopwatch.GetTimestamp();
             GatewayDecision decision = null;
@@ -122,9 +136,74 @@ namespace Switchboard.Core.Services
             return decision;
         }
 
-        private GatewayDecisionContext BuildDecisionContext(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, string handlerKey, AuthContext legacyAuth, Activity activity)
+        /// <summary>
+        /// Read the request body for the decision hook (plan item E4, D5) when the endpoint opts in with
+        /// <c>Hooks.DecisionBodyLimitBytes</c> and the route matches <c>Hooks.DecisionBodyRoutes</c> (empty: every route),
+        /// and report what the hook can see:
+        /// <list type="bullet">
+        /// <item><see cref="GatewayBodyStateEnum.Streamed"/>: gRPC, an HTTP/1.1 chunked body, an endpoint that buffers
+        /// nothing for the hook, or a route outside <c>DecisionBodyRoutes</c>. Nothing is read.</item>
+        /// <item><see cref="GatewayBodyStateEnum.TooLarge"/>: a declared (or, for HTTP/2 and HTTP/3, already read) length
+        /// over the limit or over <c>MaxRequestBodySize</c>, or a decoded body over the limit. Nothing more is read; the
+        /// 413 step after the hook still answers a body over <c>MaxRequestBodySize</c>.</item>
+        /// <item><see cref="GatewayBodyStateEnum.Buffered"/>: the body is in memory. A body that pre-routing already read
+        /// (HTTP/2 and HTTP/3, <see cref="BufferRequestBodyAsync(HttpContextBase)"/>) is used as is; any other is read once
+        /// with the web server's <c>ReadBodyAsync</c>, which marks it buffered for the rest of the pipeline, so it is sent
+        /// from memory and may be retried. With <c>Compression.DecompressRequests</c> it is decoded here, before the hook,
+        /// into <see cref="ProxyAttemptState.DecodedRequestBody"/>.</item>
+        /// </list>
+        /// Returns null when the request has been answered (a body that cannot be decoded or decodes past the limit, or a
+        /// client that went away while sending it).
+        /// </summary>
+        private async Task<GatewayBodyStateEnum?> PrepareDecisionBodyAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, ProxyAttemptState state, RequestCaptureContext captureContext)
         {
-            bool hasBody = ctx.Request.ChunkedTransfer || ctx.Request.ContentLength > 0;
+            EndpointHooksPolicy hooks = endpoint.Hooks;
+            long limit = hooks.DecisionBodyLimitBytes;
+            if (limit <= 0 || IsGrpcRequest(ctx)) return GatewayBodyStateEnum.Streamed;
+            if (hooks.DecisionBodyRoutes.Count > 0
+                && !RouteMatcher.MatchesAny(hooks.DecisionBodyRoutes, ctx.Request.Method.ToString(), ctx.Request.Url?.RawWithoutQuery))
+                return GatewayBodyStateEnum.Streamed;
+
+            if (ctx.Request.ChunkedTransfer) return GatewayBodyStateEnum.Streamed;
+            bool buffered = IsRequestBodyBuffered(ctx.Request);
+
+            // Never read more than the hook may see, nor a body the 413 step will refuse.
+            long length = ctx.Request.ContentLength;
+            if (length > limit) return GatewayBodyStateEnum.TooLarge;
+            if (endpoint.MaxRequestBodySize > 0 && length > endpoint.MaxRequestBodySize) return GatewayBodyStateEnum.TooLarge;
+
+            if (!buffered)
+            {
+                try
+                {
+                    await ctx.Request.ReadBodyAsync(ClientToken(ctx)).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is IOException || e is OperationCanceledException || e is ObjectDisposedException)
+                {
+                    _Logging.Warn(_Header + "client went away while sending a request body for the decision hook, request " + facts.RequestId + " on endpoint " + endpoint.Identifier);
+                    if (captureContext != null)
+                    {
+                        captureContext.StatusCode = 499;
+                        captureContext.ErrorMessage = "Client disconnected";
+                    }
+                    AbortClientConnection(ctx);
+                    return null;
+                }
+            }
+
+            if (!await TryDecodeRequestBodyAsync(ctx, facts, endpoint, state, captureContext).ConfigureAwait(false)) return null;
+            if (state.DecodedRequestBody != null && state.DecodedRequestBody.Length > limit) return GatewayBodyStateEnum.TooLarge;
+            return GatewayBodyStateEnum.Buffered;
+        }
+
+        private static bool HasRequestBody(HttpContextBase ctx)
+        {
+            return ctx.Request.ChunkedTransfer || ctx.Request.ContentLength > 0;
+        }
+
+        private GatewayDecisionContext BuildDecisionContext(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, string handlerKey, AuthContext legacyAuth, Activity activity, GatewayBodyStateEnum bodyState, ProxyAttemptState state)
+        {
+            bool hasBody = bodyState != GatewayBodyStateEnum.None;
             string traceId = null;
             Activity trace = activity ?? Activity.Current;
             if (trace != null && trace.TraceId != default(ActivityTraceId)) traceId = trace.TraceId.ToHexString();
@@ -151,8 +230,11 @@ namespace Switchboard.Core.Services
                 ContentLength = ctx.Request.ChunkedTransfer ? -1 : (ctx.Request.ContentLength > 0 ? ctx.Request.ContentLength : (hasBody ? -1 : 0)),
                 IsWebSocketUpgrade = UpgradeTunnel.IsWebSocketUpgrade(ctx.Request.Method.ToString(), ctx.Request.Headers),
                 IsGrpc = IsGrpcRequest(ctx),
-                // Plan item E4 buffers bodies for the hook; until then a body is always streamed past it.
-                BodyState = hasBody ? GatewayBodyStateEnum.Streamed : GatewayBodyStateEnum.None,
+                BodyState = bodyState,
+                // Safe to read: the body is in memory (PrepareDecisionBodyAsync). Never touched on a streamed body.
+                Body = bodyState == GatewayBodyStateEnum.Buffered
+                    ? new ReadOnlyMemory<byte>(state?.DecodedRequestBody ?? ctx.Request.DataAsBytes ?? Array.Empty<byte>())
+                    : ReadOnlyMemory<byte>.Empty,
                 LegacyAuth = legacyAuth
             };
         }
@@ -228,7 +310,16 @@ namespace Switchboard.Core.Services
             if (ctx.Response.ResponseSent) return;
 
             int status = decision.ResponseStatusCode;
-            RecordGatewayResponse(ctx, facts, endpoint, status, TelemetryLabels.Policy.HookRespond);
+            if (status >= 400)
+            {
+                // A refusal: counted with the gateway's other rejections.
+                RecordGatewayResponse(ctx, facts, endpoint, status, TelemetryLabels.Policy.HookRespond);
+            }
+            else
+            {
+                // A success the application produced is a completed request, not a rejection: response source Hook only.
+                facts.AnalyticsMarks.Source = Switchboard.Core.Analytics.AnalyticsClassifier.SourceFromPolicy(TelemetryLabels.Policy.HookRespond);
+            }
 
             NameValueCollection headers = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
             if (decision.ResponseHeaders != null) headers.Add(decision.ResponseHeaders);

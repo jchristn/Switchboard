@@ -21,7 +21,8 @@ namespace Switchboard.Core
     /// <para>
     /// <see cref="ResponseMode"/>, <see cref="ResponseBufferLimitBytes"/>, and <see cref="OnUnbufferableResponse"/> are
     /// carried since 7.1.0 for the response transform hook (plan item E5); until it lands they change nothing.
-    /// <see cref="ReplaceBody"/> needs a buffered request body (plan item E4); without one it fails closed.
+    /// <see cref="ReplaceBody"/> needs a buffered request body (<see cref="GatewayBodyStateEnum.Buffered"/>); without one
+    /// it fails closed.
     /// </para>
     /// Serializes to and from JSON except <see cref="State"/>, which is never serialized. Not thread-safe; build one per
     /// request.
@@ -127,8 +128,7 @@ namespace Switchboard.Core
 
         /// <summary>
         /// Replacement request body set by <see cref="ReplaceBody"/>; null keeps the body. Only a body the hook saw
-        /// (<see cref="GatewayBodyStateEnum.Buffered"/>, plan item E4) can be replaced; otherwise the request fails closed
-        /// with 500.
+        /// (<see cref="GatewayBodyStateEnum.Buffered"/>) can be replaced; otherwise the request fails closed with 500.
         /// </summary>
         public byte[]? ReplacementBody { get; set; } = null;
 
@@ -263,8 +263,12 @@ namespace Switchboard.Core
         #region Public-Methods
 
         /// <summary>
-        /// Replace the request body sent to the origin. Only a body the hook saw (<see cref="GatewayBodyStateEnum.Buffered"/>,
-        /// plan item E4) can be replaced; replacing any other body fails the request closed with 500.
+        /// Replace the request body sent to the origin. Only a body the hook saw (<see cref="GatewayBodyStateEnum.Buffered"/>)
+        /// can be replaced; replacing any other body fails the request closed with 500. The new body is sent on every
+        /// attempt with its own <c>Content-Length</c>. When the endpoint decoded the body for the hook
+        /// (<c>Compression.DecompressRequests</c>), it is sent without the client's <c>Content-Encoding</c>; otherwise the
+        /// client's <c>Content-Encoding</c> is kept, and a hook that replaces an encoded body with plain bytes removes it
+        /// with <see cref="RemoveHeader"/>. Request history records the body as received, not the replacement.
         /// </summary>
         /// <param name="body">New body; null sends an empty body.</param>
         /// <param name="contentType">Content type to send; null keeps the request's.</param>

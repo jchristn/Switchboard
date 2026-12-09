@@ -76,8 +76,13 @@ namespace Switchboard.Core.Policies
 
         /// <summary>
         /// Largest request body, in bytes, that is read into memory before the decision hook runs so the hook can see
-        /// it. 0 (the default) buffers nothing for the hook, and bodies keep streaming. Minimum is 0. Maximum is 16 MiB.
-        /// Values are clamped. Validated and stored since 7.1.0; the buffering itself is plan item E4.
+        /// it (<see cref="GatewayDecisionContext.Body"/>, <see cref="GatewayBodyStateEnum.Buffered"/>) and replace it
+        /// (<see cref="GatewayDecision.ReplaceBody"/>). Only bodies with a declared <c>Content-Length</c> (or, on HTTP/2 and
+        /// HTTP/3, a body already read) no larger than this and no larger than the endpoint's <c>MaxRequestBodySize</c>
+        /// are read; larger ones are <see cref="GatewayBodyStateEnum.TooLarge"/>, and chunked and gRPC bodies are
+        /// <see cref="GatewayBodyStateEnum.Streamed"/>. Both keep streaming to the origin. A body read for the hook is
+        /// sent from memory and may be retried. 0 (the default) buffers nothing for the hook. Minimum is 0. Maximum is
+        /// 16 MiB. Values are clamped.
         /// </summary>
         public long DecisionBodyLimitBytes
         {
@@ -88,9 +93,10 @@ namespace Switchboard.Core.Policies
         /// <summary>
         /// Routes whose request bodies are buffered for the decision hook, keyed by HTTP method, with patterns in the
         /// syntax of endpoint routes (for example <c>{"POST": ["/rpc", "/v1/{*rest}"]}</c>). Empty (the default) means
-        /// every route of the endpoint when <see cref="DecisionBodyLimitBytes"/> is above 0. At most 64 patterns in all
-        /// (<see cref="PolicyValidator.MaxDecisionBodyRoutes"/>). Null sets an empty dictionary. Never null. Validated and
-        /// stored since 7.1.0; the buffering itself is plan item E4.
+        /// every route of the endpoint when <see cref="DecisionBodyLimitBytes"/> is above 0. Requests on other routes report
+        /// <see cref="GatewayBodyStateEnum.Streamed"/> and keep streaming. Methods compare without regard to case. At most
+        /// 64 patterns in all (<see cref="PolicyValidator.MaxDecisionBodyRoutes"/>). Null sets an empty dictionary. Never
+        /// null.
         /// </summary>
         public Dictionary<string, List<string>> DecisionBodyRoutes
         {

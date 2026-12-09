@@ -136,14 +136,17 @@ namespace Switchboard.Core
         public bool IsGrpc { get; init; } = false;
 
         /// <summary>
-        /// What the hook can see of the request body. Until plan item E4 a body is never buffered for the hook, so this is
-        /// <see cref="GatewayBodyStateEnum.None"/> or <see cref="GatewayBodyStateEnum.Streamed"/>.
+        /// What the hook can see of the request body: <see cref="GatewayBodyStateEnum.Buffered"/> only on an endpoint with
+        /// <c>Hooks.DecisionBodyLimitBytes</c> above 0, on a route its <c>Hooks.DecisionBodyRoutes</c> covers, for a body
+        /// within the limits. See <see cref="GatewayBodyStateEnum"/>.
         /// </summary>
         public GatewayBodyStateEnum BodyState { get; init; } = GatewayBodyStateEnum.None;
 
         /// <summary>
         /// The request body when <see cref="BodyState"/> is <see cref="GatewayBodyStateEnum.Buffered"/>; empty otherwise.
-        /// Never log it.
+        /// With the endpoint's <c>Compression.DecompressRequests</c> and a <c>Content-Encoding</c> Switchboard decodes, it
+        /// is the decoded body; otherwise the bytes as sent. It shares memory with the body sent to the origin: do not
+        /// modify it (use <see cref="GatewayDecision.ReplaceBody"/>). Never log it.
         /// </summary>
         public ReadOnlyMemory<byte> Body { get; init; } = ReadOnlyMemory<byte>.Empty;
 

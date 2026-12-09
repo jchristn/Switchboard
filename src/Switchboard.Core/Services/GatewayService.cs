@@ -501,7 +501,7 @@
                     // usual 400 (or the 404 naming the management port).
                     if (callbacks != null && callbacks.DecideUnmatchedRequests && callbacks.DecideRequest != null)
                     {
-                        GatewayDecision unmatched = await RunDecisionHookAsync(ctx, facts, null, null, null, captureContext, callbacks).ConfigureAwait(false);
+                        GatewayDecision unmatched = await RunDecisionHookAsync(ctx, facts, null, null, null, captureContext, callbacks, null).ConfigureAwait(false);
                         if (unmatched == null) return;
                     }
 
@@ -592,15 +592,17 @@
 
                 #endregion
 
+                ProxyAttemptState state = new ProxyAttemptState();
+
                 #region Decision-Hook
 
                 // E3: the application's decision hook, for endpoints that name a handler. Runs after authentication
-                // and before rate limiting, so an identity it sets drives the limit, affinity, and pinning.
-                // E4 (body buffering for the hook) reads the body here, before RunDecisionHookAsync builds the context.
+                // and before rate limiting, so an identity it sets drives the limit, affinity, and pinning. E4: when the
+                // endpoint opts in (Hooks.DecisionBodyLimitBytes), RunDecisionHookAsync reads the body first.
                 string decisionHandler = endpoint.Hooks.DecisionHandler;
                 if (decisionHandler != null)
                 {
-                    GatewayDecision decision = await RunDecisionHookAsync(ctx, facts, endpoint, decisionHandler, authContext, captureContext, callbacks).ConfigureAwait(false);
+                    GatewayDecision decision = await RunDecisionHookAsync(ctx, facts, endpoint, decisionHandler, authContext, captureContext, callbacks, state).ConfigureAwait(false);
                     if (decision == null) return;
                     authContext = ApplyContinueDecision(decision, facts, authContext);
                 }
@@ -608,8 +610,6 @@
                 #endregion
 
                 #region Rate-Limit
-
-                ProxyAttemptState state = new ProxyAttemptState();
 
                 if (endpoint.RateLimit.Enabled)
                 {
@@ -647,37 +647,9 @@
 
                 // A compressed body is decoded once, before an origin is chosen, so every attempt sends the same
                 // decoded bytes. A streamed body (chunked, or a large declared length) is decoded as it is forwarded
-                // (see ProxyRequest).
-                if (endpoint.Compression.DecompressRequests
-                    && !IsGrpcRequest(ctx)
-                    && RequestDecompressor.TryParse(ctx.Request.Headers?.Get("Content-Encoding"), out List<CompressionEncodingEnum> requestCodings))
-                {
-                    state.RequestCodings = requestCodings;
-                    string requestEncoding = String.Join(", ", requestCodings.Select(ResponseCompressor.Token));
-                    if (!IsStreamedRequestBody(ctx))
-                    {
-                        byte[] compressedBody = ctx.Request.DataAsBytes ?? Array.Empty<byte>();
-                        try
-                        {
-                            state.DecodedRequestBody = RequestDecompressor.Decompress(compressedBody, requestCodings, DecompressedBodyLimit(endpoint));
-                        }
-                        catch (RequestBodyTooLargeException tooLarge)
-                        {
-                            _Logging.Warn(_Header + "decompressed request body from " + facts.ClientIp + " passed the limit of " + tooLarge.MaxBytes + " bytes for endpoint " + endpoint.Identifier);
-                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large", policy: TelemetryLabels.Policy.BodyTooLarge).ConfigureAwait(false);
-                            return;
-                        }
-                        catch (InvalidDataException)
-                        {
-                            _Logging.Warn(_Header + "request body from " + facts.ClientIp + " could not be decoded as " + requestEncoding + " for endpoint " + endpoint.Identifier);
-                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadRequest, "The request body could not be decoded as " + requestEncoding, captureContext, captureMessage: "Request body could not be decoded", policy: TelemetryLabels.Policy.BadContentEncoding).ConfigureAwait(false);
-                            return;
-                        }
-                        _Logging.Debug(_Header + "decoded " + requestEncoding + " request body: " + compressedBody.Length + " to " + state.DecodedRequestBody.Length + " bytes");
-                    }
-                    SwitchboardTelemetry.RecordRequestDecompressed(endpoint.Identifier, requestEncoding);
-                    CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.RequestsDecompressed, facts, endpoint.Identifier);
-                }
+                // (see ProxyRequest). A body buffered for the decision hook was decoded before the hook (E4).
+                if (state.RequestCodings == null && endpoint.Compression.DecompressRequests && !await TryDecodeRequestBodyAsync(ctx, facts, endpoint, state, captureContext).ConfigureAwait(false))
+                    return;
 
                 #endregion
 
@@ -2666,6 +2638,48 @@
         }
 
         /// <summary>
+        /// Apply <c>Compression.DecompressRequests</c> to a request whose <c>Content-Encoding</c> names codings Switchboard
+        /// decodes: sets <see cref="ProxyAttemptState.RequestCodings"/> and, for a buffered body, decodes it once into
+        /// <see cref="ProxyAttemptState.DecodedRequestBody"/> (a streamed body is decoded as it is forwarded). Returns false
+        /// when the request has been answered: 413 when the decoded body passes the limit, 400 when it cannot be decoded.
+        /// Never reads a streamed body.
+        /// </summary>
+        private async Task<bool> TryDecodeRequestBodyAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, ProxyAttemptState state, RequestCaptureContext captureContext)
+        {
+            if (!endpoint.Compression.DecompressRequests
+                || IsGrpcRequest(ctx)
+                || !RequestDecompressor.TryParse(ctx.Request.Headers?.Get("Content-Encoding"), out List<CompressionEncodingEnum> requestCodings))
+                return true;
+
+            state.RequestCodings = requestCodings;
+            string requestEncoding = String.Join(", ", requestCodings.Select(ResponseCompressor.Token));
+            if (!IsStreamedRequestBody(ctx))
+            {
+                byte[] compressedBody = ctx.Request.DataAsBytes ?? Array.Empty<byte>();
+                try
+                {
+                    state.DecodedRequestBody = RequestDecompressor.Decompress(compressedBody, requestCodings, DecompressedBodyLimit(endpoint));
+                }
+                catch (RequestBodyTooLargeException tooLarge)
+                {
+                    _Logging.Warn(_Header + "decompressed request body from " + facts.ClientIp + " passed the limit of " + tooLarge.MaxBytes + " bytes for endpoint " + endpoint.Identifier);
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large", policy: TelemetryLabels.Policy.BodyTooLarge).ConfigureAwait(false);
+                    return false;
+                }
+                catch (InvalidDataException)
+                {
+                    _Logging.Warn(_Header + "request body from " + facts.ClientIp + " could not be decoded as " + requestEncoding + " for endpoint " + endpoint.Identifier);
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadRequest, "The request body could not be decoded as " + requestEncoding, captureContext, captureMessage: "Request body could not be decoded", policy: TelemetryLabels.Policy.BadContentEncoding).ConfigureAwait(false);
+                    return false;
+                }
+                _Logging.Debug(_Header + "decoded " + requestEncoding + " request body: " + compressedBody.Length + " to " + state.DecodedRequestBody.Length + " bytes");
+            }
+            SwitchboardTelemetry.RecordRequestDecompressed(endpoint.Identifier, requestEncoding);
+            CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.RequestsDecompressed, facts, endpoint.Identifier);
+            return true;
+        }
+
+        /// <summary>
         /// The largest decoded request body an endpoint accepts with <c>Compression.DecompressRequests</c>: the
         /// smaller of <c>MaxRequestBodySize</c> and <c>Compression.MaxDecompressedRequestBytes</c> that is set, or 0
         /// for no limit.
@@ -3420,7 +3434,14 @@
 
                         ClientBodyContent streamedBody = null;
                         bool grpcRequest = IsGrpcRequest(ctx);
-                        if (grpcRequest)
+                        // E4: a body the decision hook replaced (only ever a buffered one) is sent from memory on every
+                        // attempt, with its own Content-Length.
+                        byte[] replacementBody = facts?.Decision?.ReplacementBody;
+                        if (replacementBody != null)
+                        {
+                            req.Content = new ByteArrayContent(replacementBody);
+                        }
+                        else if (grpcRequest)
                         {
                             // gRPC bodies are never buffered (see BufferRequestBodyAsync): messages go to the origin
                             // as the client sends them, which client-streaming and bidirectional calls need.
@@ -3506,6 +3527,7 @@
                         if (req.Content != null)
                         {
                             string requestContentType = !String.IsNullOrEmpty(ctx.Request.ContentType) ? ctx.Request.ContentType : Constants.BinaryContentType;
+                            if (replacementBody != null && facts.Decision.ReplacementContentType != null) requestContentType = facts.Decision.ReplacementContentType;
                             req.Content.Headers.TryAddWithoutValidation("Content-Type", requestContentType);
                         }
 
@@ -3589,6 +3611,11 @@
                             if (IsStreamedRequestBody(ctx))
                             {
                                 _Logging.Debug(_Header + "request body logging skipped for streamed request body");
+                            }
+                            else if (replacementBody != null)
+                            {
+                                // Hook output is never logged (plan D8).
+                                _Logging.Debug(_Header + "request body replaced by the decision hook (" + replacementBody.Length + " bytes)");
                             }
                             else if (ctx.Request.DataAsBytes != null)
                             {

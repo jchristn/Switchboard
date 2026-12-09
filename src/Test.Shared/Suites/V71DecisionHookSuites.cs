@@ -640,6 +640,52 @@ namespace Test.Shared
                         Check.True(record.OriginIdentifier == null, "no origin");
                     }),
 
+                Case(s, "RespondSuccessIsNotRejection", "A Respond answer below 400 is a completed request, not a gateway rejection; a 4xx Respond counts under policy hook_respond",
+                    Projects, async h =>
+                    {
+                        h.Daemon!.Callbacks.DecideRequest = (c, t) =>
+                        {
+                            int status = c.Headers.Get("x-status") == "403" ? 403 : 200;
+                            return Task.FromResult(GatewayDecision.Respond(status, "text/plain", status == 200 ? "issued" : "no"));
+                        };
+                        string endpointId = h.Settings.Endpoints[0].Identifier;
+                        List<string> rejections = new List<string>();
+                        object sync = new object();
+                        using (System.Diagnostics.Metrics.MeterListener listener = new System.Diagnostics.Metrics.MeterListener())
+                        {
+                            listener.InstrumentPublished = (instrument, l) =>
+                            {
+                                if (instrument.Meter.Name == SwitchboardTelemetry.SourceName && instrument.Name == "switchboard_gateway_rejections_total")
+                                    l.EnableMeasurementEvents(instrument);
+                            };
+                            listener.SetMeasurementEventCallback<long>((instrument, value, tags, state) =>
+                            {
+                                string? endpoint = null;
+                                string? policy = null;
+                                foreach (KeyValuePair<string, object?> tag in tags)
+                                {
+                                    if (tag.Key == "endpoint") endpoint = tag.Value?.ToString();
+                                    if (tag.Key == "policy") policy = tag.Value?.ToString();
+                                }
+                                if (endpoint == endpointId) lock (sync) rejections.Add(policy ?? "");
+                            });
+                            listener.Start();
+
+                            Reply ok = await SendAsync(Http11(), HttpMethod.Get, h.Url("/v1.0/projects/images")).ConfigureAwait(false);
+                            Check.Equal(200, ok.Status, "hook answered 200");
+                            Check.Equal("issued", ok.Body, "hook body");
+                            lock (sync) Check.Equal(0, rejections.Count, "a 200 answer is not a rejection");
+
+                            Reply denied = await SendAsync(Http11(), HttpMethod.Get, h.Url("/v1.0/projects/images"), "X-Status", "403").ConfigureAwait(false);
+                            Check.Equal(403, denied.Status, "hook answered 403");
+                            lock (sync)
+                            {
+                                Check.Equal(1, rejections.Count, "a 403 answer is one rejection");
+                                Check.Equal(TelemetryLabels.Policy.HookRespond, rejections[0], "policy hook_respond");
+                            }
+                        }
+                    }),
+
                 Case(s, "LegacyDenialStatus", "Authentication Success with authorization Denied is allowed by default (7.0) and answered 403 with DistinguishForbidden",
                     null, async h =>
                     {

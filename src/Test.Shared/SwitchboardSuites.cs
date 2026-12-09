@@ -132,6 +132,8 @@ namespace Test.Shared
                 suites.AddRange(V7StorageSuites.Integration);
                 suites.AddRange(V71DecisionHookSuites.Unit);
                 suites.AddRange(V71DecisionHookSuites.Integration);
+                suites.AddRange(V71DecisionBodySuites.Unit);
+                suites.AddRange(V71DecisionBodySuites.Integration);
                 return suites;
             }
         }
@@ -198,6 +200,7 @@ namespace Test.Shared
                     .Concat(V7AnalyticsCounterSuites.Unit)
                     .Concat(V7StorageSuites.Unit)
                     .Concat(V71DecisionHookSuites.Unit)
+                    .Concat(V71DecisionBodySuites.Unit)
                     .ToList();
             }
         }
