@@ -97,7 +97,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | E6 | Request and session completion callbacks | metering, billing, audit | E3 | Not started |
 | E7 | WebSocket message interception | per-message authorization | E3 | Not started |
 | E8 | TCP session handlers | protocol-aware TCP gateways | E0 | Not started |
-| E9 | Inbound PROXY protocol v2 on TCP listeners | layered deployments, anyone behind an L4 balancer | E0 | Not started |
+| E9 | Inbound PROXY protocol v2 on TCP listeners | layered deployments, anyone behind an L4 balancer | E0 | Done (branch `feature/v7.1-tcp`) |
 | E10 | Programmatic origin status and drain | embedders without the management API | E1 | Not started |
 | E11 | Sample application and embedding guide | every embedder | E1 to E10 | Not started |
 | E12 | Benchmarks for hook overhead | all | E3 to E9 | Not started |
@@ -661,39 +661,90 @@ Log:
 
 ### E9. Inbound PROXY protocol v2 on TCP listeners
 
-Status: Not started · Serves: layered deployments, anyone behind an L4 load balancer · Depends on: E0
+Status: Done · Serves: layered deployments, anyone behind an L4 load balancer · Depends on: E0
 
 When Switchboard runs behind an L4 load balancer (AWS NLB, HAProxy, another Switchboard), its TCP listeners must
 learn the real client address from the balancer's PROXY v2 header for IP filtering, audit, rate decisions, and the
 PROXY v2 header it sends on to origins.
 
-- [ ] E9.1 Add to `TcpListenerSettings`: `AcceptProxyProtocol` (`None` default, `V2`, `V2Optional`),
+- [x] E9.1 Add to `TcpListenerSettings`: `AcceptProxyProtocol` (`None` default, `V2`, `V2Optional`),
       `TrustedProxies` (addresses or CIDRs; required, non-empty, when `AcceptProxyProtocol` is not `None`), and
       `ProxyHeaderTimeoutMs` (default 3000, minimum 100, maximum 30000). New `ListenerValidator` codes:
-      `ProxyProtocolTrustedProxiesRequired`, `ProxyProtocolTrustedProxyInvalid`.
-- [ ] E9.2 With `V2`, a connection from a trusted peer must start with a valid PROXY v2 header or is closed; a
+      `ProxyProtocolTrustedProxiesRequired`, `ProxyProtocolTrustedProxyInvalid`. (claude, 2026-12-08)
+- [x] E9.2 With `V2`, a connection from a trusted peer must start with a valid PROXY v2 header or is closed; a
       connection from an untrusted peer is closed. With `V2Optional`, a header is accepted from trusted peers and
       absent headers are allowed; a header from an untrusted peer is never honored. `LOCAL` commands (health probes)
       are accepted and use the peer address. Parse with a reader beside the existing writer in
-      `Tcp/ProxyProtocolV2.cs`, rejecting unknown versions, bad lengths, and headers over 64 KiB.
-- [ ] E9.3 The header is consumed before SNI capture and before the first relayed byte. The resolved client address
+      `Tcp/ProxyProtocolV2.cs`, rejecting unknown versions, bad lengths, and headers over 64 KiB. (claude, 2026-12-08)
+- [x] E9.3 The header is consumed before SNI capture and before the first relayed byte. The resolved client address
       feeds `IpFilter`, session history (new fields `peer_address` and `proxy_protocol_received`, typed columns),
       analytics, telemetry spans, E8's context, and the outbound PROXY v2 header, so the original client survives
-      two hops. Inbound TLVs are not forwarded; the outbound header carries this listener's own `0xE0` TLV as today.
-- [ ] E9.4 Persist the settings (typed columns), expose them in the management API, OpenAPI, settings import and
-      composer, and the dashboard listener view (14 locales). Listener changes remain restart-required.
-- [ ] E9.5 Tests: valid, truncated, oversized, slow, and spoofed headers; untrusted peers; `LOCAL`; IPv4 and IPv6;
+      two hops. Inbound TLVs are not forwarded; the outbound header carries this listener's own `0xE0` TLV as today. (claude, 2026-12-08)
+- [x] E9.4 Persist the settings (typed columns), expose them in the management API, OpenAPI, settings import and
+      composer, and the dashboard listener view (14 locales). Listener changes remain restart-required. (claude, 2026-12-08)
+- [x] E9.5 Tests: valid, truncated, oversized, slow, and spoofed headers; untrusted peers; `LOCAL`; IPv4 and IPv6;
       `V2Optional` with and without a header; a two-hop chain (Switchboard to Switchboard to a recording TCP origin
-      that parses the PROXY header) preserves the client's address and port.
+      that parses the PROXY header) preserves the client's address and port. (claude, 2026-12-08)
 
-Product surface: library; database (both drivers, migration, session history columns); management API, OpenAPI,
-`/listeners` description; settings import and composer; dashboard (listener form and TCP session detail, 14
-locales, tests); Postman (settings and TCP sessions); telemetry; docs (README Listeners, `docs/HIGH_AVAILABILITY.md`,
-`docs/REST_API.md`, `docs/ANALYTICS.md` session fields, `docs/DASHBOARD-GUIDE.md`, `src/CLAUDE.md`); changelog; tests.
+Product surface:
+
+- [x] Library: `Tcp/ProxyProtocolV2.cs` (`TryParse`, `ReadAsync`, `LabelOf`), `ProxyProtocolV2Header`,
+      `ProxyProtocolV2ReadResult`, three result and command enums, `TcpAcceptProxyProtocolEnum`,
+      `TcpListenerSettings`, `TcpProxyService.ConsumeProxyHeaderAsync`, `TcpProxyConnection` (`ClientEndPoint`,
+      `PeerEndPoint`, `ProxyProtocolReceived`, `ProxyProtocolResult`); XML docs; `Switchboard.Core.xml` regenerated
+      (not committed).
+- [x] Server: N/A (no new wiring; `TcpListenerHost` passes its startup listener settings and logs the mode and the
+      trusted entry count, never the addresses).
+- [x] Database: `tcp_session_history.peer_address` and `proxy_protocol_received` on SQLite and PostgreSQL, guarded
+      startup migrations; retention and storage sizing unchanged (per table). Listener settings have no table; see
+      departures.
+- [x] Management API: `ListenerValidator` codes `ProxyProtocolTrustedProxiesRequired` and
+      `ProxyProtocolTrustedProxyInvalid` (startup, `PUT /settings`, `/config/validate`); `/listeners`
+      `AcceptProxyProtocol`; session `PeerAddress` and `ProxyProtocolReceived`; close reason `ProxyProtocolRejected`.
+- [x] OpenAPI: `ListenerInfo`, `TcpSessionRecord`, `TcpActiveSession`, close reason enum and parameter text;
+      `scripts/check-api-docs.py` 118 routes, 0 gaps.
+- [x] Settings file: `SettingsFileComposer` saves the new fields with the rest of `Listeners`; settings import N/A
+      (it imports endpoints and origins, not listeners); `Docker/sb*.json` N/A (no demo needs it).
+- [x] Dashboard: Settings TCP listener form (mode, trusted proxies, timeout, client checks mirroring the server),
+      Listeners page badge and detail row, TCP session detail rows, `ProxyProtocolRejected` in the close reason maps,
+      14 locales, Vitest; lint clean. Playwright N/A (no new page or flow).
+- [x] Postman: tcp-sessions descriptions (close reason, fields), listeners description, new
+      "Update settings (TCP listener behind a load balancer)" request; CRLF kept.
+- [x] Telemetry: `switchboard_proxy_protocol_inbound_total{listener,result}`, `switchboard_tcp_connections_total`
+      outcome `rejected_proxy_protocol`, span tag `switchboard.tcp.proxy_protocol` (and `network.peer.address` when
+      client addresses are logged); Grafana TCP overview row "Inbound PROXY protocol" with two panels, rejected
+      regexes updated on the TCP and main overview dashboards; `check-dashboards.py` passes.
+- [x] Analytics: close reason `ProxyProtocolRejected` (outcome `Rejected`, status class `ClientError`); analytics and
+      the rollups use the resolved client; `docs/ANALYTICS.md`.
+- [x] Tests: `V71Unit_ProxyProtocol` (15) and `V71Int_ProxyProtocol` (19) on SQLite and PostgreSQL; Compat N/A (E0
+      not merged into this branch).
+- [x] CI: N/A (no job change; the new suites run in `test` and `providers` through `SwitchboardSuites`).
+- [x] Benchmarks: N/A (E12; the `None` path returns before any allocation).
+- [x] Docs: README (Listeners, TCP Proxy, new "Behind a load balancer" section), `docs/HIGH_AVAILABILITY.md`,
+      `docs/REST_API.md`, `docs/ANALYTICS.md`, `docs/DASHBOARD-GUIDE.md`, `docs/DOCKERHUB_README.md`,
+      `src/CLAUDE.md`. `docs/POLICIES.md`, `docs/EMBEDDING.md`, `docs/MIGRATION.md`, and the sample README N/A (no
+      HTTP pipeline, embedding, or upgrade change; the feature is off by default).
+- [x] Changelog: `## [Unreleased]`.
+- [x] Docker: N/A.
 
 Acceptance criteria: through the two-hop chain, the recording origin sees the test client's real address and port.
+Met by `V71Int_ProxyProtocol` case `TwoHopChain`: client to edge Switchboard (endpoint `ProxyProtocol` `V2`) to
+inner Switchboard (listener `AcceptProxyProtocol` `V2`, edge trusted, endpoint `ProxyProtocol` `V2`) to a recording
+origin that parses the header; the origin sees the client socket's address and port, and both tiers' session rows
+record it (the inner tier with the edge as `PeerAddress`).
 
 Log:
+
+- 2026-12-08 (claude): implemented on `feature/v7.1-tcp`. The resolved client lives in
+  `TcpProxyConnection.ClientEndPoint` (the socket peer in `PeerEndPoint`); `ConsumeProxyHeaderAsync` runs in
+  `HandleAsync` before the IP filter, and bytes read in `V2Optional` that were not a header are kept in
+  `ClientPrefix` and relayed first by `RelayAsync`. E8 should read the client from `ClientEndPoint` and deliver
+  `ClientPrefix` before the client stream. `ReadAsync` reads exact lengths, so it never consumes data past the
+  header. A header's destination replaces `LocalEndPoint`, so the outbound header carries it. Untrusted peers in
+  `V2Optional` are relayed without reading (a forged header reaches the origin as data). A `V2Optional` connection
+  from a server-first client waits `ProxyHeaderTimeoutMs` before dialing. `UNSPEC` and `UNIX` families with
+  `PROXY` are accepted with the peer address; `UDP` is invalid. Switchboard's own TCP health checks against a `V2`
+  listener are recorded as `ProxyProtocolRejected` (`truncated`), documented in `docs/HIGH_AVAILABILITY.md`.
 
 ### E10. Programmatic origin status and drain
 
@@ -805,3 +856,11 @@ Record each departure here with the item ID, the date, and the reason.
 
 - 2026-12-08, E1.3 and E1.4: shipped early in v7.0.1 instead of 7.1.0, because the banner exposed secrets and the
   ignored assignment was a defect.
+- 2026-12-08, E9.4: listener settings are not stored in typed columns. Listeners have no database table; they live
+  in the settings file, and `SettingsFileComposer` saves the new fields with the rest of `Listeners`. The session
+  history fields (E9.3) are typed columns as planned.
+- 2026-12-08, E9.2 and E9.3: a refused connection closes with a new `TcpCloseReasonEnum` value
+  `ProxyProtocolRejected` (outcome `Rejected`) and counts on `switchboard_tcp_connections_total` with the new
+  outcome `rejected_proxy_protocol`; the plan named no close reason for it. `PeerAddress` is null unless a header was
+  read, so existing rows and listeners without the feature look as before.
+- 2026-12-08, E9.3: "E8's context" is not wired, since E8 is not built; E8 reads `TcpProxyConnection.ClientEndPoint`.
