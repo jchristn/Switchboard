@@ -144,7 +144,7 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **ListenerValidator** (`Settings/ListenerValidator.cs`): listener and management-port rules (one code per rule,
   `ListenerValidationIssue`); `ListenerConfigurationException` stops startup
 - **SwitchboardSettings**: Configuration object containing endpoints, TCP endpoints, origin servers, listeners, and the management listener settings
-- **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing.
+- **SwitchboardCallbacks**: Hooks for custom authentication, authorization, and request processing. Since 7.1.0: `DecideRequest` (the decision hook, run for endpoints whose `Hooks.DecisionHandler` names a key), `DecideUnmatchedRequests`, `LegacyDenialStatus`, `HookTimeoutMs`, `TcpSessionHandlers` (TCP session handler factories by key, for TCP endpoints whose `Handler` names the key). Endpoints name hooks by key in the `Hooks` policy (`EndpointHooksPolicy`); a key the process cannot resolve answers 503 and is reported as `HookHandlerNotRegistered` (`HookHandlerValidator`) at startup, on `Callbacks` assignment, and by `/config/validate`. See `docs/EMBEDDING.md`.
   `SwitchboardDaemon.Callbacks` can be replaced after construction: the setter calls
   `GatewayService.SetCallbacks`, and the gateway reads `_Callbacks` once per use into a local. Null installs an
   empty instance. Library code never writes to standard output (the first-start admin notice is one log warning
@@ -539,10 +539,10 @@ Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint`
   `ObservedReason`, else `HandlerClosed`; a dial exception keeps its reason; client or origin stream errors are
   `ClientRst`/`OriginRst`; anything else is `HandlerError`. `HandlerClosed` and `Drained` close gracefully (FIN,
   then wait for the peer's), other `Clean` reasons with a plain close, the rest with RST. Telemetry: `switchboard_tcp_handler_sessions_total` (`outcome`, `TcpTelemetry.HandlerOutcome`),
-  `Telemetry/HookTelemetry` (`switchboard_hook_invocations_total`, `switchboard_hook_errors_total`,
-  `switchboard_hook_duration_seconds`, `hook tcp_session` span). Validation: `TcpEndpointHandlerInvalid` (error),
-  `HookHandlerNotRegistered` (warning from `/config/validate` through `TcpEndpointValidator.HandlerWarning` and
-  `TcpProxyService.HasHandler`). Tests: `V71TcpHandlerSuites.cs` (`V71Unit_TcpHandlers`) and
+  `Telemetry/HookTelemetry` (shared with the decision hook: `switchboard_hook_invocations_total`,
+  `switchboard_hook_errors_total` with `hook="tcp_session"`, span `hook tcp_session`; no duration sample, the
+  connection duration has it). Validation: `TcpEndpointHandlerInvalid` (error), `HookHandlerNotRegistered` (warning
+  from `/config/validate` through `HookHandlerValidator.UnresolvedTcpSessionHandler`, hook `TcpSession`). Tests: `V71TcpHandlerSuites.cs` (`V71Unit_TcpHandlers`) and
   `V71TcpHandlerSuites.Integration.cs` (`V71Int_TcpHandlers`; the Redis cases use `Harness/RedisContainer` and
   `Harness/RespAuthHandler`, skipped without Docker; `SWITCHBOARD_TEST_TCP_HANDLER_SOAK_SECONDS` lengthens the
   SUBSCRIBE case). Embedding guide: `docs/EMBEDDING.md`.
@@ -657,7 +657,12 @@ Three history tables, each written by a bounded queue and one batched background
 waits on the database:
 
 - `request_history` (`RequestHistoryCaptureService`; `RequestHistory` settings, and the endpoint and listener
-  `HistoryPolicy` for sampling, see Policies above).
+  `HistoryPolicy` for sampling, see Policies above). Its child table `request_history_tags` (v7.1.0; request ID,
+  key, value; at most 8 per record from `GatewayDecision.HistoryTags`) is written in the same transaction by both
+  drivers' `InsertBatchAsync`, read by `ReadRequestHistoryTagsAsync` (attached in `RequestHistoryMethods`), filtered
+  by `RequestHistoryEnumerationQuery.Tags`, and deleted with its record by a foreign key cascade, so retention,
+  `MaxRecords`, `cleanup`, and single deletes need no extra statement. Storage sizing counts it with the
+  `RequestHistory` group.
 - `tcp_session_history` (`TcpSessionCaptureService`, see TCP proxy above; `TcpSessionHistory` settings).
 - `management_history` (`ManagementHistoryCaptureService`; `ManagementHistory` settings: `Enable`,
   `RetentionDays`, `ExcludePaths`, `CaptureWriteRequestBodies`, `MaxRequestBodySize`). The management listener
@@ -718,12 +723,26 @@ gateway-only (the management API rejects them); credential/user changes through 
    `facts.ListenerId` (`ApiEndpoint.ServesListener`: empty `Listeners` serves every listener), then host tiers (exact,
    wildcard, any; endpoints with `MatchConditions` first within a tier), then path precedence (non-catch-all
    in configuration order, then the most specific catch-all). No match → 400, or 404 naming `Management.Port` for a
-   path under `Management.BasePath`, `/openapi.json`, or `/swagger...` while management is on (`ManagementPortFor`)
+   path under `Management.BasePath`, `/openapi.json`, or `/swagger...` while management is on (`ManagementPortFor`).
+   With `Callbacks.DecideUnmatchedRequests` and `DecideRequest` assigned, the decision hook sees an unmatched request
+   first (`EndpointId` null); its `Respond` answers, `Continue` falls through to the 400/404
 4. **IP Filter** → 403 `Forbidden`
 5. **Maintenance** → `Maintenance.StatusCode` (default 503) with optional templated body and `Retry-After`
 6. **BlockHttp10** → 505
 7. **Authentication** (authenticated routes): API key, then JWT, then optional callback; or the callback alone.
-   Failure → 401 `AuthenticationFailed` / `TokenExpired` (with `WWW-Authenticate` for JWT)
+   Failure → 401 `AuthenticationFailed` / `TokenExpired` (with `WWW-Authenticate` for JWT); a callback result with
+   authentication Success and authorization Denied → 403 `Forbidden` only with `Callbacks.LegacyDenialStatus`
+   `DistinguishForbidden` (default `AlwaysUnauthorized` keeps the OR semantics)
+7a. **Decision hook** (v7.1.0, `GatewayService.DecisionHook.cs`): when the endpoint's `Hooks.DecisionHandler` names a
+   key, `RunDecisionHookAsync` builds a `GatewayDecisionContext` (copies of headers, query, route parameters) and calls
+   `Callbacks.DecideRequest` with the request token linked to the hook timeout (`Hooks.DecisionTimeoutMs`, else
+   `Callbacks.HookTimeoutMs`). `Respond` → `SendDecisionResponseAsync` (any 200-599, `x-sb-request-id`, CORS,
+   response `HeaderRules`, compression, analytics source `Hook`). `Continue` → `ApplyContinueDecision` stores the
+   validated decision in the internal `RequestFacts.Decision` (path, query, and header rewrites are read from it
+   on every attempt; `State` rides along for later hooks) and applies `Identity`/`Claims` to `facts.Identity` and a
+   new `AuthContext`. Fail closed: no `DecideRequest` → 503, exception, null, or invalid decision → 500, timeout →
+   504; logs carry the request ID and exception type only. `HistoryTags` and `CaptureBodies` go to the
+   `RequestCaptureContext`. Telemetry: `HookTelemetry` (`switchboard_hook_*`, span `hook decision`)
 8. **Rate Limit** → 429 `SlowDown`
 9. **Body size** → 413
 10. **Affinity cookie** decoded and verified (`AffinityCookieCodec`)
@@ -739,8 +758,9 @@ gateway-only (the management API rejects them); credential/user changes through 
     `HttpClient` (`OriginHttpClientCache`) directly, not RestWrapper: `HttpRequestMessage` with the version from
     `OriginProtocolSelector` (origin `Connection.Protocol`), `HttpCompletionOption.ResponseHeadersRead`, chunked
     client uploads and bodies over `Constants.BufferedBodyLimit` streamed through `ClientBodyContent`. Outgoing headers: `X-Forwarded-*` (client values replaced),
-    `Forwarded` stripped from untrusted peers, API key stripped, JWT claims forwarded, request `HeaderRules`
-    (blocked headers win). Timeouts → 504 `GatewayTimeout` (`connect`, `response_headers`); idle timeout aborts
+    `Forwarded` stripped from untrusted peers, API key stripped, JWT claims forwarded, request `HeaderRules`, then the
+    decision's `RemoveHeaders`/`SetHeaders` (`ApplyDecisionHeaders`; blocked headers win either way). The path and query
+    come from `BuildOriginPathAndQuery`: `RewriteUrls`, then the decision's `RewritePath`/`RewriteQuery`. Timeouts → 504 `GatewayTimeout` (`connect`, `response_headers`); idle timeout aborts
     a stream. No successful origin → 502
 15. **Response Handling**: hop-by-hop headers stripped, `x-sb-origin-id` and `x-sb-request-id` added, CORS
     applied (replacing upstream CORS headers only when the policy is enabled), `RateLimit-*` headers, affinity

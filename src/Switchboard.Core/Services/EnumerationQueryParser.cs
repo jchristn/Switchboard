@@ -3,6 +3,7 @@
 namespace Switchboard.Core.Services
 {
     using System;
+    using System.Collections.Generic;
     using System.Collections.Specialized;
     using System.Globalization;
     using Switchboard.Core;
@@ -150,6 +151,8 @@ namespace Switchboard.Core.Services
                         }
                         history.StatusFilter = status;
                     }
+                    if (!RequestHistoryEnumerationQuery.TryParseTags(Value(get, "tags"), out Dictionary<string, string?>? tags, out error)) return false;
+                    history.Tags = tags;
                     break;
 
                 case ManagementHistoryEnumerationQuery management:

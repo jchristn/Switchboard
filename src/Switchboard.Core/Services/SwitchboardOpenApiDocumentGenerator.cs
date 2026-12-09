@@ -958,7 +958,14 @@ namespace Switchboard.Core.Services
                         ["RequestUrl"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["ResponseStatusCode"] = new Dictionary<string, object> { ["type"] = "integer" },
                         ["DurationMs"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64" },
-                        ["Success"] = new Dictionary<string, object> { ["type"] = "boolean" }
+                        ["Success"] = new Dictionary<string, object> { ["type"] = "boolean" },
+                        ["Tags"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "object",
+                            ["additionalProperties"] = new Dictionary<string, object> { ["type"] = "string", ["maxLength"] = 128 },
+                            ["maxProperties"] = 8,
+                            ["description"] = "Tags the embedding application's decision hook attached to the request (GatewayDecision.HistoryTags); empty when none. Since 7.1.0."
+                        }
                     }
                 },
                 ["ApiErrorResponse"] = new Dictionary<string, object>
@@ -1342,6 +1349,7 @@ namespace Switchboard.Core.Services
                     parameters.Add(QueryParameter("method", StringSchema(), "HTTP method (case-insensitive)."));
                     parameters.Add(QueryParameter("status", StringSchema(), "Status filter: exact codes (200), ranges (403-429), classes (4xx), comparisons (>=200,<300, ANDed into one range), exclusions (!2xx, !404); comma-separated."));
                     parameters.Add(QueryParameter("success", new Dictionary<string, object> { ["type"] = "boolean" }, "false for failed requests, true for successful ones."));
+                    parameters.Add(QueryParameter("tags", StringSchema(), "Tag filter: comma-separated key:value terms, all of which must match (tenant:acme,plan:pro); a term without a colon matches the key with any value. At most 8 terms. Values containing a comma need the Tags field of POST /history/enumerate."));
                     break;
                 case "ManagementHistoryEnumerationQuery":
                     parameters.Add(QueryParameter("user", StringSchema(), "Exact user name or credential name (case-insensitive), or AdminToken."));
@@ -1470,7 +1478,15 @@ namespace Switchboard.Core.Services
                     ["ListenerId"] = StringSchema(),
                     ["HttpMethod"] = StringSchema(),
                     ["StatusFilter"] = StringSchema(),
-                    ["Success"] = new Dictionary<string, object> { ["type"] = "boolean", ["nullable"] = true }
+                    ["Success"] = new Dictionary<string, object> { ["type"] = "boolean", ["nullable"] = true },
+                    ["Tags"] = new Dictionary<string, object>
+                    {
+                        ["type"] = "object",
+                        ["nullable"] = true,
+                        ["maxProperties"] = 8,
+                        ["additionalProperties"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["maxLength"] = 128 },
+                        ["description"] = "Only records carrying every tag; a null value matches the key with any value."
+                    }
                 },
                 ["ManagementHistoryEnumerationQuery"] = new Dictionary<string, object>
                 {

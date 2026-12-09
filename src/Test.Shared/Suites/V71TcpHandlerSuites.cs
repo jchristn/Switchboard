@@ -71,7 +71,7 @@ namespace Test.Shared
                     Check.Equal(64, TcpEndpoint.MaxHandlerLength, "max length");
                 }),
 
-                PolicyTestKit.Case(s, "Validation", "A key over 64 characters or with white space is TcpEndpointHandlerInvalid; HandlerWarning reports HookHandlerNotRegistered", () =>
+                PolicyTestKit.Case(s, "Validation", "A key over 64 characters or with white space is TcpEndpointHandlerInvalid; HookHandlerValidator reports an unregistered key", () =>
                 {
                     ListenersSettings listeners = new ListenersSettings();
                     listeners.Http.Clear();
@@ -88,14 +88,15 @@ namespace Test.Shared
                     Check.True(TcpEndpointValidator.IsValidHandlerKey(new string('k', 64)), "64 is fine");
                     Check.False(TcpEndpointValidator.IsValidHandlerKey("tab\tkey"), "control character");
 
-                    ListenerValidationIssue? warning = TcpEndpointValidator.HandlerWarning(ok, key => false);
-                    Check.Equal("HookHandlerNotRegistered", warning!.Code, "code");
-                    Check.True(warning.IsWarning, "a warning");
-                    Check.Equal("t", warning.EndpointId, "endpoint");
-                    Check.Equal("Handler", warning.Field, "field");
-                    Check.True(TcpEndpointValidator.HandlerWarning(ok, key => key == "resp-auth") == null, "registered");
-                    Check.True(TcpEndpointValidator.HandlerWarning(new TcpEndpoint { Identifier = "x" }, null) == null, "no key, no warning");
-                    Check.Equal("HookHandlerNotRegistered", TcpEndpointValidator.HandlerWarning(ok, null)!.Code, "no resolver means unregistered");
+                    SwitchboardCallbacks callbacks = new SwitchboardCallbacks();
+                    Check.Equal("resp-auth", HookHandlerValidator.UnresolvedTcpSessionHandler(callbacks, ok), "unregistered key");
+                    Check.Equal("HookHandlerNotRegistered", HookHandlerValidator.WarningCode, "code");
+                    Check.Equal("TcpSession", HookHandlerValidator.TcpSessionHook, "hook");
+                    Check.Contains(HookHandlerValidator.TcpSessionMessage("t", "resp-auth"), "TCP endpoint 't'", "message names the endpoint");
+                    callbacks.TcpSessionHandlers["resp-auth"] = new FailingTcpSessionHandlerFactory(true);
+                    Check.True(HookHandlerValidator.UnresolvedTcpSessionHandler(callbacks, ok) == null, "registered");
+                    Check.True(HookHandlerValidator.UnresolvedTcpSessionHandler(callbacks, new TcpEndpoint { Identifier = "x" }) == null, "no key, no warning");
+                    Check.Equal("resp-auth", HookHandlerValidator.UnresolvedTcpSessionHandler(null, ok), "no callbacks means unregistered");
                 }),
 
                 PolicyTestKit.Case(s, "Registry", "TcpSessionHandlers is a thread-safe ordinal dictionary, empty by default, on every Callbacks instance", () =>
@@ -142,9 +143,7 @@ namespace Test.Shared
                         listener.SetMeasurementEventCallback<double>((instrument, value, tags, state) => Add(seen, gate, instrument.Name, tags));
                         listener.Start();
                         TcpTelemetry.RecordHandlerSession(TcpTelemetry.HandlerOutcome.NotRegistered);
-                        HookTelemetry.RecordInvocation(HookTelemetry.Hook.TcpSession, HookTelemetry.Outcome.Error);
-                        HookTelemetry.RecordError(HookTelemetry.Hook.TcpSession, HookTelemetry.ErrorReason.Exception);
-                        HookTelemetry.RecordDuration(HookTelemetry.Hook.TcpSession, 0.01);
+                        HookTelemetry.End(null, HookTelemetry.HookName.TcpSession, HookTelemetry.Outcome.Error, 0.01, HookTelemetry.Reason.Exception);
                     }
 
                     List<KeyValuePair<string, Dictionary<string, string>>> mine;

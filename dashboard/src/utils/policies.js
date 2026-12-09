@@ -260,6 +260,53 @@ export const defaultForwarding = () => ({
 
 export const defaultErrorTemplate = () => ({ statusCode: 500, contentType: 'application/json', body: '' });
 
+// Endpoint hooks (EndpointHooksPolicy). Set by the application that embeds Switchboard (in code, its settings
+// file, or the management API) and only shown in the dashboard: the editor never changes them, and a save sends
+// the loaded object back unchanged.
+export const DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES = 1048576;
+
+export const defaultHooks = () => ({
+  decisionHandler: null,
+  decisionTimeoutMs: null,
+  decisionBodyLimitBytes: 0,
+  decisionBodyRoutes: {},
+  webSocketInterceptor: null,
+  webSocketMaxMessageBytes: DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES,
+});
+
+// The hooks of an endpoint for display: the loaded values over the defaults (a missing or null policy is all defaults).
+export function endpointHooks(endpoint) {
+  const h = isPlainObject(endpoint) && isPlainObject(endpoint.hooks) ? endpoint.hooks : {};
+  const d = defaultHooks();
+  return {
+    decisionHandler: h.decisionHandler || null,
+    decisionTimeoutMs: h.decisionTimeoutMs ?? d.decisionTimeoutMs,
+    decisionBodyLimitBytes: Number(h.decisionBodyLimitBytes) || 0,
+    decisionBodyRoutes: isPlainObject(h.decisionBodyRoutes) ? h.decisionBodyRoutes : {},
+    webSocketInterceptor: h.webSocketInterceptor || null,
+    webSocketMaxMessageBytes: h.webSocketMaxMessageBytes ?? d.webSocketMaxMessageBytes,
+  };
+}
+
+// True when a decision handler or a WebSocket interceptor is named, so hooks run on the endpoint's traffic.
+export function hooksActive(endpoint) {
+  const h = endpointHooks(endpoint);
+  return Boolean(h.decisionHandler || h.webSocketInterceptor);
+}
+
+// True when every hooks field is at its default (the compact "No hooks" state).
+export function hooksAtDefaults(endpoint) {
+  const h = endpointHooks(endpoint);
+  return (
+    !h.decisionHandler &&
+    h.decisionTimeoutMs == null &&
+    h.decisionBodyLimitBytes === 0 &&
+    Object.keys(h.decisionBodyRoutes).length === 0 &&
+    !h.webSocketInterceptor &&
+    Number(h.webSocketMaxMessageBytes) === DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES
+  );
+}
+
 // Numeric ranges (inclusive) by dotted path, mirroring the C# clamps. Used for validation and the
 // min/max attributes of number inputs.
 export const RANGES = {
@@ -1229,6 +1276,7 @@ export function activePolicyBadges(endpoint) {
   if (p.hosts.length > 0) out.push({ key: 'hosts', tone: 'neutral' });
   if (p.headerRules.length > 0) out.push({ key: 'headerRules', tone: 'neutral' });
   if (p.history && (!p.history.enabled || Number(p.history.sampleRate) < 1)) out.push({ key: 'history', tone: 'neutral' });
+  if (hooksActive(endpoint)) out.push({ key: 'hooks', tone: 'accent' });
   return out;
 }
 
@@ -1251,5 +1299,6 @@ export function sectionSummary(form) {
     cache: p.cache.enabled,
     pinning: p.pinningRules.length,
     history: p.history == null ? null : !p.history.enabled || Number(p.history.sampleRate) < 1,
+    hooks: hooksActive(form),
   };
 }

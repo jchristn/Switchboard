@@ -552,7 +552,7 @@ namespace Switchboard.Core.Tcp
                     {
                         TcpTelemetry.RecordConnection(listenerId, endpoint.Identifier, null, TcpTelemetry.Outcome.HandlerNotRegistered);
                         TcpTelemetry.RecordHandlerSession(TcpTelemetry.HandlerOutcome.NotRegistered);
-                        HookTelemetry.RecordError(HookTelemetry.Hook.TcpSession, HookTelemetry.ErrorReason.NotRegistered);
+                        HookTelemetry.End(null, HookTelemetry.HookName.TcpSession, HookTelemetry.Outcome.NotRegistered, -1, HookTelemetry.Reason.NotRegistered);
                         acceptSpan?.SetTag("switchboard.tcp.outcome", TcpTelemetry.Outcome.HandlerNotRegistered);
                         WarnHandlerNotRegistered(connection, endpoint, handlerKey);
                         TcpProxyConnection.CloseSocket(connection.Client, true);
@@ -1110,7 +1110,7 @@ namespace Switchboard.Core.Tcp
         private void WarnHandlerNotRegistered(TcpProxyConnection connection, TcpEndpoint endpoint, string key)
         {
             string text = "connection " + connection.ConnectionGUID + " to endpoint " + endpoint.Identifier + " closed: no TCP session handler is registered under key '"
-                + key + "' (HookHandlerNotRegistered); register a factory in SwitchboardCallbacks.TcpSessionHandlers or clear the endpoint's Handler";
+                + key + "' (" + HookHandlerValidator.WarningCode + "); register a factory in SwitchboardCallbacks.TcpSessionHandlers or clear the endpoint's Handler";
             if (_WarnedHandlerKeys.Count > 1024) _WarnedHandlerKeys.Clear();
             if (_WarnedHandlerKeys.TryAdd(endpoint.Identifier + "|" + key, 0)) _Logging?.Warn(_Header + text);
             else _Logging?.Debug(_Header + text);
@@ -1144,9 +1144,8 @@ namespace Switchboard.Core.Tcp
             CancellationToken drainToken = connection.CreateDrainToken();
             TcpSessionContext context = new TcpSessionContext(this, connection, endpoint, live, key, clientStream, drainToken);
 
-            Activity? span = HookTelemetry.StartSpan(HookTelemetry.Hook.TcpSession, parent);
+            Activity? span = HookTelemetry.Start(HookTelemetry.HookName.TcpSession, endpoint.Identifier, parent);
             span?.SetTag("switchboard.listener", listenerId);
-            span?.SetTag("switchboard.endpoint", endpoint.Identifier);
             span?.SetTag("switchboard.tcp.connection_guid", connection.ConnectionGUID.ToString());
 
             ITcpSessionHandler? handler = null;
@@ -1194,24 +1193,16 @@ namespace Switchboard.Core.Tcp
             TcpTelemetry.RecordConnectionBytes(connection.BytesClientToOrigin, connection.BytesOriginToClient);
             TcpTelemetry.RecordHandlerSession(outcome);
             bool error = outcome == TcpTelemetry.HandlerOutcome.Error;
-            HookTelemetry.RecordInvocation(HookTelemetry.Hook.TcpSession, error ? HookTelemetry.Outcome.Error : HookTelemetry.Outcome.Ok);
-            if (error) HookTelemetry.RecordError(HookTelemetry.Hook.TcpSession, HookTelemetry.ErrorReason.Exception);
             if (span != null)
             {
                 span.SetTag("switchboard.tcp.close_reason", label);
                 span.SetTag("switchboard.tcp.handler_outcome", outcome);
                 if (lastOrigin != null) span.SetTag("switchboard.origin", lastOrigin);
-                if (error)
-                {
-                    span.SetTag("error.type", failure?.GetType().FullName ?? "handler_error");
-                    span.SetStatus(ActivityStatusCode.Error, "handler_error");
-                }
-                else
-                {
-                    span.SetStatus(ActivityStatusCode.Ok);
-                }
-                span.Dispose();
+                if (error) span.SetTag("error.type", failure?.GetType().FullName ?? "handler_error");
             }
+
+            // The session's time is on switchboard_tcp_connection_duration_seconds, so the hook histogram is skipped (-1).
+            HookTelemetry.End(span, HookTelemetry.HookName.TcpSession, error ? HookTelemetry.Outcome.Error : HookTelemetry.Outcome.Ok, -1, error ? HookTelemetry.Reason.Exception : null);
 
             LogClose(connection, endpoint, "handler " + key + (lastOrigin != null ? ", origin " + lastOrigin : ""), label, seconds, reason, openDecision, logPolicy, logRoll);
             return reason;

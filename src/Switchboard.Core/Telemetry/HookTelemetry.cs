@@ -3,15 +3,18 @@
 namespace Switchboard.Core.Telemetry
 {
     using System;
+    using System.Collections.Generic;
     using System.Diagnostics;
     using System.Diagnostics.Metrics;
 
     /// <summary>
-    /// Instruments shared by every gateway hook (v7.1): <c>switchboard_hook_invocations_total</c> (<c>hook</c>,
-    /// <c>outcome</c>), <c>switchboard_hook_duration_seconds</c> (<c>hook</c>), <c>switchboard_hook_errors_total</c>
-    /// (<c>hook</c>, <c>reason</c>), and one child span per invocation named <c>hook {name}</c>. Labels are bounded
-    /// values only: the hook name, an outcome, and an error reason, never request IDs, identities, handler state, keys, or
-    /// addresses. Recording is best-effort and never throws. Thread-safe.
+    /// Instruments shared by every hook the embedding application registers (<see cref="SwitchboardCallbacks"/>):
+    /// <c>switchboard_hook_invocations_total</c> (<c>hook</c>, <c>outcome</c>), <c>switchboard_hook_duration_seconds</c>
+    /// (<c>hook</c>), <c>switchboard_hook_errors_total</c> (<c>hook</c>, <c>reason</c>), and one child span per invocation
+    /// named <c>hook {name}</c> (<c>hook decision</c>, <c>hook tcp_session</c>). Uses the process-wide
+    /// <see cref="SwitchboardTelemetry.Meter"/> and <see cref="SwitchboardTelemetry.ActivitySource"/>. Labels are the hook
+    /// name, outcome, and reason only; request IDs, identities, tenants, handler keys, hook state, headers, bodies, and
+    /// addresses never become labels or span attributes. Recording is best-effort and never throws. Thread-safe.
     /// </summary>
     public static class HookTelemetry
     {
@@ -20,9 +23,11 @@ namespace Switchboard.Core.Telemetry
         /// <summary>
         /// Values of the <c>hook</c> label.
         /// </summary>
-        public static class Hook
+        public static class HookName
         {
-            /// <summary>A TCP session handler (<c>TcpEndpoint.Handler</c>, E8); one invocation per handled connection.</summary>
+            /// <summary>The decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/>); one invocation per decided request.</summary>
+            public const string Decision = "decision";
+            /// <summary>A TCP session handler (<c>TcpEndpoint.Handler</c>); one invocation per handled connection.</summary>
             public const string TcpSession = "tcp_session";
         }
 
@@ -31,21 +36,35 @@ namespace Switchboard.Core.Telemetry
         /// </summary>
         public static class Outcome
         {
-            /// <summary>The hook returned normally.</summary>
+            /// <summary>The decision let the request through (<c>GatewayDecision.Continue</c>).</summary>
+            public const string Continue = "continue";
+            /// <summary>The decision answered the request (<c>GatewayDecision.Respond</c>).</summary>
+            public const string Respond = "respond";
+            /// <summary>A TCP session handler returned normally.</summary>
             public const string Ok = "ok";
-            /// <summary>The hook threw (or, for HTTP hooks, timed out).</summary>
+            /// <summary>The hook threw, returned nothing, or returned an invalid decision.</summary>
             public const string Error = "error";
+            /// <summary>The hook did not finish within its timeout (decision hook only).</summary>
+            public const string Timeout = "timeout";
+            /// <summary>Configuration names a key the process has no handler for; no hook ran.</summary>
+            public const string NotRegistered = "not_registered";
         }
 
         /// <summary>
         /// Values of the <c>reason</c> label on <c>switchboard_hook_errors_total</c>.
         /// </summary>
-        public static class ErrorReason
+        public static class Reason
         {
             /// <summary>The hook, or the factory that creates it, threw an exception or returned null.</summary>
             public const string Exception = "exception";
-            /// <summary>Configuration names a hook key with no registered handler, so the hook could not run (D2).</summary>
+            /// <summary>The hook did not finish within its timeout.</summary>
+            public const string Timeout = "timeout";
+            /// <summary>The decision hook returned null or a decision that failed validation.</summary>
+            public const string InvalidDecision = "invalid_decision";
+            /// <summary>Configuration names a key the process has no handler for, so the hook could not run (D2).</summary>
             public const string NotRegistered = "not_registered";
+            /// <summary>The client went away while the hook ran.</summary>
+            public const string Cancelled = "cancelled";
         }
 
         #endregion
@@ -53,93 +72,85 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _InvocationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_invocations_total", "invocations", "Gateway hook invocations, by hook (tcp_session, ...) and outcome (ok, error).");
+            "switchboard_hook_invocations_total", "{invocation}", "Hook invocations, by hook (decision, tcp_session) and outcome (continue, respond, ok, error, timeout, not_registered).");
         private static readonly Histogram<double> _DurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
-            "switchboard_hook_duration_seconds", "s", "Time spent in gateway hooks per invocation in seconds, by hook. TCP session handlers are not recorded here; their sessions are on switchboard_tcp_connection_duration_seconds.");
+            "switchboard_hook_duration_seconds", "s", "Time spent in a hook in seconds, by hook. TCP session handlers are not recorded here; their sessions are on switchboard_tcp_connection_duration_seconds.");
         private static readonly Counter<long> _ErrorsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_errors_total", "errors", "Gateway hook failures, by hook and reason (exception, not_registered, ...). Each failure closes or fails its request or connection (fail closed).");
+            "switchboard_hook_errors_total", "{error}", "Hook failures that ended a request or connection (fail closed), by hook and reason (exception, timeout, invalid_decision, not_registered, cancelled).");
 
         #endregion
 
         #region Public-Methods
 
         /// <summary>
-        /// Count one invocation on <c>switchboard_hook_invocations_total</c>.
+        /// Start the internal span for one hook invocation, named <c>hook {hook}</c> (for example <c>hook decision</c>),
+        /// as a child of the current span.
         /// </summary>
-        /// <param name="hook">Hook name; see <see cref="Hook"/>.</param>
-        /// <param name="outcome">Outcome; see <see cref="Outcome"/>.</param>
-        public static void RecordInvocation(string hook, string outcome)
+        /// <param name="hook">Hook name; see <see cref="HookName"/>.</param>
+        /// <param name="endpoint">Endpoint identifier, or null for a request that matched none.</param>
+        /// <returns>The span, or null when nobody listens or tracing fails.</returns>
+        public static Activity? Start(string hook, string? endpoint)
         {
-            try
-            {
-                TagList tags = new TagList
-                {
-                    { "hook", hook },
-                    { "outcome", outcome }
-                };
-                _InvocationsTotal.Add(1, in tags);
-            }
-            catch (Exception)
-            {
-                // Instrumentation is best-effort.
-            }
+            return Start(hook, endpoint, default);
         }
 
         /// <summary>
-        /// Record the time one invocation took on <c>switchboard_hook_duration_seconds</c>.
+        /// Start the internal span for one hook invocation, named <c>hook {hook}</c> (for example <c>hook tcp_session</c>),
+        /// as a child of an explicit parent context.
         /// </summary>
-        /// <param name="hook">Hook name; see <see cref="Hook"/>.</param>
-        /// <param name="seconds">Seconds; negative values record 0.</param>
-        public static void RecordDuration(string hook, double seconds)
+        /// <param name="hook">Hook name; see <see cref="HookName"/>.</param>
+        /// <param name="endpoint">Endpoint identifier, or null for a request that matched none.</param>
+        /// <param name="parent">Parent span context; default starts the span under <see cref="Activity.Current"/>.</param>
+        /// <returns>The span, or null when nobody listens or tracing fails.</returns>
+        public static Activity? Start(string hook, string? endpoint, ActivityContext parent)
         {
             try
             {
-                _DurationSeconds.Record(Math.Max(0, seconds), new System.Collections.Generic.KeyValuePair<string, object?>("hook", hook));
-            }
-            catch (Exception)
-            {
-            }
-        }
-
-        /// <summary>
-        /// Count one failure on <c>switchboard_hook_errors_total</c>.
-        /// </summary>
-        /// <param name="hook">Hook name; see <see cref="Hook"/>.</param>
-        /// <param name="reason">Reason; see <see cref="ErrorReason"/>.</param>
-        public static void RecordError(string hook, string reason)
-        {
-            try
-            {
-                TagList tags = new TagList
-                {
-                    { "hook", hook },
-                    { "reason", reason }
-                };
-                _ErrorsTotal.Add(1, in tags);
-            }
-            catch (Exception)
-            {
-            }
-        }
-
-        /// <summary>
-        /// Start the span of one hook invocation, named <c>hook {name}</c>, as a child of a parent context.
-        /// </summary>
-        /// <param name="hook">Hook name; see <see cref="Hook"/>.</param>
-        /// <param name="parent">Parent span context; default starts a span under <see cref="Activity.Current"/>.</param>
-        /// <returns>The span, or null when nobody listens or tracing fails. Set its status before disposing it.</returns>
-        public static Activity? StartSpan(string hook, ActivityContext parent)
-        {
-            try
-            {
-                if (!SwitchboardTelemetry.ActivitySource.HasListeners()) return null;
-                return parent == default
+                Activity? activity = parent == default
                     ? SwitchboardTelemetry.ActivitySource.StartActivity("hook " + hook, ActivityKind.Internal)
                     : SwitchboardTelemetry.ActivitySource.StartActivity("hook " + hook, ActivityKind.Internal, parent);
+                if (activity != null)
+                {
+                    activity.SetTag("switchboard.hook", hook);
+                    activity.SetTag("switchboard.endpoint", endpoint ?? "none");
+                }
+                return activity;
             }
             catch (Exception)
             {
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// Record the end of a hook invocation: the invocation counter, the latency histogram (unless
+        /// <paramref name="seconds"/> is negative), the error counter when <paramref name="errorReason"/> is set, and the
+        /// span status (Ok when <paramref name="errorReason"/> is null, Error otherwise). Disposes the span.
+        /// </summary>
+        /// <param name="activity">Span from <see cref="Start(string, string)"/>; may be null.</param>
+        /// <param name="hook">Hook name; see <see cref="HookName"/>.</param>
+        /// <param name="outcome">Outcome; see <see cref="Outcome"/>.</param>
+        /// <param name="seconds">Time spent in the hook in seconds; negative when no hook ran or the hook's time is not recorded.</param>
+        /// <param name="errorReason">Error reason; see <see cref="Reason"/>. Null when the hook succeeded.</param>
+        public static void End(Activity? activity, string hook, string outcome, double seconds, string? errorReason)
+        {
+            try
+            {
+                KeyValuePair<string, object?> hookTag = new KeyValuePair<string, object?>("hook", hook);
+                _InvocationsTotal.Add(1, hookTag, new KeyValuePair<string, object?>("outcome", outcome));
+                if (seconds >= 0) _DurationSeconds.Record(seconds, hookTag);
+                if (errorReason != null) _ErrorsTotal.Add(1, hookTag, new KeyValuePair<string, object?>("reason", errorReason));
+                if (activity != null)
+                {
+                    activity.SetTag("switchboard.hook.outcome", outcome);
+                    if (errorReason == null) activity.SetStatus(ActivityStatusCode.Ok);
+                    else activity.SetStatus(ActivityStatusCode.Error, errorReason);
+                    activity.Dispose();
+                }
+            }
+            catch (Exception)
+            {
+                // Instrumentation never affects traffic.
             }
         }
 

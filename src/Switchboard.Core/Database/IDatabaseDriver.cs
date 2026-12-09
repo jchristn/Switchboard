@@ -385,6 +385,18 @@ namespace Switchboard.Core.Database
         Task<Dictionary<string, Dictionary<string, string>>> ReadOriginLabelsAsync(IReadOnlyCollection<string> originIdentifiers, CancellationToken token = default);
 
         /// <summary>
+        /// Read the tags of the given request history records from the <c>request_history_tags</c> table. Tags are
+        /// written with their record by the inserts of <see cref="RequestHistory"/> and deleted with it (foreign key
+        /// cascade).
+        /// </summary>
+        /// <param name="requestIds">Request IDs; null or empty entries are skipped. Cannot be null. An empty collection
+        /// reads nothing.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Tags keyed by request ID (ordinal, the ID's string form). Records without tags are absent. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="requestIds"/> is null.</exception>
+        Task<Dictionary<string, Dictionary<string, string>>> ReadRequestHistoryTagsAsync(IReadOnlyCollection<string> requestIds, CancellationToken token = default);
+
+        /// <summary>
         /// Replace the telemetry labels of one origin in the <c>origin_labels</c> table: existing rows are deleted
         /// and the given labels inserted. The origin row must exist. Labels are not validated here.
         /// </summary>

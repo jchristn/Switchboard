@@ -179,6 +179,8 @@ namespace Test.Shared
                         Check.True(warning.ValueKind == JsonValueKind.Object, "HookHandlerNotRegistered warning: " + validate.Body);
                         Check.Equal(TcpProxyHarness.EndpointId, warning.GetProperty("endpoint").GetString(), "names the endpoint");
                         Check.Equal("Handler", warning.GetProperty("field").GetString(), "names the field");
+                        Check.Equal("TcpSession", warning.GetProperty("hook").GetString(), "names the hook");
+                        Check.Equal(Key, warning.GetProperty("handler").GetString(), "names the key");
                         Check.True(doc.RootElement.GetProperty("valid").GetBoolean(), "a warning, not an error");
                     }
 

@@ -365,6 +365,16 @@ namespace Switchboard.Core.Models
         public HistoryPolicy? History { get; set; } = null;
 
         /// <summary>
+        /// Hook settings (<see cref="EndpointHooksPolicy"/>): the key of the decision handler and of the WebSocket interceptor
+        /// registered by the embedding application, and their limits. Default has no hooks. Null sets the default. Never null.
+        /// </summary>
+        public EndpointHooksPolicy Hooks
+        {
+            get => _Hooks;
+            set => _Hooks = value ?? new EndpointHooksPolicy();
+        }
+
+        /// <summary>
         /// Identifiers of the HTTP listeners (<c>Listeners.Http[].Id</c>) this endpoint serves. Empty (the default) serves
         /// every HTTP listener. A listener this instance does not have is not an error: the endpoint is inactive on such an
         /// instance. Stored in the <c>listeners</c> column. At most 64 entries
@@ -405,6 +415,7 @@ namespace Switchboard.Core.Models
         private CompressionPolicy _Compression = new CompressionPolicy();
         private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
+        private EndpointHooksPolicy _Hooks = new EndpointHooksPolicy();
         private List<string> _Listeners = new List<string>();
 #nullable restore
 

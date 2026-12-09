@@ -350,6 +350,14 @@ namespace Switchboard.Core.Database.Postgres
                     listener_id VARCHAR(64)
                 );
 
+                -- Request history tags (v7.1.0), at most 8 per record, set by the decision hook; deleted with the record
+                CREATE TABLE IF NOT EXISTS request_history_tags (
+                    request_id VARCHAR(36) NOT NULL REFERENCES request_history(request_id) ON DELETE CASCADE,
+                    tag_key VARCHAR(32) NOT NULL,
+                    tag_value VARCHAR(128) NOT NULL,
+                    PRIMARY KEY (request_id, tag_key)
+                );
+
                 -- TCP session history (v7, F11): one row per connection accepted on a TCP listener, written at close
                 CREATE TABLE IF NOT EXISTS tcp_session_history (
                     id BIGSERIAL PRIMARY KEY,
@@ -388,6 +396,7 @@ namespace Switchboard.Core.Database.Postgres
                 CREATE INDEX IF NOT EXISTS idx_endpoint_routes_endpoint ON endpoint_routes(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_url_rewrites_endpoint ON url_rewrites(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_history_status ON request_history(status_code);
+                CREATE INDEX IF NOT EXISTS idx_history_tags_key_value ON request_history_tags(tag_key, tag_value, request_id);
 
                 -- Indexes backing the enumeration orderings and filters
                 CREATE INDEX IF NOT EXISTS idx_user_master_created ON user_master(created_utc);
@@ -761,6 +770,13 @@ namespace Switchboard.Core.Database.Postgres
             ThrowIfNotConnected();
             ArgumentNullException.ThrowIfNull(record);
 
+            // A history record with tags is written with its request_history_tags rows in one transaction.
+            if (record is RequestHistory tagged && tagged.Tags.Count > 0)
+            {
+                await InsertBatchAsync(new List<RequestHistory> { tagged }, token).ConfigureAwait(false);
+                return record;
+            }
+
             string tableName = GetTableName<T>();
             Dictionary<string, object?> values = GetColumnValues(record);
 
@@ -854,6 +870,20 @@ namespace Switchboard.Core.Database.Postgres
                         command.Parameters.Add(new NpgsqlParameter { Value = values[column] ?? DBNull.Value });
                     }
                     batch.BatchCommands.Add(command);
+
+                    // request_history_tags rows go in the same batch and transaction, after their record.
+                    if (record is RequestHistory history && history.Tags.Count > 0)
+                    {
+                        string requestId = history.RequestId.ToString();
+                        foreach (KeyValuePair<string, string> tag in history.Tags)
+                        {
+                            NpgsqlBatchCommand tagCommand = new NpgsqlBatchCommand("INSERT INTO request_history_tags (request_id, tag_key, tag_value) VALUES ($1, $2, $3)");
+                            tagCommand.Parameters.Add(new NpgsqlParameter { Value = requestId });
+                            tagCommand.Parameters.Add(new NpgsqlParameter { Value = tag.Key });
+                            tagCommand.Parameters.Add(new NpgsqlParameter { Value = tag.Value ?? "" });
+                            batch.BatchCommands.Add(tagCommand);
+                        }
+                    }
                 }
 
                 // Disposing the transaction without a commit rolls it back, so a failed batch stores nothing.

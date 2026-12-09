@@ -50,6 +50,7 @@
                 _Callbacks = callbacks;
                 _GatewayService?.SetCallbacks(callbacks);
                 if (_TcpProxy != null) _TcpProxy.Callbacks = callbacks;
+                if (_GatewayService != null) WarnUnresolvedHooks(callbacks);
             }
         }
 
@@ -490,6 +491,18 @@
 
         #region Private-Methods
 
+        // Log a warning for every endpoint whose Hooks policy names a key the given callbacks cannot resolve (D2).
+        private void WarnUnresolvedHooks(SwitchboardCallbacks callbacks)
+        {
+            if (_Settings?.Endpoints == null || _Logging == null) return;
+            foreach (ApiEndpoint endpoint in _Settings.Endpoints.ToList())
+            {
+                if (endpoint == null) continue;
+                string key = HookHandlerValidator.UnresolvedDecisionHandler(callbacks, endpoint);
+                if (key != null) _Logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.DecisionMessage(endpoint.Identifier, key));
+            }
+        }
+
         // Fill of the fullest history writer queue (request, TCP session, management history). The writers share the
         // database, so the history cleanups (which share _HistoryCleanupPacer) yield to all of them.
         private double HistoryWriterQueueFill()
@@ -774,6 +787,10 @@
                 foreach (ListenerValidationIssue issue in TcpEndpointValidator.Validate(tcpEndpoint, _Settings.Listeners, originTypes, _Settings.TcpEndpoints, true))
                     _Logging.Warn(_Header + issue.Code + ": " + issue.Message);
 
+            // Hook keys this process cannot resolve yet (D2). An embedding application assigns Callbacks after
+            // construction; the assignment checks again (see Callbacks).
+            WarnUnresolvedHooks(_Callbacks);
+
             #endregion
 
             #region Services
@@ -880,6 +897,7 @@
                     _ManagementService.AnalyticsReader = _AnalyticsReader;
 
                     _ManagementService.CredentialsChanged = () => _GatewayService?.ClearCredentialCache();
+                    _ManagementService.CallbacksSource = () => _Callbacks;
                     _ManagementService.Readiness = _Readiness;
                     _ManagementService.ListenerSource = DescribeListeners;
                     _ManagementService.ListenerAliases = _ListenerAliases;

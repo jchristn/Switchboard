@@ -406,6 +406,15 @@ namespace Switchboard.Core.Database.Sqlite
                     listener_id TEXT
                 );
 
+                -- Request history tags (v7.1.0), at most 8 per record, set by the decision hook; deleted with the record
+                CREATE TABLE IF NOT EXISTS request_history_tags (
+                    request_id TEXT NOT NULL,
+                    tag_key TEXT NOT NULL,
+                    tag_value TEXT NOT NULL,
+                    PRIMARY KEY (request_id, tag_key),
+                    FOREIGN KEY (request_id) REFERENCES request_history(request_id) ON DELETE CASCADE
+                );
+
                 -- TCP session history (v7, F11): one row per connection accepted on a TCP listener, written at close
                 CREATE TABLE IF NOT EXISTS tcp_session_history (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -444,6 +453,7 @@ namespace Switchboard.Core.Database.Sqlite
                 CREATE INDEX IF NOT EXISTS idx_endpoint_routes_endpoint ON endpoint_routes(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_url_rewrites_endpoint ON url_rewrites(endpoint_identifier);
                 CREATE INDEX IF NOT EXISTS idx_history_status ON request_history(status_code);
+                CREATE INDEX IF NOT EXISTS idx_history_tags_key_value ON request_history_tags(tag_key, tag_value, request_id);
 
                 -- Indexes backing the enumeration orderings and filters
                 CREATE INDEX IF NOT EXISTS idx_user_master_created ON user_master(created_utc);
@@ -581,6 +591,9 @@ namespace Switchboard.Core.Database.Sqlite
                 token).ConfigureAwait(false);
             removed["tcp_endpoint_cidrs"] = await ExecuteDeleteAsync(
                 "DELETE FROM tcp_endpoint_cidrs WHERE NOT EXISTS (SELECT 1 FROM tcp_endpoints t WHERE t.identifier = tcp_endpoint_cidrs.endpoint_identifier)",
+                token).ConfigureAwait(false);
+            removed["request_history_tags"] = await ExecuteDeleteAsync(
+                "DELETE FROM request_history_tags WHERE NOT EXISTS (SELECT 1 FROM request_history h WHERE h.request_id = request_history_tags.request_id)",
                 token).ConfigureAwait(false);
             removed["credentials"] = await ExecuteDeleteAsync(
                 "DELETE FROM credentials WHERE NOT EXISTS (SELECT 1 FROM user_master u WHERE u.guid = credentials.user_guid)",
@@ -864,6 +877,13 @@ namespace Switchboard.Core.Database.Sqlite
             ThrowIfNotConnected();
             ArgumentNullException.ThrowIfNull(record);
 
+            // A history record with tags is written with its request_history_tags rows in one transaction.
+            if (record is RequestHistory tagged && tagged.Tags.Count > 0)
+            {
+                await InsertBatchAsync(new List<RequestHistory> { tagged }, token).ConfigureAwait(false);
+                return record;
+            }
+
             string tableName = GetTableName<T>();
             Dictionary<string, object?> values = GetColumnValues(record);
 
@@ -950,6 +970,8 @@ namespace Switchboard.Core.Database.Sqlite
                 cmd.CommandText = sql;
                 foreach (string column in columns) cmd.Parameters.Add(new SqliteParameter("@" + column, DBNull.Value));
 
+                // request_history_tags rows go in the same transaction, on the connection the gate already holds.
+                SqliteCommand? tagCmd = null;
                 try
                 {
                     foreach (T record in records)
@@ -960,6 +982,26 @@ namespace Switchboard.Core.Database.Sqlite
                             cmd.Parameters["@" + kvp.Key].Value = kvp.Value ?? DBNull.Value;
                         }
                         await cmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+
+                        if (record is RequestHistory history && history.Tags.Count > 0)
+                        {
+                            if (tagCmd == null)
+                            {
+                                tagCmd = _Connection.CreateCommand();
+                                tagCmd.Transaction = transaction;
+                                tagCmd.CommandText = "INSERT INTO request_history_tags (request_id, tag_key, tag_value) VALUES (@request_id, @tag_key, @tag_value)";
+                                tagCmd.Parameters.Add(new SqliteParameter("@request_id", DBNull.Value));
+                                tagCmd.Parameters.Add(new SqliteParameter("@tag_key", DBNull.Value));
+                                tagCmd.Parameters.Add(new SqliteParameter("@tag_value", DBNull.Value));
+                            }
+                            tagCmd.Parameters["@request_id"].Value = history.RequestId.ToString();
+                            foreach (KeyValuePair<string, string> tag in history.Tags)
+                            {
+                                tagCmd.Parameters["@tag_key"].Value = tag.Key;
+                                tagCmd.Parameters["@tag_value"].Value = tag.Value ?? "";
+                                await tagCmd.ExecuteNonQueryAsync(token).ConfigureAwait(false);
+                            }
+                        }
                     }
 
                     await transaction.CommitAsync(token).ConfigureAwait(false);
@@ -975,6 +1017,10 @@ namespace Switchboard.Core.Database.Sqlite
                         // The transaction is already gone; nothing was committed.
                     }
                     throw;
+                }
+                finally
+                {
+                    tagCmd?.Dispose();
                 }
             }
 

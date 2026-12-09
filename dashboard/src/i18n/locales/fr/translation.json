@@ -299,7 +299,9 @@
     "attnConfig": {
       "EndpointListenersNotFound": "Le point de terminaison {{endpoint}} est inactif ici : aucun de ses listeners ne tourne sur cette instance",
       "EndpointListenerNotFound": "Le point de terminaison {{endpoint}} nomme le listener {{listener}}, qui ne tourne pas sur cette instance",
-      "ListenerWithoutEndpoints": "Le listener {{listener}} ne sert aucun point de terminaison ; chaque requête reçoit 400"
+      "ListenerWithoutEndpoints": "Le listener {{listener}} ne sert aucun point de terminaison ; chaque requête reçoit 400",
+      "HookHandlerNotRegistered": "Le point de terminaison {{endpoint}} désigne le gestionnaire de hook {{handler}}, que ce processus Switchboard n'a pas enregistré ; ses requêtes reçoivent une réponse 503",
+      "HookHandlerNotRegisteredTcp": "Le point de terminaison TCP {{endpoint}} désigne le gestionnaire de session {{handler}}, que ce processus Switchboard n'a pas enregistré ; ses connexions sont fermées dès l'acceptation"
     },
     "attnConfigWarning": "Avertissement de configuration : {{message}}",
     "attnConfigError": "Erreur de configuration : {{message}}",
@@ -482,7 +484,20 @@
     "filterListenerTip": "Afficher uniquement les requêtes reçues sur ce listener HTTP (correspondance exacte de l'ID).",
     "listenerAny": "Tout listener",
     "listener": "Listener",
-    "listenerTip": "ID du listener HTTP qui a reçu cette requête."
+    "listenerTip": "ID du listener HTTP qui a reçu cette requête.",
+    "colTags": "Étiquettes",
+    "colTagsTip": "Étiquettes clé/valeur que le hook de décision de l'application hôte a ajoutées à la requête. Masquée par défaut ; affichez-la avec le sélecteur de colonnes.",
+    "tagsNoneTip": "Cette requête n'a pas d'étiquettes.",
+    "tagCellTip": "Étiquette {{key}} = {{value}}",
+    "filterTags": "Étiquettes",
+    "filterTagsTip": "Uniquement les requêtes avec ces étiquettes. Tous les termes key:value séparés par des virgules doivent correspondre ; une clé seule correspond à n'importe quelle valeur, par exemple tenant:acme, plan.",
+    "tagsPlaceholder": "tenant:acme, plan",
+    "tagsInvalid": "Terme d'étiquette non valide : {{term}}",
+    "tags": "Étiquettes",
+    "tagsTip": "Paires clé/valeur que le hook de décision de l'application qui intègre Switchboard a ajoutées à cette requête.",
+    "tagKeyTip": "Clé d'étiquette {{key}}",
+    "tagEmpty": "(vide)",
+    "tagEmptyTip": "Cette étiquette a une valeur vide."
   },
   "managementHistory": {
     "title": "API d'administration",
@@ -1461,7 +1476,8 @@
       "ipFilter": "Liste d'autorisation ou de refus d'IP client ; les clients rejetés reçoivent 403.",
       "affinity": "Un cookie d'affinité signé maintient chaque client sur la même origine.",
       "hosts": "Seules les requêtes pour les noms d'hôte (Host) listés correspondent à ce point de terminaison.",
-      "headerRules": "Les règles d'en-têtes ajoutent, définissent ou suppriment des en-têtes de requête ou de réponse."
+      "headerRules": "Les règles d'en-têtes ajoutent, définissent ou suppriment des en-têtes de requête ou de réponse.",
+      "hooks": "Les hooks de l'application hôte voient les requêtes ou les messages WebSocket de ce point de terminaison."
     },
     "colLoadBalancingTip": "Mode de répartition de charge utilisé pour choisir une origine pour chaque requête. Survolez une valeur pour voir ce qu'elle fait.",
     "colActionsTip": "Afficher, gérer les routes, afficher le JSON, modifier ou supprimer le point de terminaison.",
@@ -2333,7 +2349,8 @@
       "pinning": "Règles d'épinglage",
       "compression": "Compression",
       "cache": "Cache de réponses",
-      "history": "Historique"
+      "history": "Historique",
+      "hooks": "Hooks"
     },
     "hosts": {
       "help": "Noms d'hôte servis par ce point de terminaison : un nom exact, '*.example.com' ou '*'. Laissez vide pour servir n'importe quel hôte. Les points de terminaison dont l'hôte correspond l'emportent sur ceux qui ne dépendent pas de l'hôte.",
@@ -2782,7 +2799,8 @@
       "headerRules": "Règles d'en-têtes",
       "compression": "Compression",
       "cache": "Cache",
-      "history": "Historique"
+      "history": "Historique",
+      "hooks": "Hooks"
     },
     "origin": {
       "healthRules": "Règles de vérification d'état",
@@ -3137,7 +3155,8 @@
       "pinning": "Envoie des utilisateurs, tenants ou appareils précis vers une origine choisie, avant l'exécution de la répartition de charge.",
       "compression": "Compresse les réponses de l'origine (Brotli, gzip, Deflate) pour les clients qui l'acceptent, et décompresse éventuellement les corps de requête compressés. Désactivée par défaut.",
       "cache": "Stocke les réponses de l'origine et répond aux requêtes répétées depuis le cache, en suivant les en-têtes Cache-Control, Expires, ETag, Last-Modified et Vary de l'origine.",
-      "history": "Combien de requêtes de ce point de terminaison sont enregistrées dans l'historique des requêtes."
+      "history": "Combien de requêtes de ce point de terminaison sont enregistrées dans l'historique des requêtes.",
+      "hooks": "Hooks de code nommés par l'application qui intègre Switchboard. Affichés ici en lecture seule."
     },
     "badgeTips": {
       "none": "Aucune politique v6 n'est active sur ce point de terminaison : ni authentification intégrée, ni limite de débit, ni remplacement CORS, ni maintenance, ni épinglage, ni filtre IP, ni cookie d'affinité, ni restriction d'hôte, ni règles d'en-têtes.",
@@ -3154,7 +3173,8 @@
       "headerRules": "Les règles d'en-têtes ajoutent, définissent ou suppriment des en-têtes de requête ou de réponse.",
       "compression": "Les réponses sont compressées pour les clients qui envoient un en-tête Accept-Encoding correspondant, ou les corps de requête compressés sont décodés avant d'atteindre l'origine.",
       "cache": "La mise en cache des réponses est activée : les requêtes GET et HEAD répétées peuvent être servies depuis le cache (X-Cache: HIT).",
-      "history": "L'historique des requêtes est échantillonné ou désactivé pour ce point de terminaison."
+      "history": "L'historique des requêtes est échantillonné ou désactivé pour ce point de terminaison.",
+      "hooks": "Un hook de décision ou un intercepteur WebSocket de l'application qui intègre Switchboard s'exécute sur ce point de terminaison."
     },
     "cache": {
       "help": "Les réponses mises en cache suivent les en-têtes de l'origine : Cache-Control, Expires, ETag, Last-Modified et Vary déterminent ce qui est stocké et pour combien de temps. Les réponses no-store, private, avec Set-Cookie ou Vary: * ne sont jamais stockées. Chaque réponse de ce point de terminaison inclut X-Cache (HIT, MISS, REVALIDATED ou BYPASS).",
@@ -3324,6 +3344,35 @@
       "sampleRateHint": "Par exemple, 0.1 enregistre environ une requête sur dix.",
       "alwaysRecordErrors": "Toujours enregistrer les erreurs",
       "alwaysRecordErrorsTip": "Enregistrer chaque réponse 4xx et 5xx quel que soit le taux d'échantillonnage."
+    },
+    "hooks": {
+      "help": "Défini par l'application qui intègre Switchboard ; les hooks s'exécutent uniquement dans le processus de cette application.",
+      "readOnly": "Lecture seule",
+      "readOnlyTip": "Les hooks sont définis dans le code de l'application hôte, dans son fichier de paramètres ou via l'API de gestion. Le tableau de bord ne peut pas les modifier, et l'enregistrement de ce point de terminaison les conserve tels quels.",
+      "none": "Aucun hook",
+      "noneTip": "Aucun hook de décision, aucun corps de requête pour un hook et aucun intercepteur WebSocket. Les requêtes passent uniquement par les politiques intégrées.",
+      "notSet": "Non défini",
+      "notSetTip": "Aucune clé n'est définie pour ce hook.",
+      "decisionHandler": "Gestionnaire de décision",
+      "decisionHandlerTip": "Clé du gestionnaire de décision enregistré dans le code. Le hook peut laisser passer chaque requête, y répondre ou la réécrire. Si ce processus n'a pas de gestionnaire pour la clé, les requêtes reçoivent une réponse 503.",
+      "decisionTimeout": "Délai de décision",
+      "decisionTimeoutTip": "Temps que le hook de décision peut prendre par requête avant que la requête échoue avec 504. Entre 100 ms et 60 secondes.",
+      "decisionTimeoutInherit": "Valeur par défaut de l'application",
+      "decisionTimeoutInheritTip": "Non défini pour ce point de terminaison : le délai des hooks de l'application s'applique (5 secondes sauf si l'application l'a modifié).",
+      "msTip": "{{ms}} ms",
+      "bytesTip": "{{bytes}} octets",
+      "decisionBodyLimit": "Corps de requête pour le hook",
+      "decisionBodyLimitTip": "Plus grand corps de requête lu en mémoire pour que le hook de décision puisse l'examiner. Jusqu'à 16 Mio.",
+      "decisionBodyNone": "Non mis en tampon",
+      "decisionBodyNoneTip": "Le hook ne voit jamais le corps de la requête, et les corps continuent d'être transmis en flux à l'origine.",
+      "decisionBodyRoutes": "Routes avec corps",
+      "decisionBodyRoutesTip": "Méthodes et modèles de route dont les corps de requête sont lus pour le hook. Vide signifie toutes les routes.",
+      "decisionBodyRoutesAll": "Toutes les routes",
+      "decisionBodyRoutesAllTip": "Aucune liste de routes : si une limite de corps est définie, elle s'applique à toutes les routes de ce point de terminaison.",
+      "webSocketInterceptor": "Intercepteur WebSocket",
+      "webSocketInterceptorTip": "Clé de l'intercepteur WebSocket enregistré dans le code. Il voit les messages des connexions WebSocket de ce point de terminaison.",
+      "webSocketMaxMessage": "Limite de message WebSocket",
+      "webSocketMaxMessageTip": "Plus grand message WebSocket transmis à l'intercepteur ; un message plus grand ferme la connexion avec le code 1009. 1 Mio par défaut, jusqu'à 64 Mio."
     }
   },
   "copy": {
@@ -4319,7 +4368,8 @@
         "RateLimited": "Débit limité",
         "TooLarge": "Requête trop volumineuse",
         "Timeout": "Délai du serveur d'origine dépassé",
-        "NoOrigin": "Aucun serveur d'origine disponible"
+        "NoOrigin": "Aucun serveur d'origine disponible",
+        "Hook": "Hook de décision"
       },
       "latency": {
         "totalTitle": "Percentiles du temps total",

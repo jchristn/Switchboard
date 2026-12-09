@@ -68,11 +68,13 @@
 
 /* The status error sits under the input without changing the field's height, so the other filters
    stay aligned while the user types. */
-.history-status-field {
+.history-status-field,
+.history-tags-field {
   position: relative;
 }
 
-.history-status-field .sb-field__hint {
+.history-status-field .sb-field__hint,
+.history-tags-field .sb-field__hint {
   position: absolute;
   inset-inline-start: 0;
   top: 100%;
@@ -88,4 +90,23 @@
 
 .history-kpi > .sb-metric {
   flex: 1 1 auto;
+}
+
+/* Tags cell: compact key=value chips set by the embedding application's decision hook. */
+.history-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-1);
+  max-width: 320px;
+}
+
+.history-tag {
+  padding: 1px var(--spacing-2);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background-color: var(--color-bg-secondary);
+  font-size: var(--font-size-xs, 0.75rem);
+  white-space: nowrap;
+  direction: ltr;
+  unicode-bidi: isolate;
 }

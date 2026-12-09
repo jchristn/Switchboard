@@ -299,7 +299,9 @@
     "attnConfig": {
       "EndpointListenersNotFound": "エンドポイント {{endpoint}} はここでは無効です: そのリスナーはどれもこのインスタンスで動作していません",
       "EndpointListenerNotFound": "エンドポイント {{endpoint}} はリスナー {{listener}} を指定していますが、このインスタンスでは動作していません",
-      "ListenerWithoutEndpoints": "リスナー {{listener}} はどのエンドポイントも提供していません。すべてのリクエストに 400 を返します"
+      "ListenerWithoutEndpoints": "リスナー {{listener}} はどのエンドポイントも提供していません。すべてのリクエストに 400 を返します",
+      "HookHandlerNotRegistered": "エンドポイント {{endpoint}} はフックハンドラー {{handler}} を指定していますが、この Switchboard プロセスには登録されていません。そのリクエストには 503 が返されます",
+      "HookHandlerNotRegisteredTcp": "TCP エンドポイント {{endpoint}} はセッションハンドラー {{handler}} を指定していますが、この Switchboard プロセスには登録されていません。その接続は受け付け時に閉じられます"
     },
     "attnConfigWarning": "構成の警告: {{message}}",
     "attnConfigError": "構成のエラー: {{message}}",
@@ -482,7 +484,20 @@
     "filterListenerTip": "この HTTP リスナーで受信したリクエストのみを表示します (ID の完全一致)。",
     "listenerAny": "すべてのリスナー",
     "listener": "リスナー",
-    "listenerTip": "このリクエストを受信した HTTP リスナーの ID です。"
+    "listenerTip": "このリクエストを受信した HTTP リスナーの ID です。",
+    "colTags": "タグ",
+    "colTagsTip": "組み込み先アプリケーションの判定フックがリクエストに付けたキーと値のタグ。既定では非表示です。列の選択で表示できます。",
+    "tagsNoneTip": "このリクエストにはタグがありません。",
+    "tagCellTip": "タグ {{key}} = {{value}}",
+    "filterTags": "タグ",
+    "filterTagsTip": "これらのタグを持つリクエストだけを表示します。カンマ区切りの key:value 条件はすべて一致する必要があります。キーだけを書くと任意の値に一致します (例: tenant:acme, plan)。",
+    "tagsPlaceholder": "tenant:acme, plan",
+    "tagsInvalid": "無効なタグ条件: {{term}}",
+    "tags": "タグ",
+    "tagsTip": "Switchboard を組み込んだアプリケーションの判定フックがこのリクエストに付けたキーと値のペア。",
+    "tagKeyTip": "タグのキー {{key}}",
+    "tagEmpty": "(空)",
+    "tagEmptyTip": "このタグの値は空です。"
   },
   "managementHistory": {
     "title": "管理 API",
@@ -1461,7 +1476,8 @@
       "ipFilter": "クライアント IP の許可リストまたは拒否リストです。拒否されたクライアントには 403 が返されます。",
       "affinity": "署名付きのアフィニティ Cookie により、各クライアントが同じオリジンに維持されます。",
       "hosts": "リストされた Host 名のリクエストのみが、このエンドポイントに一致します。",
-      "headerRules": "ヘッダールールにより、リクエストまたはレスポンスのヘッダーを追加、設定、削除します。"
+      "headerRules": "ヘッダールールにより、リクエストまたはレスポンスのヘッダーを追加、設定、削除します。",
+      "hooks": "組み込み先アプリケーションのフックが、このエンドポイントのリクエストまたは WebSocket メッセージを参照します。"
     },
     "colLoadBalancingTip": "各リクエストのオリジンを選択するために使用されるロードバランシングのモードです。値にカーソルを合わせると、その動作が表示されます。",
     "colActionsTip": "エンドポイントの表示、ルートの管理、JSON の表示、編集、削除を行います。",
@@ -2327,7 +2343,8 @@
       "pinning": "固定ルール",
       "compression": "圧縮",
       "cache": "レスポンスキャッシュ",
-      "history": "履歴"
+      "history": "履歴",
+      "hooks": "フック"
     },
     "hosts": {
       "help": "このエンドポイントが処理するホスト名: 完全一致の名前、'*.example.com'、または '*'。空のままにするとすべてのホストを処理します。ホストが一致するエンドポイントは、ホストを問わないエンドポイントより優先されます。",
@@ -2776,7 +2793,8 @@
       "headerRules": "ヘッダールール",
       "compression": "圧縮",
       "cache": "キャッシュ",
-      "history": "履歴"
+      "history": "履歴",
+      "hooks": "フック"
     },
     "origin": {
       "healthRules": "ヘルスチェックルール",
@@ -3131,7 +3149,8 @@
       "pinning": "ロードバランシングが実行される前に、特定のユーザー、テナント、デバイスを、選択したオリジンに送信します。",
       "compression": "対応しているクライアント向けに、オリジンからのレスポンスを圧縮します (Brotli、gzip、Deflate)。また、圧縮されたリクエストボディを必要に応じて展開します。既定ではオフです。",
       "cache": "オリジンのレスポンスを保存し、繰り返しのリクエストにキャッシュから応答します。オリジンの Cache-Control、Expires、ETag、Last-Modified、Vary に従います。",
-      "history": "このエンドポイントのリクエストのうち、リクエスト履歴に書き込まれる量。"
+      "history": "このエンドポイントのリクエストのうち、リクエスト履歴に書き込まれる量。",
+      "hooks": "Switchboard を組み込んだアプリケーションが指定するコードフック。ここでは表示のみです。"
     },
     "badgeTips": {
       "none": "このエンドポイントでは v6 のポリシーが有効になっていません。組み込み認証、レート制限、CORS の上書き、メンテナンス、固定、IP フィルター、アフィニティ Cookie、ホスト制限、ヘッダールールはありません。",
@@ -3148,7 +3167,8 @@
       "headerRules": "ヘッダールールにより、リクエストまたはレスポンスのヘッダーを追加、設定、削除します。",
       "compression": "一致する Accept-Encoding ヘッダーを送信するクライアント向けにレスポンスが圧縮されるか、圧縮されたリクエストボディがオリジンに届く前にデコードされます。",
       "cache": "レスポンスキャッシュがオンです。繰り返しの GET および HEAD リクエストにはキャッシュから応答できます (X-Cache: HIT)。",
-      "history": "このエンドポイントのリクエスト履歴はサンプリングされているか、オフです。"
+      "history": "このエンドポイントのリクエスト履歴はサンプリングされているか、オフです。",
+      "hooks": "Switchboard を組み込んだアプリケーションの判定フックまたは WebSocket インターセプターがこのエンドポイントで動作します。"
     },
     "cache": {
       "help": "キャッシュはオリジンのヘッダーに従います。何をどのくらいの期間保存するかは、Cache-Control、Expires、ETag、Last-Modified、Vary によって決まります。no-store、private、Set-Cookie、Vary: * のレスポンスは保存されません。このエンドポイントのすべてのレスポンスには X-Cache (HIT、MISS、REVALIDATED、BYPASS のいずれか) が付きます。",
@@ -3318,6 +3338,35 @@
       "sampleRateHint": "たとえば 0.1 はおよそ 10 件に 1 件を記録します。",
       "alwaysRecordErrors": "エラーを常に記録",
       "alwaysRecordErrorsTip": "サンプリング率に関係なく、すべての 4xx と 5xx の応答を記録します。"
+    },
+    "hooks": {
+      "help": "Switchboard を組み込んだアプリケーションが設定します。フックはそのアプリケーションのプロセス内でのみ動作します。",
+      "readOnly": "読み取り専用",
+      "readOnlyTip": "フックは組み込み先アプリケーションのコード、その設定ファイル、または管理 API で設定します。ダッシュボードからは変更できず、このエンドポイントを保存してもそのまま保持されます。",
+      "none": "フックなし",
+      "noneTip": "判定フック、フック用のリクエスト本文、WebSocket インターセプターのいずれもありません。リクエストは組み込みポリシーだけを通ります。",
+      "notSet": "未設定",
+      "notSetTip": "このフックにはキーが設定されていません。",
+      "decisionHandler": "判定ハンドラー",
+      "decisionHandlerTip": "コードで登録された判定ハンドラーのキー。フックは各リクエストを通過させる、応答する、または書き換えることができます。このプロセスにそのキーのハンドラーがない場合、リクエストには 503 が返されます。",
+      "decisionTimeout": "判定タイムアウト",
+      "decisionTimeoutTip": "判定フックがリクエストごとに使える時間。超えるとリクエストは 504 で失敗します。100 ミリ秒から 60 秒の範囲です。",
+      "decisionTimeoutInherit": "アプリケーションの既定値",
+      "decisionTimeoutInheritTip": "このエンドポイントでは未設定です。アプリケーションのフックタイムアウトが適用されます (アプリケーションが変更していなければ 5 秒)。",
+      "msTip": "{{ms}} ミリ秒",
+      "bytesTip": "{{bytes}} バイト",
+      "decisionBodyLimit": "フック用のリクエスト本文",
+      "decisionBodyLimitTip": "判定フックが検査できるようにメモリに読み込むリクエスト本文の最大サイズ。最大 16 MiB です。",
+      "decisionBodyNone": "バッファリングなし",
+      "decisionBodyNoneTip": "フックはリクエスト本文を参照せず、本文はそのままオリジンへストリーミングされます。",
+      "decisionBodyRoutes": "本文を読むルート",
+      "decisionBodyRoutesTip": "フックのためにリクエスト本文を読み込むメソッドとルートパターン。空の場合はすべてのルートです。",
+      "decisionBodyRoutesAll": "すべてのルート",
+      "decisionBodyRoutesAllTip": "ルートの一覧はありません。本文の上限が設定されている場合、このエンドポイントのすべてのルートに適用されます。",
+      "webSocketInterceptor": "WebSocket インターセプター",
+      "webSocketInterceptorTip": "コードで登録された WebSocket インターセプターのキー。このエンドポイントの WebSocket 接続のメッセージを参照します。",
+      "webSocketMaxMessage": "WebSocket メッセージ上限",
+      "webSocketMaxMessageTip": "インターセプターに渡す WebSocket メッセージの最大サイズ。これを超えるとコード 1009 で接続が閉じられます。既定は 1 MiB、最大 64 MiB です。"
     }
   },
   "copy": {
@@ -4299,7 +4348,8 @@
         "RateLimited": "レート制限",
         "TooLarge": "リクエストが大きすぎる",
         "Timeout": "オリジンのタイムアウト",
-        "NoOrigin": "利用可能なオリジンなし"
+        "NoOrigin": "利用可能なオリジンなし",
+        "Hook": "判定フック"
       },
       "latency": {
         "totalTitle": "合計時間のパーセンタイル",

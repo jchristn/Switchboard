@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import i18n from '../../i18n';
-import { ApiError, keysToCamelCase } from '../../utils/api';
+import { ApiError, keysToCamelCase, keysToPascalCase } from '../../utils/api';
 import { formatBytes } from '../../i18n/formatters';
 
 const mocks = vi.hoisted(() => ({
@@ -102,6 +102,42 @@ describe('EndpointsView with policies', () => {
     expect(body.authentication.anyBuiltInEnabled).toBeUndefined();
     expect(body.routes).toBeUndefined();
     expect(body.pinningRules[0].origin).toBe('o1');
+  });
+
+  it('shows the Hooks policy read-only and saves it back exactly as loaded (E3)', async () => {
+    // The record as the API client hands it over: camelCased, with the method keys of DecisionBodyRoutes intact.
+    const server = {
+      Hooks: {
+        DecisionHandler: 'tenant-auth',
+        DecisionTimeoutMs: null,
+        DecisionBodyLimitBytes: 4096,
+        DecisionBodyRoutes: { POST: ['/rpc'] },
+        WebSocketInterceptor: null,
+        WebSocketMaxMessageBytes: 1048576,
+      },
+    };
+    const { hooks } = keysToCamelCase(server);
+    expect(hooks.decisionBodyRoutes).toEqual({ POST: ['/rpc'] });
+    const client = makeEndpointClient(endpointRecord({ hooks }));
+    mocks.auth.apiClient = client;
+    renderEndpoints();
+    const row = (await screen.findByText('Endpoint One')).closest('tr');
+    expect(within(row).getByText('Hooks')).toBeInTheDocument();
+    fireEvent.click(row.querySelector('td'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Policies' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Hooks/ }));
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveTextContent("Set by the application that embeds Switchboard; hooks run only in that application's process.");
+    expect(panel).toHaveTextContent('tenant-auth');
+    expect(panel.querySelectorAll('input, select, textarea')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('tab', { name: /^Maintenance/ }));
+    fireEvent.click(screen.getByLabelText('Maintenance mode'));
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(client.updateEndpoint).toHaveBeenCalledTimes(1));
+    const body = client.updateEndpoint.mock.calls[0][1];
+    expect(body.hooks).toEqual(hooks);
+    // On the wire the policy is PascalCase again, method names untouched.
+    expect(keysToPascalCase(body).Hooks).toEqual(server.Hooks);
   });
 
   it('blocks saving on client validation errors and shows them', async () => {

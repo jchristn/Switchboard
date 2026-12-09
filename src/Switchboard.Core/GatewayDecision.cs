@@ -1,0 +1,474 @@
+#nullable enable
+
+namespace Switchboard.Core
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Collections.Specialized;
+    using System.Text;
+    using System.Text.Json.Serialization;
+    using Switchboard.Core.Policies;
+
+    /// <summary>
+    /// What the decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/>) tells the gateway to do with one request:
+    /// answer it now (<see cref="Respond(int, string, byte[], NameValueCollection)"/>), or proxy it
+    /// (<see cref="Continue"/>), optionally with a rewritten path, query, and headers, an identity for rate limits and
+    /// affinity, an opaque <see cref="State"/> for later hooks, and request history tags.
+    /// <para>
+    /// The gateway checks the decision with <see cref="Validate"/> before using it; a decision with problems fails closed
+    /// with 500, as a hook exception does. Messages never contain the values that failed, so they are safe to log.
+    /// </para>
+    /// <para>
+    /// <see cref="ResponseMode"/>, <see cref="ResponseBufferLimitBytes"/>, and <see cref="OnUnbufferableResponse"/> are
+    /// carried since 7.1.0 for the response transform hook (plan item E5); until it lands they change nothing.
+    /// <see cref="ReplaceBody"/> needs a buffered request body (plan item E4); without one it fails closed.
+    /// </para>
+    /// Serializes to and from JSON except <see cref="State"/>, which is never serialized. Not thread-safe; build one per
+    /// request.
+    /// </summary>
+    public class GatewayDecision
+    {
+        #region Public-Members
+
+        /// <summary>
+        /// Most entries in <see cref="HistoryTags"/>.
+        /// </summary>
+        public const int MaxHistoryTags = 8;
+
+        /// <summary>
+        /// Longest <see cref="HistoryTags"/> key, in characters.
+        /// </summary>
+        public const int MaxHistoryTagKeyLength = 32;
+
+        /// <summary>
+        /// Longest <see cref="HistoryTags"/> value, in characters.
+        /// </summary>
+        public const int MaxHistoryTagValueLength = 128;
+
+        /// <summary>
+        /// Longest <see cref="Identity"/>, in characters.
+        /// </summary>
+        public const int MaxIdentityLength = 1024;
+
+        /// <summary>
+        /// Default <see cref="ResponseBufferLimitBytes"/>: 1 MiB.
+        /// </summary>
+        public const long DefaultResponseBufferLimitBytes = 1024L * 1024;
+
+        /// <summary>
+        /// Largest <see cref="ResponseBufferLimitBytes"/>: 64 MiB.
+        /// </summary>
+        public const long MaxResponseBufferLimitBytes = 64L * 1024 * 1024;
+
+        /// <summary>
+        /// Whether to proxy the request or answer it. Default is <see cref="GatewayDecisionKindEnum.Continue"/>.
+        /// </summary>
+        public GatewayDecisionKindEnum Kind { get; set; } = GatewayDecisionKindEnum.Continue;
+
+        /// <summary>
+        /// Status code of a <see cref="GatewayDecisionKindEnum.Respond"/> answer, 200 to 599. Ignored for
+        /// <see cref="GatewayDecisionKindEnum.Continue"/>. Default is 200.
+        /// </summary>
+        public int ResponseStatusCode { get; set; } = 200;
+
+        /// <summary>
+        /// Content type of a <see cref="GatewayDecisionKindEnum.Respond"/> answer. Null sends
+        /// <c>application/octet-stream</c> when there is a body and no content type when there is none.
+        /// </summary>
+        public string? ResponseContentType { get; set; } = null;
+
+        /// <summary>
+        /// Body of a <see cref="GatewayDecisionKindEnum.Respond"/> answer. Null or empty sends no body. Compressed by the
+        /// endpoint's compression policy like an origin response.
+        /// </summary>
+        public byte[]? ResponseBody { get; set; } = null;
+
+        /// <summary>
+        /// Extra headers on a <see cref="GatewayDecisionKindEnum.Respond"/> answer. <c>x-sb-request-id</c>, the endpoint's
+        /// CORS headers, and its response <c>HeaderRules</c> are added after these. Framing and hop-by-hop headers
+        /// (<c>Content-Length</c>, <c>Transfer-Encoding</c>, <c>Connection</c>, ...) and <c>Content-Type</c> (use
+        /// <see cref="ResponseContentType"/>) are not allowed. Null for none.
+        /// </summary>
+        [JsonConverter(typeof(NameValueCollectionJsonConverter))]
+        public NameValueCollection? ResponseHeaders { get; set; } = null;
+
+        /// <summary>
+        /// Path sent to the origin instead of the received one, applied after the endpoint's static <c>RewriteUrls</c> and
+        /// on every retry. Must be absolute (start with <c>/</c>), contain no query, fragment, or control characters, and
+        /// have no <c>.</c> or <c>..</c> segment once percent-decoded. The origin's URL prefix is still put in front. Null
+        /// (the default) keeps the path.
+        /// </summary>
+        public string? RewritePath { get; set; } = null;
+
+        /// <summary>
+        /// Query string sent to the origin instead of the received one, without the leading <c>?</c> (a leading
+        /// <c>?</c> is removed). Empty sends no query. Must contain no fragment or control characters. API keys that the
+        /// endpoint strips from the query are still stripped. Null (the default) keeps the query.
+        /// </summary>
+        public string? RewriteQuery
+        {
+            get => _RewriteQuery;
+            set => _RewriteQuery = value != null && value.StartsWith("?", StringComparison.Ordinal) ? value.Substring(1) : value;
+        }
+
+        /// <summary>
+        /// Request headers to set on the request to the origin (replacing any of the same name), applied after the
+        /// endpoint's request <c>HeaderRules</c> and on every retry. The endpoint's and the global blocked headers still
+        /// win: a blocked name is not sent. <c>Host</c>, framing, and hop-by-hop headers are not allowed. Null for none.
+        /// </summary>
+        [JsonConverter(typeof(NameValueCollectionJsonConverter))]
+        public NameValueCollection? SetHeaders { get; set; } = null;
+
+        /// <summary>
+        /// Names of request headers to remove from the request to the origin, applied before <see cref="SetHeaders"/>.
+        /// Null for none.
+        /// </summary>
+        public List<string>? RemoveHeaders { get; set; } = null;
+
+        /// <summary>
+        /// Replacement request body set by <see cref="ReplaceBody"/>; null keeps the body. Only a body the hook saw
+        /// (<see cref="GatewayBodyStateEnum.Buffered"/>, plan item E4) can be replaced; otherwise the request fails closed
+        /// with 500.
+        /// </summary>
+        public byte[]? ReplacementBody { get; set; } = null;
+
+        /// <summary>
+        /// Content type sent with <see cref="ReplacementBody"/>; null keeps the request's content type.
+        /// </summary>
+        public string? ReplacementContentType { get; set; } = null;
+
+        /// <summary>
+        /// The caller's identity. Sets the request's identity for rate limits (<c>KeySource</c> <c>AuthIdentity</c>),
+        /// session affinity, pinning rules, the <c>{identity}</c> header template, and the identity in the
+        /// <c>AuthContextHeader</c> sent to the origin; replaces the identity from built-in authentication or the legacy
+        /// callback. At most 1024 characters, no control characters. Null (the default) keeps the current identity.
+        /// </summary>
+        public string? Identity { get; set; } = null;
+
+        /// <summary>
+        /// Claims added to the request's authentication context (sent in the <c>AuthContextHeader</c>), replacing claims
+        /// of the same name. Values must contain no line breaks. Null for none.
+        /// </summary>
+        public Dictionary<string, string>? Claims { get; set; } = null;
+
+        /// <summary>
+        /// Opaque host state carried from this decision to the later hooks of the same request (response transforms,
+        /// completion callbacks, WebSocket interceptors). Switchboard never reads, logs, serializes, or stores it. Null
+        /// for none.
+        /// </summary>
+        [JsonIgnore]
+        public object? State { get; set; } = null;
+
+        /// <summary>
+        /// How the response transform hook sees the origin's response. Default is
+        /// <see cref="GatewayResponseModeEnum.None"/>. Carried since 7.1.0; the transforms are plan item E5.
+        /// </summary>
+        public GatewayResponseModeEnum ResponseMode { get; set; } = GatewayResponseModeEnum.None;
+
+        /// <summary>
+        /// Largest response body, or server-sent event, buffered for a response transform, in bytes. Default is 1 MiB.
+        /// Minimum is 1 KiB. Maximum is 64 MiB. Values are clamped. Used from plan item E5.
+        /// </summary>
+        public long ResponseBufferLimitBytes
+        {
+            get => _ResponseBufferLimitBytes;
+            set => _ResponseBufferLimitBytes = Math.Clamp(value, 1024, MaxResponseBufferLimitBytes);
+        }
+
+        /// <summary>
+        /// What happens when a response cannot be buffered for a <see cref="GatewayResponseModeEnum.Buffered"/> transform.
+        /// Default is <see cref="UnbufferableResponseEnum.PassThrough"/>. Used from plan item E5.
+        /// </summary>
+        public UnbufferableResponseEnum OnUnbufferableResponse { get; set; } = UnbufferableResponseEnum.PassThrough;
+
+        /// <summary>
+        /// Key and value pairs stored with the request's history record (table <c>request_history_tags</c>) and
+        /// filterable in request history. At most 8; keys 1 to 32 characters of letters, digits, <c>_</c>, <c>.</c>, and
+        /// <c>-</c>; values at most 128 characters, no control characters. Stored only when request history records the
+        /// request. Null for none.
+        /// </summary>
+        public Dictionary<string, string>? HistoryTags { get; set; } = null;
+
+        /// <summary>
+        /// False to keep this request's request and response bodies out of request history whatever the capture
+        /// settings; true or null (the default) keeps the endpoint's capture settings.
+        /// </summary>
+        public bool? CaptureBodies { get; set; } = null;
+
+        #endregion
+
+        #region Private-Members
+
+        private string? _RewriteQuery = null;
+        private long _ResponseBufferLimitBytes = DefaultResponseBufferLimitBytes;
+
+        #endregion
+
+        #region Constructors-and-Factories
+
+        /// <summary>
+        /// Instantiate a <see cref="GatewayDecisionKindEnum.Continue"/> decision that changes nothing.
+        /// </summary>
+        public GatewayDecision()
+        {
+        }
+
+        /// <summary>
+        /// A decision to proxy the request. Set rewrites, identity, state, or tags on the returned instance as needed.
+        /// </summary>
+        /// <returns>A new decision.</returns>
+        public static GatewayDecision Continue()
+        {
+            return new GatewayDecision();
+        }
+
+        /// <summary>
+        /// A decision to answer the request without contacting an origin.
+        /// </summary>
+        /// <param name="status">Status code, 200 to 599.</param>
+        /// <param name="contentType">Content type; null sends <c>application/octet-stream</c> when there is a body.</param>
+        /// <param name="body">Body; null or empty for none.</param>
+        /// <param name="headers">Extra response headers; null for none. See <see cref="ResponseHeaders"/>.</param>
+        /// <returns>A new decision.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when status is not between 200 and 599.</exception>
+        public static GatewayDecision Respond(int status, string contentType, byte[] body, NameValueCollection? headers = null)
+        {
+            if (status < 200 || status > 599) throw new ArgumentOutOfRangeException(nameof(status), "The status code must be between 200 and 599.");
+            return new GatewayDecision
+            {
+                Kind = GatewayDecisionKindEnum.Respond,
+                ResponseStatusCode = status,
+                ResponseContentType = contentType,
+                ResponseBody = body,
+                ResponseHeaders = headers
+            };
+        }
+
+        /// <summary>
+        /// A decision to answer the request with a UTF-8 text body without contacting an origin.
+        /// </summary>
+        /// <param name="status">Status code, 200 to 599.</param>
+        /// <param name="contentType">Content type, for example <c>application/json</c>.</param>
+        /// <param name="body">Body text; null for none.</param>
+        /// <param name="headers">Extra response headers; null for none.</param>
+        /// <returns>A new decision.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when status is not between 200 and 599.</exception>
+        public static GatewayDecision Respond(int status, string contentType, string body, NameValueCollection? headers = null)
+        {
+            return Respond(status, contentType, body == null ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(body), headers);
+        }
+
+        #endregion
+
+        #region Public-Methods
+
+        /// <summary>
+        /// Replace the request body sent to the origin. Only a body the hook saw (<see cref="GatewayBodyStateEnum.Buffered"/>,
+        /// plan item E4) can be replaced; replacing any other body fails the request closed with 500.
+        /// </summary>
+        /// <param name="body">New body; null sends an empty body.</param>
+        /// <param name="contentType">Content type to send; null keeps the request's.</param>
+        /// <returns>This decision.</returns>
+        public GatewayDecision ReplaceBody(byte[] body, string? contentType = null)
+        {
+            ReplacementBody = body ?? Array.Empty<byte>();
+            ReplacementContentType = contentType;
+            return this;
+        }
+
+        /// <summary>
+        /// Set one request header sent to the origin (see <see cref="SetHeaders"/>).
+        /// </summary>
+        /// <param name="name">Header name.</param>
+        /// <param name="value">Header value.</param>
+        /// <returns>This decision.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when name is null or empty.</exception>
+        public GatewayDecision SetHeader(string name, string value)
+        {
+            if (String.IsNullOrEmpty(name)) throw new ArgumentNullException(nameof(name));
+            SetHeaders ??= new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
+            SetHeaders.Set(name, value ?? "");
+            return this;
+        }
+
+        /// <summary>
+        /// Remove one request header before the request goes to the origin (see <see cref="RemoveHeaders"/>).
+        /// </summary>
+        /// <param name="name">Header name.</param>
+        /// <returns>This decision.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when name is null or empty.</exception>
+        public GatewayDecision RemoveHeader(string name)
+        {
+            if (String.IsNullOrEmpty(name)) throw new ArgumentNullException(nameof(name));
+            RemoveHeaders ??= new List<string>();
+            RemoveHeaders.Add(name);
+            return this;
+        }
+
+        /// <summary>
+        /// Add or replace one request history tag (see <see cref="HistoryTags"/>).
+        /// </summary>
+        /// <param name="key">Tag key.</param>
+        /// <param name="value">Tag value.</param>
+        /// <returns>This decision.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when key is null or empty.</exception>
+        public GatewayDecision AddHistoryTag(string key, string value)
+        {
+            if (String.IsNullOrEmpty(key)) throw new ArgumentNullException(nameof(key));
+            HistoryTags ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            HistoryTags[key] = value ?? "";
+            return this;
+        }
+
+        /// <summary>
+        /// Check the decision. The gateway calls this before using a decision and fails the request closed (500) when it
+        /// returns any problem. Messages name the field and the rule, never the value.
+        /// </summary>
+        /// <returns>Problems; empty when the decision is valid. Never null.</returns>
+        public List<string> Validate()
+        {
+            List<string> problems = new List<string>();
+
+            if (!Enum.IsDefined(typeof(GatewayDecisionKindEnum), Kind)) problems.Add("Kind is not a defined value.");
+            if (!Enum.IsDefined(typeof(GatewayResponseModeEnum), ResponseMode)) problems.Add("ResponseMode is not a defined value.");
+            if (!Enum.IsDefined(typeof(UnbufferableResponseEnum), OnUnbufferableResponse)) problems.Add("OnUnbufferableResponse is not a defined value.");
+
+            if (Kind == GatewayDecisionKindEnum.Respond)
+            {
+                if (ResponseStatusCode < 200 || ResponseStatusCode > 599) problems.Add("ResponseStatusCode must be between 200 and 599.");
+                if (ResponseContentType != null && HasControlCharacters(ResponseContentType)) problems.Add("ResponseContentType must not contain control characters.");
+                CheckHeaders(problems, "ResponseHeaders", ResponseHeaders, true);
+            }
+
+            if (RewritePath != null && !IsValidRewritePath(RewritePath))
+                problems.Add("RewritePath must start with '/', contain no query, fragment, or control characters, and no '.' or '..' segments.");
+            if (RewriteQuery != null && (HasControlCharacters(RewriteQuery) || RewriteQuery.Contains('#')))
+                problems.Add("RewriteQuery must contain no fragment or control characters.");
+
+            CheckHeaders(problems, "SetHeaders", SetHeaders, false);
+            if (RemoveHeaders != null)
+            {
+                foreach (string name in RemoveHeaders)
+                {
+                    if (!PolicyValidator.IsToken(name)) problems.Add("RemoveHeaders contains an invalid header name.");
+                }
+            }
+
+            if (ReplacementContentType != null && HasControlCharacters(ReplacementContentType))
+                problems.Add("ReplacementContentType must not contain control characters.");
+
+            if (Identity != null && (Identity.Length > MaxIdentityLength || HasControlCharacters(Identity)))
+                problems.Add("Identity must be at most " + MaxIdentityLength + " characters with no control characters.");
+
+            if (Claims != null)
+            {
+                foreach (KeyValuePair<string, string> claim in Claims)
+                {
+                    if (String.IsNullOrEmpty(claim.Key) || HasControlCharacters(claim.Key)) problems.Add("Claims contains an empty or invalid claim name.");
+                    if (claim.Value == null || HasControlCharacters(claim.Value)) problems.Add("Claims contains a null value or a value with control characters.");
+                }
+            }
+
+            if (HistoryTags != null)
+            {
+                if (HistoryTags.Count > MaxHistoryTags) problems.Add("HistoryTags has more than " + MaxHistoryTags + " entries.");
+                foreach (KeyValuePair<string, string> tag in HistoryTags)
+                {
+                    if (!IsValidHistoryTagKey(tag.Key)) problems.Add("HistoryTags contains a key that is not 1 to " + MaxHistoryTagKeyLength + " letters, digits, '_', '.', or '-'.");
+                    if (!IsValidHistoryTagValue(tag.Value)) problems.Add("HistoryTags contains a null value, a value over " + MaxHistoryTagValueLength + " characters, or one with control characters.");
+                }
+            }
+
+            return problems;
+        }
+
+        /// <summary>
+        /// Check a history tag key: 1 to 32 ASCII letters, digits, <c>_</c>, <c>.</c>, or <c>-</c>.
+        /// </summary>
+        /// <param name="key">Key; may be null.</param>
+        /// <returns>True when valid.</returns>
+        public static bool IsValidHistoryTagKey(string? key)
+        {
+            if (String.IsNullOrEmpty(key) || key.Length > MaxHistoryTagKeyLength) return false;
+            foreach (char c in key)
+            {
+                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-';
+                if (!ok) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Check a history tag value: not null, at most 128 characters, no control characters.
+        /// </summary>
+        /// <param name="value">Value; may be null.</param>
+        /// <returns>True when valid.</returns>
+        public static bool IsValidHistoryTagValue(string? value)
+        {
+            return value != null && value.Length <= MaxHistoryTagValueLength && !HasControlCharacters(value);
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static void CheckHeaders(List<string> problems, string field, NameValueCollection? headers, bool response)
+        {
+            if (headers == null) return;
+            foreach (string? name in headers.AllKeys)
+            {
+                if (!PolicyValidator.IsToken(name))
+                {
+                    problems.Add(field + " contains an invalid header name.");
+                    continue;
+                }
+                if (HeaderRuleApplier.IsProtected(name!))
+                    problems.Add(field + " contains a framing or hop-by-hop header, which cannot be set.");
+                if (response && String.Equals(name, "content-type", StringComparison.OrdinalIgnoreCase))
+                    problems.Add(field + " contains Content-Type; use ResponseContentType.");
+                if (!response && String.Equals(name, "host", StringComparison.OrdinalIgnoreCase))
+                    problems.Add(field + " contains Host, which cannot be set.");
+                string[]? values = headers.GetValues(name);
+                if (values == null) continue;
+                foreach (string value in values)
+                {
+                    if (value == null || HasControlCharacters(value)) problems.Add(field + " contains a value with control characters.");
+                }
+            }
+        }
+
+        private static bool IsValidRewritePath(string path)
+        {
+            if (path.Length == 0 || path[0] != '/') return false;
+            if (path.IndexOf('?') >= 0 || path.IndexOf('#') >= 0 || HasControlCharacters(path)) return false;
+
+            string decoded;
+            try
+            {
+                decoded = Uri.UnescapeDataString(path);
+            }
+            catch (UriFormatException)
+            {
+                return false;
+            }
+
+            if (HasControlCharacters(decoded)) return false;
+            foreach (string segment in decoded.Split('/', '\\'))
+            {
+                if (segment == "." || segment == "..") return false;
+            }
+            return true;
+        }
+
+        private static bool HasControlCharacters(string value)
+        {
+            foreach (char c in value)
+            {
+                if (c < 0x20 || c == 0x7F) return true;
+            }
+            return false;
+        }
+
+        #endregion
+    }
+}

@@ -1822,10 +1822,15 @@
                                     "key": "success",
                                     "value": "",
                                     "disabled": true
+                                },
+                                {
+                                    "key": "tags",
+                                    "value": "tenant:acme",
+                                    "disabled": true
                                 }
                             ]
                         },
-                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: endpoint, origin, endpointGuid, originGuid, listener (HTTP listener Id), method, status (200, 403-429, 4xx, >=200,<300, !404), success. createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
+                        "description": "Returns one page in an EnumerationResult envelope (Success, MaxResults, Skip, ContinuationToken, EndOfResults, TotalRecords, RecordsRemaining, TotalMs, Objects). Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering (CreatedAscending, CreatedDescending, NameAscending, NameDescending), createdAfterUtc, createdBeforeUtc, search. Filters: endpoint, origin, endpointGuid, originGuid, listener (HTTP listener Id), method, status (200, 403-429, 4xx, >=200,<300, !404), success, tags (comma-separated key:value terms that must all match, such as tenant:acme,plan:pro; a term without a colon matches the key with any value; at most 8). createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path. Each record carries Tags, the key/value pairs the embedding application's decision hook attached (7.1.0)."
                     }
                 },
                 {
@@ -1850,14 +1855,14 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"CreatedDescending\",\n  \"EndpointIdentifier\": \"orders-api\",\n  \"StatusFilter\": \"4xx,!404\",\n  \"Success\": false\n}",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"CreatedDescending\",\n  \"EndpointIdentifier\": \"orders-api\",\n  \"StatusFilter\": \"4xx,!404\",\n  \"Success\": false,\n  \"Tags\": {\n    \"tenant\": \"acme\",\n    \"plan\": null\n  }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
                                 }
                             }
                         },
-                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Filters: endpoint, origin, endpointGuid, originGuid, method, status (200, 403-429, 4xx, >=200,<300, !404), success. createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults. Filters: endpoint, origin, endpointGuid, originGuid, method, status (200, 403-429, 4xx, >=200,<300, !404), success, Tags (an object of tag keys to values that must all match; a null value matches the key with any value; at most 8; values may contain commas here). createdAfterUtc/createdBeforeUtc apply to TimestampUtc; search matches the request path."
                     }
                 },
                 {

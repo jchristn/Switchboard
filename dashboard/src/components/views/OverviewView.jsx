@@ -66,13 +66,17 @@ export function configHidden(validation) {
 }
 
 // Codes worded by the dashboard; any other issue shows the server's message.
-const CONFIG_CODES = ['EndpointListenersNotFound', 'EndpointListenerNotFound', 'ListenerWithoutEndpoints'];
+const CONFIG_CODES = ['EndpointListenersNotFound', 'EndpointListenerNotFound', 'ListenerWithoutEndpoints', 'HookHandlerNotRegistered'];
 
 /** The attention item of one configuration issue: its words and the page where it is fixed. */
 function configAlert(issue, t) {
-  const to = issue.endpoint ? '/dashboard/endpoints' : issue.listener ? '/dashboard/listeners' : issue.origin ? '/dashboard/origins' : '/dashboard/settings';
+  // HookHandlerNotRegistered for a TCP endpoint (hook TcpSession) has its own words and is fixed on TCP Endpoints.
+  const tcpHook = issue.code === 'HookHandlerNotRegistered' && issue.hook === 'TcpSession';
+  const to = tcpHook ? '/dashboard/tcp-endpoints'
+    : issue.endpoint ? '/dashboard/endpoints' : issue.listener ? '/dashboard/listeners' : issue.origin ? '/dashboard/origins' : '/dashboard/settings';
+  const key = tcpHook ? 'HookHandlerNotRegisteredTcp' : issue.code;
   const message = CONFIG_CODES.includes(issue.code)
-    ? t(`overview.attnConfig.${issue.code}`, { endpoint: issue.endpoint ?? '', listener: issue.listener ?? '' })
+    ? t(`overview.attnConfig.${key}`, { endpoint: issue.endpoint ?? '', listener: issue.listener ?? '', handler: issue.handler ?? '' })
     : t(issue.severity === 'error' ? 'overview.attnConfigError' : 'overview.attnConfigWarning', { message: issue.message ?? issue.code ?? '' });
   return { message, tip: t('overview.attnConfigTip'), to };
 }

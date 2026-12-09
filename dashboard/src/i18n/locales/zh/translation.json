@@ -299,7 +299,9 @@
     "attnConfig": {
       "EndpointListenersNotFound": "端点 {{endpoint}} 在此处未生效：它的监听器都不在此实例上运行",
       "EndpointListenerNotFound": "端点 {{endpoint}} 指定了监听器 {{listener}}，但它不在此实例上运行",
-      "ListenerWithoutEndpoints": "监听器 {{listener}} 未服务任何端点；所有请求都返回 400"
+      "ListenerWithoutEndpoints": "监听器 {{listener}} 未服务任何端点；所有请求都返回 400",
+      "HookHandlerNotRegistered": "端点 {{endpoint}} 指定了钩子处理程序 {{handler}}，但此 Switchboard 进程尚未注册它；其请求将以 503 响应",
+      "HookHandlerNotRegisteredTcp": "TCP 端点 {{endpoint}} 指定了会话处理程序 {{handler}}，但此 Switchboard 进程尚未注册它；其连接在接受时即被关闭"
     },
     "attnConfigWarning": "配置警告：{{message}}",
     "attnConfigError": "配置错误：{{message}}",
@@ -482,7 +484,20 @@
     "filterListenerTip": "仅显示在此 HTTP 监听器上接收的请求 (ID 精确匹配)。",
     "listenerAny": "任意监听器",
     "listener": "监听器",
-    "listenerTip": "接收此请求的 HTTP 监听器的 ID。"
+    "listenerTip": "接收此请求的 HTTP 监听器的 ID。",
+    "colTags": "标签",
+    "colTagsTip": "嵌入应用程序的决策钩子附加到请求上的键值标签。默认隐藏；可通过列选择器显示。",
+    "tagsNoneTip": "此请求没有标签。",
+    "tagCellTip": "标签 {{key}} = {{value}}",
+    "filterTags": "标签",
+    "filterTagsTip": "只显示带有这些标签的请求。以逗号分隔的 key:value 条件必须全部匹配；只写键则匹配任意值，例如 tenant:acme, plan。",
+    "tagsPlaceholder": "tenant:acme, plan",
+    "tagsInvalid": "无效的标签条件：{{term}}",
+    "tags": "标签",
+    "tagsTip": "嵌入 Switchboard 的应用程序的决策钩子附加到此请求上的键值对。",
+    "tagKeyTip": "标签键 {{key}}",
+    "tagEmpty": "（空）",
+    "tagEmptyTip": "此标签的值为空。"
   },
   "managementHistory": {
     "title": "管理 API",
@@ -1461,7 +1476,8 @@
       "ipFilter": "客户端 IP 允许或拒绝列表；被拒绝的客户端会收到 403。",
       "affinity": "已签名的亲和性 Cookie 使每个客户端保持在同一个源服务器上。",
       "hosts": "仅针对所列 Host 名称的请求才匹配此端点。",
-      "headerRules": "标头规则可添加、设置或移除请求头或响应头。"
+      "headerRules": "标头规则可添加、设置或移除请求头或响应头。",
+      "hooks": "嵌入应用程序的钩子可以看到此端点的请求或 WebSocket 消息。"
     },
     "colLoadBalancingTip": "用于为每个请求选择源服务器的负载均衡模式。将鼠标悬停在值上可了解其作用。",
     "colActionsTip": "查看、管理路由、查看 JSON、编辑或删除端点。",
@@ -2327,7 +2343,8 @@
       "pinning": "固定规则",
       "compression": "压缩",
       "cache": "响应缓存",
-      "history": "历史记录"
+      "history": "历史记录",
+      "hooks": "钩子"
     },
     "hosts": {
       "help": "此端点服务的主机名：精确名称、'*.example.com' 或 '*'。留空则服务任意主机。主机匹配的端点优先于不限主机的端点。",
@@ -2776,7 +2793,8 @@
       "headerRules": "标头规则",
       "compression": "压缩",
       "cache": "缓存",
-      "history": "历史记录"
+      "history": "历史记录",
+      "hooks": "钩子"
     },
     "origin": {
       "healthRules": "健康检查规则",
@@ -3131,7 +3149,8 @@
       "pinning": "在负载均衡运行之前，将特定用户、租户或设备发送到选定的源服务器。",
       "compression": "为支持压缩的客户端压缩来自源站的响应（Brotli、gzip、Deflate），并可选择解压已压缩的请求体。默认关闭。",
       "cache": "存储源服务器的响应，并从缓存应答重复请求，遵循源服务器的 Cache-Control、Expires、ETag、Last-Modified 和 Vary。",
-      "history": "此端点有多少请求写入请求历史记录。"
+      "history": "此端点有多少请求写入请求历史记录。",
+      "hooks": "由嵌入 Switchboard 的应用程序指定的代码钩子。此处仅供查看。"
     },
     "badgeTips": {
       "none": "此端点上没有启用 v6 策略：没有内置身份验证、速率限制、CORS 覆盖、维护、固定规则、IP 过滤器、亲和性 Cookie、主机限制或标头规则。",
@@ -3148,7 +3167,8 @@
       "headerRules": "标头规则可添加、设置或移除请求头或响应头。",
       "compression": "对发送了匹配的 Accept-Encoding 标头的客户端压缩响应，或在已压缩的请求体到达源站之前对其进行解码。",
       "cache": "响应缓存已开启：重复的 GET 和 HEAD 请求可以从缓存应答（X-Cache: HIT）。",
-      "history": "此端点的请求历史记录已采样或已关闭。"
+      "history": "此端点的请求历史记录已采样或已关闭。",
+      "hooks": "嵌入 Switchboard 的应用程序的决策钩子或 WebSocket 拦截器在此端点上运行。"
     },
     "cache": {
       "help": "缓存遵循源服务器的标头：Cache-Control、Expires、ETag、Last-Modified 和 Vary 决定存储哪些内容以及存储多久。no-store、private、Set-Cookie 和 Vary: * 响应永远不会被存储。此端点的每个响应都带有 X-Cache（HIT、MISS、REVALIDATED 或 BYPASS）。",
@@ -3318,6 +3338,35 @@
       "sampleRateHint": "例如 0.1 大约每十个请求记录一个。",
       "alwaysRecordErrors": "始终记录错误",
       "alwaysRecordErrorsTip": "无论采样率如何，都记录每个 4xx 和 5xx 响应。"
+    },
+    "hooks": {
+      "help": "由嵌入 Switchboard 的应用程序设置；钩子只在该应用程序的进程中运行。",
+      "readOnly": "只读",
+      "readOnlyTip": "钩子在嵌入应用程序的代码、其设置文件或管理 API 中设置。仪表板无法更改它们，保存此端点时会原样保留。",
+      "none": "无钩子",
+      "noneTip": "没有决策钩子，没有供钩子读取的请求正文，也没有 WebSocket 拦截器。请求只经过内置策略。",
+      "notSet": "未设置",
+      "notSetTip": "此钩子没有设置键。",
+      "decisionHandler": "决策处理程序",
+      "decisionHandlerTip": "在代码中注册的决策处理程序的键。钩子可以放行、直接响应或改写每个请求。如果此进程没有该键的处理程序，请求将以 503 响应。",
+      "decisionTimeout": "决策超时",
+      "decisionTimeoutTip": "决策钩子处理每个请求可用的时间，超时后请求以 504 失败。介于 100 毫秒和 60 秒之间。",
+      "decisionTimeoutInherit": "应用程序默认值",
+      "decisionTimeoutInheritTip": "此端点未设置：使用应用程序的钩子超时（除非应用程序更改，否则为 5 秒）。",
+      "msTip": "{{ms}} 毫秒",
+      "bytesTip": "{{bytes}} 字节",
+      "decisionBodyLimit": "供钩子读取的请求正文",
+      "decisionBodyLimitTip": "为让决策钩子检查而读入内存的最大请求正文。最多 16 MiB。",
+      "decisionBodyNone": "不缓冲",
+      "decisionBodyNoneTip": "钩子看不到请求正文，正文继续以流式方式发送到源站。",
+      "decisionBodyRoutes": "读取正文的路由",
+      "decisionBodyRoutesTip": "为钩子读取请求正文的方法和路由模式。为空表示所有路由。",
+      "decisionBodyRoutesAll": "所有路由",
+      "decisionBodyRoutesAllTip": "没有路由列表：设置了正文上限时，它适用于此端点的所有路由。",
+      "webSocketInterceptor": "WebSocket 拦截器",
+      "webSocketInterceptorTip": "在代码中注册的 WebSocket 拦截器的键。它可以看到此端点 WebSocket 连接中的消息。",
+      "webSocketMaxMessage": "WebSocket 消息上限",
+      "webSocketMaxMessageTip": "交给拦截器的最大 WebSocket 消息；更大的消息会以代码 1009 关闭连接。默认 1 MiB，最多 64 MiB。"
     }
   },
   "copy": {
@@ -4299,7 +4348,8 @@
         "RateLimited": "已限流",
         "TooLarge": "请求过大",
         "Timeout": "源服务器超时",
-        "NoOrigin": "无可用源服务器"
+        "NoOrigin": "无可用源服务器",
+        "Hook": "决策钩子"
       },
       "latency": {
         "totalTitle": "总时间百分位数",

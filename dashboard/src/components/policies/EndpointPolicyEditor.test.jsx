@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { useState } from 'react';
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import EndpointPolicyEditor, { ENDPOINT_POLICY_SECTIONS } from './EndpointPolicyEditor';
-import { buildEndpointPayload, validateEndpointPolicies } from '../../utils/policies';
+import { buildEndpointPayload, validateEndpointPolicies, activePolicyBadges, sectionSummary } from '../../utils/policies';
 import { tipOf } from '../../test/tooltip';
 
 // Holds the edited endpoint in real React state and exposes it for assertions.
@@ -40,6 +40,7 @@ const SECTION_LABELS = {
   cache: 'Response cache',
   pinning: 'Pinning rules',
   history: 'History',
+  hooks: 'Hooks',
 };
 
 describe('EndpointPolicyEditor navigation', () => {
@@ -671,5 +672,74 @@ describe('cache', () => {
     openSection('Response cache');
     expect(screen.getByLabelText('Enable response caching')).toBeDisabled();
     expect(screen.getByLabelText('Default lifetime (seconds)')).toBeDisabled();
+  });
+});
+
+describe('Hooks (read-only, set by the embedding application)', () => {
+  const hooks = {
+    decisionHandler: 'tenant-auth',
+    decisionTimeoutMs: 2500,
+    decisionBodyLimitBytes: 65536,
+    decisionBodyRoutes: { POST: ['/rpc', '/v1/{*rest}'] },
+    webSocketInterceptor: null,
+    webSocketMaxMessageBytes: 1048576,
+    futureHookField: 'kept',
+  };
+
+  it('shows the compact No hooks state with the hint when the policy is missing or at its defaults', () => {
+    for (const initial of [
+      { identifier: 'ep' },
+      { identifier: 'ep', hooks: null },
+      {
+        identifier: 'ep',
+        hooks: { decisionHandler: null, decisionTimeoutMs: null, decisionBodyLimitBytes: 0, decisionBodyRoutes: {}, webSocketInterceptor: null, webSocketMaxMessageBytes: 1048576 },
+      },
+    ]) {
+      const { unmount } = setup(initial, { initialSection: 'hooks' });
+      expect(within(panel()).getByTestId('hooks-none')).toHaveTextContent('No hooks');
+      expect(panel()).toHaveTextContent("Set by the application that embeds Switchboard; hooks run only in that application's process.");
+      expect(within(panel()).getByText('Read-only')).toBeInTheDocument();
+      expect(screen.getByRole('tab', { name: /^Hooks/ })).not.toHaveTextContent('Enabled');
+      unmount();
+    }
+  });
+
+  it('lists the configured hooks without any input that could change them', () => {
+    setup({ identifier: 'ep', hooks }, { initialSection: 'hooks' });
+    const list = within(panel()).getByTestId('hooks-list');
+    expect(list).toHaveTextContent('tenant-auth');
+    expect(list).toHaveTextContent('/v1/{*rest}');
+    expect(list).toHaveTextContent('POST');
+    expect(within(list).getByText('Decision handler')).toHaveAttribute('title', expect.stringMatching(/503/));
+    expect(within(list).getByText('WebSocket interceptor').closest('.pol-hooks__row')).toHaveTextContent('Not set');
+    expect(within(list).getByText('Decision timeout').closest('.pol-hooks__row')).toHaveTextContent(/2\.5/);
+    expect(panel().querySelectorAll('input, select, textarea, button')).toHaveLength(0);
+    expect(screen.getByRole('tab', { name: /^Hooks/ })).toHaveTextContent('Enabled');
+  });
+
+  it('sends the loaded Hooks object back unchanged after other edits', () => {
+    const { state } = setup({ identifier: 'ep', hooks: structuredClone(hooks) });
+    openSection('Hooks');
+    openSection('Maintenance');
+    fireEvent.click(screen.getByLabelText('Maintenance mode'));
+    const payload = buildEndpointPayload(state.current);
+    expect(payload.maintenance.enabled).toBe(true);
+    expect(payload.hooks).toEqual(hooks);
+  });
+
+  it('does not invent a Hooks object for a record that has none', () => {
+    const { state } = setup({ identifier: 'ep' }, { initialSection: 'hooks' });
+    openSection('Rate limit');
+    fireEvent.click(screen.getByLabelText('Enforce rate limit'));
+    expect(buildEndpointPayload(state.current).hooks).toBeUndefined();
+  });
+
+  it('adds a Hooks badge only when a decision handler or WebSocket interceptor is named', () => {
+    const keys = (endpoint) => activePolicyBadges(endpoint).map((b) => b.key);
+    expect(keys({ identifier: 'ep' })).not.toContain('hooks');
+    expect(keys({ identifier: 'ep', hooks: { decisionTimeoutMs: 1000, decisionBodyLimitBytes: 1024 } })).not.toContain('hooks');
+    expect(keys({ identifier: 'ep', hooks: { decisionHandler: 'a' } })).toContain('hooks');
+    expect(keys({ identifier: 'ep', hooks: { webSocketInterceptor: 'ws' } })).toContain('hooks');
+    expect(sectionSummary({ identifier: 'ep', hooks: { decisionHandler: 'a' } }).hooks).toBe(true);
   });
 });

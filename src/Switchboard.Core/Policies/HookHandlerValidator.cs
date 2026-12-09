@@ -1,0 +1,95 @@
+#nullable enable
+
+namespace Switchboard.Core.Policies
+{
+    using System;
+
+    /// <summary>
+    /// Warnings about endpoints that name a hook key this process cannot resolve (plan D2), one code
+    /// (<see cref="WarningCode"/>) for every hook. Such an endpoint fails closed: an HTTP endpoint whose
+    /// <c>Hooks.DecisionHandler</c> is unresolved answers its requests with 503, and a TCP endpoint whose <c>Handler</c> is
+    /// unresolved closes each connection at accept. Used at startup, when <c>SwitchboardDaemon.Callbacks</c> is assigned,
+    /// and by <c>POST /config/validate</c>, whose warnings carry <c>endpoint</c>, <c>handler</c>, and <c>hook</c>
+    /// (<see cref="DecisionHook"/> or <see cref="TcpSessionHook"/>). Since 7.1.0 the decision handler and TCP session
+    /// handlers are checked; WebSocket interceptor keys are checked from plan item E7. Stateless and thread-safe.
+    /// </summary>
+    public static class HookHandlerValidator
+    {
+        #region Public-Members
+
+        /// <summary>
+        /// Warning code used by <c>/config/validate</c>.
+        /// </summary>
+        public const string WarningCode = "HookHandlerNotRegistered";
+
+        /// <summary>
+        /// Value of the warning's <c>hook</c> field for the decision handler.
+        /// </summary>
+        public const string DecisionHook = "Decision";
+
+        /// <summary>
+        /// Value of the warning's <c>hook</c> field for a TCP endpoint's session handler.
+        /// </summary>
+        public const string TcpSessionHook = "TcpSession";
+
+        #endregion
+
+        #region Public-Methods
+
+        /// <summary>
+        /// The decision handler key of an endpoint that this process cannot resolve: the endpoint names
+        /// <c>Hooks.DecisionHandler</c> and <see cref="SwitchboardCallbacks.DecideRequest"/> is not assigned.
+        /// </summary>
+        /// <param name="callbacks">The process's callbacks; null counts as none assigned.</param>
+        /// <param name="policies">The endpoint's policies; null returns null.</param>
+        /// <returns>The unresolved key, or null when there is nothing to warn about.</returns>
+        public static string? UnresolvedDecisionHandler(SwitchboardCallbacks? callbacks, IEndpointPolicies? policies)
+        {
+            string? key = policies?.Hooks?.DecisionHandler;
+            if (String.IsNullOrEmpty(key)) return null;
+            return callbacks?.DecideRequest == null ? key : null;
+        }
+
+        /// <summary>
+        /// The warning message for an unresolved decision handler.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="key">The unresolved key.</param>
+        /// <returns>Message.</returns>
+        public static string DecisionMessage(string? endpoint, string key)
+        {
+            return "Endpoint '" + endpoint + "' names decision handler '" + key + "', but this process has no "
+                + "Callbacks.DecideRequest assigned; its requests are answered with 503 until the embedding application assigns one.";
+        }
+
+        /// <summary>
+        /// The session handler key of a TCP endpoint that this process cannot resolve: the endpoint names
+        /// <c>Handler</c> and <see cref="SwitchboardCallbacks.TcpSessionHandlers"/> has no factory under that key (keys are
+        /// compared ordinally).
+        /// </summary>
+        /// <param name="callbacks">The process's callbacks; null counts as none registered.</param>
+        /// <param name="endpoint">The TCP endpoint; null returns null.</param>
+        /// <returns>The unresolved key, or null when there is nothing to warn about.</returns>
+        public static string? UnresolvedTcpSessionHandler(SwitchboardCallbacks? callbacks, TcpEndpoint? endpoint)
+        {
+            string? key = endpoint?.Handler;
+            if (String.IsNullOrEmpty(key)) return null;
+            if (callbacks == null) return key;
+            return callbacks.TcpSessionHandlers.ContainsKey(key) ? null : key;
+        }
+
+        /// <summary>
+        /// The warning message for an unresolved TCP session handler.
+        /// </summary>
+        /// <param name="endpoint">TCP endpoint identifier.</param>
+        /// <param name="key">The unresolved key.</param>
+        /// <returns>Message.</returns>
+        public static string TcpSessionMessage(string? endpoint, string key)
+        {
+            return "TCP endpoint '" + endpoint + "' names TCP session handler '" + key + "', but this process has no factory "
+                + "registered under that key in Callbacks.TcpSessionHandlers; its connections are closed at accept until the embedding application registers one.";
+        }
+
+        #endregion
+    }
+}

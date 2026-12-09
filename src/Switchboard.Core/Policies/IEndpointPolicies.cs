@@ -89,5 +89,11 @@ namespace Switchboard.Core.Policies
         /// Request history volume controls. Null inherits the default (see <see cref="HistoryPolicyResolver"/>).
         /// </summary>
         HistoryPolicy? History { get; set; }
+
+        /// <summary>
+        /// Hook settings: the decision handler, WebSocket interceptor, and their limits (<see cref="EndpointHooksPolicy"/>).
+        /// Never null.
+        /// </summary>
+        EndpointHooksPolicy Hooks { get; set; }
     }
 }

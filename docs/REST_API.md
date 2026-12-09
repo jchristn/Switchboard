@@ -1237,16 +1237,29 @@ POST /_sb/v1.0/history/enumerate
 ```
 
 **Query Parameters / Body:** the [enumeration parameters](#enumeration) plus the history filters `endpoint`,
-`origin`, `endpointGuid`, `originGuid`, `listener`, `method`, `status`, and `success` (in a JSON body,
-`ListenerId` for `listener`). `listener` is the exact ID of the HTTP listener that received the request;
+`origin`, `endpointGuid`, `originGuid`, `listener`, `method`, `status`, `success`, and `tags` (in a JSON body,
+`ListenerId` for `listener` and `Tags` for `tags`). `listener` is the exact ID of the HTTP listener that received the request;
 records written before v7 have none and never match it. `createdAfterUtc` and
 `createdBeforeUtc` bound `TimestampUtc`; `search` matches the request path.
+
+`tags` (v7.1.0) matches the tags an embedding application's decision hook attached to a request
+([POLICIES.md, Hooks](POLICIES.md#hooks)). In the query string it is a comma-separated list of `key:value`
+terms, all of which must match; a term without a colon matches any record that has the key. In a JSON body,
+`Tags` is an object of keys to values, where a `null` value means any value. Use the body when a value contains
+a comma. At most 8 terms; keys are 1 to 32 letters, digits, `_`, `.`, or `-`, and values at most 128
+characters. An invalid filter returns `400`.
 
 ```
 GET /_sb/v1.0/history?maxResults=50                                most recent 50
 GET /_sb/v1.0/history?success=false                                failed requests
 GET /_sb/v1.0/history?endpoint=orders-api&status=4xx,!404          one endpoint's 4xx responses except 404
 GET /_sb/v1.0/history?listener=s3                                  requests received on listener s3
+GET /_sb/v1.0/history?tags=tenant:acme,plan                        tenant acme, with any plan tag
+```
+
+```json
+POST /_sb/v1.0/history/enumerate
+{ "MaxResults": 50, "Tags": { "tenant": "acme", "plan": null } }
 ```
 
 **Response:** [EnumerationResult](#response) of [RequestHistory](#requesthistory)
@@ -1262,7 +1275,7 @@ DELETE /_sb/v1.0/history/{id}
 
 `{id}` is the request's `RequestId` (a GUID), as returned by the list endpoints. Because each row's
 `GUID` mirrors its `RequestId`, either value resolves. `GET` returns the [RequestHistory](#requesthistory);
-`DELETE` returns `204 No Content`.
+`DELETE` returns `204 No Content` and removes the record's tags with it.
 
 #### Cleanup
 
@@ -1270,7 +1283,7 @@ DELETE /_sb/v1.0/history/{id}
 POST /_sb/v1.0/history/cleanup     (query: days)
 ```
 
-Deletes records older than `days`. Response is **camelCase**:
+Deletes records older than `days`, and their tags. Response is **camelCase**:
 
 ```json
 { "deletedRecords": 150 }
@@ -2068,6 +2081,7 @@ rest by count); `originCount` is the full count.
 | `InvalidOriginLabels` | error | An origin's `Labels` are invalid; one entry per problem, with `origin` |
 | `DuplicateOriginAddress` | warning | Two origin identifiers share the same hostname and port |
 | `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while `SharedState.Store` is `Memory`, so each instance keeps its own state; with `endpoint` |
+| `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`; with `endpoint`, `handler`, and `hook` (`Decision`). Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
 | `InvalidEndpointListeners` | error | An endpoint's `Listeners` is invalid (an ID that is not letters, digits, `-`, `_`; a duplicate; more than 64) |
 | `ListenerIdRequired` | error | A listener has no `Id`; with `listener` and `field` |
 | `ListenerIdInvalid` | error | A listener `Id` is not letters, digits, `-`, `_` (up to 64) |
@@ -2084,7 +2098,7 @@ rest by count); `originCount` is the full count.
 | `ListenerWithoutEndpoints` | warning | An HTTP listener serves no endpoint; with `listener` |
 | `TcpEndpoint*` | error | A TCP endpoint is invalid (codes in [TCP Endpoint Errors](#tcp-endpoint-errors)); with `endpoint`, and `field` and `listener` where they apply |
 | `TcpEndpointListenerNotFound` | warning | A TCP endpoint's `Listener` does not run on this instance, so it is inactive here; with `endpoint` and `listener` |
-| `HookHandlerNotRegistered` | warning | A TCP endpoint's `Handler` names a key the embedding application has not registered in `Callbacks.TcpSessionHandlers`, so each of its connections is closed at accept; with `endpoint` and `field` `Handler` (see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)) |
+| `HookHandlerNotRegistered` | warning | A TCP endpoint's `Handler` names a key the embedding application has not registered in `Callbacks.TcpSessionHandlers`, so each of its connections is closed at accept; with `endpoint`, `field` `Handler`, `handler`, and `hook` (`TcpSession`) (see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)) |
 
 The listener errors also stop startup, with a message naming the setting and
 [docs/V6_TO_V7_MIGRATION.md](V6_TO_V7_MIGRATION.md).
@@ -2146,6 +2160,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `CachePolicy` | [POLICIES.md, Cache](POLICIES.md#cache) and [CACHING.md](CACHING.md) |
 | `PinningRule` | [POLICIES.md, PinningRules](POLICIES.md#pinningrules) |
 | `HistoryPolicy` | [POLICIES.md, History](POLICIES.md#history) |
+| `EndpointHooksPolicy` | [POLICIES.md, Hooks](POLICIES.md#hooks) |
 | `HealthCheckRules` | [POLICIES.md, HealthCheckRules](POLICIES.md#healthcheckrules) |
 | `OriginConnectionSettings`, `OriginTlsSettings` | [POLICIES.md, Connection](POLICIES.md#connection) |
 | `ForwardingSettings` | [POLICIES.md, Forwarding](POLICIES.md#forwarding-trusted-proxies) |
@@ -2386,6 +2401,7 @@ A single health check result within the rolling history window.
 | `Compression` | object | No | disabled | Response compression (Brotli, gzip, deflate). At most 64 `ContentTypes` |
 | `PinningRules` | array | No | `[]` | Key-to-origin pinning rules. At most 64, each with at most 256 values |
 | `History` | object | No | null | Request history controls (`Enabled`, `SampleRate` 0.0 to 1.0, `AlwaysRecordErrors`); null inherits the default, which records every request (v7.0.0) |
+| `Hooks` | object | No | no hooks | Keys of the decision handler and WebSocket interceptor registered in code by an application that embeds Switchboard, and their limits. A key with no registered handler answers `503`. See [POLICIES.md, Hooks](POLICIES.md#hooks) (v7.1.0) |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 
@@ -2429,7 +2445,9 @@ The policy objects are summarized below with their defaults. Every field, range,
   "PinningRules": [
     { "Enabled": true, "Name": "acme", "KeySource": "Header", "KeyName": "x-tenant", "Values": [ "acme" ], "Origin": "eu-1", "Fallback": "Pool" }
   ],
-  "History": null
+  "History": null,
+  "Hooks": { "DecisionHandler": null, "DecisionTimeoutMs": null, "DecisionBodyLimitBytes": 0, "DecisionBodyRoutes": {},
+             "WebSocketInterceptor": null, "WebSocketMaxMessageBytes": 1048576 }
 }
 ```
 
@@ -2689,6 +2707,7 @@ The password hash is never returned and is ignored in request bodies.
 | `WasAuthenticated` | boolean | Request was authenticated |
 | `ErrorMessage` | string | Error message if failed |
 | `Success` | boolean | Request was successful (2xx/3xx) |
+| `Tags` | object | Key/value pairs the embedding application's decision hook attached (at most 8), stored in the `request_history_tags` table and deleted with the record; `{}` when there are none (v7.1.0) |
 
 **Example:**
 
@@ -2710,7 +2729,8 @@ The password hash is never returned and is ignored in request bodies.
   "ResponseBodySize": 1024,
   "DurationMs": 45,
   "WasAuthenticated": true,
-  "Success": true
+  "Success": true,
+  "Tags": { "tenant": "acme", "plan": "pro" }
 }
 ```
 

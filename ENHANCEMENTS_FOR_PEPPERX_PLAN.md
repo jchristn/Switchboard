@@ -91,7 +91,7 @@ Version numbers are not changed as part of any item except E13, which sets 7.1.0
 | E0 | Compatibility contract and baseline | all | | Not started |
 | E1 | Embedded host lifecycle | every embedder | E0 | In progress (E1.4 and part of E1.3 shipped) |
 | E2 | Configuration without a database server | embedders that keep their own config | E1 | Not started |
-| E3 | Request decision hook | custom auth, policy engines, multi-tenant gateways | E0 | Not started |
+| E3 | Request decision hook | custom auth, policy engines, multi-tenant gateways | E0 | Done (HTTP/3 not covered by tests) |
 | E4 | Bounded request body access in the decision hook | JSON and RPC APIs whose body decides the action | E3 | Not started |
 | E5 | Response transform hook | facades, redaction, name mapping | E3 | Not started |
 | E6 | Request and session completion callbacks | metering, billing, audit | E3 | Not started |
@@ -410,65 +410,82 @@ Log:
 
 ### E3. Request decision hook
 
-Status: Not started · Serves: custom authentication, policy engines, multi-tenant gateways · Depends on: E0
+Status: Done (claude, 2026-12-08) · Serves: custom authentication, policy engines, multi-tenant gateways · Depends on: E0
 
 The hook is where an embedding host authenticates, resolves the caller, authorizes, and rewrites. It must see
 which endpoint matched, must be able to answer with any status code, and must be able to change the request before
 it leaves.
 
-- [ ] E3.1 Add `Callbacks.DecideRequest` with `GatewayDecisionContext` and `GatewayDecision` as sketched in
+- [x] E3.1 Add `Callbacks.DecideRequest` with `GatewayDecisionContext` and `GatewayDecision` as sketched in
       [Target API](#target-api). The context carries the matched endpoint, listener, handler key, route
       parameters, the resolved client address (after `Forwarding.TrustedProxies`), the request ID, and the trace
-      ID.
-- [ ] E3.2 Pipeline position: after IP filter, maintenance, and the HTTP/1.0 block; after built-in and legacy
+      ID. (claude, 2026-12-08)
+- [x] E3.2 Pipeline position: after IP filter, maintenance, and the HTTP/1.0 block; after built-in and legacy
       authentication when they apply (D3); before rate limiting, body size checks, the affinity cookie, the
       WebSocket upgrade, cache lookup, and origin selection. CORS preflights that Switchboard answers itself
       (`OptionsRoute`) do not run the hook; proxied `OPTIONS` requests do. Update the order table in
-      `docs/POLICIES.md` and the Request Flow in `src/CLAUDE.md`.
-- [ ] E3.3 Endpoint opt-in: `Hooks.DecisionHandler` (D7). When the hook is assigned and the endpoint names a key,
+      `docs/POLICIES.md` and the Request Flow in `src/CLAUDE.md`. (claude, 2026-12-08)
+- [x] E3.3 Endpoint opt-in: `Hooks.DecisionHandler` (D7). When the hook is assigned and the endpoint names a key,
       the hook runs for every route on that endpoint, in the `Authenticated` and `Unauthenticated` groups alike,
       and receives the key so one delegate can serve several endpoints. An endpoint with a key but no assigned
-      `DecideRequest` fails closed (D2).
-- [ ] E3.4 `GatewayDecision.Respond(status, contentType, body, headers)` sends that response and never contacts an
+      `DecideRequest` fails closed (D2). (claude, 2026-12-08)
+- [x] E3.4 `GatewayDecision.Respond(status, contentType, body, headers)` sends that response and never contacts an
       origin. Any status from 200 to 599 is allowed (101 is not). The endpoint's CORS policy, `x-sb-request-id`, and
       response `HeaderRules` still apply; compression applies; the response is recorded in history, telemetry, and
-      analytics (response source `Hook`).
-- [ ] E3.5 Rewrites: `RewritePath` and `RewriteQuery` replace what is sent to the origin and are applied after the
+      analytics (response source `Hook`). (claude, 2026-12-08)
+- [x] E3.5 Rewrites: `RewritePath` and `RewriteQuery` replace what is sent to the origin and are applied after the
       endpoint's static `RewriteUrls`. `SetHeaders` and `RemoveHeaders` apply after `HeaderRules` and before
       `BlockedHeaders`, so blocked headers still win. A rewritten path is validated (absolute, no control
       characters, no `..` segments after decoding); an invalid one fails closed with 500. Rewrites apply to every
-      retry attempt.
-- [ ] E3.6 `Identity` and `Claims` populate `RequestFacts.Identity` and the request's `AuthContext`, which feed rate
+      retry attempt. (claude, 2026-12-08)
+- [x] E3.6 `Identity` and `Claims` populate `RequestFacts.Identity` and the request's `AuthContext`, which feed rate
       limits (`KeySource = AuthIdentity`), sticky affinity, pinning rules, the `{identity}` header template, and the
-      `AuthContextHeader`. `State` is stored on the request and handed to E5, E6, and E7 hooks unchanged.
-- [ ] E3.7 `HistoryTags`: up to 8 key/value pairs (keys 1 to 32 characters `[A-Za-z0-9_.-]`, values up to 128)
+      `AuthContextHeader`. `State` is stored on the request and handed to E5, E6, and E7 hooks unchanged. (claude, 2026-12-08)
+- [x] E3.7 `HistoryTags`: up to 8 key/value pairs (keys 1 to 32 characters `[A-Za-z0-9_.-]`, values up to 128)
       stored in a new child table `request_history_tags` (typed columns, both drivers) and filterable in the
       request history enumeration (a typed `Tags` filter on the existing `EnumerationQuery` subclass). Deleted with
-      their history rows by retention cleanup, `MaxRecords`, the `cleanup` route, and single-record delete.
-- [ ] E3.8 Legacy status fix (opt-in): `Callbacks.LegacyDenialStatus` (`AlwaysUnauthorized` default,
+      their history rows by retention cleanup, `MaxRecords`, the `cleanup` route, and single-record delete. (claude, 2026-12-08)
+- [x] E3.8 Legacy status fix (opt-in): `Callbacks.LegacyDenialStatus` (`AlwaysUnauthorized` default,
       `DistinguishForbidden`). With `DistinguishForbidden`, a legacy result with authentication `Success` and
-      authorization `Denied` returns 403 `Forbidden`.
-- [ ] E3.9 Q1: with `DecideUnmatchedRequests = true`, a request that matches no endpoint is handed to the hook with
+      authorization `Denied` returns 403 `Forbidden`. (claude, 2026-12-08)
+- [x] E3.9 Q1: with `DecideUnmatchedRequests = true`, a request that matches no endpoint is handed to the hook with
       `EndpointId = null`. `Continue()` on an unmatched request falls through to the existing 400 (or the 404 that
-      names the management port).
-- [ ] E3.10 `/config/validate` warning `HookHandlerNotRegistered` and the startup warning (D2).
-- [ ] E3.11 Tests: every status code path; rewrite of path, query, and headers verified at a recording origin;
+      names the management port). (claude, 2026-12-08)
+- [x] E3.10 `/config/validate` warning `HookHandlerNotRegistered` and the startup warning (D2). (claude, 2026-12-08)
+- [x] E3.11 Tests: every status code path; rewrite of path, query, and headers verified at a recording origin;
       blocked headers beat `SetHeaders`; rewrites survive a retry; the hook runs on `Unauthenticated` routes when
       the endpoint opts in; exceptions and timeouts fail closed (D4); identity drives a shared rate limit; CORS on
       `Respond`; history tags persist, filter, and are removed by cleanup; legacy behavior unchanged unless
-      `DistinguishForbidden`; HTTP/1.1, HTTP/2, and HTTP/3 where available.
+      `DistinguishForbidden`; HTTP/1.1, HTTP/2, and HTTP/3 where available. (claude, 2026-12-08)
 
 Product surface: library; management API and OpenAPI (`Hooks` policy, history `Tags` filter and response field);
 database (`request_history_tags`, cleanup, storage sizing); dashboard (endpoint form shows `Hooks` read-only with
 the hint, validation warning, request history shows tags and filters by them, 14 locales, tests); Postman (history
 enumeration with tags); telemetry; analytics (`Hook` source); docs (`docs/POLICIES.md`, `docs/REST_API.md`,
 `docs/DASHBOARD-GUIDE.md`, `docs/ANALYTICS.md`, `docs/EMBEDDING.md`, `src/CLAUDE.md`); changelog.
+All done 2026-12-08, plus README, `docs/HIGH_AVAILABILITY.md` (D9), and Grafana panels on dashboard 33. Settings
+file: done (the `Hooks` policy is part of `policies_json` and of settings-file endpoints). Docker demo config:
+N/A (no hooks without an embedding host).
 
 Acceptance criteria: a test host answers `403` with a JSON body for one caller, rewrites
 `/v1.0/projects/images` to `/v1.0/projects/p-0abc123def456` for another, and the origin sees exactly the rewritten
 request.
 
 Log:
+
+- 2026-12-08 (claude): E3 done. Public API: `GatewayDecisionContext`, `GatewayDecision` (with
+  `GatewayDecisionKindEnum`, `GatewayBodyStateEnum`, `GatewayResponseModeEnum`, `UnbufferableResponseEnum`),
+  `EndpointHooksPolicy` (every field validated and persisted now; `DecisionBodyLimitBytes` and
+  `DecisionBodyRoutes` are used from E4, `WebSocketInterceptor` and `WebSocketMaxMessageBytes` from E7),
+  `SwitchboardCallbacks.DecideRequest`, `DecideUnmatchedRequests`, `LegacyDenialStatus` (`LegacyDenialStatusEnum`),
+  `HookTimeoutMs`, `ResponseSourceEnum.Hook`, `HookTelemetry` (`switchboard_hook_*`), `HookHandlerValidator`. The
+  pipeline step is `GatewayService.RunDecisionHookAsync` in `GatewayService.DecisionHook.cs`, called from
+  `DefaultRoute` between authentication and rate limiting; the validated decision rides on the internal
+  `RequestFacts.Decision`. `ResponseMode`, `ResponseBufferLimitBytes`, and `OnUnbufferableResponse` exist and are
+  validated, and their behavior arrives in E5 (XML docs say so). `ReplaceBody` exists for E4; until then a decision
+  that replaces the body fails validation. All context and decision types serialize to JSON (Q5); `State` is
+  `[JsonIgnore]`. Acceptance: `V71Int_DecisionHook` cases `AcceptanceForbidAndRewrite` (HTTP/1.1) and
+  `AcceptanceOverHttp2` (h2c), 29 V71 cases pass on SQLite and PostgreSQL.
 
 ### E4. Bounded request body access in the decision hook
 
@@ -931,3 +948,24 @@ Record each departure here with the item ID, the date, and the reason.
 - 2026-12-08, E8.6: sharing the pump code with `RelayAsync` adds per-connection objects to the plain relay (two
   `TcpSocketStream` wrappers, a `TcpPumpState`, and a linked `CancellationTokenSource`); nothing per byte or per
   read, and no new lock.
+- 2026-12-08, E3: a `Respond` answer goes through the gateway's rejection recording, so it is also counted in
+  `switchboard_gateway_rejections_total` with policy `hook_respond` (hook failures with `hook_error`,
+  `hook_timeout`, `hook_not_registered`), even for a 2xx. Analytics classifies it as source `Hook`. Hook failures (500, 503) are analytics source `NoOrigin` and
+  a hook timeout is `Timeout`, reusing the existing sources rather than adding three.
+- 2026-12-08, E3: only the dashboard treats `Hooks` as read-only. The management API and settings file accept and
+  validate it like any other policy, so a configuration written for an embedded host can be managed remotely.
+- 2026-12-08, E3: `HookHandlerNotRegistered` is logged at construction and again whenever `Callbacks` is assigned,
+  because an embedding host assigns callbacks after the constructor has started the gateway. E1 should move the
+  construction-time check into its start step. `WebSocketInterceptor` keys are not checked until E7.
+- 2026-12-08, E3: the `request_history_tags` index (`tag_key, tag_value, request_id`) is created by the schema
+  SQL of each driver, not through the `QueryIndexes` list, and tags are removed by an `ON DELETE CASCADE`
+  foreign key instead of extra statements in each cleanup path.
+- 2026-12-08, E3: tests cover HTTP/1.1 and HTTP/2 (h2c). HTTP/3 needs QUIC with TLS, which the integration harness
+  does not set up, so it is not covered.
+- 2026-12-08, integration (E3 + E8 + E9 merged into `feature/v7.1-integ`): one `HookTelemetry` serves every hook
+  (`HookName.Decision`, `HookName.TcpSession`; `Start`/`End`). A TCP key with no factory now also counts an
+  invocation with outcome `not_registered`, as the decision hook does. `HookHandlerNotRegistered` has one code
+  constant (`HookHandlerValidator.WarningCode`); `/config/validate` reports TCP endpoints through
+  `HookHandlerValidator.UnresolvedTcpSessionHandler` with `endpoint`, `field`, `handler`, and `hook` `TcpSession`
+  (replacing `TcpEndpointValidator.HandlerWarning`), and the dashboard words that warning for TCP and links it to
+  TCP Endpoints. `TcpProxyService.Callbacks` (E8's settable property, set by the daemon) is kept until E1 merges.

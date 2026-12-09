@@ -3,6 +3,7 @@
 namespace Switchboard.Core.Models
 {
     using System;
+    using System.Collections.Generic;
 
     /// <summary>
     /// Request history record.
@@ -158,6 +159,18 @@ namespace Switchboard.Core.Models
         /// </summary>
         public bool Success { get; set; } = false;
 
+        /// <summary>
+        /// Tags the embedding application's decision hook attached to the request (<see cref="GatewayDecision.HistoryTags"/>),
+        /// stored in the <c>request_history_tags</c> table. At most 8; keys are 1 to 32 characters of letters, digits,
+        /// <c>_</c>, <c>.</c>, and <c>-</c>; values are at most 128 characters. Empty when there are none. Null sets an
+        /// empty dictionary. Never null.
+        /// </summary>
+        public Dictionary<string, string> Tags
+        {
+            get => _Tags;
+            set => _Tags = value ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
         #endregion
 
         #region Private-Members
@@ -165,6 +178,7 @@ namespace Switchboard.Core.Models
         private Guid _RequestId = Guid.NewGuid();
         private string _HttpMethod = "GET";
         private string _RequestPath = "/";
+        private Dictionary<string, string> _Tags = new Dictionary<string, string>(StringComparer.Ordinal);
 
         #endregion
 

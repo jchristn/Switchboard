@@ -68,19 +68,25 @@ namespace Switchboard.Core.Client.Implementations
         /// <inheritdoc />
         public async Task<RequestHistory?> GetByIdAsync(long id, CancellationToken token = default)
         {
-            return await _Database.SelectByIdAsync<RequestHistory>((int)id, token).ConfigureAwait(false);
+            RequestHistory? history = await _Database.SelectByIdAsync<RequestHistory>((int)id, token).ConfigureAwait(false);
+            if (history != null) await LoadTagsAsync(new List<RequestHistory> { history }, token).ConfigureAwait(false);
+            return history;
         }
 
         /// <inheritdoc />
         public async Task<RequestHistory?> GetByGuidAsync(Guid guid, CancellationToken token = default)
         {
-            return await _Database.SelectByGuidAsync<RequestHistory>(guid, token).ConfigureAwait(false);
+            RequestHistory? history = await _Database.SelectByGuidAsync<RequestHistory>(guid, token).ConfigureAwait(false);
+            if (history != null) await LoadTagsAsync(new List<RequestHistory> { history }, token).ConfigureAwait(false);
+            return history;
         }
 
         /// <inheritdoc />
         public async Task<EnumerationResult<RequestHistory>> EnumerateAsync(RequestHistoryEnumerationQuery? query = null, CancellationToken token = default)
         {
-            return await _Database.EnumerateAsync<RequestHistory>(query ?? new RequestHistoryEnumerationQuery(), token).ConfigureAwait(false);
+            EnumerationResult<RequestHistory> result = await _Database.EnumerateAsync<RequestHistory>(query ?? new RequestHistoryEnumerationQuery(), token).ConfigureAwait(false);
+            if (result.Objects.Count > 0) await LoadTagsAsync(result.Objects, token).ConfigureAwait(false);
+            return result;
         }
 
         /// <inheritdoc />
@@ -170,6 +176,22 @@ namespace Switchboard.Core.Client.Implementations
         {
             ArgumentNullException.ThrowIfNull(aggregator);
             await _Database.FillRequestHistoryTimeSeriesAsync(aggregator, token).ConfigureAwait(false);
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        // Tags live in the request_history_tags child table; one query fills them in for a page of records.
+        private async Task LoadTagsAsync(IList<RequestHistory> records, CancellationToken token)
+        {
+            List<string> ids = records.Where(r => r != null).Select(r => r.RequestId.ToString()).ToList();
+            Dictionary<string, Dictionary<string, string>> tags = await _Database.ReadRequestHistoryTagsAsync(ids, token).ConfigureAwait(false);
+            if (tags.Count == 0) return;
+            foreach (RequestHistory record in records)
+            {
+                if (record != null && tags.TryGetValue(record.RequestId.ToString(), out Dictionary<string, string>? found)) record.Tags = found;
+            }
         }
 
         #endregion

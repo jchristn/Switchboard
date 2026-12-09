@@ -2,8 +2,41 @@
 
 ## [Unreleased]
 
+Work toward v7.1.0. A configuration without hooks behaves as it did in v7.0.1.
+
 ### New features
 
+- **Request decision hook** (plan item E3). An application that embeds Switchboard can assign
+  `Callbacks.DecideRequest` and name a handler key in an endpoint's new `Hooks` policy
+  (`Hooks.DecisionHandler`). The hook runs after the IP filter, maintenance, the HTTP/1.0 block, and
+  authentication, and before rate limiting, body checks, the WebSocket upgrade, the cache, and origin selection.
+  It sees the matched endpoint, the handler key, route parameters, the resolved client address, the request ID,
+  and the trace ID. It can answer the request with any status from 200 to 599 (`GatewayDecision.Respond`), or let
+  it through with a rewritten path, query, and headers, an identity and claims for rate limits, affinity,
+  pinning, and the auth context header, an opaque `State`, and request history tags. It fails closed: 500 on an
+  exception or an invalid decision, 504 on a timeout (`Callbacks.HookTimeoutMs`, default 5000 ms, or
+  `Hooks.DecisionTimeoutMs`), and 503 when an endpoint names a handler that no hook serves. See
+  [docs/EMBEDDING.md](docs/EMBEDDING.md) and [docs/POLICIES.md](docs/POLICIES.md#hooks).
+- **`Callbacks.DecideUnmatchedRequests`** hands requests that match no endpoint to the hook, so an application
+  can serve routes of its own. `Continue()` falls through to the usual 400.
+- **`Callbacks.LegacyDenialStatus`.** With `DistinguishForbidden`, a result from `AuthenticateAndAuthorize`
+  whose authentication succeeded and whose authorization was denied is answered 403 `Forbidden`. The default,
+  `AlwaysUnauthorized`, keeps the 7.0 behavior.
+- **Request history tags.** Tags set by the hook are stored in the new `request_history_tags` table (both
+  database drivers, created at startup), returned as `Tags` on history records, and filterable with `tags`
+  (`GET /history?tags=tenant:acme`) or `Tags` (`POST /history/enumerate`). They are deleted with their records by
+  retention, `MaxRecords`, the cleanup route, and single deletes. A decision can also keep one request's bodies
+  out of history (`CaptureBodies = false`).
+- **`HookHandlerNotRegistered`** warning from `POST /config/validate`, at startup, and when `Callbacks` is
+  assigned, for an endpoint whose handler key the running process cannot resolve. The warning carries `endpoint`,
+  `handler`, and `hook` (`Decision`, or `TcpSession` for a TCP endpoint's `Handler`; see below). The dashboard
+  shows it on the overview.
+- **Analytics response source `Hook`** for answers produced by the hook.
+- **Telemetry:** `switchboard_hook_invocations_total{hook,outcome}`, `switchboard_hook_duration_seconds{hook}`,
+  `switchboard_hook_errors_total{hook,reason}`, shared by every hook (`decision`, `tcp_session`), a `hook decision` span per call, and three panels on the
+  "33 Policies and security" Grafana dashboard.
+- **Dashboard:** the endpoint form and view show the `Hooks` policy read-only, request history shows tags and
+  filters by them, and the overview shows the new warning, in all 14 languages.
 - **Inbound PROXY protocol v2 on TCP listeners.** Behind an L4 load balancer (AWS NLB, HAProxy, another
   Switchboard), a TCP listener can read the balancer's PROXY v2 header and use the client it names. New
   `Listeners.Tcp[]` settings: `AcceptProxyProtocol` (`None` by default, `V2` to require the header, `V2Optional`
@@ -36,11 +69,12 @@
     and the OpenAPI document. The `tcp_endpoints` table gains `handler` on SQLite and PostgreSQL; existing
     databases are migrated at startup. New validation error `TcpEndpointHandlerInvalid`.
   - Fail closed: a key with no registered handler closes each connection at accept, and `POST /config/validate`
-    warns `HookHandlerNotRegistered`. A handler that throws resets the client.
+    warns `HookHandlerNotRegistered` (with `hook` `TcpSession`). A handler that throws resets the client.
   - New TCP close reasons `HandlerClosed` (outcome `Clean`) and `HandlerError` (outcome `ResetOrTimeout`), and
     `switchboard_tcp_connections_total` outcomes `handled` and `handler_not_registered`.
-  - New metrics `switchboard_tcp_handler_sessions_total` (`outcome`) and `switchboard_hook_invocations_total`,
-    `switchboard_hook_errors_total`, and `switchboard_hook_duration_seconds` (`hook`), a `hook tcp_session` span,
+  - New metric `switchboard_tcp_handler_sessions_total` (`outcome`); handlers also count on the shared hook
+    metrics with `hook` `tcp_session` (session time stays on `switchboard_tcp_connection_duration_seconds`), a
+    `hook tcp_session` span,
     and a TCP session handlers row on the Grafana TCP overview dashboard.
   - Dashboard: the TCP endpoint form and view show the handler key read-only ("Set by the embedding
     application"), and TCP sessions label the new close reasons.

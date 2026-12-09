@@ -111,6 +111,13 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public HistoryPolicy? History { get; set; } = null;
 
+        /// <inheritdoc />
+        public EndpointHooksPolicy Hooks
+        {
+            get => _Hooks;
+            set => _Hooks = value ?? new EndpointHooksPolicy();
+        }
+
         #endregion
 
         #region Private-Members
@@ -128,6 +135,7 @@ namespace Switchboard.Core.Policies
         private CompressionPolicy _Compression = new CompressionPolicy();
         private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
+        private EndpointHooksPolicy _Hooks = new EndpointHooksPolicy();
 
         #endregion
 

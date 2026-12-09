@@ -1,6 +1,252 @@
 # Embedding Switchboard
 
-Hooks for applications that run Switchboard in their own process (`SwitchboardDaemon` from `Switchboard.Core`).
+Switchboard runs as a standalone server or inside a .NET application through the `Switchboard.Core` NuGet
+package. Embedded, it lets the application register callbacks: in-process code that can answer, rewrite, or tag
+each request before it reaches an origin, and code that takes over the TCP sessions of a TCP endpoint.
+
+The decision hook and TCP session handlers arrived in v7.1.0. Later 7.1 items add the request body to the hook, a
+response hook, and a WebSocket interceptor, and complete the lifecycle section below.
+
+- [Lifecycle](#lifecycle)
+- [Callbacks](#callbacks)
+- [The decision hook](#the-decision-hook)
+  - [Naming a handler](#naming-a-handler)
+  - [Where it runs](#where-it-runs)
+  - [What the hook sees](#what-the-hook-sees)
+  - [What the hook returns](#what-the-hook-returns)
+  - [Failures](#failures)
+  - [Requests that match no endpoint](#requests-that-match-no-endpoint)
+  - [Telling 401 from 403 in the legacy callback](#telling-401-from-403-in-the-legacy-callback)
+  - [Observing the hook](#observing-the-hook)
+  - [Several instances](#several-instances)
+  - [Example](#example)
+- [TCP session handlers](#tcp-session-handlers)
+  - [Wiring](#wiring)
+  - [The factory and the handler](#the-factory-and-the-handler)
+  - [TcpSessionContext](#tcpsessioncontext)
+  - [Dialing origins](#dialing-origins)
+  - [Relaying with TcpRelay.PumpAsync](#relaying-with-tcprelaypumpasync)
+  - [Example: a password line, then relay](#example-a-password-line-then-relay)
+  - [What still applies](#what-still-applies)
+
+## Lifecycle
+
+Build a `SwitchboardSettings`, construct a `SwitchboardDaemon` with it, assign `Callbacks`, and dispose the daemon
+on shutdown (`StopAsync` first drains in-flight requests). The constructor opens the database and starts the
+listeners, so the gateway takes requests as soon as it returns.
+
+```csharp
+SwitchboardSettings settings = new SwitchboardSettings();
+settings.Listeners.Http.Add(new HttpListenerSettings("default", "localhost", 8000));
+
+using SwitchboardDaemon sb = new SwitchboardDaemon(settings);
+sb.Callbacks.DecideRequest = MyDecisionAsync;
+
+// ... run until shutdown ...
+await sb.StopAsync();
+```
+
+Callbacks may be assigned before or after the gateway starts. Replacing `sb.Callbacks` with a new
+`SwitchboardCallbacks` takes effect for requests and TCP connections that start after the assignment. Each
+request reads the callbacks once, so a request never mixes two sets.
+
+The full lifecycle (a separate start step, readiness, and shutdown ordering) is documented with plan item E11.
+
+## Callbacks
+
+All members of `SwitchboardCallbacks` are optional. With none assigned, Switchboard behaves exactly like the
+standalone server.
+
+| Member | Type | Default | Purpose |
+|---|---|---|---|
+| `AuthenticateAndAuthorize` | `Func<HttpContextBase, Task<AuthContext>>` | `null` | The legacy authentication callback, for routes in an endpoint's `Authenticated` group. Unchanged |
+| `DecideRequest` | `Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>` | `null` | The [decision hook](#the-decision-hook) (v7.1.0) |
+| `DecideUnmatchedRequests` | bool | `false` | Also hand requests that match no endpoint to `DecideRequest` |
+| `LegacyDenialStatus` | `LegacyDenialStatusEnum` | `AlwaysUnauthorized` | How a denial from `AuthenticateAndAuthorize` is answered; see [below](#telling-401-from-403-in-the-legacy-callback) |
+| `HookTimeoutMs` | int | `5000` | Time the decision hook gets per request, from 100 to 60,000; an endpoint can override it |
+| `TcpSessionHandlers` | `IDictionary<string, ITcpSessionHandlerFactory>` | empty | [TCP session handler](#tcp-session-handlers) factories by key, for TCP endpoints whose `Handler` names the key (v7.1.0) |
+
+## The decision hook
+
+### Naming a handler
+
+Configuration never holds code. An endpoint names a handler by key in its `Hooks` policy, and the application
+registers the code:
+
+```json
+{
+  "Identifier": "projects-api",
+  "Hooks": { "DecisionHandler": "tenant-gate", "DecisionTimeoutMs": 1500 }
+}
+```
+
+A key is 1 to 128 letters, digits, `_`, `-`, `.`, or `:`. One delegate serves every endpoint and reads the key
+from `GatewayDecisionContext.HandlerKey`, so an application with several policies switches on the key. Every
+`Hooks` field, including the ones later items use, is listed in [POLICIES.md, Hooks](POLICIES.md#hooks).
+
+Endpoints without a `DecisionHandler` never call the hook and cost nothing extra per request.
+
+### Where it runs
+
+| Step | Runs before the hook | Runs after the hook |
+|---|---|---|
+| Endpoint match, IP filter, maintenance, HTTP/1.0 block | Yes | |
+| Authentication (built-in API key and JWT, then `AuthenticateAndAuthorize`), `Authenticated` routes only | Yes | |
+| Rate limit, body size, request decompression, affinity cookie | | Yes |
+| WebSocket upgrade, response cache, origin selection, retries | | Yes |
+| URL rewrite (`RewriteUrls`), request header rules | | Yes, and the decision's rewrites apply after them |
+
+The full order is in [POLICIES.md, Request evaluation order](POLICIES.md#request-evaluation-order). A request
+that authentication denies never reaches the hook. A CORS preflight that Switchboard answers itself never reaches
+it either.
+
+### What the hook sees
+
+`GatewayDecisionContext` is a plain object, safe to keep after the call and serializable to JSON.
+
+| Property | Meaning |
+|---|---|
+| `RequestId` | Switchboard's request ID, also sent as `x-sb-request-id` |
+| `TraceId` | W3C trace ID, or null when tracing is off |
+| `ListenerId` | ID of the HTTP listener that received the request |
+| `EndpointId`, `HandlerKey` | The matched endpoint and its handler key; null for an [unmatched request](#requests-that-match-no-endpoint) |
+| `RouteParameters` | Route parameter values, such as `id` for `/users/{id}` |
+| `Method`, `Path`, `QueryString`, `Query` | The request as received, before any rewrite; `QueryString` has no leading `?` |
+| `Headers` | The request headers. A copy: changing it changes nothing. It holds credentials, so never log it |
+| `ClientIp`, `PeerIp`, `PeerTrusted` | The client address resolved through trusted proxies, the connecting peer, and whether that peer is trusted |
+| `Scheme`, `Host`, `HttpVersion` | Client-facing scheme and host, and the client's HTTP version |
+| `ContentLength` | Declared body length, or -1 |
+| `IsWebSocketUpgrade`, `IsGrpc` | Request kind |
+| `BodyState`, `Body` | Always `None` or `Streamed` with an empty `Body` in this release; buffering arrives with plan item E4 |
+| `LegacyAuth` | The allowed authentication result on `Authenticated` routes, otherwise null |
+
+The cancellation token is the request's, linked to the timeout. Pass it to any I/O the hook does.
+
+### What the hook returns
+
+A `GatewayDecision` is either `Respond` or `Continue`.
+
+`GatewayDecision.Respond(status, contentType, body, headers)` answers the request without contacting an origin.
+The status can be anything from 200 to 599, so a hook can serve a whole route itself as well as refuse one.
+Switchboard still adds `x-sb-request-id`, CORS headers, the endpoint's response header rules, and compression.
+Response header names in `headers` must be valid and cannot be `Content-Type` (use the `contentType` argument),
+framing headers, or hop-by-hop headers. The answer is recorded in request history and in analytics with
+response source `Hook`. For a WebSocket upgrade request, `Respond` refuses the upgrade.
+
+`GatewayDecision.Continue()` lets the request go on. It can also carry the following:
+
+| Member | Effect |
+|---|---|
+| `RewritePath` | Path sent to the origin, applied after `RewriteUrls` and on every retry. Absolute, without `?`, `#`, control characters, or `.` and `..` segments (checked after decoding) |
+| `RewriteQuery` | Query sent to the origin, with or without a leading `?`; an empty string removes it. A stripped API key query parameter stays stripped |
+| `SetHeaders`, `RemoveHeaders` (`SetHeader`, `RemoveHeader`) | Request headers for the origin. Removes run first, then sets, after the endpoint's request header rules. `Host` and the framing and hop-by-hop headers cannot be set; a header on the blocked headers list is never sent |
+| `Identity`, `Claims` | Replace the authenticated identity for `AuthIdentity` rate limits, sticky affinity, pinning, the `{identity}` template variable, and the auth context header. Up to 1,024 characters. The request counts as authenticated in history |
+| `State` | Any object. Never serialized or logged; later hooks for the same request receive it |
+| `ResponseMode`, `ResponseBufferLimitBytes`, `OnUnbufferableResponse` | Accepted and validated now; they take effect with the response hook (plan item E5) |
+
+Both kinds can carry the following:
+
+- `HistoryTags` (`AddHistoryTag`): up to 8 pairs stored with the request's history record. Keys are 1 to 32
+  letters, digits, `_`, `.`, or `-`; values are at most 128 characters. They are searchable with
+  `GET /history?tags=tenant:acme` ([REST_API.md](REST_API.md#list-request-history)) and in the dashboard.
+- `CaptureBodies = false`, which keeps this request's bodies out of history even when the endpoint captures
+  them. Use it for requests that carry personal data.
+
+`ReplaceBody` exists for plan item E4. Until then, a decision that replaces the body fails validation.
+
+### Failures
+
+The hook fails closed, so a broken hook never lets a request through.
+
+| What happened | Response | `switchboard_hook_errors_total` reason |
+|---|---|---|
+| The hook threw | `500` `InternalError` | `exception` |
+| The hook returned null, or a decision that failed validation | `500` `InternalError` | `invalid_decision` |
+| The hook ran past its timeout | `504` `GatewayTimeout` | `timeout` |
+| The endpoint names a handler and `DecideRequest` is unassigned | `503` `ServiceUnavailable` | `not_registered` |
+| The client went away while the hook ran | none reaches the client | `cancelled` |
+
+The error bodies use the gateway's error templates. The log line names the request ID and endpoint, plus the
+exception type or the names of the decision members that failed validation. It never includes headers, the
+body, the state, the values in the decision, or the exception message, which could hold any of them.
+
+A standalone server that loads a configuration written for an embedded one has no hooks, so every endpoint with a
+`DecisionHandler` answers 503. Switchboard logs a `HookHandlerNotRegistered` warning for each such endpoint at
+startup and whenever `Callbacks` is assigned, `POST /config/validate` returns the same warning, and the dashboard
+overview shows it.
+
+### Requests that match no endpoint
+
+With `DecideUnmatchedRequests = true`, a request that matches no endpoint goes to `DecideRequest` with
+`EndpointId` and `HandlerKey` null. `Respond` answers it, which lets the application serve paths it owns.
+`Continue()` falls through to the usual 400 (or the 404 that points at the management port). Rewrites,
+identity, and headers on that `Continue` are ignored, since there is no origin to send them to.
+
+### Telling 401 from 403 in the legacy callback
+
+`AuthenticateAndAuthorize` returns both an authentication and an authorization result, and by default any failure
+is answered 401. With `LegacyDenialStatus = LegacyDenialStatusEnum.DistinguishForbidden`, a result whose
+authentication succeeded and whose authorization was denied is answered 403 `Forbidden`. Every other failure
+stays 401.
+
+### Observing the hook
+
+| Signal | Detail |
+|---|---|
+| `switchboard_hook_invocations_total{hook,outcome}` | Outcomes `continue`, `respond`, `error`, `timeout`, `not_registered` |
+| `switchboard_hook_duration_seconds{hook}` | Time in the hook |
+| `switchboard_hook_errors_total{hook,reason}` | Reasons as in [Failures](#failures) |
+| Span `hook decision` | Child of the request span, status Ok or Error |
+| Analytics source `Hook` | Requests the hook answered |
+| History tags | Whatever the hook chose to record |
+
+The three metrics are shared by every hook: TCP session handlers count on them with `hook="tcp_session"` (see
+[What still applies](#what-still-applies)). Labels never carry the endpoint, identity, tenant, or handler key. The "33 Policies and security" Grafana
+dashboard has a row for the hook.
+
+### Several instances
+
+Hooks are code, so each process registers its own. Instances that share one database share endpoints and their
+handler keys, and every instance must register every key, or the one missing a key answers 503 for that
+endpoint. [HIGH_AVAILABILITY.md](HIGH_AVAILABILITY.md#what-stays-per-instance) lists the hook registry with the
+other per-instance state.
+
+### Example
+
+A multi-tenant API puts its tenants behind one endpoint. Suspended tenants get a 403 with a JSON body, the
+shared `/v1.0/projects/images` route is rewritten to the tenant's own project, and the tenant becomes the
+identity for rate limits and is recorded as a history tag.
+
+```csharp
+sb.Callbacks.HookTimeoutMs = 2000;
+sb.Callbacks.DecideRequest = async (GatewayDecisionContext ctx, CancellationToken token) =>
+{
+    if (ctx.HandlerKey != "tenant-gate") return GatewayDecision.Continue();
+
+    string? apiKey = ctx.Headers.Get("x-api-key");
+    Tenant? tenant = await tenants.FindByKeyAsync(apiKey, token).ConfigureAwait(false);
+
+    if (tenant == null || tenant.Suspended)
+    {
+        return GatewayDecision.Respond(403, "application/json", "{\"error\":\"tenant not allowed\"}");
+    }
+
+    GatewayDecision decision = GatewayDecision.Continue();
+    if (ctx.Path == "/v1.0/projects/images")
+    {
+        decision.RewritePath = "/v1.0/projects/" + tenant.ProjectId;
+    }
+
+    decision.Identity = tenant.Id;
+    decision.RemoveHeader("x-api-key");
+    decision.SetHeader("x-tenant-id", tenant.Id);
+    decision.AddHistoryTag("tenant", tenant.Id);
+    return decision;
+};
+```
+
+The origin sees `GET /v1.0/projects/p-0abc123def456` with `x-tenant-id` and without `x-api-key`. A suspended
+tenant gets the 403 and nothing reaches the origin.
 
 ## TCP session handlers
 
@@ -39,7 +285,7 @@ using (SwitchboardDaemon sb = new SwitchboardDaemon(settings))
 - **Fail closed**: when an endpoint's key has no registered factory, each connection is reset at accept and
   recorded with the close reason `HandlerError` (connections outcome `handler_not_registered`). The first such
   connection logs a warning naming the endpoint and key; `POST /config/validate` reports `HookHandlerNotRegistered`
-  for the endpoint (field `Handler`). A factory that throws or returns null, and a handler that throws, also reset the
+  for the endpoint (field `Handler`, hook `TcpSession`). A factory that throws or returns null, and a handler that throws, also reset the
   client with `HandlerError`.
 - The dashboard shows the key read-only on the TCP endpoint form, with the hint "Set by the embedding application".
 
@@ -158,9 +404,10 @@ history and its sampling (`History`); and the TCP metrics. For a handler session
   `Drained`, `ShutDown`).
 - **Metrics**: `switchboard_tcp_connections_total` counts the connection as `handled`.
   `switchboard_tcp_handler_sessions_total` (`outcome`: `closed`, `error`, `reset`, `no_origin`, `stopped`,
-  `not_registered`) counts each session when it ends. `switchboard_hook_invocations_total` and
-  `switchboard_hook_errors_total` (`hook="tcp_session"`, `reason` `exception` or `not_registered`) count handler
-  runs and failures. `switchboard_tcp_bytes_total` counts the client stream's bytes (without an `origin` label,
+  `not_registered`) counts each session when it ends. The shared hook metrics count handler runs and failures with
+  `hook="tcp_session"`: `switchboard_hook_invocations_total` (`outcome` `ok`, `error`, or `not_registered`) and
+  `switchboard_hook_errors_total` (`reason` `exception` or `not_registered`). `switchboard_hook_duration_seconds`
+  is not recorded for sessions; their time is on `switchboard_tcp_connection_duration_seconds`. `switchboard_tcp_bytes_total` counts the client stream's bytes (without an `origin` label,
   since a session may use several origins); dials record the connect duration, connect failures, and failovers as
   for a relayed connection; the connection duration has the close reason and the last origin.
 - **Tracing**: each session has a `hook tcp_session` span (listener, endpoint, connection GUID, close reason,

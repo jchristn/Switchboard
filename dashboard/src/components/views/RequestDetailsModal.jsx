@@ -162,6 +162,12 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
 
   if (!open || !record) return null;
 
+  // Tags set by the embedding application's decision hook, sorted by key.
+  const tags =
+    record.tags && typeof record.tags === 'object' && !Array.isArray(record.tags)
+      ? Object.entries(record.tags).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      : [];
+
   const statusTone =
     record.statusCode >= 200 && record.statusCode < 400 ? 'success' : 'danger';
 
@@ -312,6 +318,31 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
             </div>
           </div>
         </section>
+
+        {/* Tags (only when the decision hook set some) */}
+        {tags.length > 0 && (
+          <section className="rd-section" data-testid="rd-tags">
+            <h3 className="rd-section__title" title={t('history.tagsTip')}>
+              {t('history.tags')}
+            </h3>
+            <div className="rd-idgrid">
+              {tags.map(([key, value]) => (
+                <div key={key} className="rd-idgrid__row">
+                  <span className="rd-idgrid__label rd-tag__key" title={t('history.tagKeyTip', { key })}>
+                    {key}
+                  </span>
+                  {value == null || value === '' ? (
+                    <span className="rd-idgrid__muted" title={t('history.tagEmptyTip')}>
+                      {t('history.tagEmpty')}
+                    </span>
+                  ) : (
+                    <CopyableId value={String(value)} />
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
 
         {/* Request / Response panels */}
         <div className="rd-panels">

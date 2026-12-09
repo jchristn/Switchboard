@@ -196,6 +196,13 @@ namespace Switchboard.Core.Services
         public Action? CredentialsChanged { get; set; } = null;
 
         /// <summary>
+        /// Returns the callbacks the running process has assigned (<c>SwitchboardDaemon.Callbacks</c>), so
+        /// <c>POST /config/validate</c> can report hook keys it cannot resolve (<c>HookHandlerNotRegistered</c>). Set by the
+        /// daemon. Null reports every named hook key as unresolved.
+        /// </summary>
+        public Func<SwitchboardCallbacks?>? CallbacksSource { get; set; } = null;
+
+        /// <summary>
         /// Tells whether an endpoint identifier names an endpoint from this instance's settings file. Set by the daemon
         /// (<see cref="ConfigurationReloadService.IsSettingsFileEndpoint"/>). Such endpoints are reported with
         /// <see cref="ApiEndpointConfig.Source"/> <see cref="ConfigurationSourceEnum.SettingsFile"/>, and updating or
@@ -2896,6 +2903,38 @@ namespace Switchboard.Core.Services
                     }
                 }
 
+                // Hook keys the running process cannot resolve fail closed with 503 (D2).
+                SwitchboardCallbacks? callbacks = CallbacksSource?.Invoke();
+                foreach (ApiEndpointConfig endpoint in endpoints)
+                {
+                    string? unresolved = Switchboard.Core.Policies.HookHandlerValidator.UnresolvedDecisionHandler(callbacks, endpoint);
+                    if (unresolved == null) continue;
+                    warnings.Add(new
+                    {
+                        code = Switchboard.Core.Policies.HookHandlerValidator.WarningCode,
+                        message = Switchboard.Core.Policies.HookHandlerValidator.DecisionMessage(endpoint.Identifier, unresolved),
+                        endpoint = endpoint.Identifier,
+                        handler = unresolved,
+                        hook = Switchboard.Core.Policies.HookHandlerValidator.DecisionHook
+                    });
+                }
+
+                // D2: a TCP session handler key the running process cannot resolve closes every connection at accept.
+                foreach (TcpEndpointConfig tcpEndpoint in tcpEndpoints.Where(t => t != null))
+                {
+                    string? unresolved = Switchboard.Core.Policies.HookHandlerValidator.UnresolvedTcpSessionHandler(callbacks, tcpEndpoint);
+                    if (unresolved == null) continue;
+                    warnings.Add(new
+                    {
+                        code = Switchboard.Core.Policies.HookHandlerValidator.WarningCode,
+                        message = Switchboard.Core.Policies.HookHandlerValidator.TcpSessionMessage(tcpEndpoint.Identifier, unresolved),
+                        endpoint = tcpEndpoint.Identifier,
+                        field = "Handler",
+                        handler = unresolved,
+                        hook = Switchboard.Core.Policies.HookHandlerValidator.TcpSessionHook
+                    });
+                }
+
                 // No two origins may share hostname+port with different identifiers.
                 foreach (IGrouping<string, OriginServerConfig> group in origins.GroupBy(
                     o => o.Hostname.ToLowerInvariant() + ":" + o.Port))
@@ -2938,9 +2977,6 @@ namespace Switchboard.Core.Services
                 foreach (TcpEndpointConfig tcpEndpoint in tcpEndpoints.Where(t => t != null))
                 {
                     List<ListenerValidationIssue> tcpIssues = TcpEndpointValidator.Validate(tcpEndpoint, _SwitchboardSettings?.Listeners, tcpOriginTypes, tcpEndpoints, true);
-                    // D2 (v7.1, E8): a handler key the running daemon cannot resolve closes every connection at accept.
-                    ListenerValidationIssue? handlerWarning = TcpEndpointValidator.HandlerWarning(tcpEndpoint, key => TcpProxy != null && TcpProxy.HasHandler(key));
-                    if (handlerWarning != null) tcpIssues.Add(handlerWarning);
                     foreach (ListenerValidationIssue issue in tcpIssues)
                     {
                         object item = new

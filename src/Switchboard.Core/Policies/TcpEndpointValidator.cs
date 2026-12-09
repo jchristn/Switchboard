@@ -60,13 +60,6 @@ namespace Switchboard.Core.Policies
         public const string CodeHandlerInvalid = "TcpEndpointHandlerInvalid";
 
         /// <summary>
-        /// The <c>Handler</c> key names no TCP session handler factory registered in the running daemon, so its
-        /// connections are closed at accept (v7.1, D2). A warning in <c>/config/validate</c>; the same code reports an
-        /// HTTP endpoint's unregistered hook key.
-        /// </summary>
-        public const string CodeHandlerNotRegistered = "HookHandlerNotRegistered";
-
-        /// <summary>
         /// The load-balancing modes a TCP endpoint accepts.
         /// </summary>
         public static readonly IReadOnlyList<LoadBalancingMode> SupportedModes = new List<LoadBalancingMode>
@@ -194,24 +187,6 @@ namespace Switchboard.Core.Policies
             }
 
             return issues;
-        }
-
-        /// <summary>
-        /// The <see cref="CodeHandlerNotRegistered"/> warning for one TCP endpoint, or null when the endpoint names no
-        /// handler or its key is registered (v7.1, E8).
-        /// </summary>
-        /// <param name="endpoint">The endpoint. Cannot be null.</param>
-        /// <param name="isRegistered">True for a key with a registered factory; null treats every key as unregistered.</param>
-        /// <returns>The warning, or null.</returns>
-        /// <exception cref="ArgumentNullException">Thrown when <paramref name="endpoint"/> is null.</exception>
-        public static ListenerValidationIssue? HandlerWarning(TcpEndpoint endpoint, Func<string, bool>? isRegistered)
-        {
-            ArgumentNullException.ThrowIfNull(endpoint);
-            if (endpoint.Handler == null) return null;
-            if (isRegistered != null && isRegistered(endpoint.Handler)) return null;
-            return Issue(CodeHandlerNotRegistered, "TCP endpoint '" + endpoint.Identifier + "' names TCP session handler '" + endpoint.Handler
-                + "', which this instance has not registered, so its connections are closed at accept. Handlers are registered in code by "
-                + "the embedding application (SwitchboardCallbacks.TcpSessionHandlers).", null, "Handler", endpoint.Identifier, true);
         }
 
         /// <summary>
