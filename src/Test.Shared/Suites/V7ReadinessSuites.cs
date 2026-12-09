@@ -166,27 +166,43 @@ namespace Test.Shared
                 }),
                 Case(s, "GraceThenDrainThenRefuse", "StopAsync: readiness flips at once, the listener keeps serving for the grace period, the in-flight request completes, then new connections are refused", st =>
                 {
-                    st.Shutdown.ReadinessGraceMs = 1500;
-                    st.Shutdown.DrainTimeoutMs = 15000;
+                    st.Shutdown.ReadinessGraceMs = 3000;
+                    st.Shutdown.DrainTimeoutMs = 30000;
                 }, async h =>
                 {
-                    h.Origins[0].ArtificialDelayMs = 3000;
-                    Task<V6Response> inFlight = V6IntKit.GetAsync(h, "/api/users");
-                    await Task.Delay(300).ConfigureAwait(false);
+                    // Hold the request at the origin so it is in flight for certain when shutdown starts, and
+                    // release it only after the grace period, so StopAsync has to wait for it.
+                    TaskCompletionSource<bool> release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    try
+                    {
+                        h.Origins[0].RequestGate = release.Task;
+                        Task<V6Response> inFlight = V6IntKit.GetAsync(h, "/api/users");
+                        await WaitFor(() => h.Origins[0].HeldRequestCount == 1, "the request is held at the origin").ConfigureAwait(false);
+                        h.Origins[0].RequestGate = null;
 
-                    Stopwatch sw = Stopwatch.StartNew();
-                    Task stop = h.Daemon!.StopAsync();
-                    await Task.Delay(200).ConfigureAwait(false);
-                    Check.Equal(InstanceStateEnum.ShuttingDown, h.Daemon.Readiness.State, "shutting down");
-                    V6Response notReady = await Send(h.Url(Constants.ReadinessPath), HttpMethod.Get).ConfigureAwait(false);
-                    Check.Equal(503, notReady.Status, "readiness 503 during the grace period");
-                    Check.Equal("ShuttingDown", notReady.Body, "state name");
-                    Check.Equal(200, (await Send(h.Url(Constants.LivenessPath), HttpMethod.Get).ConfigureAwait(false)).Status, "still accepting during the grace period");
+                        Stopwatch sw = Stopwatch.StartNew();
+                        Task stop = h.Daemon!.StopAsync();
+                        await Task.Delay(200).ConfigureAwait(false);
+                        Check.Equal(InstanceStateEnum.ShuttingDown, h.Daemon.Readiness.State, "shutting down");
+                        V6Response notReady = await Send(h.Url(Constants.ReadinessPath), HttpMethod.Get).ConfigureAwait(false);
+                        Check.Equal(503, notReady.Status, "readiness 503 during the grace period");
+                        Check.Equal("ShuttingDown", notReady.Body, "state name");
+                        Check.Equal(200, (await Send(h.Url(Constants.LivenessPath), HttpMethod.Get).ConfigureAwait(false)).Status, "still accepting during the grace period");
 
-                    V6Response done = await inFlight.ConfigureAwait(false);
-                    Check.Equal(200, done.Status, "in-flight request completed");
-                    await stop.ConfigureAwait(false);
-                    Check.True(sw.ElapsedMilliseconds >= 1400, "waited for the grace period: " + sw.ElapsedMilliseconds + "ms");
+                        int untilAfterGrace = 3500 - (int)sw.ElapsedMilliseconds;
+                        if (untilAfterGrace > 0) await Task.Delay(untilAfterGrace).ConfigureAwait(false);
+                        Check.False(stop.IsCompleted, "StopAsync waits for the request in flight");
+                        release.TrySetResult(true);
+
+                        V6Response done = await inFlight.ConfigureAwait(false);
+                        Check.Equal(200, done.Status, "in-flight request completed");
+                        await stop.ConfigureAwait(false);
+                        Check.True(sw.ElapsedMilliseconds >= 2900, "waited for the grace period: " + sw.ElapsedMilliseconds + "ms");
+                    }
+                    finally
+                    {
+                        release.TrySetResult(true);
+                    }
 
                     bool refused = false;
                     try
@@ -210,22 +226,36 @@ namespace Test.Shared
                     st.Shutdown.DrainTimeoutMs = 500;
                 }, async h =>
                 {
-                    h.Origins[0].ArtificialDelayMs = 8000;
-                    Task<V6Response> inFlight = V6IntKit.GetAsync(h, "/api/users");
-                    await Task.Delay(300).ConfigureAwait(false);
-                    Stopwatch sw = Stopwatch.StartNew();
-                    await h.Daemon!.StopAsync().ConfigureAwait(false);
-                    Check.True(sw.ElapsedMilliseconds < 5000, "returned after the drain timeout: " + sw.ElapsedMilliseconds + "ms");
-                    h.Daemon.Dispose();
+                    // The request is held at the origin until the test ends, so it is in flight for certain when
+                    // StopAsync starts and never completes on its own.
+                    TaskCompletionSource<bool> release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     try
                     {
-                        await inFlight.ConfigureAwait(false);
+                        h.Origins[0].RequestGate = release.Task;
+                        Task<V6Response> inFlight = V6IntKit.GetAsync(h, "/api/users");
+                        await WaitFor(() => h.Origins[0].HeldRequestCount == 1, "the request is held at the origin").ConfigureAwait(false);
+                        h.Origins[0].RequestGate = null;
+
+                        Stopwatch sw = Stopwatch.StartNew();
+                        await h.Daemon!.StopAsync().ConfigureAwait(false);
+                        Check.True(sw.ElapsedMilliseconds >= 400, "waited for the request in flight: " + sw.ElapsedMilliseconds + "ms");
+                        Check.True(sw.ElapsedMilliseconds < 5000, "returned after the drain timeout: " + sw.ElapsedMilliseconds + "ms");
+                        h.Daemon.Dispose();
+                        release.TrySetResult(true);
+                        try
+                        {
+                            await inFlight.ConfigureAwait(false);
+                        }
+                        catch (HttpRequestException)
+                        {
+                        }
+                        catch (TaskCanceledException)
+                        {
+                        }
                     }
-                    catch (HttpRequestException)
+                    finally
                     {
-                    }
-                    catch (TaskCanceledException)
-                    {
+                        release.TrySetResult(true);
                     }
                 }),
                 Case(s, "RegisteredDrainableIsDrained", "StopAsync tells a registered drainable (a TCP listener host) to stop accepting and waits until it is idle", st =>
@@ -288,6 +318,16 @@ namespace Test.Shared
         private static string SecondUrl(ProxyHarness h, string path)
         {
             return "http://127.0.0.1:" + h.Settings.Listeners.Http[1].Port + path;
+        }
+
+        private static async Task WaitFor(Func<bool> condition, string what)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(20);
+            while (!condition())
+            {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException("timed out waiting for: " + what);
+                await Task.Delay(50).ConfigureAwait(false);
+            }
         }
 
         private static async Task<V6Response> Send(string url, HttpMethod method)

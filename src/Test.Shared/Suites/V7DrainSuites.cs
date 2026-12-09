@@ -454,19 +454,20 @@ namespace Test.Shared
                 Int("DrainUnderTraffic", "A drained origin gets no new requests, its request in flight completes, and undrain restores it", async ct =>
                 {
                     ProxyHarness h = new ProxyHarness(new List<string> { "Server 1", "Server 2" }, enableManagement: true);
+                    TaskCompletionSource<bool> release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     try
                     {
                         await h.StartAsync(ct).ConfigureAwait(false);
-                        h.Origins[0].ArtificialDelayMs = 2500;
-                        h.Origins[1].ArtificialDelayMs = 2500;
 
-                        // Start one slow request, then find the origin serving it.
+                        // Start one request and hold it at whichever origin receives it, so it stays in flight until
+                        // the test releases it, however slowly the machine runs. Later requests are not held.
+                        foreach (OriginHost o in h.Origins) o.RequestGate = release.Task;
                         Task<Resp> slow = Send(h, "GET", "/api/users", null);
-                        await WaitFor(() => h.Settings.Origins.Any(o => o.InFlightRequests > 0), "a request in flight").ConfigureAwait(false);
-                        OriginServer busy = h.Settings.Origins.First(o => o.InFlightRequests > 0);
-                        int busyIndex = h.Settings.Origins.IndexOf(busy);
-                        h.Origins[0].ArtificialDelayMs = 0;
-                        h.Origins[1].ArtificialDelayMs = 0;
+                        await WaitFor(() => h.Origins.Any(o => o.HeldRequestCount == 1), "the request is held at an origin").ConfigureAwait(false);
+                        foreach (OriginHost o in h.Origins) o.RequestGate = null;
+                        int busyIndex = h.Origins.ToList().FindIndex(o => o.HeldRequestCount == 1);
+                        OriginServer busy = h.Settings.Origins[busyIndex];
+                        await WaitFor(() => busy.InFlightRequests == 1, "the gateway counts the request in flight").ConfigureAwait(false);
 
                         Resp drained = await Mgmt(h, "POST", "/origins/" + Uri.EscapeDataString(busy.Identifier) + "/drain").ConfigureAwait(false);
                         Check.Equal(200, drained.Status, "drain: " + drained.Body);
@@ -483,12 +484,16 @@ namespace Test.Shared
                             Check.True(r.Header("x-sb-origin-id") != busy.Identifier, "not sent to the draining origin");
                         }
                         Check.Equal(0, h.Origins[busyIndex].RequestCount, "the draining origin received nothing new");
+                        Check.False(slow.IsCompleted, "the held request is still in flight");
 
+                        release.TrySetResult(true);
                         Resp slowResult = await slow.ConfigureAwait(false);
                         Check.Equal(200, slowResult.Status, "request in flight completed");
                         Check.Equal(busy.Identifier, slowResult.Header("x-sb-origin-id"), "on the draining origin");
 
-                        Resp idle = await Mgmt(h, "GET", "/origins/" + new OriginServerConfig(busy.Identifier).GUID + "/drain").ConfigureAwait(false);
+                        // The gateway may finish its bookkeeping just after the client has the response.
+                        string drainPath = "/origins/" + new OriginServerConfig(busy.Identifier).GUID + "/drain";
+                        Resp idle = await WaitForResponseAsync(() => Mgmt(h, "GET", drainPath), r => r.Status == 200 && JsonSerializer.Deserialize<OriginDrainStatus>(r.Body, _Json)!.Idle, "the draining origin goes idle").ConfigureAwait(false);
                         OriginDrainStatus idleStatus = JsonSerializer.Deserialize<OriginDrainStatus>(idle.Body, _Json)!;
                         Check.True(idleStatus.Draining && idleStatus.Idle && idleStatus.InFlightRequests == 0, "idle while draining: " + idle.Body);
                         Check.Equal(0L, idleStatus.TcpConnections, "no TCP connections");
@@ -509,6 +514,7 @@ namespace Test.Shared
                     }
                     finally
                     {
+                        release.TrySetResult(true);
                         h.Dispose();
                     }
                 }),

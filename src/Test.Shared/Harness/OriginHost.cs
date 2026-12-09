@@ -36,6 +36,8 @@ namespace Test.Shared.Harness
         private volatile int _ChunkDelayMs = 50;
         private int _RequestCount;
         private int _HealthCheckCount;
+        private int _HeldRequestCount;
+        private volatile Task? _RequestGate;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _ExtraResponseHeaders =
             new System.Collections.Concurrent.ConcurrentDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -86,6 +88,27 @@ namespace Test.Shared.Harness
         {
             get { return _ArtificialDelayMs; }
             set { _ArtificialDelayMs = value; }
+        }
+
+        /// <summary>
+        /// When not null, each non-health request that arrives waits for this task to complete before it is
+        /// answered, so a test can hold a request in flight at the origin for as long as it needs and release it
+        /// deterministically. The gate is read when the request arrives, so setting it back to null affects only
+        /// later requests; requests already waiting stay held until the task completes. Default null. Thread-safe.
+        /// </summary>
+        public Task? RequestGate
+        {
+            get { return _RequestGate; }
+            set { _RequestGate = value; }
+        }
+
+        /// <summary>
+        /// Number of non-health requests that have arrived and are currently waiting on <see cref="RequestGate"/>.
+        /// A test polls this to know that a request has reached the origin. Thread-safe.
+        /// </summary>
+        public int HeldRequestCount
+        {
+            get { return Volatile.Read(ref _HeldRequestCount); }
         }
 
         /// <summary>
@@ -248,6 +271,21 @@ namespace Test.Shared.Harness
             foreach (KeyValuePair<string, string> kvp in _ExtraResponseHeaders)
                 ctx.Response.Headers.Set(kvp.Key, kvp.Value);
             CaptureRequestHeaders(ctx);
+
+            Task? gate = _RequestGate;
+            if (gate != null)
+            {
+                Interlocked.Increment(ref _HeldRequestCount);
+                try
+                {
+                    await gate.ConfigureAwait(false);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref _HeldRequestCount);
+                }
+            }
+
             await HandleAdvancedRequest(ctx).ConfigureAwait(false);
         }
 
