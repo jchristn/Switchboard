@@ -79,6 +79,14 @@ namespace Switchboard.Core.Models.Analytics
         /// No origin could answer (502 or 503), or the gateway failed before an origin answered.
         /// </summary>
         [EnumMember(Value = "NoOrigin")]
-        NoOrigin
+        NoOrigin,
+
+        /// <summary>
+        /// The embedding application's decision hook answered the request (<see cref="Switchboard.Core.GatewayDecision.Respond(int, string, byte[], System.Collections.Specialized.NameValueCollection)"/>)
+        /// without contacting an origin, whatever the status. Hook failures (500, 503, 504) are recorded as
+        /// <see cref="NoOrigin"/> and <see cref="Timeout"/> like other gateway failures. Since 7.1.0.
+        /// </summary>
+        [EnumMember(Value = "Hook")]
+        Hook
     }
 }

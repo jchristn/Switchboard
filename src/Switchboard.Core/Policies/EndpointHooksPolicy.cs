@@ -1,0 +1,180 @@
+#nullable enable
+
+namespace Switchboard.Core.Policies
+{
+    using System;
+    using System.Collections.Generic;
+
+    /// <summary>
+    /// Per-endpoint hook settings (the endpoint's <c>Hooks</c> policy). Hooks are code registered by the application
+    /// that embeds Switchboard (<see cref="SwitchboardCallbacks"/>); this policy only names them by key and bounds what
+    /// they see. A key that the running process cannot resolve fails closed: the endpoint's requests are answered with
+    /// 503 and <c>/config/validate</c> reports <c>HookHandlerNotRegistered</c>. Stored with the endpoint's other policies
+    /// in <c>policies_json</c>. Every field has a default that changes nothing, so an endpoint without hooks behaves as in
+    /// 7.0. Not thread-safe for writes; treat an instance as read-only once it is in use.
+    /// </summary>
+    public class EndpointHooksPolicy
+    {
+        #region Public-Members
+
+        /// <summary>
+        /// Default <see cref="WebSocketMaxMessageBytes"/>: 1 MiB.
+        /// </summary>
+        public const int DefaultWebSocketMaxMessageBytes = 1024 * 1024;
+
+        /// <summary>
+        /// Largest <see cref="DecisionBodyLimitBytes"/>: 16 MiB.
+        /// </summary>
+        public const long MaxDecisionBodyLimitBytes = 16L * 1024 * 1024;
+
+        /// <summary>
+        /// Smallest <see cref="WebSocketMaxMessageBytes"/>: 1 KiB.
+        /// </summary>
+        public const int MinWebSocketMaxMessageBytes = 1024;
+
+        /// <summary>
+        /// Largest <see cref="WebSocketMaxMessageBytes"/>: 64 MiB.
+        /// </summary>
+        public const int MaxWebSocketMaxMessageBytes = 64 * 1024 * 1024;
+
+        /// <summary>
+        /// Smallest <see cref="DecisionTimeoutMs"/>, in milliseconds.
+        /// </summary>
+        public const int MinDecisionTimeoutMs = 100;
+
+        /// <summary>
+        /// Largest <see cref="DecisionTimeoutMs"/>, in milliseconds.
+        /// </summary>
+        public const int MaxDecisionTimeoutMs = 60000;
+
+        /// <summary>
+        /// Key of the decision handler for this endpoint's requests. When set and the application assigned
+        /// <see cref="SwitchboardCallbacks.DecideRequest"/>, the decision hook runs for every route of the endpoint
+        /// (authenticated and unauthenticated groups alike) and receives this key in
+        /// <see cref="GatewayDecisionContext.HandlerKey"/>, so one delegate can serve several endpoints. When set and no
+        /// <c>DecideRequest</c> is assigned, the endpoint's requests are answered with 503 (fail closed). Null (the
+        /// default) runs no decision hook. Keys are 1 to 128 characters of letters, digits, <c>_</c>, <c>-</c>, <c>.</c>,
+        /// and <c>:</c>; <see cref="PolicyValidator"/> rejects others. Leading and trailing white space is removed, and
+        /// an empty value is stored as null.
+        /// </summary>
+        public string? DecisionHandler
+        {
+            get => _DecisionHandler;
+            set => _DecisionHandler = NormalizeKey(value);
+        }
+
+        /// <summary>
+        /// Time the decision hook may take for one request, in milliseconds, after which the request fails closed with
+        /// 504. Null (the default) uses <see cref="SwitchboardCallbacks.HookTimeoutMs"/>. Minimum is 100. Maximum is
+        /// 60,000. Values are clamped.
+        /// </summary>
+        public int? DecisionTimeoutMs
+        {
+            get => _DecisionTimeoutMs;
+            set => _DecisionTimeoutMs = value.HasValue ? Math.Clamp(value.Value, MinDecisionTimeoutMs, MaxDecisionTimeoutMs) : null;
+        }
+
+        /// <summary>
+        /// Largest request body, in bytes, that is read into memory before the decision hook runs so the hook can see
+        /// it. 0 (the default) buffers nothing for the hook, and bodies keep streaming. Minimum is 0. Maximum is 16 MiB.
+        /// Values are clamped. Validated and stored since 7.1.0; the buffering itself is plan item E4.
+        /// </summary>
+        public long DecisionBodyLimitBytes
+        {
+            get => _DecisionBodyLimitBytes;
+            set => _DecisionBodyLimitBytes = Math.Clamp(value, 0, MaxDecisionBodyLimitBytes);
+        }
+
+        /// <summary>
+        /// Routes whose request bodies are buffered for the decision hook, keyed by HTTP method, with patterns in the
+        /// syntax of endpoint routes (for example <c>{"POST": ["/rpc", "/v1/{*rest}"]}</c>). Empty (the default) means
+        /// every route of the endpoint when <see cref="DecisionBodyLimitBytes"/> is above 0. At most 64 patterns in all
+        /// (<see cref="PolicyValidator.MaxDecisionBodyRoutes"/>). Null sets an empty dictionary. Never null. Validated and
+        /// stored since 7.1.0; the buffering itself is plan item E4.
+        /// </summary>
+        public Dictionary<string, List<string>> DecisionBodyRoutes
+        {
+            get => _DecisionBodyRoutes;
+            set => _DecisionBodyRoutes = value ?? new Dictionary<string, List<string>>();
+        }
+
+        /// <summary>
+        /// Key of the WebSocket interceptor factory for this endpoint's WebSocket upgrades. Null (the default) relays
+        /// WebSocket bytes unchanged. Same key rules as <see cref="DecisionHandler"/>. Validated and stored since 7.1.0;
+        /// message interception is plan item E7.
+        /// </summary>
+        public string? WebSocketInterceptor
+        {
+            get => _WebSocketInterceptor;
+            set => _WebSocketInterceptor = NormalizeKey(value);
+        }
+
+        /// <summary>
+        /// Largest WebSocket message, in bytes, an interceptor is handed; a larger message closes the connection with
+        /// 1009. Default is 1 MiB. Minimum is 1 KiB. Maximum is 64 MiB. Values are clamped. Validated and stored since
+        /// 7.1.0; used from plan item E7.
+        /// </summary>
+        public int WebSocketMaxMessageBytes
+        {
+            get => _WebSocketMaxMessageBytes;
+            set => _WebSocketMaxMessageBytes = Math.Clamp(value, MinWebSocketMaxMessageBytes, MaxWebSocketMaxMessageBytes);
+        }
+
+        #endregion
+
+        #region Private-Members
+
+        private string? _DecisionHandler = null;
+        private int? _DecisionTimeoutMs = null;
+        private long _DecisionBodyLimitBytes = 0;
+        private Dictionary<string, List<string>> _DecisionBodyRoutes = new Dictionary<string, List<string>>();
+        private string? _WebSocketInterceptor = null;
+        private int _WebSocketMaxMessageBytes = DefaultWebSocketMaxMessageBytes;
+
+        #endregion
+
+        #region Constructors-and-Factories
+
+        /// <summary>
+        /// Instantiate with the defaults: no decision handler, no body buffering, no WebSocket interceptor.
+        /// </summary>
+        public EndpointHooksPolicy()
+        {
+        }
+
+        #endregion
+
+        #region Public-Methods
+
+        /// <summary>
+        /// Check whether a hook key is well formed: 1 to 128 characters of ASCII letters, digits, <c>_</c>, <c>-</c>,
+        /// <c>.</c>, and <c>:</c>.
+        /// </summary>
+        /// <param name="key">Key; may be null.</param>
+        /// <returns>True when the key is well formed.</returns>
+        public static bool IsValidKey(string? key)
+        {
+            if (String.IsNullOrEmpty(key) || key.Length > 128) return false;
+            foreach (char c in key)
+            {
+                bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                    || c == '_' || c == '-' || c == '.' || c == ':';
+                if (!ok) return false;
+            }
+            return true;
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static string? NormalizeKey(string? value)
+        {
+            if (value == null) return null;
+            string trimmed = value.Trim();
+            return trimmed.Length == 0 ? null : trimmed;
+        }
+
+        #endregion
+    }
+}

@@ -99,6 +99,8 @@ namespace Switchboard.Core.Analytics
             StorageGroupEnum.ManagementHistory
         };
 
+        private static readonly string[] _RequestHistoryCompanions = new string[] { "request_history_tags" };
+
         private readonly IDatabaseDriver _Driver;
         private readonly SwitchboardSettings _Settings;
         private readonly LoggingModule? _Logging;
@@ -396,6 +398,11 @@ namespace Switchboard.Core.Analytics
                 known.Add(table);
                 AnalyticsStorageGroupMeasurement g = new AnalyticsStorageGroupMeasurement { Group = group };
                 g.Tables.Add(table);
+                foreach (string companion in CompanionTables(group))
+                {
+                    known.Add(companion);
+                    if (tables.ContainsKey(companion)) g.Tables.Add(companion);
+                }
                 m.Groups.Add(g);
                 if (!tables.ContainsKey(table)) continue;
                 try
@@ -499,6 +506,13 @@ namespace Switchboard.Core.Analytics
                 bytes.TryGetValue(table, out long tableBytes);
                 scale.TryGetValue(table, out double s);
                 g.Bytes = tableBytes;
+
+                // Child tables deleted with the group's rows (request_history_tags) count toward its bytes.
+                for (int i = 1; i < g.Tables.Count; i++)
+                {
+                    bytes.TryGetValue(g.Tables[i], out long companionBytes);
+                    g.Bytes += companionBytes;
+                }
                 if (g.Tiers.Count > 0)
                 {
                     foreach (AnalyticsStorageTierMeasurement tm in g.Tiers)
@@ -636,6 +650,12 @@ namespace Switchboard.Core.Analytics
                 case StorageGroupEnum.ManagementHistory: return "management_history";
                 default: throw new ArgumentOutOfRangeException(nameof(group));
             }
+        }
+
+        // Child tables whose rows are deleted with the group's rows (foreign key cascade), measured with the group.
+        private static string[] CompanionTables(StorageGroupEnum group)
+        {
+            return group == StorageGroupEnum.RequestHistory ? _RequestHistoryCompanions : Array.Empty<string>();
         }
 
         private static string TimeColumn(StorageGroupEnum group)

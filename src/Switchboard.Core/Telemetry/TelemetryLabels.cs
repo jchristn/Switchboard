@@ -55,6 +55,14 @@ namespace Switchboard.Core.Telemetry
             public const string Exception = "exception";
             /// <summary>A request with Cache-Control: only-if-cached found no fresh cache entry (504).</summary>
             public const string NotCached = "not_cached";
+            /// <summary>The decision hook answered the request (<c>GatewayDecision.Respond</c>).</summary>
+            public const string HookRespond = "hook_respond";
+            /// <summary>The decision hook threw, returned no decision, or returned an invalid one (500).</summary>
+            public const string HookError = "hook_error";
+            /// <summary>The decision hook did not finish within its timeout (504).</summary>
+            public const string HookTimeout = "hook_timeout";
+            /// <summary>The endpoint names a hook key that this process has not registered (503).</summary>
+            public const string HookNotRegistered = "hook_not_registered";
         }
 
         #endregion

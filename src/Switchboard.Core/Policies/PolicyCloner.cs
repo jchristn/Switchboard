@@ -103,6 +103,7 @@ namespace Switchboard.Core.Policies
             to.Cache = Clone(from.Cache) ?? new CachePolicy();
             to.PinningRules = Clone(from.PinningRules) ?? new List<PinningRule>();
             to.History = Clone(from.History);
+            to.Hooks = Clone(from.Hooks) ?? new EndpointHooksPolicy();
         }
 
         /// <summary>
@@ -144,7 +145,8 @@ namespace Switchboard.Core.Policies
                 Serialize(policies.Compression),
                 Serialize(policies.Cache),
                 Serialize(policies.PinningRules),
-                Serialize(policies.History) ?? "inherit");
+                Serialize(policies.History) ?? "inherit",
+                Serialize(policies.Hooks));
         }
 
         /// <summary>

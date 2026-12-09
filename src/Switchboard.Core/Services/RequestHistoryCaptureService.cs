@@ -407,6 +407,13 @@ namespace Switchboard.Core.Services
                 || (endpointConfig?.CaptureResponseBody == true)
                 || (originConfig?.CaptureResponseBody == true);
 
+            // The decision hook can keep one request's bodies out of history whatever the settings (plan D8).
+            if (!context.CaptureBodies)
+            {
+                captureRequestBody = false;
+                captureResponseBody = false;
+            }
+
             // Max size: take the largest configured value
             int maxRequestBodySize = Math.Max(
                 _Settings.MaxRequestBodySize,
@@ -463,6 +470,9 @@ namespace Switchboard.Core.Services
             {
                 history.ResponseBody = context.ResponseBody;
             }
+
+            if (context.Tags != null && context.Tags.Count > 0)
+                history.Tags = new Dictionary<string, string>(context.Tags, StringComparer.Ordinal);
 
             return history;
         }

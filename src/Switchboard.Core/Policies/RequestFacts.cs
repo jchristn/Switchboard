@@ -165,6 +165,15 @@ namespace Switchboard.Core.Policies
         /// </summary>
         internal Switchboard.Core.Analytics.AnalyticsRequestMarks AnalyticsMarks;
 
+        /// <summary>
+        /// The validated <see cref="GatewayDecision"/> the decision hook returned for this request with
+        /// <see cref="GatewayDecisionKindEnum.Continue"/>, or null when no decision hook ran. Read by the origin request
+        /// builders (path, query, and header rewrites on every attempt) and carries <see cref="GatewayDecision.State"/>,
+        /// <see cref="GatewayDecision.ResponseMode"/>, and the other fields later hooks use. A field, so a request without
+        /// a hook allocates nothing.
+        /// </summary>
+        internal GatewayDecision? Decision;
+
         #endregion
 
         #region Private-Members

@@ -39,7 +39,7 @@
     /// authentication, rate limiting, CORS, header rules), selects an origin, and proxies the request,
     /// including chunked, server-sent-event, and WebSocket traffic.
     /// </summary>
-    public class GatewayService : IDisposable
+    public partial class GatewayService : IDisposable
     {
 #pragma warning disable CS1998 // Async method lacks 'await' operators and will run synchronously
 
@@ -491,9 +491,20 @@
 
             try
             {
+                // Read once, so a concurrent reassignment never yields a half-applied set.
+                SwitchboardCallbacks callbacks = _Callbacks;
+
                 MatchingApiEndpoint match = RouteMatcher.FindEndpoint(_Settings.Endpoints, ctx.Request.Method.ToString(), ctx.Request.Url.RawWithoutQuery, facts);
                 if (match == null)
                 {
+                    // Q1: the application may answer requests that match no endpoint. Continue() falls through to the
+                    // usual 400 (or the 404 naming the management port).
+                    if (callbacks != null && callbacks.DecideUnmatchedRequests && callbacks.DecideRequest != null)
+                    {
+                        GatewayDecision unmatched = await RunDecisionHookAsync(ctx, facts, null, null, null, captureContext, callbacks).ConfigureAwait(false);
+                        if (unmatched == null) return;
+                    }
+
                     string noMatch = DiagnoseNoMatch(ctx.Request.Method.ToString(), ctx.Request.Url.RawWithoutQuery, facts);
                     SwitchboardTelemetry.RecordRouteNoMatch(noMatch);
                     _Logging.Warn(_Header + "no API endpoint found for " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " (" + noMatch + " mismatch)");
@@ -577,6 +588,21 @@
 
                     if (!String.IsNullOrEmpty(authContext.Identity)) facts.Identity = authContext.Identity;
                     if (captureContext != null) captureContext.WasAuthenticated = true;
+                }
+
+                #endregion
+
+                #region Decision-Hook
+
+                // E3: the application's decision hook, for endpoints that name a handler. Runs after authentication
+                // and before rate limiting, so an identity it sets drives the limit, affinity, and pinning.
+                // E4 (body buffering for the hook) reads the body here, before RunDecisionHookAsync builds the context.
+                string decisionHandler = endpoint.Hooks.DecisionHandler;
+                if (decisionHandler != null)
+                {
+                    GatewayDecision decision = await RunDecisionHookAsync(ctx, facts, endpoint, decisionHandler, authContext, captureContext, callbacks).ConfigureAwait(false);
+                    if (decision == null) return;
+                    authContext = ApplyContinueDecision(decision, facts, authContext);
                 }
 
                 #endregion
@@ -1247,13 +1273,14 @@
                     Claims = success.Claims
                 };
 
-                Func<HttpContextBase, Task<AuthContext>> afterBuiltIn = _Callbacks?.AuthenticateAndAuthorize;
+                SwitchboardCallbacks builtInCallbacks = _Callbacks;
+                Func<HttpContextBase, Task<AuthContext>> afterBuiltIn = builtInCallbacks?.AuthenticateAndAuthorize;
                 if (!policy.InvokeCallback || afterBuiltIn == null) return builtIn;
 
                 AuthContext fromCallback = await afterBuiltIn(ctx).ConfigureAwait(false);
-                if (!CallbackSucceeded(fromCallback))
+                if (!CallbackSucceeded(fromCallback) || IsLegacyForbidden(builtInCallbacks, fromCallback))
                 {
-                    await SendCallbackFailureAsync(ctx, facts, endpoint, fromCallback, captureContext).ConfigureAwait(false);
+                    await SendCallbackFailureAsync(ctx, facts, endpoint, fromCallback, captureContext, IsLegacyForbidden(builtInCallbacks, fromCallback)).ConfigureAwait(false);
                     return null;
                 }
 
@@ -1263,7 +1290,8 @@
                 return fromCallback;
             }
 
-            Func<HttpContextBase, Task<AuthContext>> authenticate = _Callbacks?.AuthenticateAndAuthorize;
+            SwitchboardCallbacks callbacks = _Callbacks;
+            Func<HttpContextBase, Task<AuthContext>> authenticate = callbacks?.AuthenticateAndAuthorize;
             if (authenticate == null)
             {
                 _Logging.Warn(_Header + "API endpoint " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " requires auth but no auth callback set");
@@ -1272,9 +1300,10 @@
             }
 
             AuthContext authContext = await authenticate(ctx).ConfigureAwait(false);
-            if (!CallbackSucceeded(authContext))
+            bool forbidden = IsLegacyForbidden(callbacks, authContext);
+            if (!CallbackSucceeded(authContext) || forbidden)
             {
-                await SendCallbackFailureAsync(ctx, facts, endpoint, authContext, captureContext).ConfigureAwait(false);
+                await SendCallbackFailureAsync(ctx, facts, endpoint, authContext, captureContext, forbidden).ConfigureAwait(false);
                 return null;
             }
 
@@ -1288,7 +1317,7 @@
                 || authContext.Authorization.Result == SwitchboardAuthorizationResultEnum.Success;
         }
 
-        private async Task SendCallbackFailureAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, AuthContext authContext, RequestCaptureContext captureContext)
+        private async Task SendCallbackFailureAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, AuthContext authContext, RequestCaptureContext captureContext, bool forbidden = false)
         {
             CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AuthFailuresCallback, facts, endpoint?.Identifier);
             _Logging.Warn(
@@ -1298,7 +1327,8 @@
                     ? "(callback returned no context)"
                     : "(" + authContext.Authentication.Result + "/" + authContext.Authorization.Result + ")" + ": " + authContext.FailureMessage));
 
-            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.AuthenticationFailed, authContext?.FailureMessage, captureContext, policy: TelemetryLabels.Policy.Auth).ConfigureAwait(false);
+            // LegacyDenialStatus DistinguishForbidden: an authenticated caller who is not authorized gets 403.
+            await SendErrorAsync(ctx, facts, endpoint, forbidden ? ApiErrorEnum.Forbidden : ApiErrorEnum.AuthenticationFailed, authContext?.FailureMessage, captureContext, policy: TelemetryLabels.Policy.Auth).ConfigureAwait(false);
         }
 
         // Combine the per-scheme failure codes into one bounded reason. "missing" from one scheme says little
@@ -1531,6 +1561,10 @@
             // The client's Host is never copied above, so a Host in the result comes from a request rule that sets
             // it; OriginHostOverride takes it out and sends it as the Host header (it wins over PreserveHost).
             HeaderRuleApplier.Apply(endpoint.HeaderRules, HeaderRulePhaseEnum.Request, outgoing, facts, name => !IsHostHeader(name) && !ShouldForwardRequestHeader(name, endpoint));
+
+            // A decision hook's header changes come after the rules; blocked headers still win.
+            GatewayDecision decision = facts?.Decision;
+            if (decision != null) ApplyDecisionHeaders(decision, outgoing, endpoint);
             return outgoing;
         }
 
@@ -1665,14 +1699,18 @@
             return SecretRedactor.Fingerprint(key);
         }
 
-        private string BuildOriginPathAndQuery(HttpContextBase ctx, ApiEndpoint endpoint)
+        private string BuildOriginPathAndQuery(HttpContextBase ctx, ApiEndpoint endpoint, RequestFacts facts)
         {
             string url = UrlTools.RewriteUrl(
                 ctx.Request.Method.ToString(),
                 ctx.Request.Url.RawWithoutQuery,
                 endpoint);
 
-            string query = ctx.Request.Query?.Querystring;
+            // A decision hook's rewrites replace the result of the static RewriteUrls, on every attempt.
+            GatewayDecision decision = facts?.Decision;
+            if (decision?.RewritePath != null) url = decision.RewritePath;
+
+            string query = decision?.RewriteQuery ?? ctx.Request.Query?.Querystring;
             ApiKeyAuthSettings apiKey = endpoint.Authentication.ApiKey;
             if (apiKey.Enabled && apiKey.StripFromRequest && !String.IsNullOrWhiteSpace(apiKey.QueryParameter))
                 query = QueryStringTools.Remove(query, apiKey.QueryParameter.Trim());
@@ -1788,8 +1826,8 @@
                 head.Add(headers);
 
                 string pathAndQuery = origin.UrlPrefix.Length > 0
-                    ? new Uri(origin.UrlPrefix + BuildOriginPathAndQuery(ctx, endpoint)).PathAndQuery
-                    : BuildOriginPathAndQuery(ctx, endpoint);
+                    ? new Uri(origin.UrlPrefix + BuildOriginPathAndQuery(ctx, endpoint, facts)).PathAndQuery
+                    : BuildOriginPathAndQuery(ctx, endpoint, facts);
 
                 NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                 extra.Add(Constants.OriginServerHeader, origin.Identifier);
@@ -3331,7 +3369,7 @@
                 {
                     #region Rewrite-URL
 
-                    url = origin.UrlPrefix + BuildOriginPathAndQuery(ctx, ep);
+                    url = origin.UrlPrefix + BuildOriginPathAndQuery(ctx, ep, facts);
 
                     if (origin.LogRequest)
                     {

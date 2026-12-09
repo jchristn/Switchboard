@@ -130,6 +130,19 @@ namespace Switchboard.Core.Services
         /// </summary>
         public OriginServer? Origin { get; set; }
 
+        /// <summary>
+        /// Request history tags set by the decision hook (<see cref="GatewayDecision.HistoryTags"/>), stored in
+        /// <c>request_history_tags</c> with the record. Null for none.
+        /// </summary>
+        public Dictionary<string, string>? Tags { get; set; }
+
+        /// <summary>
+        /// False when the decision hook turned body capture off for this request
+        /// (<see cref="GatewayDecision.CaptureBodies"/>), so neither body is stored whatever the capture settings. Default
+        /// is true.
+        /// </summary>
+        public bool CaptureBodies { get; set; } = true;
+
         #endregion
 
         #region Private-Members

@@ -167,7 +167,10 @@ namespace Switchboard.Core.Analytics
                 case TelemetryLabels.Policy.BodyTooLarge:
                     return ResponseSourceEnum.TooLarge;
                 case TelemetryLabels.Policy.Timeout:
+                case TelemetryLabels.Policy.HookTimeout:
                     return ResponseSourceEnum.Timeout;
+                case TelemetryLabels.Policy.HookRespond:
+                    return ResponseSourceEnum.Hook;
                 case TelemetryLabels.Policy.NotCached:
                     return ResponseSourceEnum.Cache;
                 default:

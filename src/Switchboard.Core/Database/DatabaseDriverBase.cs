@@ -633,6 +633,48 @@ namespace Switchboard.Core.Database
         }
 
         /// <inheritdoc />
+        public virtual async Task<Dictionary<string, Dictionary<string, string>>> ReadRequestHistoryTagsAsync(IReadOnlyCollection<string> requestIds, CancellationToken token = default)
+        {
+            ThrowIfDisposed();
+            ThrowIfNotConnected();
+            ArgumentNullException.ThrowIfNull(requestIds);
+
+            Dictionary<string, Dictionary<string, string>> result = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
+            List<KeyValuePair<string, object>> parameters = new List<KeyValuePair<string, object>>();
+            List<string> names = new List<string>();
+            foreach (string id in requestIds)
+            {
+                if (String.IsNullOrEmpty(id)) continue;
+                names.Add(AddParameter(parameters, id));
+            }
+            if (names.Count == 0) return result;
+
+            string sql = "SELECT request_id, tag_key, tag_value FROM request_history_tags WHERE request_id IN ("
+                + String.Join(", ", names) + ") ORDER BY request_id, tag_key";
+
+            using (DbCommand cmd = await CreateEnumerationCommandAsync(token).ConfigureAwait(false))
+            {
+                cmd.CommandText = sql;
+                ApplyParameters(cmd, parameters);
+                using (DbDataReader reader = await cmd.ExecuteReaderAsync(token).ConfigureAwait(false))
+                {
+                    while (await reader.ReadAsync(token).ConfigureAwait(false))
+                    {
+                        string requestId = reader.GetString(0);
+                        if (!result.TryGetValue(requestId, out Dictionary<string, string>? tags))
+                        {
+                            tags = new Dictionary<string, string>(StringComparer.Ordinal);
+                            result[requestId] = tags;
+                        }
+                        tags[reader.GetString(1)] = reader.GetString(2);
+                    }
+                }
+            }
+
+            return result;
+        }
+
+        /// <inheritdoc />
         public virtual async Task ReplaceOriginLabelsAsync(string originIdentifier, IReadOnlyDictionary<string, string>? labels, CancellationToken token = default)
         {
             ThrowIfDisposed();
@@ -1754,6 +1796,17 @@ namespace Switchboard.Core.Database
                         if (!StatusCodeFilter.TryParse(history.StatusFilter, out StatusCodeFilter? filter, out string? invalidTerm) || filter == null)
                             throw new EnumerationQueryException("status", "Invalid 'status' filter: '" + invalidTerm + "' is not an exact code (200), range (403-429), class (4xx), comparison (>=200), or exclusion (!2xx).");
                         AddStatusFilter(clauses, parameters, filter);
+                    }
+                    if (history.Tags != null && history.Tags.Count > 0)
+                    {
+                        string? tagsError = RequestHistoryEnumerationQuery.ValidateTags(history.Tags);
+                        if (tagsError != null) throw new EnumerationQueryException("tags", tagsError);
+                        foreach (KeyValuePair<string, string?> tag in history.Tags)
+                        {
+                            string subquery = "SELECT t.request_id FROM request_history_tags t WHERE t.tag_key = " + AddParameter(parameters, tag.Key);
+                            if (tag.Value != null) subquery += " AND t.tag_value = " + AddParameter(parameters, tag.Value);
+                            clauses.Add("request_id IN (" + subquery + ")");
+                        }
                     }
                     break;
 

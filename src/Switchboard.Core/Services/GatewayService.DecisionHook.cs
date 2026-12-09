@@ -1,0 +1,351 @@
+namespace Switchboard.Core.Services
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Collections.Specialized;
+    using System.Diagnostics;
+    using System.Text;
+    using System.Threading;
+    using System.Threading.Tasks;
+    using Switchboard.Core.Policies;
+    using Switchboard.Core.Telemetry;
+    using WatsonWebserver.Core;
+    using HttpMethod = WatsonWebserver.Core.HttpMethod;
+    using SwitchboardAuthenticationResultEnum = Switchboard.Core.AuthenticationResultEnum;
+    using SwitchboardAuthorizationResultEnum = Switchboard.Core.AuthorizationResultEnum;
+
+    /// <summary>
+    /// The decision hook (<see cref="SwitchboardCallbacks.DecideRequest"/>, plan item E3): running it with a timeout,
+    /// failing closed, answering <see cref="GatewayDecisionKindEnum.Respond"/> decisions, and applying
+    /// <see cref="GatewayDecisionKindEnum.Continue"/> decisions to the request sent to the origin.
+    /// </summary>
+    public partial class GatewayService
+    {
+        #region Private-Methods
+
+        /// <summary>
+        /// Run the decision hook for a request. Returns the validated decision when the request goes on
+        /// (<see cref="GatewayDecisionKindEnum.Continue"/>), or null when the request has been answered: by a
+        /// <see cref="GatewayDecisionKindEnum.Respond"/> decision, or with 503 (no hook assigned), 504 (timeout), or 500
+        /// (exception, null, or invalid decision). History tags and body capture apply in both cases.
+        /// </summary>
+        private async Task<GatewayDecision> RunDecisionHookAsync(
+            HttpContextBase ctx,
+            RequestFacts facts,
+            ApiEndpoint endpoint,
+            string handlerKey,
+            AuthContext legacyAuth,
+            RequestCaptureContext captureContext,
+            SwitchboardCallbacks callbacks)
+        {
+            string endpointId = endpoint?.Identifier;
+            Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>> decide = callbacks?.DecideRequest;
+
+            if (decide == null)
+            {
+                // D2: the endpoint names a handler this process does not have.
+                _Logging.Warn(_Header + "endpoint " + endpointId + " names decision handler '" + handlerKey + "' but no DecideRequest callback is assigned; answering 503 for request " + facts.RequestId);
+                HookTelemetry.End(null, HookTelemetry.HookName.Decision, HookTelemetry.Outcome.NotRegistered, -1, HookTelemetry.Reason.NotRegistered);
+                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "The request handler for this endpoint is not available", captureContext, captureMessage: "Decision handler not registered", policy: TelemetryLabels.Policy.HookNotRegistered).ConfigureAwait(false);
+                return null;
+            }
+
+            int timeoutMs = endpoint?.Hooks.DecisionTimeoutMs ?? callbacks.HookTimeoutMs;
+            CancellationToken clientToken = ClientToken(ctx);
+            Activity activity = HookTelemetry.Start(HookTelemetry.HookName.Decision, endpointId);
+            GatewayDecisionContext context = BuildDecisionContext(ctx, facts, endpoint, handlerKey, legacyAuth, activity);
+
+            long started = Stopwatch.GetTimestamp();
+            GatewayDecision decision = null;
+            string failure = null;
+
+            using (CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(clientToken))
+            {
+                cts.CancelAfter(timeoutMs);
+                try
+                {
+                    // WaitAsync enforces the timeout even when the hook ignores its token.
+                    decision = await decide(context, cts.Token).WaitAsync(cts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                {
+                    failure = clientToken.IsCancellationRequested ? HookTelemetry.Reason.Cancelled : HookTelemetry.Reason.Timeout;
+                }
+                catch (Exception e)
+                {
+                    // D4: the request ID and the exception type only; the message may carry what the hook saw.
+                    _Logging.Warn(_Header + "decision hook threw " + e.GetType().Name + " for request " + facts.RequestId + " on endpoint " + (endpointId ?? "(none)"));
+                    failure = HookTelemetry.Reason.Exception;
+                }
+            }
+
+            double seconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
+
+            if (failure == null)
+            {
+                List<string> problems = decision == null ? new List<string> { "The hook returned no decision." } : decision.Validate();
+                if (decision != null && decision.ReplacementBody != null && context.BodyState != GatewayBodyStateEnum.Buffered)
+                    problems.Add("ReplaceBody needs a request body the hook saw (BodyState Buffered).");
+                if (problems.Count > 0)
+                {
+                    _Logging.Warn(_Header + "decision hook returned an invalid decision for request " + facts.RequestId + " on endpoint " + (endpointId ?? "(none)") + ": " + String.Join(" ", problems));
+                    failure = HookTelemetry.Reason.InvalidDecision;
+                }
+            }
+
+            if (failure != null)
+            {
+                bool timedOut = failure == HookTelemetry.Reason.Timeout;
+                HookTelemetry.End(activity, HookTelemetry.HookName.Decision, timedOut ? HookTelemetry.Outcome.Timeout : HookTelemetry.Outcome.Error, seconds, failure);
+                if (timedOut)
+                {
+                    _Logging.Warn(_Header + "decision hook did not finish within " + timeoutMs + " ms for request " + facts.RequestId + " on endpoint " + (endpointId ?? "(none)"));
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.GatewayTimeout, "The request could not be decided in time", captureContext, captureMessage: "Decision hook timeout", policy: TelemetryLabels.Policy.HookTimeout).ConfigureAwait(false);
+                }
+                else
+                {
+                    await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.InternalError, null, captureContext, captureMessage: "Decision hook failed", policy: TelemetryLabels.Policy.HookError).ConfigureAwait(false);
+                }
+                return null;
+            }
+
+            bool respond = decision.Kind == GatewayDecisionKindEnum.Respond;
+            HookTelemetry.End(activity, HookTelemetry.HookName.Decision, respond ? HookTelemetry.Outcome.Respond : HookTelemetry.Outcome.Continue, seconds, null);
+            ApplyDecisionToCapture(decision, captureContext);
+
+            if (respond)
+            {
+                await SendDecisionResponseAsync(ctx, facts, endpoint, decision, captureContext).ConfigureAwait(false);
+                return null;
+            }
+
+            return decision;
+        }
+
+        private GatewayDecisionContext BuildDecisionContext(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, string handlerKey, AuthContext legacyAuth, Activity activity)
+        {
+            bool hasBody = ctx.Request.ChunkedTransfer || ctx.Request.ContentLength > 0;
+            string traceId = null;
+            Activity trace = activity ?? Activity.Current;
+            if (trace != null && trace.TraceId != default(ActivityTraceId)) traceId = trace.TraceId.ToHexString();
+
+            return new GatewayDecisionContext
+            {
+                RequestId = facts.RequestId ?? "",
+                TraceId = traceId,
+                ListenerId = facts.ListenerId,
+                EndpointId = endpoint?.Identifier,
+                HandlerKey = handlerKey,
+                RouteParameters = CopyCollection(endpoint == null ? null : facts.RouteParameters),
+                Method = ctx.Request.Method.ToString(),
+                Path = ctx.Request.Url?.RawWithoutQuery ?? "/",
+                QueryString = ctx.Request.Query?.Querystring ?? "",
+                Query = CopyCollection(ctx.Request.Query?.Elements),
+                Headers = CopyCollection(ctx.Request.Headers),
+                ClientIp = facts.ClientIp,
+                PeerIp = facts.PeerIp,
+                PeerTrusted = facts.PeerTrusted,
+                Scheme = facts.Scheme,
+                Host = StripPort(facts.Host),
+                HttpVersion = ctx.Request.ProtocolVersion ?? "HTTP/1.1",
+                ContentLength = ctx.Request.ChunkedTransfer ? -1 : (ctx.Request.ContentLength > 0 ? ctx.Request.ContentLength : (hasBody ? -1 : 0)),
+                IsWebSocketUpgrade = UpgradeTunnel.IsWebSocketUpgrade(ctx.Request.Method.ToString(), ctx.Request.Headers),
+                IsGrpc = IsGrpcRequest(ctx),
+                // Plan item E4 buffers bodies for the hook; until then a body is always streamed past it.
+                BodyState = hasBody ? GatewayBodyStateEnum.Streamed : GatewayBodyStateEnum.None,
+                LegacyAuth = legacyAuth
+            };
+        }
+
+        private static NameValueCollection CopyCollection(NameValueCollection source)
+        {
+            NameValueCollection copy = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
+            if (source != null) copy.Add(source);
+            return copy;
+        }
+
+        private static string StripPort(string host)
+        {
+            if (String.IsNullOrEmpty(host)) return null;
+            int close = host.LastIndexOf(']');
+            int colon = host.LastIndexOf(':');
+            if (colon > close && (close >= 0 || host.IndexOf(':') == colon)) return host.Substring(0, colon);
+            return host;
+        }
+
+        private static void ApplyDecisionToCapture(GatewayDecision decision, RequestCaptureContext captureContext)
+        {
+            if (captureContext == null) return;
+            if (decision.HistoryTags != null && decision.HistoryTags.Count > 0)
+                captureContext.Tags = new Dictionary<string, string>(decision.HistoryTags, StringComparer.Ordinal);
+            if (decision.CaptureBodies == false) captureContext.CaptureBodies = false;
+            if (decision.Identity != null) captureContext.WasAuthenticated = true;
+        }
+
+        /// <summary>
+        /// Apply a <see cref="GatewayDecisionKindEnum.Continue"/> decision to the request: keep it on the facts for the
+        /// origin request builders and later hooks, and set the identity and claims. Returns the request's authentication
+        /// context, a new one when the decision changes the identity or claims (the legacy callback's object is never
+        /// changed).
+        /// </summary>
+        private static AuthContext ApplyContinueDecision(GatewayDecision decision, RequestFacts facts, AuthContext authContext)
+        {
+            facts.Decision = decision;
+            if (decision.Identity == null && (decision.Claims == null || decision.Claims.Count == 0)) return authContext;
+
+            AuthContext updated = new AuthContext
+            {
+                Identity = authContext?.Identity,
+                Method = authContext?.Method ?? "Hook",
+                Metadata = authContext?.Metadata,
+                Claims = authContext?.Claims == null ? null : new Dictionary<string, string>(authContext.Claims)
+            };
+            updated.Authentication.Result = authContext?.Authentication.Result ?? SwitchboardAuthenticationResultEnum.Success;
+            updated.Authorization.Result = authContext?.Authorization.Result ?? SwitchboardAuthorizationResultEnum.Success;
+
+            if (decision.Identity != null)
+            {
+                updated.Identity = decision.Identity;
+                facts.Identity = decision.Identity;
+            }
+
+            if (decision.Claims != null && decision.Claims.Count > 0)
+            {
+                updated.Claims ??= new Dictionary<string, string>();
+                foreach (KeyValuePair<string, string> claim in decision.Claims) updated.Claims[claim.Key] = claim.Value;
+            }
+
+            return updated;
+        }
+
+        /// <summary>
+        /// Answer a request with a <see cref="GatewayDecisionKindEnum.Respond"/> decision: its status, content type,
+        /// headers, and body, plus <c>x-sb-request-id</c>, the endpoint's CORS headers and response header rules, and
+        /// response compression. Recorded with response source <c>Hook</c>.
+        /// </summary>
+        private async Task SendDecisionResponseAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, GatewayDecision decision, RequestCaptureContext captureContext)
+        {
+            if (ctx.Response.ResponseSent) return;
+
+            int status = decision.ResponseStatusCode;
+            RecordGatewayResponse(ctx, facts, endpoint, status, TelemetryLabels.Policy.HookRespond);
+
+            NameValueCollection headers = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
+            if (decision.ResponseHeaders != null) headers.Add(decision.ResponseHeaders);
+            headers.Set(Constants.RequestIdHeader, facts.RequestId);
+            ApplyResponseDecorations(headers, facts, endpoint, null);
+
+            byte[] body = decision.ResponseBody ?? Array.Empty<byte>();
+            bool isHead = ctx.Request.Method == HttpMethod.HEAD;
+            bool bodyAllowed = status != 204 && status != 304;
+            if (!bodyAllowed) body = Array.Empty<byte>();
+            long declaredLength = body.Length;
+            string contentType = decision.ResponseContentType ?? (body.Length > 0 ? "application/octet-stream" : null);
+
+            if (endpoint != null && body.Length > 0)
+            {
+                CompressionDecision compression = ResponseCompressor.Decide(
+                    endpoint.Compression,
+                    ctx.Request.Method.ToString(),
+                    status,
+                    contentType,
+                    headers,
+                    ctx.Request.Headers?.Get("Accept-Encoding"),
+                    false,
+                    false,
+                    body.Length);
+                if (compression.AddVary) ResponseCompressor.AddVary(headers);
+                if (compression.Encoding.HasValue)
+                {
+                    ResponseCompressor.ApplyEncodingHeaders(headers, compression.Encoding.Value);
+                    byte[] compressed = ResponseCompressor.Compress(body, compression.Encoding.Value, endpoint.Compression.Level);
+                    SwitchboardTelemetry.RecordCompression(endpoint.Identifier, ResponseCompressor.Token(compression.Encoding.Value), body.Length, compressed.Length);
+                    CountCompression(facts, endpoint.Identifier, body.Length, compressed.Length);
+                    body = compressed;
+                }
+                else if (compression.SkipReason != null)
+                {
+                    SwitchboardTelemetry.RecordCompressionSkipped(endpoint.Identifier, compression.SkipReason);
+                }
+            }
+
+            if (captureContext != null)
+            {
+                captureContext.StatusCode = status;
+                captureContext.ResponseBodySize = declaredLength;
+                captureContext.ResponseHeaders = new Dictionary<string, string>();
+                foreach (string key in headers.AllKeys)
+                {
+                    if (!String.IsNullOrEmpty(key)) captureContext.ResponseHeaders[key] = headers.Get(key) ?? "";
+                }
+                if (contentType != null) captureContext.ResponseHeaders["Content-Type"] = contentType;
+                if (decision.ResponseBody != null && declaredLength > 0)
+                    captureContext.ResponseBody = DescribeBodyForCapture(decision.ResponseBody);
+            }
+
+            ctx.Response.StatusCode = status;
+            ctx.Response.ContentType = contentType;
+            ctx.Response.Headers = headers;
+            ctx.Response.ServerSentEvents = false;
+            ctx.Response.ChunkedTransfer = false;
+            facts.AnalyticsMarks.BytesOut = isHead ? 0 : body.Length;
+            facts.AnalyticsMarks.FirstByteTicks = Stopwatch.GetTimestamp();
+            await ctx.Response.Send(body).ConfigureAwait(false);
+        }
+
+        private static string DescribeBodyForCapture(byte[] body)
+        {
+            try
+            {
+                return new UTF8Encoding(false, true).GetString(body);
+            }
+            catch (ArgumentException)
+            {
+                return "[binary data: " + body.Length + " bytes]";
+            }
+        }
+
+        /// <summary>
+        /// Apply a decision's header changes to the headers sent to the origin: removals, then sets. Runs after the
+        /// endpoint's request header rules. Blocked headers (endpoint and global) and the authentication context header
+        /// still win: such a name is never set. Host and framing headers are rejected by <see cref="GatewayDecision.Validate"/>.
+        /// </summary>
+        private void ApplyDecisionHeaders(GatewayDecision decision, NameValueCollection outgoing, ApiEndpoint endpoint)
+        {
+            if (decision.RemoveHeaders != null)
+            {
+                foreach (string name in decision.RemoveHeaders)
+                {
+                    if (!IsHostHeader(name)) outgoing.Remove(name);
+                }
+            }
+
+            if (decision.SetHeaders == null) return;
+            foreach (string name in decision.SetHeaders.AllKeys)
+            {
+                if (String.IsNullOrEmpty(name) || IsHostHeader(name) || HeaderRuleApplier.IsProtected(name)) continue;
+                if (!ShouldForwardRequestHeader(name, endpoint)) continue;
+                if (endpoint.IncludeAuthContextHeader && name.Equals(AuthContextHeaderName(endpoint), StringComparison.OrdinalIgnoreCase)) continue;
+                outgoing.Remove(name);
+                string[] values = decision.SetHeaders.GetValues(name);
+                if (values == null) continue;
+                foreach (string value in values) outgoing.Add(name, value);
+            }
+        }
+
+        /// <summary>
+        /// True when the legacy callback's result must be refused with 403 under
+        /// <see cref="LegacyDenialStatusEnum.DistinguishForbidden"/>: authentication succeeded, authorization was denied.
+        /// </summary>
+        private static bool IsLegacyForbidden(SwitchboardCallbacks callbacks, AuthContext result)
+        {
+            return callbacks != null
+                && callbacks.LegacyDenialStatus == LegacyDenialStatusEnum.DistinguishForbidden
+                && result != null
+                && result.Authentication.Result == SwitchboardAuthenticationResultEnum.Success
+                && result.Authorization.Result == SwitchboardAuthorizationResultEnum.Denied;
+        }
+
+        #endregion
+    }
+}

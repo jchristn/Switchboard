@@ -97,6 +97,11 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public const int MaxErrorResponses = 200;
 
+        /// <summary>
+        /// Maximum route patterns in <c>Hooks.DecisionBodyRoutes</c>, counted over every method.
+        /// </summary>
+        public const int MaxDecisionBodyRoutes = 64;
+
         #endregion
 
         #region Public-Methods
@@ -259,6 +264,23 @@ namespace Switchboard.Core.Policies
                 if (bound != null && !bound.Contains(r.Origin)) errors.Add(label + " targets origin '" + r.Origin + "', which is not bound to this endpoint.");
             }
 
+            ValidateHooks(errors, policies.Hooks);
+
+            return errors;
+        }
+
+        /// <summary>
+        /// Validate an endpoint's <c>Hooks</c> policy: key syntax and the decision body routes (method names, route
+        /// pattern syntax, and the count limit). Numeric fields are clamped by their setters and never fail here. Whether
+        /// the running process has a handler for a key is not checked here (that is the <c>HookHandlerNotRegistered</c>
+        /// warning of <c>/config/validate</c>).
+        /// </summary>
+        /// <param name="hooks">Hooks policy; null returns no errors.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        public static List<string> ValidateHooks(EndpointHooksPolicy? hooks)
+        {
+            List<string> errors = new List<string>();
+            ValidateHooks(errors, hooks);
             return errors;
         }
 
@@ -462,6 +484,36 @@ namespace Switchboard.Core.Policies
         #endregion
 
         #region Private-Methods
+
+        private static void ValidateHooks(List<string> errors, EndpointHooksPolicy? hooks)
+        {
+            if (hooks == null) return;
+
+            if (hooks.DecisionHandler != null && !EndpointHooksPolicy.IsValidKey(hooks.DecisionHandler))
+                errors.Add("Hooks.DecisionHandler '" + hooks.DecisionHandler + "' is not valid; use 1 to 128 letters, digits, '_', '-', '.', or ':'.");
+            if (hooks.WebSocketInterceptor != null && !EndpointHooksPolicy.IsValidKey(hooks.WebSocketInterceptor))
+                errors.Add("Hooks.WebSocketInterceptor '" + hooks.WebSocketInterceptor + "' is not valid; use 1 to 128 letters, digits, '_', '-', '.', or ':'.");
+
+            int patterns = 0;
+            foreach (KeyValuePair<string, List<string>> kvp in hooks.DecisionBodyRoutes)
+            {
+                if (!IsToken(kvp.Key))
+                    errors.Add("Hooks.DecisionBodyRoutes method '" + kvp.Key + "' is not a valid HTTP method.");
+                if (kvp.Value == null) continue;
+                foreach (string pattern in kvp.Value)
+                {
+                    patterns++;
+                    if (String.IsNullOrWhiteSpace(pattern) || !pattern.StartsWith("/", StringComparison.Ordinal))
+                    {
+                        errors.Add("Hooks.DecisionBodyRoutes " + kvp.Key + " pattern '" + pattern + "' must start with '/'.");
+                        continue;
+                    }
+                    if (!RouteMatcher.TryParsePattern(pattern, out _, out string patternError))
+                        errors.Add("Hooks.DecisionBodyRoutes " + kvp.Key + " pattern '" + pattern + "' is invalid: " + patternError);
+                }
+            }
+            CheckCount(errors, "Hooks.DecisionBodyRoutes", patterns, MaxDecisionBodyRoutes);
+        }
 
         private static void CheckCount(List<string> errors, string field, int count, int max)
         {

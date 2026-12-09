@@ -40,6 +40,7 @@ namespace Switchboard.Core.Policies
             typeof(CachePolicy),
             typeof(PinningRule),
             typeof(HistoryPolicy),
+            typeof(EndpointHooksPolicy),
             typeof(ErrorResponseTemplate),
             typeof(ForwardingSettings),
             typeof(HealthCheckRules),
