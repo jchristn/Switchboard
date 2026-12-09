@@ -304,6 +304,43 @@ namespace Switchboard.Core.SharedState
         }
 
         /// <summary>
+        /// Record value to origin for an endpoint on behalf of the host (7.2.0, <see cref="SwitchboardLearnedAffinity"/>):
+        /// the same entry <see cref="LearnAsync"/> writes for a response, tracked by this instance the same way (for the
+        /// <c>AffinitySessions</c> gauge and <see cref="LearnedStoreFailureEnum.LocalFallback"/>). The caller has checked
+        /// the endpoint, value, origin, and time-to-live. A store failure is warned (at most once a minute) and returns
+        /// false; with <see cref="LearnedStoreFailureEnum.LocalFallback"/> the entry is still kept in this instance's memory.
+        /// </summary>
+        /// <param name="endpoint">Endpoint. Cannot be null.</param>
+        /// <param name="value">Learned value, already trimmed. Cannot be null.</param>
+        /// <param name="originId">Origin identifier (a DNS instance's own identifier). Cannot be null.</param>
+        /// <param name="ttl">Time-to-live, at least one second.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>True when the entry was written to the store.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when endpoint, value, or originId is null.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is cancelled.</exception>
+        internal async Task<bool> RecordAsync(ApiEndpoint endpoint, string value, string originId, TimeSpan ttl, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(endpoint);
+            ArgumentNullException.ThrowIfNull(value);
+            ArgumentNullException.ThrowIfNull(originId);
+            string storeKey = SharedStateKeys.Affinity(endpoint.Identifier, value);
+            int ttlSeconds = (int)Math.Ceiling(ttl.TotalSeconds);
+            try
+            {
+                await _Store.SetAsync(storeKey, originId, ttl, token).ConfigureAwait(false);
+                Track(storeKey, originId, ttlSeconds, _Clock().Ticks);
+                return true;
+            }
+            catch (SharedStateStoreException e) when (!token.IsCancellationRequested)
+            {
+                Warn("record", e, endpoint.Affinity.LearnedOnStoreFailure);
+                if (endpoint.Affinity.LearnedOnStoreFailure == LearnedStoreFailureEnum.LocalFallback)
+                    Track(storeKey, originId, ttlSeconds, 0);
+                return false;
+            }
+        }
+
+        /// <summary>
         /// Remove the entry for a key.
         /// </summary>
         /// <param name="endpointId">Endpoint identifier. Null is treated as empty.</param>

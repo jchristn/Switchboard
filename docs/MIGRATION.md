@@ -74,6 +74,10 @@ Learned affinity and shared state (plan item SB-1):
   `restartRequiredNote`, only on an instance that uses a host store. They are ignored when sent back in
   `PUT /settings`.
 - New telemetry values: rejection policy `affinity_store_unavailable` and learned affinity outcome `local_fallback`.
+- `SwitchboardDaemon.LearnedAffinity` (plan item SB-3) looks up, records, and forgets learned affinity entries in
+  process, for a host that ends or creates sessions itself; it is purely additive. Its members throw
+  `InvalidOperationException` until the daemon has started. See
+  [EMBEDDING.md, Learned affinity in process](EMBEDDING.md#learned-affinity-in-process).
 
 The [change log](../CHANGELOG.md) lists every addition.
 

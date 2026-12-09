@@ -59,6 +59,7 @@ the guide shows every part of the sample that touches Switchboard.
   - [TcpSessionSummary](#tcpsessionsummary)
   - [The queue, drops, and shutdown](#the-queue-drops-and-shutdown)
 - [Origins and drain](#origins-and-drain)
+  - [Learned affinity in process](#learned-affinity-in-process)
 - [Several instances](#several-instances)
 - [Telemetry for hooks](#telemetry-for-hooks)
 - [Security checklist](#security-checklist)
@@ -1540,6 +1541,37 @@ DNS is never stored, and its drain holds only on the daemon that made it. Undrai
 health check since its restart is safe: an unhealthy origin gets no traffic, drained or not, and it rejoins once its
 checks pass. The sample has a single HTTP origin, so while it is drained its tenant routes answer `502`; a real
 deployment drains one of several.
+
+### Learned affinity in process
+
+An endpoint with `Affinity.LearnFromResponseHeader` remembers which origin issued a session
+([POLICIES.md, Learned affinity](POLICIES.md#learned-affinity)), and only a proxied `DELETE`, an unavailable origin,
+or the end of the entry's lifetime removes that memory. A host that ends or revokes sessions itself (after its own
+authorization check fails, or on logout) or creates them out of band uses `daemon.LearnedAffinity`
+(`SwitchboardLearnedAffinity`, 7.2.0):
+
+| Member | What it does |
+|---|---|
+| `LookupAsync(endpointId, value, token)` | The origin identifier recorded for the value, or null (also when the store failed). Does not restart the entry's lifetime |
+| `RecordAsync(endpointId, value, originId, ttl, token)` | Records value to origin, replacing any entry for the value, for the endpoint's `LearnedTtlSeconds` or `ttl` when given (1 second to 7 days, `ArgumentOutOfRangeException` outside). False when the origin is draining or the store failed |
+| `ForgetAsync(endpointId, value, token)` | Removes the entry, as a proxied `DELETE` does. False when there was none or the store failed |
+| `CountSessionsByOrigin()` | This instance's own live sessions by origin: the view of the `AffinitySessions` gauge |
+
+`endpointId` is the endpoint's GUID or identifier. `originId` is a GUID or identifier of one of the endpoint's
+origins, or the identifier of one of their instances expanded from DNS (`origin@address`); an origin that has
+instances is recorded through one of them, as the gateway does. An unknown endpoint, or an origin the endpoint
+cannot select, throws `KeyNotFoundException`; `RecordAsync` on an endpoint that does not learn throws
+`InvalidOperationException`. Every member throws `InvalidOperationException` until the daemon has started, because
+the store is attached at start; a store failure never throws.
+
+The entries are the gateway's own: the value is digested exactly as for a request header (`SharedStateKeys.Affinity`)
+and written to the learned affinity store, so a value recorded here routes the next request that carries it, on
+every instance that shares the store ([Shared state from the host](#shared-state-from-the-host)), and a session the
+gateway learned from a response can be forgotten here. Leading and trailing white space of a value is ignored.
+Values are never logged. A request that uses a recorded entry restarts its lifetime as usual, with the endpoint's
+`LearnedTtlSeconds`. An entry recorded here is counted by this instance (`CountSessionsByOrigin`, and
+`LocalFallback` routing during a store outage) but not in `switchboard_affinity_learned_total`, which counts values
+learned from responses. There is no management API route for this; it is for the embedding application.
 
 ## Several instances
 

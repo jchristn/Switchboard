@@ -165,6 +165,7 @@ namespace Test.Shared
                 suites.AddRange(V72HealthIntervalSuites.Integration);
                 suites.AddRange(V72DotSegmentsSuites.Unit);
                 suites.AddRange(V72DotSegmentsSuites.Integration);
+                suites.AddRange(V72LearnedAffinityApiSuites.Integration);
                 return suites;
             }
         }
