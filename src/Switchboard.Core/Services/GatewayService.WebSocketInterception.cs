@@ -138,7 +138,8 @@ namespace Switchboard.Core.Services
                     endpoint.Hooks.WebSocketMaxMessageBytes,
                     hookTimeoutMs,
                     endpoint.Timeouts.IdleTimeoutMs,
-                    _Logging);
+                    _Logging,
+                    _HookBuffers);
 
                 WebSocketInterceptorContext context = new WebSocketInterceptorContext
                 {

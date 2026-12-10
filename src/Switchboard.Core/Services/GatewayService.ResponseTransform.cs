@@ -217,8 +217,10 @@ namespace Switchboard.Core.Services
         {
             Func<GatewayEventStreamContext, CancellationToken, Task> transform = plan.TransformEvent;
             string endpointId = endpoint.Identifier;
-            // The one place a pending event is held (SB-5 reserves around the item limit).
+            // The one place a pending event is held. SB-5: the bytes it holds are reserved from the hook buffer budget before
+            // each read is added, and released as events are taken; the reservation goes when the relay ends, however.
             ServerSentEventParser parser = new ServerSentEventParser(plan.ItemLimitBytes);
+            using HookBufferLease itemLease = _HookBuffers.Lease(HookBufferTelemetry.Kind.Event);
             byte[] buffer = new byte[16384];
             long sequence = 0;
             bool ended = false;
@@ -238,6 +240,12 @@ namespace Switchboard.Core.Services
                 else
                 {
                     progress.BytesRead += read;
+                    if (!itemLease.TryResize(parser.PendingBytes + read))
+                    {
+                        _Logging.Warn(_Header + "the hook buffer budget cannot hold a server-sent event from origin " + origin.Identifier + " for request " + facts.RequestId + " on endpoint " + endpointId + "; failing the stream as over the item limit");
+                        HookTelemetry.End(null, HookTelemetry.HookName.Event, HookTelemetry.Outcome.Error, -1, HookTelemetry.Reason.EventTooLarge);
+                        return await FailTransformedStreamAsync(ctx, facts, endpoint, captureContext, HookTelemetry.Reason.EventTooLarge, null, progress, "event").ConfigureAwait(false);
+                    }
                     parser.Append(new ReadOnlySpan<byte>(buffer, 0, read));
                 }
 
@@ -264,6 +272,9 @@ namespace Switchboard.Core.Services
                     string failure = await TransformOneEventAsync(ctx, facts, origin, plan, transform, ev, sequence++, false, statusCode, contentType, endpointId, clientToken, output).ConfigureAwait(false);
                     if (failure != null) return await StopEventStreamAsync(ctx, facts, endpoint, origin, plan, captureContext, requestGuid, failure, output, progress).ConfigureAwait(false);
                 }
+
+                // Events taken are let go once transformed; only the pending part of the next one stays reserved.
+                itemLease.TryResize(parser.PendingBytes);
 
                 if (parser.TooLarge)
                 {
@@ -448,8 +459,10 @@ namespace Switchboard.Core.Services
         {
             Func<GatewayResponseChunkContext, CancellationToken, Task> transform = plan.TransformChunk;
             string endpointId = endpoint.Identifier;
-            // The one place a pending line is held (SB-5 reserves around the item limit). Raw chunks are single reads.
+            // The one place a pending line is held. SB-5: the bytes it holds are reserved from the hook buffer budget before
+            // each read is added, and released as lines are taken. Raw chunks are single reads and reserve nothing.
             StreamLineFramer framer = plan.ChunkFraming == GatewayChunkFramingEnum.Lines ? new StreamLineFramer(plan.ItemLimitBytes) : null;
+            using HookBufferLease itemLease = _HookBuffers.Lease(HookBufferTelemetry.Kind.Line);
             byte[] buffer = new byte[16384];
             long sequence = 0;
             bool ended = false;
@@ -469,6 +482,12 @@ namespace Switchboard.Core.Services
                 else
                 {
                     progress.BytesRead += read;
+                    if (framer != null && !itemLease.TryResize(framer.PendingBytes + read))
+                    {
+                        _Logging.Warn(_Header + "the hook buffer budget cannot hold a line from origin " + origin.Identifier + " for request " + facts.RequestId + " on endpoint " + endpointId + "; failing the stream as over the item limit");
+                        HookTelemetry.End(null, HookTelemetry.HookName.Chunk, HookTelemetry.Outcome.Error, -1, HookTelemetry.Reason.ItemTooLarge);
+                        return await StopChunkStreamAsync(ctx, facts, endpoint, origin, captureContext, requestGuid, HookTelemetry.Reason.ItemTooLarge, null, progress, compressor).ConfigureAwait(false);
+                    }
                     framer?.Append(new ReadOnlySpan<byte>(buffer, 0, read));
                 }
 
@@ -490,6 +509,8 @@ namespace Switchboard.Core.Services
                         string failure = await TransformOneChunkAsync(ctx, facts, origin, plan, transform, line, sequence++, false, statusCode, contentType, endpointId, clientToken, output).ConfigureAwait(false);
                         if (failure != null) return await StopChunkStreamAsync(ctx, facts, endpoint, origin, captureContext, requestGuid, failure, output, progress, compressor).ConfigureAwait(false);
                     }
+
+                    itemLease.TryResize(framer.PendingBytes);
 
                     if (framer.TooLarge)
                     {

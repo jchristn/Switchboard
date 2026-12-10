@@ -1427,6 +1427,16 @@ function HooksSection({ p, set, readOnly, t }) {
         </ul>
       ),
     ],
+    [
+      'decisionBodyUnknownLength',
+      h.decisionBodyBufferUnknownLength ? (
+        <span title={t('policies.hooks.decisionBodyUnknownLengthOnTip')}>{t('policies.hooks.decisionBodyUnknownLengthOn')}</span>
+      ) : (
+        <span className="pol-muted" title={t('policies.hooks.decisionBodyUnknownLengthOffTip')}>
+          {t('policies.hooks.decisionBodyUnknownLengthOff')}
+        </span>
+      ),
+    ],
     ['webSocketInterceptor', key(h.webSocketInterceptor)],
     [
       'webSocketMaxMessage',

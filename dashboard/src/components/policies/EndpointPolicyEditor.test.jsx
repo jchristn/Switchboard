@@ -758,6 +758,24 @@ describe('Hooks (read-only, set by the embedding application)', () => {
     expect(screen.getByRole('tab', { name: /^Hooks/ })).toHaveTextContent('Enabled');
   });
 
+  it('shows whether bodies without a length are read for the hook and keeps the flag on save (7.2.0)', () => {
+    const { unmount } = setup({ identifier: 'ep', hooks }, { initialSection: 'hooks' });
+    const row = within(within(panel()).getByTestId('hooks-list')).getByText('Bodies without a length').closest('.pol-hooks__row');
+    expect(row).toHaveTextContent('Streamed');
+    unmount();
+    const withFlag = { ...hooks, decisionBodyLimitBytes: 104857600, decisionBodyBufferUnknownLength: true };
+    const { state } = setup({ identifier: 'ep', hooks: structuredClone(withFlag) }, { initialSection: 'hooks' });
+    const on = within(within(panel()).getByTestId('hooks-list')).getByText('Bodies without a length').closest('.pol-hooks__row');
+    expect(on).toHaveTextContent('Read for the hook');
+    expect(within(panel()).getByTestId('hooks-list')).toHaveTextContent(/100/);
+    expect(buildEndpointPayload(state.current).hooks).toEqual(withFlag);
+  });
+
+  it('counts the unknown-length flag alone as a configured hook', () => {
+    setup({ identifier: 'ep', hooks: { decisionBodyBufferUnknownLength: true } }, { initialSection: 'hooks' });
+    expect(within(panel()).queryByTestId('hooks-none')).toBeNull();
+  });
+
   it('sends the loaded Hooks object back unchanged after other edits', () => {
     const { state } = setup({ identifier: 'ep', hooks: structuredClone(hooks) });
     openSection('Hooks');

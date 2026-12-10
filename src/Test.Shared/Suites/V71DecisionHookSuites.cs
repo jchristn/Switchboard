@@ -90,9 +90,11 @@ namespace Test.Shared
                     p.DecisionTimeoutMs = 999999;
                     Check.Equal(60000, p.DecisionTimeoutMs!.Value, "timeout maximum");
                     p.DecisionBodyLimitBytes = Int64.MaxValue;
-                    Check.Equal(16L * 1024 * 1024, p.DecisionBodyLimitBytes, "body limit maximum");
+                    // SB-5 (7.2.0) raised the maximum from 16 MiB to 256 MiB (plan item SB-5, an approved change).
+                    Check.Equal(256L * 1024 * 1024, p.DecisionBodyLimitBytes, "body limit maximum");
                     p.WebSocketMaxMessageBytes = Int32.MaxValue;
-                    Check.Equal(64 * 1024 * 1024, p.WebSocketMaxMessageBytes, "message maximum");
+                    // SB-5 (7.2.0) raised the maximum from 64 MiB to 256 MiB.
+                    Check.Equal(256 * 1024 * 1024, p.WebSocketMaxMessageBytes, "message maximum");
                     p.DecisionHandler = "   ";
                     Check.True(p.DecisionHandler == null, "blank key is null");
                     p.DecisionHandler = " gate ";

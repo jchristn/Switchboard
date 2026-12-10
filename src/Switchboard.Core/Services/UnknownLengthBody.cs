@@ -10,10 +10,11 @@ namespace Switchboard.Core.Services
 
     /// <summary>
     /// A response body without a <c>Content-Length</c> read into memory for a <see cref="GatewayResponseModeEnum.Buffered"/>
-    /// transform (<see cref="GatewayDecision.BufferUnknownLength"/>, plan item SB-2): up to the limit plus one byte. When the
+    /// transform (<see cref="GatewayDecision.BufferUnknownLength"/>, plan item SB-2): up to the limit plus one byte, each read
+    /// reserved from the hook buffer budget first (plan item SB-5). When the
     /// body ended within the limit, <see cref="Complete"/> is true and <see cref="Body"/> is all of it. Otherwise
     /// <see cref="Replay"/> returns a stream that yields the bytes already read, byte for byte, and then the rest of the
-    /// origin's body. <see cref="ReadAsync"/> is the one place such a body is allocated. Not thread-safe; one per response.
+    /// origin's body. <see cref="ReadAsync(HttpContent, long, HookBufferLease, CancellationToken)"/> is the one place such a body is allocated. Not thread-safe; one per response.
     /// </summary>
     internal sealed class UnknownLengthBody
     {
@@ -25,9 +26,15 @@ namespace Switchboard.Core.Services
         internal bool Complete { get; private set; } = false;
 
         /// <summary>
-        /// The bytes read: the whole body when <see cref="Complete"/>, else the first limit plus one bytes.
+        /// The bytes read: the whole body when <see cref="Complete"/>, else the first limit plus one bytes (or fewer, when
+        /// <see cref="OverBudget"/>).
         /// </summary>
         internal byte[] Body { get; private set; } = Array.Empty<byte>();
+
+        /// <summary>
+        /// True when the reading stopped because the hook buffer budget could not hold the next read (plan item SB-5).
+        /// </summary>
+        internal bool OverBudget { get; private set; } = false;
 
         #endregion
 
@@ -48,13 +55,28 @@ namespace Switchboard.Core.Services
         #region Internal-Methods
 
         /// <summary>
-        /// Read a body of unknown length, up to <paramref name="limit"/> plus one byte.
+        /// Read a body of unknown length, up to <paramref name="limit"/> plus one byte, reserving nothing.
         /// </summary>
         /// <param name="content">The origin response's content.</param>
         /// <param name="limit">Largest body that counts as complete, in bytes.</param>
         /// <param name="token">Token; the response timeout.</param>
         /// <returns>What was read.</returns>
-        internal static async Task<UnknownLengthBody> ReadAsync(HttpContent content, long limit, CancellationToken token)
+        internal static Task<UnknownLengthBody> ReadAsync(HttpContent content, long limit, CancellationToken token)
+        {
+            return ReadAsync(content, limit, null, token);
+        }
+
+        /// <summary>
+        /// Read a body of unknown length, up to <paramref name="limit"/> plus one byte.
+        /// </summary>
+        /// <param name="content">The origin response's content.</param>
+        /// <param name="limit">Largest body that counts as complete, in bytes.</param>
+        /// <param name="lease">Hook buffer reservation (plan item SB-5): grown by the size of each read before it is made,
+        /// and set to the bytes held after it. A refused growth stops the reading as the limit does (<see cref="OverBudget"/>);
+        /// null reserves nothing.</param>
+        /// <param name="token">Token; the response timeout.</param>
+        /// <returns>What was read.</returns>
+        internal static async Task<UnknownLengthBody> ReadAsync(HttpContent content, long limit, HookBufferLease? lease, CancellationToken token)
         {
             UnknownLengthBody result = new UnknownLengthBody();
             Stream stream = await content.ReadAsStreamAsync(token).ConfigureAwait(false);
@@ -66,13 +88,20 @@ namespace Switchboard.Core.Services
                 while (held.Length < cap)
                 {
                     int want = (int)Math.Min(buffer.Length, cap - held.Length);
+                    if (lease != null && !lease.TryResize(held.Length + want))
+                    {
+                        result.OverBudget = true;
+                        break;
+                    }
                     int read = await stream.ReadAsync(buffer.AsMemory(0, want), token).ConfigureAwait(false);
                     if (read <= 0)
                     {
                         ended = true;
+                        lease?.TryResize(held.Length);
                         break;
                     }
                     held.Write(buffer, 0, read);
+                    lease?.TryResize(held.Length);
                 }
 
                 result.Body = held.ToArray();

@@ -13,7 +13,7 @@ import {
   Icons,
 } from '../ui';
 import './SettingsView.css';
-import { validateGlobalPolicies, buildSettingsPayload, LETS_ENCRYPT_PRODUCTION } from '../../utils/policies';
+import { validateGlobalPolicies, buildSettingsPayload, LETS_ENCRYPT_PRODUCTION, MAX_HOOK_BUFFER_TOTAL_BYTES } from '../../utils/policies';
 import {
   ForwardingSettingsEditor,
   GlobalCorsEditor,
@@ -295,6 +295,15 @@ const SECTIONS = [
       { path: 'sharedState.redis.database', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisDatabase', tipKey: 'policies.settings.sharedStateRedisDatabaseTip', type: 'number', min: 0, max: 255 },
       { path: 'sharedState.redis.keyPrefix', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisKeyPrefix', tipKey: 'policies.settings.sharedStateRedisKeyPrefixTip', type: 'text', placeholder: 'switchboard-state:' },
       { path: 'sharedState.redis.timeoutMs', restartAlways: true, labelKey: 'policies.settings.sharedStateRedisTimeoutMs', tipKey: 'policies.settings.sharedStateRedisTimeoutMsTip', type: 'number', min: 50, max: 60000 },
+    ],
+  },
+  {
+    // The hook buffer budget (7.2.0) is read when the server starts, so a change needs a restart.
+    key: 'hookBuffers',
+    titleKey: 'settings.sectionHookBuffers',
+    tipKey: 'settings.sectionHookBuffersTip',
+    fields: [
+      { path: 'hookBuffers.maxTotalBytes', restartAlways: true, labelKey: 'settings.fieldHookBufferMaxTotal', tipKey: 'settings.fieldHookBufferMaxTotalTip', type: 'number', min: 0, max: MAX_HOOK_BUFFER_TOTAL_BYTES },
     ],
   },
   {

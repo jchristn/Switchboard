@@ -633,6 +633,21 @@ describe('SettingsView with v6 settings', () => {
     expect(c.updateSettings.mock.calls[0][0].shutdown.closeWebSocketsAtDrainTimeout).toBe(true);
   });
 
+  it('edits the hook buffer budget as a restart-required setting (7.2.0)', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const section = within(await screen.findByRole('region', { name: 'Hook buffers' }));
+    const total = section.getByLabelText('Total hook buffer limit (bytes)');
+    expect(total.closest('.settings-field')).toHaveTextContent('Restart required');
+    expect(total).toHaveAttribute('max', '68719476736');
+    type(total, '1073741824');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].hookBuffers).toEqual({ maxTotalBytes: 1073741824 });
+    expect(mocks.app.showSuccess).toHaveBeenCalledWith(expect.stringMatching(/restart/i));
+  });
+
   it('shows the instance readiness panel', async () => {
     const c = client();
     c.getInstanceStatus = vi.fn().mockResolvedValue({ state: 'Drained', ready: false, drained: true, changedUtc: '2026-12-07T10:00:00Z' });

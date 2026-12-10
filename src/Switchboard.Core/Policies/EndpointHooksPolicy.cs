@@ -23,9 +23,10 @@ namespace Switchboard.Core.Policies
         public const int DefaultWebSocketMaxMessageBytes = 1024 * 1024;
 
         /// <summary>
-        /// Largest <see cref="DecisionBodyLimitBytes"/>: 16 MiB.
+        /// Largest <see cref="DecisionBodyLimitBytes"/>: 256 MiB (16 MiB before 7.2.0). A <c>const</c>, so its value is
+        /// compiled into callers: code that reads it sees the new value only once recompiled against 7.2.0.
         /// </summary>
-        public const long MaxDecisionBodyLimitBytes = 16L * 1024 * 1024;
+        public const long MaxDecisionBodyLimitBytes = 256L * 1024 * 1024;
 
         /// <summary>
         /// Smallest <see cref="WebSocketMaxMessageBytes"/>: 1 KiB.
@@ -33,9 +34,10 @@ namespace Switchboard.Core.Policies
         public const int MinWebSocketMaxMessageBytes = 1024;
 
         /// <summary>
-        /// Largest <see cref="WebSocketMaxMessageBytes"/>: 64 MiB.
+        /// Largest <see cref="WebSocketMaxMessageBytes"/>: 256 MiB (64 MiB before 7.2.0). A <c>const</c>, so its value is
+        /// compiled into callers: code that reads it sees the new value only once recompiled against 7.2.0.
         /// </summary>
-        public const int MaxWebSocketMaxMessageBytes = 64 * 1024 * 1024;
+        public const int MaxWebSocketMaxMessageBytes = 256 * 1024 * 1024;
 
         /// <summary>
         /// Smallest <see cref="DecisionTimeoutMs"/>, in milliseconds.
@@ -84,15 +86,33 @@ namespace Switchboard.Core.Policies
         /// (<see cref="GatewayDecision.ReplaceBody"/>). Only bodies with a declared <c>Content-Length</c> (or, on HTTP/2 and
         /// HTTP/3, a body already read) no larger than this and no larger than the endpoint's <c>MaxRequestBodySize</c>
         /// are read; larger ones are <see cref="GatewayBodyStateEnum.TooLarge"/>, and chunked and gRPC bodies are
-        /// <see cref="GatewayBodyStateEnum.Streamed"/>. Both keep streaming to the origin. A body read for the hook is
-        /// sent from memory and may be retried. 0 (the default) buffers nothing for the hook. Minimum is 0. Maximum is
-        /// 16 MiB. Values are clamped.
+        /// <see cref="GatewayBodyStateEnum.Streamed"/> (a chunked body is read too with
+        /// <see cref="DecisionBodyBufferUnknownLength"/>). Both keep streaming to the origin. A body that fits this limit
+        /// but not the instance's hook buffer budget (<c>SwitchboardSettings.HookBuffers.MaxTotalBytes</c>) is
+        /// <see cref="GatewayBodyStateEnum.OverBudget"/> and is not read. A body read for the hook is sent from memory and
+        /// may be retried. 0 (the default) buffers nothing for the hook. Minimum is 0. Maximum is 256 MiB
+        /// (<see cref="MaxDecisionBodyLimitBytes"/>; 16 MiB before 7.2.0). Values are clamped. A limit above 64 MiB
+        /// while <c>HookBuffers.MaxTotalBytes</c> is 0 draws the <c>LargeHookBuffer</c> validation warning.
         /// </summary>
         public long DecisionBodyLimitBytes
         {
             get => _DecisionBodyLimitBytes;
             set => _DecisionBodyLimitBytes = Math.Clamp(value, 0, MaxDecisionBodyLimitBytes);
         }
+
+        /// <summary>
+        /// True to read a request body without a <c>Content-Length</c> (an HTTP/1.1 chunked upload) for the decision hook
+        /// too, up to <see cref="DecisionBodyLimitBytes"/> (or the endpoint's <c>MaxRequestBodySize</c>, when smaller) plus
+        /// one byte. A body that ends within the limit is <see cref="GatewayBodyStateEnum.Buffered"/>: the hook sees it and
+        /// may replace it, and it is sent from memory with a <c>Content-Length</c> and may be retried. A longer one is
+        /// <see cref="GatewayBodyStateEnum.TooLarge"/>, and one that passes the hook buffer budget while it is read is
+        /// <see cref="GatewayBodyStateEnum.OverBudget"/>; both are forwarded with the bytes already read sent first, byte
+        /// for byte, followed by the rest of the client's body as it arrives (never retried once sent). Applies only when
+        /// <see cref="DecisionBodyLimitBytes"/> is above 0 and the route matches <see cref="DecisionBodyRoutes"/>. gRPC
+        /// bodies are never read. Default false (7.1.0 behavior: such bodies are <see cref="GatewayBodyStateEnum.Streamed"/>).
+        /// Added in 7.2.0.
+        /// </summary>
+        public bool DecisionBodyBufferUnknownLength { get; set; } = false;
 
         /// <summary>
         /// Routes whose request bodies are buffered for the decision hook, keyed by HTTP method, with patterns in the
@@ -125,8 +145,11 @@ namespace Switchboard.Core.Policies
 
         /// <summary>
         /// Largest WebSocket message, in bytes, an interceptor is handed, after its fragments are reassembled; a larger
-        /// message closes both sides of the connection with 1009. Used only with <see cref="WebSocketInterceptor"/>.
-        /// Default is 1 MiB. Minimum is 1 KiB. Maximum is 64 MiB. Values are clamped.
+        /// message closes both sides of the connection with 1009. A message that fits this limit but not the instance's
+        /// hook buffer budget (<c>SwitchboardSettings.HookBuffers.MaxTotalBytes</c>) closes both sides with 1013 (try
+        /// again later). Used only with <see cref="WebSocketInterceptor"/>. Default is 1 MiB. Minimum is 1 KiB. Maximum
+        /// is 256 MiB (<see cref="MaxWebSocketMaxMessageBytes"/>; 64 MiB before 7.2.0). Values are clamped. A limit above
+        /// 64 MiB while <c>HookBuffers.MaxTotalBytes</c> is 0 draws the <c>LargeHookBuffer</c> validation warning.
         /// </summary>
         public int WebSocketMaxMessageBytes
         {

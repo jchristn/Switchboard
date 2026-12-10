@@ -46,6 +46,8 @@ namespace Switchboard.Core.Telemetry
             public const string Error = "error";
             /// <summary>Larger than <c>Hooks.WebSocketMaxMessageBytes</c>; the connection closed with 1009 and no interceptor ran.</summary>
             public const string TooLarge = "too_large";
+            /// <summary>The hook buffer budget (<c>HookBuffers.MaxTotalBytes</c>) could not hold it; the connection closed with 1013 and no interceptor ran. 7.2.0.</summary>
+            public const string OverBudget = "over_budget";
         }
 
         #endregion
@@ -53,7 +55,7 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _MessagesTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_ws_messages_intercepted_total", "{message}", "WebSocket messages on intercepted connections, by direction (client_to_origin, origin_to_client) and verdict (forward, replace, drop, reply, close, error, too_large).");
+            "switchboard_ws_messages_intercepted_total", "{message}", "WebSocket messages on intercepted connections, by direction (client_to_origin, origin_to_client) and verdict (forward, replace, drop, reply, close, error, too_large, over_budget).");
 
         #endregion
 

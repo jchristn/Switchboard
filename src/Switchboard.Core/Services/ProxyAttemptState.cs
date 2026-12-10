@@ -63,6 +63,26 @@ namespace Switchboard.Core.Services
         public byte[]? DecodedRequestBody { get; set; } = null;
 
         /// <summary>
+        /// A request body without a length that was read in full for the decision hook
+        /// (<c>Hooks.DecisionBodyBufferUnknownLength</c>, 7.2.0): sent from memory in place of the client's chunked body,
+        /// on every attempt. Null otherwise.
+        /// </summary>
+        public byte[]? HookRequestBody { get; set; } = null;
+
+        /// <summary>
+        /// The bytes already read of a request body without a length that was not read in full for the decision hook
+        /// (over the limit or the hook buffer budget, 7.2.0): sent first, byte for byte, before the rest of the client's
+        /// body. Null otherwise.
+        /// </summary>
+        public byte[]? HookRequestPrefix { get; set; } = null;
+
+        /// <summary>
+        /// The hook buffer reservation of the request body read for the decision hook (7.2.0), released when the request
+        /// ends; null when nothing was reserved.
+        /// </summary>
+        public HookBufferLease? DecisionBodyLease { get; set; } = null;
+
+        /// <summary>
         /// Value of a Set-Cookie header to add for cookie affinity, or null.
         /// </summary>
         public string? AffinityCookie { get; set; } = null;

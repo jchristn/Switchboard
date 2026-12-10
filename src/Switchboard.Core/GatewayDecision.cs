@@ -67,9 +67,11 @@ namespace Switchboard.Core
         public const long DefaultResponseBufferLimitBytes = 1024L * 1024;
 
         /// <summary>
-        /// Largest <see cref="ResponseBufferLimitBytes"/>: 64 MiB.
+        /// Largest <see cref="ResponseBufferLimitBytes"/> and <see cref="StreamItemLimitBytes"/>: 256 MiB (64 MiB before
+        /// 7.2.0). A <c>const</c>, so its value is compiled into callers: code that reads it sees the new value only once
+        /// recompiled against 7.2.0.
         /// </summary>
-        public const long MaxResponseBufferLimitBytes = 64L * 1024 * 1024;
+        public const long MaxResponseBufferLimitBytes = 256L * 1024 * 1024;
 
         /// <summary>
         /// Whether to proxy the request or answer it. Default is <see cref="GatewayDecisionKindEnum.Continue"/>.
@@ -191,7 +193,10 @@ namespace Switchboard.Core
         /// <see cref="StreamItemLimitBytes"/> is set), held in memory for a response transform, in bytes. A
         /// response body with a <c>Content-Length</c> up to this size is read into memory even when it is larger than the
         /// 1 MiB above which responses are otherwise relayed as they arrive. Default is 1 MiB. Minimum is 1 KiB. Maximum is
-        /// 64 MiB. Values are clamped.
+        /// 256 MiB (<see cref="MaxResponseBufferLimitBytes"/>; 64 MiB before 7.2.0). Values are clamped. A body that fits
+        /// this limit but not the instance's hook buffer budget (<c>SwitchboardSettings.HookBuffers.MaxTotalBytes</c>) is
+        /// not read and is handled as one that cannot be buffered (<see cref="OnUnbufferableResponse"/>); a single event or
+        /// line that does not fit the budget fails the stream as one over the item limit does.
         /// </summary>
         public long ResponseBufferLimitBytes
         {
@@ -248,8 +253,10 @@ namespace Switchboard.Core
         /// is read under the response timeout, up to the limit plus one byte. A longer one follows
         /// <see cref="OnUnbufferableResponse"/>, with the bytes already read sent first, byte for byte, unchanged
         /// (<c>PassThrough</c>) or through the chunk transform (<c>Stream</c>); <c>Fail502</c> answers 502. A
-        /// <c>text/event-stream</c> response is never read this way. Default is false (7.1.0: such a body cannot be
-        /// buffered). Added in 7.2.0.
+        /// <c>text/event-stream</c> response is never read this way. The bytes are reserved from the hook buffer budget
+        /// (<c>SwitchboardSettings.HookBuffers.MaxTotalBytes</c>) before each read; a body that passes the budget while it
+        /// is read follows <see cref="OnUnbufferableResponse"/> the same way. Default is false (7.1.0: such a body cannot
+        /// be buffered). Added in 7.2.0.
         /// </summary>
         public bool BufferUnknownLength { get; set; } = false;
 

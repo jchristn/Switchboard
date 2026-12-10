@@ -1663,7 +1663,7 @@ Returns the full server configuration with secrets (`Database.Password`, `Manage
 `Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry) masked as `"********"`. The top-level configuration objects
 are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
 `TcpSessionHistory`, `Analytics`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
-`SharedState`, and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
+`SharedState`, `HookBuffers`, and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
 metadata arrays.
 
 The unbounded configuration lists `Endpoints`, `Origins`, and `BlockedHeaders` are not included (since
@@ -1760,6 +1760,13 @@ The `Shutdown` block (applies immediately; replaced by `PUT /settings` only when
 | `Shutdown.DrainTimeoutMs` | integer | 10000 | After the listeners stop accepting, how long requests in flight and TCP connections get to finish, ms (0-3600000) |
 | `Shutdown.CloseWebSocketsAtDrainTimeout` | boolean | false | Close the WebSockets still open when `Shutdown.DrainTimeoutMs` ends (intercepted connections with `1001`, tunnels on both sides), then wait up to 2 seconds for them to end, instead of leaving them to the end of the process (7.2.0) |
 
+The `HookBuffers` block (7.2.0; restart required, listed in `restartRequiredSettings`; replaced by `PUT /settings`
+only when the body includes it):
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `HookBuffers.MaxTotalBytes` | integer | 0 | Most bytes all hook buffers of the instance may hold together: request bodies read for the decision hook, responses buffered for a transform, single events or lines, and intercepted WebSocket messages. A reservation that does not fit is refused (`OverBudget`, `OnUnbufferableResponse`, item too large, close `1013`). `0` is no limit; at most 68719476736 (64 GiB). See [POLICIES.md](POLICIES.md#hooks) |
+
 A deprecated v6 `Webserver` object, when present, sets the management listener's `Hostname`, `Port`, and `Ssl`
 for any of them `Management` does not set.
 
@@ -1802,8 +1809,8 @@ Accepts the full settings tree (send back the object from `GET /settings` with y
 sections are reset to their defaults). Runtime-editable fields (logging severity, request-history
 capture, blocked headers, management options, `Forwarding`, `Cors`, `ErrorResponses`,
 `AffinityCookieSecret`, `Shutdown`) apply immediately; restart-required fields (including `Listeners`, the management
-listener's `Management.Hostname`, `Management.Port`, and `Management.Ssl`, the `ResponseCache` store, and the `SharedState` store) are
-persisted but take effect only after a restart. `Listeners`, `Webserver`, and `Shutdown` are replaced only when
+listener's `Management.Hostname`, `Management.Port`, and `Management.Ssl`, the `ResponseCache` store, the `SharedState` store, and `HookBuffers`) are
+persisted but take effect only after a restart. `Listeners`, `Webserver`, `Shutdown`, and `HookBuffers` are replaced only when
 the body includes them. A masked secret value (`"********"`) is
 treated as "unchanged". The running `BlockedHeaders` list is replaced only when the body includes a `BlockedHeaders`
 member, so sending back a `GET /settings` response (which omits it) leaves it unchanged. `Endpoints`, `Origins`, and
@@ -2127,6 +2134,7 @@ rest by count); `originCount` is the full count.
 | `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while the store it uses is not shared (`SharedState.Store` `Memory`, or a host store whose `IsShared` is false), so each instance keeps its own state; with `endpoint` |
 | `InvalidLearnedRefreshInterval` | error | An endpoint's `Affinity.LearnedRefreshIntervalSeconds` is positive and not less than half of `LearnedTtlSeconds` (v7.2.0); with `endpoint`. The endpoint routes answer `400` for it |
 | `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no delegate under the key in `Callbacks.DecisionHandlers` and no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`, or its `Hooks.WebSocketInterceptor` names a key with no factory in `Callbacks.WebSocketInterceptors`, so its WebSocket upgrades are answered with `503`; with `endpoint`, `handler`, and `hook` (`Decision` or `WebSocket`). One warning per unresolved key. Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
+| `LargeHookBuffer` | warning | An endpoint's `Hooks.DecisionBodyLimitBytes` (with a `DecisionHandler`) or `Hooks.WebSocketMaxMessageBytes` (with a `WebSocketInterceptor`) is above 64 MiB while `HookBuffers.MaxTotalBytes` is `0`, so concurrent requests can hold that much memory each with no total limit; with `endpoint`. A decision's own `ResponseBufferLimitBytes` is set per request in code and is not checked (v7.2.0) |
 | `InvalidEndpointListeners` | error | An endpoint's `Listeners` is invalid (an ID that is not letters, digits, `-`, `_`; a duplicate; more than 64) |
 | `ListenerIdRequired` | error | A listener has no `Id`; with `listener` and `field` |
 | `ListenerIdInvalid` | error | A listener `Id` is not letters, digits, `-`, `_` (up to 64) |
@@ -2512,7 +2520,7 @@ The policy objects are summarized below with their defaults. Every field, range,
   ],
   "History": null,
   "Hooks": { "DecisionHandler": null, "DecisionTimeoutMs": null, "DecisionBodyLimitBytes": 0, "DecisionBodyRoutes": {},
-             "WebSocketInterceptor": null, "WebSocketMaxMessageBytes": 1048576, "ResponseModeRules": [] }
+             "DecisionBodyBufferUnknownLength": false, "WebSocketInterceptor": null, "WebSocketMaxMessageBytes": 1048576, "ResponseModeRules": [] }
 }
 ```
 
