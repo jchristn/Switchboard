@@ -1741,22 +1741,24 @@ balancer's PROXY v2 header (`AcceptProxyProtocol`, `TrustedProxies`); see
 ## Telemetry for hooks
 
 Every hook reports on three shared metrics, told apart by the `hook` label: `decision`, `response`, `event`,
-`websocket`, `tcp_session`, `request_completed`, and `tcp_session_completed`.
+`chunk` (7.2.0), `websocket`, `tcp_session`, `request_completed`, and `tcp_session_completed`.
 
 | Metric | Labels and values |
 |---|---|
-| `switchboard_hook_invocations_total{hook,outcome}` | `decision`: `continue`, `respond`, `error`, `timeout`, `cancelled` (the client left; not an error), `not_registered`. `response`: `transform`, `unbufferable`, `error`, `timeout`. `event`: `forward`, `drop`, `error`, `timeout`. `websocket`: `forward`, `replace`, `drop`, `reply`, `close`, `error`, `timeout`. `tcp_session`: `ok`, `error`, `not_registered`. The completion callbacks: `ok`, `error` |
+| `switchboard_hook_invocations_total{hook,outcome}` | `decision`: `continue`, `respond`, `error`, `timeout`, `cancelled` (the client left; not an error), `not_registered`. `response`: `transform`, `unbufferable`, `error`, `timeout`. `event`: `forward`, `drop`, `error`, `timeout`. `chunk` (7.2.0): `forward`, `drop`, `transform`, `error`, `timeout`. `websocket`: `forward`, `replace`, `drop`, `reply`, `close`, `error`, `timeout`. `tcp_session`: `ok`, `error`, `not_registered`. The completion callbacks: `ok`, `error` |
 | `switchboard_hook_duration_seconds{hook}` | Time spent in the hook per call. Not recorded for `tcp_session`, whose time is on `switchboard_tcp_connection_duration_seconds` |
-| `switchboard_hook_errors_total{hook,reason}` | `exception`, `timeout`, `invalid_decision`, `invalid_response`, `event_too_large`, `invalid_verdict`, `not_registered`, `cancelled` (transforms and interceptors; the decision hook counts a client that left as outcome `cancelled` only), as in each hook's failure table |
-| `switchboard_gateway_rejections_total{policy}` | `hook_respond` (a `Respond` of 400 or more; a 2xx or 3xx answer is a completed request), `hook_error`, `hook_timeout`, `hook_not_registered`, `response_unbufferable` |
-| `switchboard_ws_messages_intercepted_total{direction,verdict}` | Verdicts `forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large` |
+| `switchboard_hook_errors_total{hook,reason}` | `exception`, `timeout`, `invalid_decision`, `invalid_response`, `event_too_large`, `item_too_large` (7.2.0, a stream line or emitted item over the limit), `invalid_verdict`, `not_registered`, `cancelled` (transforms and interceptors; the decision hook counts a client that left as outcome `cancelled` only), as in each hook's failure table |
+| `switchboard_gateway_rejections_total{policy}` | `hook_respond` (a `Respond` of 400 or more; a 2xx or 3xx answer is a completed request), `hook_error`, `hook_timeout`, `hook_not_registered`, `response_unbufferable`, `affinity_store_unavailable` (7.2.0, learned affinity `Reject503`) |
+| `switchboard_ws_messages_intercepted_total{direction,verdict}` | Verdicts `forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large`, `over_budget` (7.2.0, the buffer budget was full; closed with 1013) |
 | `switchboard_tcp_handler_sessions_total{outcome}` | `closed`, `error`, `reset`, `no_origin`, `stopped`, `not_registered` |
 | `switchboard_tcp_connections_total{outcome}` | `handled` for a handler session, `handler_not_registered` for a key with no factory |
 | `switchboard_completion_dropped_total{kind}` | `request`, `tcp_session` |
+| `switchboard_response_mode_resolved_total{endpoint,requested,resolved}` | 7.2.0: the mode each transformed response went through (`HeadersOnly`, `Buffered`, `EventStream`, `Stream`, or `Unbufferable`) |
+| `switchboard_hook_buffer_bytes`, `switchboard_hook_buffer_rejections_total{kind}` | 7.2.0: bytes held for hooks and transforms now, and reservations refused by `HookBuffers.MaxTotalBytes` ([Memory](#memory)) |
 
 Labels never carry the endpoint, identity, tenant, handler key, or `State`. Each decision, response, and event
 call, and each WebSocket message, has a child span of the request span (`hook decision`, `hook response`,
-`hook event`, `hook websocket`) with its status set to Ok or Error; each TCP handler session has a
+`hook event`, `hook chunk`, `hook websocket`) with its status set to Ok or Error; each TCP handler session has a
 `hook tcp_session` span under the accept span. The completion callbacks have no spans, because they run after the
 request's spans ended; correlate through `TraceId`. In analytics, a `Respond` answer has response source `Hook`, a
 hook failure is `NoOrigin` (or `Timeout` for a timeout), and TCP handler sessions end with close reasons
