@@ -1395,6 +1395,11 @@ completion queue stop, so a handler that ignores its token still gets its sessio
 With such a handler, `Dispose` can take about 9 seconds. A factory that throws or returns null, and a handler that
 throws, reset the client with close reason `HandlerError`.
 
+`ClientStream` and `TcpOriginConnection.Stream` allow one read and one write at a time. Since 7.2.2 their
+`ReadAsync` and `WriteAsync` return `ValueTask`s backed by pooled state, so a read or write that has to wait for
+the socket allocates nothing: await each one once, right away, and never store it or await it twice (the
+`ValueTask` contract, which misuse would now break silently instead of harmlessly).
+
 ### TcpSessionContext
 
 | Member | Description |
@@ -1826,6 +1831,9 @@ and [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md#hook-overhead-710).
 | TCP session handler that dials and calls `TcpRelay.PumpAsync` | Nothing measurable: within 0.3% of the byte relay in throughput and connections per second |
 | `RequestCompleted` and `TcpSessionCompleted` returning at once | Nothing measurable |
 | Inbound PROXY v2 on a TCP listener | About 0.035 ms per new connection and 5.4% of the new-connection rate; nothing on open connections |
+
+Since 7.2.2 the TCP relay and the streams a TCP session handler gets allocate nothing per read or write, also when
+the read has to wait for data (each waiting read allocated about 180 bytes before).
 
 ### Memory
 

@@ -1,0 +1,13 @@
+{
+  "7.1.0": [
+    "P:Switchboard.Core.SwitchboardCallbacks.DecideRequest",
+    "T:Switchboard.Core.SwitchboardHostOptions",
+    "T:Switchboard.Core.Tcp.TcpRelay"
+  ],
+  "7.2.0": [
+    "T:Switchboard.Core.GatewayResponseModeRule",
+    "T:Switchboard.Core.Models.OriginDrainOptions",
+    "F:Switchboard.Core.GatewayResponseModeEnum.ByContentType",
+    "P:Switchboard.Core.SwitchboardHostOptions.SharedStateStore"
+  ]
+}

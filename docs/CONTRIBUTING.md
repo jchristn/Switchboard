@@ -66,3 +66,25 @@ Recommended implementation: Add a Color attribute to the Widget class
 Usefulness of the enhancement: All widgets have color, and everyone has to build their own implementation to set this
 
 --- End ---
+
+## Releasing
+
+For the maintainer. Every version change is approved first.
+
+1. Set the version everywhere it names the current release: `Version` and `PackageReleaseNotes` in
+   `src/Switchboard.Core/Switchboard.Core.csproj` and `SoftwareVersion` in `src/Switchboard.Core/Constants.cs`
+   (they must agree), plus the README, `CHANGELOG.md`, and, when Docker images are rebuilt, the image tags in the
+   Docker, dashboard, and build files.
+2. When the release adds public API, add a few of its documentation member ids (as in
+   `src/Switchboard.Core/Switchboard.Core.xml`) under the new version in `scripts/package-api-markers.json`.
+3. Run the suites, commit, and tag `v<version>`.
+4. Run `scripts/pack-release.sh` (or `scripts\pack-release.bat`). It refuses uncommitted changes, deletes the Release
+   output, packs into `artifacts/nuget/<version>/`, and runs `scripts/check-package.py` on the package and its
+   symbols: version, commit, API markers, documentation members, and the PDB id. Never pack with `--no-build` and
+   never upload a package from `src/Switchboard.Core/bin/Release`; the 7.2.0 package carried the 7.1.0 assembly
+   that way.
+5. Push with the command the script prints (`dotnet nuget push <nupkg>`; the `.snupkg` beside it goes to the symbol
+   server). Then download the published package from
+   `https://api.nuget.org/v3-flatcontainer/switchboardapplicationproxy/<version>/switchboardapplicationproxy.<version>.nupkg`
+   and run `scripts/check-package.py` on it with `--skip-xml-compare`.
+6. Build and push the Docker images with `build-all.sh` when the release changes them, and create the GitHub release.

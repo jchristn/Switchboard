@@ -6,6 +6,7 @@ namespace Switchboard.Core.Tcp
     using System.Diagnostics;
     using System.IO;
     using System.Net.Sockets;
+    using System.Runtime.CompilerServices;
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core.Telemetry;
@@ -155,6 +156,9 @@ namespace Switchboard.Core.Tcp
         }
 
         /// <inheritdoc />
+        // 7.2.2 SB-11: the pooling builder reuses the state machine box, so a read that has to wait does not allocate.
+        // The returned ValueTask must be awaited once (the ValueTask contract).
+        [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder<>))]
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
             if (buffer.Length == 0) return 0;
@@ -205,6 +209,8 @@ namespace Switchboard.Core.Tcp
         }
 
         /// <inheritdoc />
+        // 7.2.2 SB-11: as ReadAsync, a write that has to wait does not allocate.
+        [AsyncMethodBuilder(typeof(PoolingAsyncValueTaskMethodBuilder))]
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
         {
             int sent = 0;

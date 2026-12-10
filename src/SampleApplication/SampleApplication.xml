@@ -9,7 +9,9 @@
             Sample application that runs the Switchboard daemon in-process (no Docker) as a reverse proxy
             and API gateway in front of three WatsonWebserver origin servers. Several routes are load
             balanced across different subsets of the origins so the routing and load-balancing behavior is
-            observable from a simple HTTP client such as curl.
+            observable from a simple HTTP client such as curl. The daemon is hosted the way an embedding
+            application should host it: built without starting, callbacks assigned, then started, with no
+            management API, no default administrator, and no settings file.
             </summary>
         </member>
         <member name="P:SampleApplication.Program.DefaultProxyPort">

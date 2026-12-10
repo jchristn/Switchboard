@@ -35,6 +35,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 
 - [Why Switchboard](#why-switchboard)
 - [Quick Start](#quick-start)
+- [New in v7.2.2](#new-in-v722)
 - [New in v7.2.0](#new-in-v720)
 - [New in v7.1.0](#new-in-v710)
 - [New in v7.0.1](#new-in-v701)
@@ -222,6 +223,8 @@ From another terminal, `curl http://localhost:8000/_sb/health` answers `200`. Ad
 dotnet add package SwitchboardApplicationProxy
 ```
 
+Use version 7.2.2 or later; the 7.2.0 package contains the 7.1.0 assembly.
+
 [Integrated (Library)](#integrated-library) shows a complete program. To see every hook working first, run the
 sample gateway from a clone (`cd src/SampleGateway && dotnet run`): it brings its own origins and prints a `curl`,
 `websocat`, or `nc` command for each feature.
@@ -233,6 +236,23 @@ dashboard connection use port 9000. If another program already serves one of the
 
 Upgrading a v6 installation? Read [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md) first: a v6 `sb.json`
 with endpoints needs a `Listeners` section before v7 will start.
+
+---
+
+## New in v7.2.2
+
+A patch release; nothing needs to change when upgrading.
+
+- Content headers a client sends on a request with no body (`Content-Type`, `Content-Language`,
+  `Content-Disposition`, `Content-MD5`) now reach the origin. An object-store copy that replaces an object's
+  metadata kept its old content type through v7.2.1. Requests with no content header are unchanged.
+- TCP proxy reads and writes that wait for the socket no longer allocate, which matters to TCP session handlers
+  with tight allocation budgets.
+- The NuGet package is built by `scripts/pack-release.sh`, which checks that the package holds the assembly,
+  documentation, and symbols of the version it names. The 7.2.0 package held the 7.1.0 assembly; for the v7.2.0
+  features install 7.2.1 or later (7.2.2 recommended).
+
+See the [changelog](CHANGELOG.md).
 
 ---
 
@@ -897,7 +917,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.2.0
+Switchboard Server v7.2.2
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/

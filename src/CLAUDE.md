@@ -94,8 +94,13 @@ dotnet Switchboard.Server.dll
 
 ### Package for NuGet (Switchboard.Core only)
 ```bash
-dotnet pack Switchboard.Core/Switchboard.Core.csproj -c Release
+# From the repository root: clean Release build, pack to artifacts/nuget/<version>/, check the package
+scripts/pack-release.sh          # refuses uncommitted changes; --ci skips that check
 ```
+Never use `dotnet pack --no-build` and never upload from `Switchboard.Core/bin/Release`: the 7.2.0 package shipped
+the 7.1.0 assembly that way. `scripts/check-package.py` checks the package (assembly versions and commit, API
+markers from `scripts/package-api-markers.json`, documentation members, PDB id). A release that adds public API adds
+markers for its version in the same commit as the version change. Release steps: `docs/CONTRIBUTING.md`, Releasing.
 
 ### Docker
 ```bash

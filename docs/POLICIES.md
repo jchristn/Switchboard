@@ -505,6 +505,12 @@ Request headers the client sends more than once (`X-Custom: one` and `X-Custom: 
 header with the values joined by a comma and no space (`X-Custom: one,two`), which is the same field under
 RFC 9110 section 5.3.
 
+Content headers the client sends (`Content-Type`, `Content-Language`, `Content-Disposition`, `Content-MD5`, and
+`Content-Encoding` unless the gateway decoded the body) reach the origin even when the request has no body (since
+v7.2.2); such a request is sent with an empty body, so on HTTP/1.1 it carries `Content-Length: 0`. `TRACE` never
+carries content. The outbound `Content-Type` is always the client's (or a decision's `ReplacementContentType`): a
+request rule that sets or removes `Content-Type` has no effect.
+
 ```json
 "HeaderRules": [
   { "Phase": "Request", "Action": "Set", "Name": "x-client-ip", "Value": "{client_ip}" },

@@ -2,7 +2,58 @@
 
 ## Current Version
 
-v7.2.0
+v7.2.2
+
+### Changes in v7.2.2
+
+Released 2026-12-09. A fix for content headers on requests with no body, fewer allocations in the TCP proxy, and a
+release process that cannot ship the wrong assembly. No public API changes; a configuration that worked in v7.2.x
+works unchanged.
+
+#### Fixes
+
+- **Content headers on requests with no body reach the origin** (plan item SB-10). Through v7.2.1 the gateway
+  attached content headers only to a request body, so a body-less request lost the `Content-Type`,
+  `Content-Language`, `Content-Disposition`, `Content-MD5`, or `Content-Encoding` the client sent. An object-store
+  copy that replaces metadata (`PUT` with a copy source, a `REPLACE` directive, and a new `Content-Type`, no body)
+  kept the old content type. Such a request is now sent with an empty body that carries the client's content
+  headers, exactly as sent. Notes:
+  - Requests that carry no content header are unchanged on the wire (the `Compat` suite runs unchanged).
+  - `GET`, `DELETE`, `HEAD`, and `OPTIONS` requests with a content header and no body are now sent to an HTTP/1.1
+    origin with `Content-Length: 0` (valid HTTP: it means "no body"). `POST`, `PUT`, and `PATCH` already were.
+  - `TRACE` never gets content (RFC 9110 section 9.3.8).
+  - A `Content-Encoding` the gateway decoded (`Compression.DecompressRequests`) is still not forwarded.
+  - Known and unchanged: the outbound `Content-Type` is the client's (or a decision's `ReplacementContentType`), so a
+    request `HeaderRules` entry or a decision header edit that sets or removes `Content-Type` has no effect, with or
+    without a body.
+
+#### Performance
+
+- **TCP proxy reads and writes that wait no longer allocate** (plan item SB-11). The socket stream that the TCP relay
+  pumps and TCP session handlers receive (`TcpSessionContext.ClientStream`, `TcpOriginConnection.Stream`) allocated
+  its async state on every read or write that had to wait for the socket, about 180 bytes each, nearly every read
+  of a request and response protocol. Its `ReadAsync` and `WriteAsync` now use pooled async method builders: 0
+  bytes per waiting call in a Release build. Behavior, byte counts, telemetry, and exceptions are unchanged. As the
+  `ValueTask` contract already requires, await each returned `ValueTask` once and do not store it.
+
+#### For contributors
+
+- **Release packaging** (plan item SB-9). `scripts/pack-release.sh` (and `.bat`) refuses a dirty working tree,
+  checks that the `.csproj` `Version` and `Constants.SoftwareVersion` agree, deletes the Release output, packs into
+  `artifacts/nuget/<version>/`, and runs `scripts/check-package.py`, which fails a package whose assembly, file, or
+  informational version, commit, API markers (`scripts/package-api-markers.json`), documentation members, or
+  symbol file do not match the package version. Never pack with `--no-build` or upload from `bin/Release`. A new CI
+  job (`package`) packs and checks on every push and runs the TCP allocation suite in Release. See
+  [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md#releasing).
+- New suites `V72Int_EmptyBodyHeaders` and `V72Int_TcpStreamAllocation` (the allocation cases run against a Release
+  build of `Switchboard.Core` and skip in Debug, whose async state machines always allocate).
+
+### Changes in v7.2.1
+
+Released 2026-12-09. Republishes v7.2.0: the 7.2.0 NuGet package contained the 7.1.0 assembly, documentation, and
+symbols (it was packed with `--no-build` over an earlier Release build), so it had none of the v7.2.0 API. 7.2.1
+contains the v7.2.0 code; there are no code changes. The `v7.2.0` Docker images were built from source and are
+correct. Install 7.2.1 or later instead of 7.2.0.
 
 ### Changes in v7.2.0
 

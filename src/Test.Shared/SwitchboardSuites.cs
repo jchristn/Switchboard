@@ -172,6 +172,8 @@ namespace Test.Shared
                 suites.AddRange(V72HookBuffersSuites.Integration);
                 suites.AddRange(V72DrainDeadlineSuites.Unit);
                 suites.AddRange(V72DrainDeadlineSuites.Integration);
+                suites.AddRange(V72EmptyBodyHeadersSuites.Integration);
+                suites.AddRange(V72TcpStreamAllocationSuites.Integration);
                 return suites;
             }
         }

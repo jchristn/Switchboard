@@ -2672,6 +2672,24 @@
             return GrpcProtocol.IsGrpcContentType(ctx.Request.ContentType);
         }
 
+        // 7.2.2 SB-10: true when a body-less request has a content header to forward: the client's Content-Type, or
+        // any other content-* header in the outgoing set except Content-Length (the transport's) and a
+        // Content-Encoding the gateway decoded.
+        private static bool HasForwardableContentHeader(HttpContextBase ctx, NameValueCollection outgoing, ProxyAttemptState state)
+        {
+            if (!String.IsNullOrEmpty(ctx.Request.ContentType)) return true;
+            foreach (string key in outgoing.AllKeys)
+            {
+                if (String.IsNullOrEmpty(key) || !key.StartsWith("content-", StringComparison.OrdinalIgnoreCase)) continue;
+                if (key.Equals("content-length", StringComparison.OrdinalIgnoreCase)
+                    || key.Equals("content-type", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (state.RequestCodings != null && key.Equals("content-encoding", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!String.IsNullOrEmpty(outgoing.Get(key))) return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// A request whose body is relayed as it arrives rather than buffered: HTTP/1.1 chunked bodies Watson did not
         /// buffer, and gRPC calls. Such a body can be read only once, so it is not captured or logged.
@@ -3701,6 +3719,19 @@
                         if (transformPlan != null && transformPlan.WantsIdentity && !grpcRequest) outgoing.Set("Accept-Encoding", "identity");
                         string hostOverride = OriginHostOverride(ctx, ep, outgoing);
                         if (state.Cache != null && !state.Cache.Bypass) ApplyCacheConditionals(outgoing, state.Cache);
+
+                        // 7.2.2 SB-10: a request with no body can still carry content headers that mean something to
+                        // the origin (the new content type of an object whose metadata is replaced, for example). An
+                        // empty body carries them; without one the transport would drop them. TRACE never has content.
+                        if (req.Content == null
+                            && ctx.Request.Method != HttpMethod.TRACE
+                            && HasForwardableContentHeader(ctx, outgoing, state))
+                        {
+                            req.Content = new ByteArrayContent(Array.Empty<byte>());
+                            if (!String.IsNullOrEmpty(ctx.Request.ContentType))
+                                req.Content.Headers.TryAddWithoutValidation("Content-Type", ctx.Request.ContentType);
+                        }
+
                         foreach (string key in outgoing.AllKeys)
                         {
                             if (String.IsNullOrEmpty(key)) continue;

@@ -166,6 +166,35 @@ jobs:
           path: results-provider-${{ matrix.provider }}.json
           if-no-files-found: warn
 
+  # A fresh Release pack of Switchboard.Core, checked by scripts/check-package.py (version, commit, API markers,
+  # documentation members, symbols), then the TCP stream allocation suite on that Release build (its allocation
+  # cases skip in Debug). Nothing is pushed from CI.
+  package:
+    name: NuGet package check (Release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Pack and check
+        run: bash scripts/pack-release.sh --ci
+
+      - name: TCP stream allocations (Release)
+        run: dotnet run --project src/Test.Automated --configuration Release -- --suite V72Int_TcpStreamAllocation
+
+      - name: Upload package
+        uses: actions/upload-artifact@v4
+        with:
+          name: nuget-package
+          path: artifacts/nuget/**
+          if-no-files-found: error
+
   dashboard:
     name: Dashboard (lint, i18n, tests, build)
     runs-on: ubuntu-latest
