@@ -247,8 +247,12 @@ namespace Switchboard.Core.Services
         /// <c>Hooks.DecisionBodyLimitBytes</c> and the route matches <c>Hooks.DecisionBodyRoutes</c> (empty: every route),
         /// and report what the hook can see:
         /// <list type="bullet">
-        /// <item><see cref="GatewayBodyStateEnum.Streamed"/>: gRPC, an HTTP/1.1 chunked body, a WebSocket upgrade, an
-        /// endpoint that buffers nothing for the hook, or a route outside <c>DecisionBodyRoutes</c>. Nothing is read.</item>
+        /// <item><see cref="GatewayBodyStateEnum.Streamed"/>: gRPC, an HTTP/1.1 chunked body (unless
+        /// <c>Hooks.DecisionBodyBufferUnknownLength</c>, see <see cref="ReadUnknownLengthDecisionBodyAsync"/>), a WebSocket
+        /// upgrade, an endpoint that buffers nothing for the hook, or a route outside <c>DecisionBodyRoutes</c>. Nothing is
+        /// read.</item>
+        /// <item><see cref="GatewayBodyStateEnum.OverBudget"/>: the body fits the limit but not the hook buffer budget
+        /// (SB-5); nothing is read.</item>
         /// <item><see cref="GatewayBodyStateEnum.TooLarge"/>: a declared (or, for HTTP/2 and HTTP/3, already read) length
         /// over the limit or over <c>MaxRequestBodySize</c>, or a decoded body over the limit. Nothing more is read; the
         /// 413 step after the hook still answers a body over <c>MaxRequestBodySize</c>.</item>
@@ -270,9 +274,14 @@ namespace Switchboard.Core.Services
                 && !RouteMatcher.MatchesAny(hooks.DecisionBodyRoutes, ctx.Request.Method.ToString(), ctx.Request.Url?.RawWithoutQuery))
                 return GatewayBodyStateEnum.Streamed;
 
-            if (ctx.Request.ChunkedTransfer) return GatewayBodyStateEnum.Streamed;
             // A WebSocket upgrade becomes a tunnel (E7 interception included); nothing of it is read before the hook.
             if (UpgradeTunnel.IsWebSocketUpgrade(ctx.Request.Method.ToString(), ctx.Request.Headers)) return GatewayBodyStateEnum.Streamed;
+            if (ctx.Request.ChunkedTransfer)
+            {
+                // SB-5: a body without a length is read only when the endpoint opts in.
+                if (!hooks.DecisionBodyBufferUnknownLength) return GatewayBodyStateEnum.Streamed;
+                return await ReadUnknownLengthDecisionBodyAsync(ctx, facts, endpoint, state, captureContext, limit).ConfigureAwait(false);
+            }
             bool buffered = IsRequestBodyBuffered(ctx.Request);
 
             // Never read more than the hook may see, nor a body the 413 step will refuse.
@@ -282,6 +291,18 @@ namespace Switchboard.Core.Services
 
             if (!buffered)
             {
+                // SB-5: the bytes are reserved from the hook buffer budget before they are read; a body the budget cannot
+                // hold now is not read (OverBudget) and streams as usual. A body the web server already read (HTTP/2 and
+                // HTTP/3 pre-routing, at most Constants.BufferedBodyLimit) is in memory whatever the hook does, so it is
+                // not reserved.
+                HookBufferLease lease = _HookBuffers.Lease(HookBufferTelemetry.Kind.DecisionBody);
+                state.DecisionBodyLease = lease;
+                if (!lease.TryResize(length))
+                {
+                    _Logging.Debug(_Header + "hook buffer budget exhausted; request body of " + length + " bytes not read for the decision hook, request " + facts.RequestId + " on endpoint " + endpoint.Identifier);
+                    return GatewayBodyStateEnum.OverBudget;
+                }
+
                 try
                 {
                     await ctx.Request.ReadBodyAsync(ClientToken(ctx)).ConfigureAwait(false);
@@ -302,6 +323,93 @@ namespace Switchboard.Core.Services
             if (!await TryDecodeRequestBodyAsync(ctx, facts, endpoint, state, captureContext).ConfigureAwait(false)) return null;
             if (state.DecodedRequestBody != null && state.DecodedRequestBody.Length > limit) return GatewayBodyStateEnum.TooLarge;
             return GatewayBodyStateEnum.Buffered;
+        }
+
+        /// <summary>
+        /// Read a request body without a length (HTTP/1.1 chunked) for the decision hook (plan item SB-5,
+        /// <c>Hooks.DecisionBodyBufferUnknownLength</c>): chunk by chunk, each reserved from the hook buffer budget once it
+        /// arrives, until the body ends or more than the limit (the smaller of <c>DecisionBodyLimitBytes</c> and
+        /// <c>MaxRequestBodySize</c>) is held. A body that ended is sent from memory (<see cref="ProxyAttemptState.HookRequestBody"/>):
+        /// <see cref="GatewayBodyStateEnum.Buffered"/> within the limit, else <see cref="GatewayBodyStateEnum.TooLarge"/>
+        /// (or <see cref="GatewayBodyStateEnum.OverBudget"/>). One that did not is forwarded with the bytes already read
+        /// sent first (<see cref="ProxyAttemptState.HookRequestPrefix"/>) and the rest streamed as it arrives. Returns null
+        /// when the request has been answered (a client that went away, or a body that cannot be decoded).
+        /// </summary>
+        private async Task<GatewayBodyStateEnum?> ReadUnknownLengthDecisionBodyAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, ProxyAttemptState state, RequestCaptureContext captureContext, long limit)
+        {
+            long cap = limit;
+            if (endpoint.MaxRequestBodySize > 0) cap = Math.Min(cap, endpoint.MaxRequestBodySize);
+
+            HookBufferLease lease = _HookBuffers.Lease(HookBufferTelemetry.Kind.DecisionBody);
+            state.DecisionBodyLease = lease;
+            bool ended = false;
+            bool overBudget = false;
+            byte[] held;
+            CancellationToken token = ClientToken(ctx);
+
+            using (MemoryStream buffer = new MemoryStream())
+            {
+                try
+                {
+                    while (buffer.Length <= cap)
+                    {
+                        Chunk chunk = await ctx.Request.ReadChunk(token).ConfigureAwait(false);
+                        if (chunk == null)
+                        {
+                            ended = true;
+                            break;
+                        }
+
+                        byte[] data = chunk.Data;
+                        if (data != null && data.Length > 0)
+                        {
+                            // The chunk is kept whatever happens: it was read, and it is replayed first when the hook does
+                            // not get the body.
+                            if (!overBudget && !lease.TryGrow(data.Length)) overBudget = true;
+                            buffer.Write(data, 0, data.Length);
+                        }
+
+                        if (chunk.IsFinal)
+                        {
+                            ended = true;
+                            break;
+                        }
+                        if (overBudget) break;
+                    }
+                }
+                catch (Exception e) when (e is IOException || e is OperationCanceledException || e is ObjectDisposedException)
+                {
+                    _Logging.Warn(_Header + "client went away while sending a request body for the decision hook, request " + facts.RequestId + " on endpoint " + endpoint.Identifier);
+                    if (captureContext != null)
+                    {
+                        captureContext.StatusCode = 499;
+                        captureContext.ErrorMessage = "Client disconnected";
+                    }
+                    AbortClientConnection(ctx);
+                    return null;
+                }
+
+                held = buffer.ToArray();
+            }
+
+            GatewayBodyStateEnum result = overBudget
+                ? GatewayBodyStateEnum.OverBudget
+                : held.Length > cap ? GatewayBodyStateEnum.TooLarge : GatewayBodyStateEnum.Buffered;
+            if (result == GatewayBodyStateEnum.OverBudget)
+                _Logging.Debug(_Header + "hook buffer budget exhausted while reading a request body without a length for the decision hook, request " + facts.RequestId + " on endpoint " + endpoint.Identifier);
+
+            if (!ended)
+            {
+                // Forwarded as it arrives, after the bytes already read.
+                state.HookRequestPrefix = held;
+                return result;
+            }
+
+            // The whole body is in memory: it is sent from there (and may be retried), whatever the hook may see of it.
+            state.HookRequestBody = held;
+            if (!await TryDecodeRequestBodyAsync(ctx, facts, endpoint, state, captureContext).ConfigureAwait(false)) return null;
+            if (result == GatewayBodyStateEnum.Buffered && state.DecodedRequestBody != null && state.DecodedRequestBody.Length > limit) return GatewayBodyStateEnum.TooLarge;
+            return result;
         }
 
         private static bool HasRequestBody(HttpContextBase ctx)
@@ -342,7 +450,7 @@ namespace Switchboard.Core.Services
                 BodyState = bodyState,
                 // Safe to read: the body is in memory (PrepareDecisionBodyAsync). Never touched on a streamed body.
                 Body = bodyState == GatewayBodyStateEnum.Buffered
-                    ? new ReadOnlyMemory<byte>(state?.DecodedRequestBody ?? ctx.Request.DataAsBytes ?? Array.Empty<byte>())
+                    ? new ReadOnlyMemory<byte>(state?.DecodedRequestBody ?? state?.HookRequestBody ?? ctx.Request.DataAsBytes ?? Array.Empty<byte>())
                     : ReadOnlyMemory<byte>.Empty,
                 LegacyAuth = legacyAuth
             };

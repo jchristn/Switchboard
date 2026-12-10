@@ -48,6 +48,12 @@ What changes in behavior for an existing configuration:
   (and fail a settings file or a management API body); they now work. Values below 250 are still refused, with a
   message naming the minimum. `POST /config/validate` adds the warning `HealthCheckTimeoutExceedsInterval` for an
   origin whose `HealthCheckRules.TimeoutMs` is greater than its interval; it changes nothing at run time.
+- **Inspection limits above the old maxima now take effect (plan item SB-5).** `Hooks.DecisionBodyLimitBytes`
+  went up to 16 MiB and `Hooks.WebSocketMaxMessageBytes` up to 64 MiB; larger values were clamped silently. Both now
+  go up to 256 MiB, so a stored value above the old maximum is used as written: an endpoint configured with
+  `DecisionBodyLimitBytes: 104857600` now reads bodies up to 100 MiB for the hook instead of 16 MiB. Review such
+  values, or set a total with the new `HookBuffers.MaxTotalBytes` setting (default `0`, no limit; restart
+  required). `POST /config/validate` warns with `LargeHookBuffer` for a limit above 64 MiB without a budget.
 
 For code that embeds Switchboard:
 
@@ -73,6 +79,16 @@ For code that embeds Switchboard:
   the member. `POST /config/validate` reports invalid rules with the new code `InvalidResponseModeRule`.
 - New metrics: `switchboard_response_mode_resolved_total`, hook `chunk` on the hook counters and histogram, and
   error reason `item_too_large`. Dashboards that list hook names or reasons explicitly may need the new values.
+- **Raised maxima and the hook buffer budget (plan item SB-5).** `EndpointHooksPolicy.MaxDecisionBodyLimitBytes`,
+  `EndpointHooksPolicy.MaxWebSocketMaxMessageBytes`, and `GatewayDecision.MaxResponseBufferLimitBytes` are now
+  256 MiB (they were 16 MiB, 64 MiB, and 64 MiB). A `ResponseBufferLimitBytes` or `StreamItemLimitBytes` above
+  64 MiB that a decision sets was clamped and now takes effect. These are `public const` fields, so their values
+  are compiled into your assembly: code that reads them (for example to clamp its own input) keeps the old values
+  until it is recompiled against 7.2.0. `GatewayBodyStateEnum` gains `OverBudget` (appended; add a default branch
+  to a `switch` over it), which the hook sees only when `SwitchboardSettings.HookBuffers.MaxTotalBytes` is set and
+  full. `Hooks.DecisionBodyBufferUnknownLength` (default false) is new; a v7.1.x server reading a policy that sets
+  it ignores the member. New metrics `switchboard_hook_buffer_bytes` and `switchboard_hook_buffer_rejections_total`,
+  and WebSocket interception verdict `over_budget`. See [EMBEDDING.md, Memory](EMBEDDING.md#memory).
 
 Learned affinity and shared state (plan item SB-1):
 

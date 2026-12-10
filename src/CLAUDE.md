@@ -321,7 +321,10 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
   gRPC, chunked uploads, and a declared `Content-Length` over the limit, unless the body was already read
   (`IsRequestBodyBuffered` inspects Watson's private `_DataAsBytes`, since reading `DataAsBytes` would read the
   body). Never touch `ctx.Request.DataAsBytes` on a streamed body. A body the decision hook buffered (E4, up to
-  16 MiB) counts as read, so it is not streamed. `ProxyRequest` streams such bodies
+  256 MiB since 7.2.0) counts as read, so it is not streamed. A chunked body read for the hook
+  (`DecisionBodyBufferUnknownLength`, SB-5) lives in `ProxyAttemptState.HookRequestBody` (complete, sent from memory)
+  or `HookRequestPrefix` (replayed before the rest of the chunks), never in Watson's request. Hook buffers reserve
+  against the per-daemon `HookBufferBudget` through a `HookBufferLease` that is disposed in a `finally`. `ProxyRequest` streams such bodies
   (`DeclaredLengthReader`/`WithIdleTimeout`), and a request whose streamed body `Started` is never retried
   (`DefaultRoute`) or deferred for a retry. Responses with a `Content-Length` over the limit (or over
   `Cache.MaxEntryBytes` when cacheable) are `largeResponse`: not read, retried unread on a retryable status,

@@ -172,6 +172,14 @@
             get => _HttpClients;
         }
 
+        /// <summary>
+        /// The hook buffer budget of this gateway (<c>SwitchboardSettings.HookBuffers</c>, read when it was constructed).
+        /// </summary>
+        internal HookBufferBudget HookBuffers
+        {
+            get => _HookBuffers;
+        }
+
         #endregion
 
         #region Private-Members
@@ -180,6 +188,7 @@
         private long _WebSocketTunnelsOpen = 0;
         private long _SseStreamsOpen = 0;
         private SwitchboardSettings _Settings = null;
+        private HookBufferBudget _HookBuffers = new HookBufferBudget(0);
         private volatile SwitchboardCallbacks _Callbacks = null;
         private LoggingModule _Logging = null;
         private Serializer _Serializer = null;
@@ -236,6 +245,8 @@
             _Callbacks = callbacks ?? throw new ArgumentNullException(nameof(callbacks));
             _Logging = logging ?? throw new ArgumentNullException(nameof(logging));
             _Serializer = serializer ?? throw new ArgumentNullException(nameof(serializer));
+            // SB-5: one budget per gateway (so per daemon), read now; a settings change applies at the next start.
+            _HookBuffers = new HookBufferBudget(settings.HookBuffers.MaxTotalBytes);
         }
 
         #endregion
@@ -481,6 +492,8 @@
             string telemetryEndpoint = "none";
             string telemetryMethod = ctx.Request.Method.ToString();
             string telemetryListener = SwitchboardTelemetry.ListenerLabel(facts.ListenerId);
+            // SB-5: the request's state, so the hook buffer reservation of a decision body is released however it ends.
+            ProxyAttemptState attemptState = null;
 
             // Start request capture if enabled
             if (RequestHistoryService != null)
@@ -611,6 +624,7 @@
                 #endregion
 
                 ProxyAttemptState state = new ProxyAttemptState();
+                attemptState = state;
 
                 #region Decision-Hook
 
@@ -654,7 +668,9 @@
                 #endregion
 
                 // The request-size limit is origin-independent, so enforce it before selecting an origin.
-                if (endpoint.MaxRequestBodySize > 0 && ctx.Request.ContentLength > endpoint.MaxRequestBodySize)
+                if (endpoint.MaxRequestBodySize > 0
+                    && (ctx.Request.ContentLength > endpoint.MaxRequestBodySize
+                        || (state.HookRequestBody != null && state.HookRequestBody.Length > endpoint.MaxRequestBodySize)))
                 {
                     _Logging.Warn(_Header + "request too large from " + facts.ClientIp + ": " + ctx.Request.ContentLength + " bytes");
                     await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large", policy: TelemetryLabels.Policy.BodyTooLarge).ConfigureAwait(false);
@@ -838,10 +854,10 @@
                     }
 
                     if (captureContext != null
-                        && !IsStreamedRequestBody(ctx)
+                        && (state.HookRequestBody != null || !IsStreamedRequestBody(ctx))
                         && (_Settings.RequestHistory.CaptureRequestBody || endpoint.CaptureRequestBody || origin.CaptureRequestBody))
                     {
-                        CaptureBufferedRequestBody(captureContext, state.DecodedRequestBody ?? ctx.Request.DataAsBytes);
+                        CaptureBufferedRequestBody(captureContext, state.DecodedRequestBody ?? state.HookRequestBody ?? ctx.Request.DataAsBytes);
                     }
 
                     int totalRequests =
@@ -1051,6 +1067,9 @@
             }
             finally
             {
+                // SB-5: the body read for the decision hook is no longer needed once the request is answered.
+                attemptState?.DecisionBodyLease?.Dispose();
+
                 // Record the request-level metrics from the final response, regardless of outcome.
                 SwitchboardTelemetry.RecordRequest(telemetryEndpoint, telemetryMethod, ctx.Response.StatusCode, telemetryListener);
                 SwitchboardTelemetry.RecordBodySizes(telemetryEndpoint, ctx.Request.ContentLength, ctx.Response.ContentLength, telemetryListener);
@@ -2692,6 +2711,24 @@
         }
 
         /// <summary>
+        /// A chunk reader that yields <paramref name="prefix"/> first (when not empty) and then the chunks of
+        /// <paramref name="rest"/> (plan item SB-5: a body without a length the decision hook read in part).
+        /// </summary>
+        private static Func<CancellationToken, Task<(byte[] Data, bool IsFinal)>> PrefixedChunkReader(byte[] prefix, Func<CancellationToken, Task<(byte[] Data, bool IsFinal)>> rest)
+        {
+            bool prefixSent = prefix == null || prefix.Length == 0;
+            return async token =>
+            {
+                if (!prefixSent)
+                {
+                    prefixSent = true;
+                    return (prefix, false);
+                }
+                return await rest(token).ConfigureAwait(false);
+            };
+        }
+
+        /// <summary>
         /// Reads a body of declared length from the request stream, in pieces of up to 64 KiB, each read limited by the
         /// idle timeout when one is set. A client that stops before the declared length fails the upload.
         /// </summary>
@@ -2757,9 +2794,10 @@
 
             state.RequestCodings = requestCodings;
             string requestEncoding = String.Join(", ", requestCodings.Select(ResponseCompressor.Token));
-            if (!IsStreamedRequestBody(ctx))
+            // SB-5: a body without a length the decision hook read in full is decoded as a buffered one.
+            if (state.HookRequestBody != null || !IsStreamedRequestBody(ctx))
             {
-                byte[] compressedBody = ctx.Request.DataAsBytes ?? Array.Empty<byte>();
+                byte[] compressedBody = state.HookRequestBody ?? ctx.Request.DataAsBytes ?? Array.Empty<byte>();
                 try
                 {
                     state.DecodedRequestBody = RequestDecompressor.Decompress(compressedBody, requestCodings, DecompressedBodyLimit(endpoint));
@@ -3460,6 +3498,8 @@
 
             ApiEndpoint ep = endpoint.Endpoint;
             HttpResponseMessage resp = null;
+            // SB-5: the hook buffer reservation of a response body read for a Buffered transform, released with the attempt.
+            HookBufferLease responseLease = null;
             bool responseStarted = false;
             bool enteredSemaphore = false;
             bool streamed = false;
@@ -3563,6 +3603,12 @@
                             }, ep.MaxRequestBodySize);
                             req.Content = streamedBody;
                         }
+                        else if (state.HookRequestBody != null)
+                        {
+                            // SB-5: a body without a length that the decision hook read in full is sent from memory, with a
+                            // Content-Length, on every attempt.
+                            req.Content = new ByteArrayContent(state.DecodedRequestBody ?? state.HookRequestBody);
+                        }
                         else if (ctx.Request.ChunkedTransfer || IsStreamedRequestBody(ctx))
                         {
                             // A chunked upload, or a body whose declared Content-Length is over the buffered limit, is
@@ -3587,6 +3633,9 @@
                                     Chunk chunk = await ctx.Request.ReadChunk(token).ConfigureAwait(false);
                                     return (chunk?.Data, chunk == null || chunk.IsFinal);
                                 }, ep.Timeouts.IdleTimeoutMs);
+                                // SB-5: the bytes the decision hook read of a body it did not get in full go first, byte for
+                                // byte. Built per attempt; an attempt that sent any of the body is never retried.
+                                if (state.HookRequestPrefix != null) readChunk = PrefixedChunkReader(state.HookRequestPrefix, readChunk);
                             }
                             else
                             {
@@ -3820,17 +3869,34 @@
                             bufferLimit = Math.Max(bufferLimit, responseTransform.LimitBytes);
                         bool largeResponse = hasBody && !isStreamingResponse && originLength > bufferLimit;
 
+                        // SB-5: a body read for a Buffered transform is reserved from the hook buffer budget first. One the
+                        // budget cannot hold now is not read: it is relayed as it arrives, which the transform step treats
+                        // as a response that cannot be buffered (OnUnbufferableResponse).
+                        if (responseTransform != null
+                            && responseTransform.EffectiveMode == GatewayResponseModeEnum.Buffered
+                            && hasBody && !isStreamingResponse && !largeResponse && !streamTransformBody && resp.Content != null)
+                        {
+                            responseLease = _HookBuffers.Lease(HookBufferTelemetry.Kind.Response);
+                            if (!responseLease.TryResize(originLength))
+                            {
+                                _Logging.Debug(_Header + "hook buffer budget exhausted; response body of " + originLength + " bytes from origin " + origin.Identifier + " not read for the response transform, request " + requestGuid.ToString());
+                                largeResponse = true;
+                            }
+                        }
+
                         // A buffered body is read under the same response timer as the headers, as before.
                         byte[] body = Array.Empty<byte>();
                         if (hasBody && !isStreamingResponse && !largeResponse && !streamTransformBody && resp.Content != null)
                             body = await resp.Content.ReadAsByteArrayAsync(sendToken).ConfigureAwait(false);
 
                         // SB-2: BufferUnknownLength reads a body without a length, up to the transform's limit plus one
-                        // byte; one that ended within the limit is a buffered body from here on.
+                        // byte; one that ended within the limit is a buffered body from here on. SB-5: each read is
+                        // reserved from the hook buffer budget first; a refused one stops the reading as the limit does.
                         UnknownLengthBody unknownLength = null;
                         if (responseTransform != null && isStreamingResponse && resp.Content != null && responseTransform.BuffersUnknownLength(hasBody, sse))
                         {
-                            unknownLength = await UnknownLengthBody.ReadAsync(resp.Content, responseTransform.LimitBytes, sendToken).ConfigureAwait(false);
+                            responseLease ??= _HookBuffers.Lease(HookBufferTelemetry.Kind.Response);
+                            unknownLength = await UnknownLengthBody.ReadAsync(resp.Content, responseTransform.LimitBytes, responseLease, sendToken).ConfigureAwait(false);
                             if (unknownLength.Complete)
                             {
                                 body = unknownLength.Body;
@@ -4418,6 +4484,7 @@
                     }
 
                     if (resp != null) resp.Dispose();
+                    responseLease?.Dispose();
                     headersCts.Dispose();
                     idleCts?.Dispose();
 

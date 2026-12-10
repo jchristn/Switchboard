@@ -137,6 +137,7 @@ namespace Switchboard.Core.Services
             "ResponseCache",
             "Acme",
             "SharedState",
+            "HookBuffers",
             "Analytics.InstanceId",
             "Analytics.RecorderStripes"
         };
@@ -2231,6 +2232,9 @@ namespace Switchboard.Core.Services
                 // Shutdown settings are read when a shutdown starts, so they apply at once; replaced only when the body
                 // includes them, so a client that omits them cannot reset them.
                 if (BodyHasProperty(ctx, "Shutdown")) _SwitchboardSettings.Shutdown = incoming.Shutdown;
+                // The hook buffer budget is read when the daemon starts: stored now, applied after a restart. Replaced only
+                // when the body includes it, so a client that omits it cannot reset it.
+                if (BodyHasProperty(ctx, "HookBuffers")) _SwitchboardSettings.HookBuffers = incoming.HookBuffers;
                 // Management history settings are read on every management request, so they apply at once. They are
                 // copied onto the live object the recorder holds, and only when the body includes them.
                 if (BodyHasProperty(ctx, "ManagementHistory")) ApplyManagementHistory(incoming.ManagementHistory);

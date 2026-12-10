@@ -745,6 +745,14 @@
         }
 
         /// <summary>
+        /// The hook buffer budget of the running gateway (SB-5), or null before it starts. For tests and diagnostics.
+        /// </summary>
+        internal Switchboard.Core.Services.HookBufferBudget HookBufferBudget
+        {
+            get => _GatewayService?.HookBuffers;
+        }
+
+        /// <summary>
         /// Read the stored configuration now instead of at the next poll (7.1.0), for a host that changed the database
         /// through the management API or from another instance and wants the change live at once. Waits for an apply in
         /// progress. Callable before <see cref="StartAsync"/>.

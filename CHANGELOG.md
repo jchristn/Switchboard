@@ -104,6 +104,28 @@ v7.1.0
   sample gateway's admin drain uses a 2 second deadline that closes WebSockets. See
   [LOAD_BALANCING.md](docs/LOAD_BALANCING.md#one-deadline-for-everything) and
   [EMBEDDING.md](docs/EMBEDDING.md#origins-and-drain). Tests: `V72Unit_DrainDeadline`, `V72Int_DrainDeadline`.
+- **Inspection size ceilings raised to 256 MiB, with a buffer budget** (plan item SB-5).
+  `EndpointHooksPolicy.MaxDecisionBodyLimitBytes` (was 16 MiB), `EndpointHooksPolicy.MaxWebSocketMaxMessageBytes`
+  (was 64 MiB), and `GatewayDecision.MaxResponseBufferLimitBytes` (was 64 MiB, also the ceiling of
+  `StreamItemLimitBytes`) are now 256 MiB. The new `SwitchboardSettings.HookBuffers` (`HookBufferSettings`,
+  `MaxTotalBytes`, default `0` = no limit, at most 64 GiB, read at start, one budget per daemon) bounds the bytes
+  held for hooks at once: request bodies read for the decision hook, responses read for `Buffered` (including
+  `BufferUnknownLength`), the single pending event or `Lines` line of a stream, and intercepted WebSocket messages
+  being reassembled. Space is reserved before reading and released when the request, item, or message is done,
+  whatever the outcome; nothing waits for space. A refused reservation gives the decision hook the new
+  `GatewayBodyStateEnum.OverBudget` (the body then streams to the origin like `TooLarge`), sends a buffered response
+  through `OnUnbufferableResponse`, fails an event or line stream as one over the item limit (`event_too_large`,
+  `item_too_large`), and closes an intercepted WebSocket with `1013` (verdict `over_budget`). The new
+  `Hooks.DecisionBodyBufferUnknownLength` (default false) also reads a chunked request body for the hook: one that
+  ends within the limit is `Buffered` and sent to the origin from memory with a `Content-Length` (and can be
+  retried); a longer one is `TooLarge` and streams on with the bytes already read sent first, byte for byte. New
+  metrics `switchboard_hook_buffer_bytes` (up-down counter) and `switchboard_hook_buffer_rejections_total` (label
+  `kind`: `decision_body`, `response`, `event`, `line`, `websocket`). `POST /config/validate` warns with the new
+  code `LargeHookBuffer` for an endpoint whose decision body or WebSocket message limit is above 64 MiB while no
+  budget is set. `HookBuffers` is in the settings file and `GET`/`PUT /settings` (restart required); the
+  dashboard's Settings view edits it, and the endpoint policy editor's Hooks section shows the new flag. See
+  [POLICIES.md](docs/POLICIES.md#hooks) and [EMBEDDING.md](docs/EMBEDDING.md#memory). Tests:
+  `V72Unit_HookBuffers`, `V72Int_HookBuffers`.
 
 #### Behavior changes and notes
 
@@ -127,6 +149,13 @@ v7.1.0
 - A drain without options, and `POST /origins/{id}/drain` without a body (or with `{}`), behave as in 7.1.0
   (plan item SB-7). Draining an origin that is already draining keeps its original options; undrain first to change
   them. A v7.1.x instance sharing the database applies the drain but ignores its options.
+- Values above the old inspection maxima used to be clamped silently and now take effect (plan item SB-5): a
+  `Hooks.DecisionBodyLimitBytes` above 16 MiB, a `Hooks.WebSocketMaxMessageBytes` above 64 MiB, and a decision's
+  `ResponseBufferLimitBytes` or `StreamItemLimitBytes` above 64 MiB now hold up to 256 MiB per request or message.
+  The three `Max...` maxima are `public const` fields, so their values are compiled into the code that reads them;
+  a host that reads them sees the new values only after it is recompiled against 7.2.0.
+  `GatewayBodyStateEnum.OverBudget` is an appended value, so a `switch` over the enum needs a default branch. With
+  `HookBuffers.MaxTotalBytes` at its default `0` and `DecisionBodyBufferUnknownLength` off, nothing else changes.
 
 ### Changes in v7.1.0
 

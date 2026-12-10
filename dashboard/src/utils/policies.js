@@ -274,11 +274,18 @@ export const defaultErrorTemplate = () => ({ statusCode: 500, contentType: 'appl
 // save sends them back unchanged. The response mode rules (7.2.0) are the one member the dashboard edits.
 export const DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES = 1048576;
 
+// Largest Hooks.DecisionBodyLimitBytes and Hooks.WebSocketMaxMessageBytes (EndpointHooksPolicy, 256 MiB since 7.2.0).
+export const MAX_HOOK_BUFFER_BYTES = 268435456;
+
+// Largest HookBuffers.MaxTotalBytes (HookBufferSettings, 64 GiB; 0 means no limit).
+export const MAX_HOOK_BUFFER_TOTAL_BYTES = 68719476736;
+
 export const defaultHooks = () => ({
   decisionHandler: null,
   decisionTimeoutMs: null,
   decisionBodyLimitBytes: 0,
   decisionBodyRoutes: {},
+  decisionBodyBufferUnknownLength: false,
   webSocketInterceptor: null,
   webSocketMaxMessageBytes: DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES,
   responseModeRules: [],
@@ -308,6 +315,7 @@ export function endpointHooks(endpoint) {
     decisionTimeoutMs: h.decisionTimeoutMs ?? d.decisionTimeoutMs,
     decisionBodyLimitBytes: Number(h.decisionBodyLimitBytes) || 0,
     decisionBodyRoutes: isPlainObject(h.decisionBodyRoutes) ? h.decisionBodyRoutes : {},
+    decisionBodyBufferUnknownLength: h.decisionBodyBufferUnknownLength === true,
     webSocketInterceptor: h.webSocketInterceptor || null,
     webSocketMaxMessageBytes: h.webSocketMaxMessageBytes ?? d.webSocketMaxMessageBytes,
     responseModeRules: Array.isArray(h.responseModeRules) ? h.responseModeRules : [],
@@ -328,6 +336,7 @@ export function hooksAtDefaults(endpoint) {
     h.decisionTimeoutMs == null &&
     h.decisionBodyLimitBytes === 0 &&
     Object.keys(h.decisionBodyRoutes).length === 0 &&
+    !h.decisionBodyBufferUnknownLength &&
     !h.webSocketInterceptor &&
     Number(h.webSocketMaxMessageBytes) === DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES &&
     h.responseModeRules.length === 0

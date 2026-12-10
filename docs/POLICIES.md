@@ -1265,10 +1265,11 @@ its endpoint policy editor edits. The management API and the settings file accep
 |---|---|---|---|---|
 | `DecisionHandler` | string | `null` | 1-64 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, the delegate registered under the key in `Callbacks.DecisionHandlers` (v7.2.0), else `Callbacks.DecideRequest`, runs for every route of the endpoint and receives the key. The key also selects the endpoint's entries in `Callbacks.ResponseTransforms`, `Callbacks.EventTransforms`, and `Callbacks.ChunkTransforms` (v7.2.0) |
 | `DecisionTimeoutMs` | int | `null` | 100-60,000 | Time the hook gets per request; `null` uses `Callbacks.HookTimeoutMs` (default 5000) |
-| `DecisionBodyLimitBytes` | long | `0` | 0-16 MiB | Largest request body read into memory so the hook can see and replace it. `0` reads nothing for the hook. See [Request bodies in the hook](#request-bodies-in-the-hook) |
+| `DecisionBodyLimitBytes` | long | `0` | 0-256 MiB | Largest request body read into memory so the hook can see and replace it. `0` reads nothing for the hook. See [Request bodies in the hook](#request-bodies-in-the-hook). The maximum was 16 MiB before v7.2.0 |
+| `DecisionBodyBufferUnknownLength` | bool | `false` | | Also read a request body sent without `Content-Length` (chunked) for the hook, up to `DecisionBodyLimitBytes`; without it such a body is `Streamed`. v7.2.0 |
 | `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are read for the hook; empty means every route. Methods match without regard to case |
 | `WebSocketInterceptor` | string | `null` | as `DecisionHandler` | Key of a WebSocket interceptor factory in `Callbacks.WebSocketInterceptors`. When set, WebSocket connections are relayed message by message through it; see [WebSocket interception](#websocket-interception) |
-| `WebSocketMaxMessageBytes` | int | `1048576` | 1 KiB-64 MiB | Largest WebSocket message an interceptor is handed, after reassembly; a larger one closes the connection with `1009` |
+| `WebSocketMaxMessageBytes` | int | `1048576` | 1 KiB-256 MiB | Largest WebSocket message an interceptor is handed, after reassembly; a larger one closes the connection with `1009`. The maximum was 64 MiB before v7.2.0 |
 | `ResponseModeRules` | array | `[]` | at most 32 rules | Rules (`ContentType`, `Mode`) for a decision that asks for `ResponseMode` `ByContentType` without rules of its own; first match wins, and empty uses the defaults. See [Response transforms](#response-transforms). v7.2.0 |
 
 Numbers outside their range are clamped. A malformed key, an invalid method, an invalid route pattern, or an invalid
@@ -1276,6 +1277,28 @@ response mode rule is rejected with `400` like other policy errors; `POST /confi
 rule with code `InvalidResponseModeRule`. Hook keys follow one rule everywhere (v7.1.0): 1 to 64 ASCII
 letters, digits, `_`, `-`, `.`, or `:`, case-sensitive. The same rule applies to a TCP endpoint's `Handler`
 ([REST_API.md](REST_API.md)); both validators share `HookKeyRules.IsValid`.
+
+The three inspection ceilings (`DecisionBodyLimitBytes`, `WebSocketMaxMessageBytes`, and a decision's
+`ResponseBufferLimitBytes` and `StreamItemLimitBytes`) go up to 256 MiB since v7.2.0. Each is a per-request (or
+per-message) limit, so many requests near the ceiling at once can hold a lot of memory. The hook buffer budget
+bounds the total:
+
+- `SwitchboardSettings.HookBuffers.MaxTotalBytes` (default `0`, no limit; at most 64 GiB) is the most bytes all
+  hook buffers of one daemon may hold together: request bodies read for the decision hook, responses read for a
+  `Buffered` transform (including `BufferUnknownLength`), the single pending event or line of an `EventStream` or
+  `Lines` stream, and intercepted WebSocket messages being reassembled. It is read when the daemon starts (a change
+  needs a restart), and each daemon in a process has its own budget.
+- Space is reserved before bytes are read and released when the request, stream item, or message is done, whether
+  it succeeded or not. A reservation that does not fit is refused, never waited for: a decision body is
+  `OverBudget` (see [Request bodies in the hook](#request-bodies-in-the-hook)), a buffered response follows
+  `OnUnbufferableResponse`, an event or line fails the stream as one over the item limit, and a WebSocket closes
+  with `1013` (see [WebSocket interception](#websocket-interception)).
+- Metrics: `switchboard_hook_buffer_bytes` (up-down counter, bytes reserved now) and
+  `switchboard_hook_buffer_rejections_total` (counter, label `kind`: `decision_body`, `response`, `event`, `line`,
+  `websocket`).
+- `POST /config/validate` warns with `LargeHookBuffer` when an endpoint's `DecisionBodyLimitBytes` (with a decision
+  handler) or `WebSocketMaxMessageBytes` (with an interceptor) is above 64 MiB while `MaxTotalBytes` is `0`. A
+  decision's own `ResponseBufferLimitBytes` is chosen per request in code and cannot be checked ahead of time.
 
 ```json
 "Hooks": {
@@ -1336,14 +1359,15 @@ A `Continue` decision can also ask for a [response transform](#response-transfor
 
 Request bodies stream past the hook by default. An endpoint lets the hook see them by setting
 `DecisionBodyLimitBytes`, and can narrow that to some routes with `DecisionBodyRoutes`. The hook's context then
-reports one of four `BodyState` values:
+reports one of five `BodyState` values:
 
 | `BodyState` | When | What happens to the body |
 |---|---|---|
 | `None` | The request has no body | |
-| `Buffered` | The route is covered, the request is not gRPC or chunked, and its `Content-Length` is within both `DecisionBodyLimitBytes` and `MaxRequestBodySize` | Read into memory before the hook and handed over in `Body`. It is sent to the origin from memory and can be retried |
-| `TooLarge` | As `Buffered`, but the length is over `DecisionBodyLimitBytes` or `MaxRequestBodySize`, or the decoded body is over `DecisionBodyLimitBytes` | Nothing more is read. It streams to the origin as usual, or is answered `413` at step 9 when over `MaxRequestBodySize` |
-| `Streamed` | `DecisionBodyLimitBytes` is `0`, the route is outside `DecisionBodyRoutes`, a chunked upload, or any gRPC call | Nothing is read. It streams to the origin as usual |
+| `Buffered` | The route is covered, the request is not gRPC, and its `Content-Length` (or, with `DecisionBodyBufferUnknownLength`, the whole chunked body) is within both `DecisionBodyLimitBytes` and `MaxRequestBodySize` | Read into memory before the hook and handed over in `Body`. It is sent to the origin from memory, with a `Content-Length`, and can be retried |
+| `TooLarge` | As `Buffered`, but the length is over `DecisionBodyLimitBytes` or `MaxRequestBodySize`, a chunked body runs past the limit while it is read, or the decoded body is over `DecisionBodyLimitBytes` | Nothing more is read. It streams to the origin as usual (a chunked body with the bytes already read sent first, byte for byte), or is answered `413` at step 9 when over `MaxRequestBodySize` |
+| `Streamed` | `DecisionBodyLimitBytes` is `0`, the route is outside `DecisionBodyRoutes`, a chunked upload without `DecisionBodyBufferUnknownLength`, or any gRPC call | Nothing is read. It streams to the origin as usual |
+| `OverBudget` (v7.2.0) | As `Buffered`, but the [hook buffer budget](#hooks) cannot hold the body: refused before reading a `Content-Length` body, or once a chunked body passes it while being read | Nothing more is read. It streams to the origin as usual, like `TooLarge`. The hook may answer it itself, for example with `503` |
 
 Notes:
 
@@ -1361,6 +1385,16 @@ Notes:
 - Request history captures a buffered body as received (decoded when decoded), not the replacement, under the
   endpoint's capture settings. `CaptureBodies = false` on the decision keeps it out.
 - Reading the body takes as long as the client takes to send it, before the hook's timeout starts.
+- With `DecisionBodyBufferUnknownLength` (v7.2.0), a chunked body is read as it arrives until it ends or passes
+  the limit (the smaller of `DecisionBodyLimitBytes` and `MaxRequestBodySize`). One that ends within it is
+  `Buffered` and sent to the origin from memory with a `Content-Length` instead of chunked. One that passes it is
+  `TooLarge` and streams to the origin chunked, the bytes already read first, so the origin receives the client's
+  bytes exactly. The reservation grows with each chunk the client sends, so it can pass the limit by up to one
+  chunk before reading stops. A client that goes away while its body is read ends the request as a client
+  disconnect (`499`) without running the hook. WebSocket upgrades are never read.
+- A buffered body is reserved against the hook buffer budget from before it is read until the request ends. A body
+  that was already in memory (an HTTP/2 or HTTP/3 body up to 1 MiB, or one the `AuthenticateAndAuthorize`
+  callback read) is not counted, and neither is a decoded copy.
 
 #### Response transforms
 
@@ -1374,7 +1408,7 @@ delegate named. A decision whose callback is missing is answered `500` before th
 |---|---|---|
 | `None` (default) | Nothing; the response is relayed as before | |
 | `HeadersOnly` | The status and headers; it may change the headers (for example rewrite `Location`). The body streams as usual | `TransformResponse` |
-| `Buffered` | The status, headers, and whole body; it may change all three. Only for a response with a `Content-Length` up to `ResponseBufferLimitBytes` (default 1 MiB, at most 64 MiB) | `TransformResponse` |
+| `Buffered` | The status, headers, and whole body; it may change all three. Only for a response with a `Content-Length` up to `ResponseBufferLimitBytes` (default 1 MiB, at most 256 MiB since v7.2.0, 64 MiB before) | `TransformResponse` |
 | `EventStream` | Each complete server-sent event of a `text/event-stream` response; it may forward, change, or drop each one, and add events before and after it. Events are parsed across reads, up to `StreamItemLimitBytes` (default `ResponseBufferLimitBytes`) per event | `TransformEvent` (and `TransformResponse`, if assigned, for the head) |
 | `Stream` (v7.2.0) | The body as it arrives, one read (`ChunkFraming` `Raw`, up to 16 KiB) or one line (`Lines`, up to `StreamItemLimitBytes`) at a time; it may forward, replace, or drop each one, and add bytes before and after it. Sent chunked | `TransformChunk` (and `TransformResponse`, if assigned, for the head) |
 | `ByContentType` (v7.2.0) | One of the four above, chosen when the origin's headers arrive by the first rule whose content type matches the origin's `Content-Type`: the decision's `ResponseModeRules`, else the endpoint's `Hooks.ResponseModeRules`, else the defaults (`text/event-stream` to `EventStream`, `application/x-ndjson` to `Stream`, `*/*` to `Buffered`). No match is `HeadersOnly` | Each mode's callback; every mode a rule names needs its own |
@@ -1388,15 +1422,15 @@ Rules:
 - For `Buffered`, `EventStream`, `Stream`, and `ByContentType`, the origin is asked for `Accept-Encoding:
   identity`. If the origin compresses anyway, a `Buffered` body in gzip, deflate, or br is decoded for the
   transform (and its `Content-Encoding` removed); a compressed event stream or streamed body cannot be parsed.
-- A response `Buffered` cannot hold (no `Content-Length`, over the limit, or an encoding it cannot decode), or a
-  compressed stream, follows `OnUnbufferableResponse`: `PassThrough` (default) relays it untouched with
+- A response `Buffered` cannot hold (no `Content-Length`, over the limit, more than the
+  [hook buffer budget](#hooks) has left (v7.2.0), or an encoding it cannot decode), or a compressed stream, follows `OnUnbufferableResponse`: `PassThrough` (default) relays it untouched with
   `HeadersOnly` semantics, `Fail502` answers `502` `BadGateway` and counts policy `response_unbufferable`, and
   `Stream` (v7.2.0) sends it through `TransformEvent` (event streams) or `TransformChunk` (anything else) instead,
   answering `502` when that callback is missing or the body is compressed. A `Buffered` transform takes
   precedence over the 1 MiB large-response relay up to its own limit.
 - With `BufferUnknownLength` (v7.2.0), a `Buffered` body without `Content-Length` is read into memory when it ends
   within `ResponseBufferLimitBytes`. A longer one follows `OnUnbufferableResponse`, with the bytes already read
-  sent first, byte for byte.
+  sent first, byte for byte. So does one that passes what the hook buffer budget has left while it is read.
 - Streams are relayed strictly in turn: one read, one transform call, one write. Nothing is queued in between, so
   a slow client slows the origin through TCP flow control, and memory per stream is one read buffer plus at most
   one pending event or line.
@@ -1418,6 +1452,7 @@ Rules:
   lines between events and a leading byte order mark pass through. An unfinished event at the end of the stream
   is dropped, as browsers drop it. An event over the limit fails the stream (`502` before any byte, reason
   `event_too_large`), and so does a line or added chunk over the limit in `Stream` mode (reason `item_too_large`).
+  An event or line the hook buffer budget cannot hold fails the stream the same way (v7.2.0).
 - Failures are closed. Before any byte is sent, an exception or an invalid result answers `500` and a timeout
   (`Callbacks.HookTimeoutMs`, per response, per event, or per chunk) answers `504`. Once an event stream or a
   streamed body has started, a failing event or chunk closes the client connection so the client sees the stream end early. The origin is not counted
@@ -1436,6 +1471,11 @@ close frames are handled by Switchboard and never reach it.
 - The upgrade request reaches the origin without `Sec-WebSocket-Extensions`, so `permessage-deflate` is never
   negotiated and no compressed frames arrive. The subprotocol still passes through.
 - A message larger than `WebSocketMaxMessageBytes` closes both sides with `1009`.
+- A message the [hook buffer budget](#hooks) cannot hold while it is reassembled closes both sides with `1013`
+  ("Try again later") instead (v7.2.0), and counts verdict `over_budget` in
+  `switchboard_ws_messages_intercepted_total`. The first 4 KiB of each connection's buffer is not counted;
+  growth beyond it is reserved before the bytes are read, and released when the buffer shrinks back after a large
+  message and when the connection ends.
 - An interceptor that throws, returns no verdict, or passes `Callbacks.HookTimeoutMs` closes both sides with
   `1011`. So does a factory that throws or returns null.
 - A key with no factory registered answers the upgrade with `503` before anything reaches the origin.

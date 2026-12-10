@@ -373,6 +373,24 @@
         }
 
         /// <summary>
+        /// The hook buffer budget: the most bytes this instance holds at once for decision bodies, buffered responses,
+        /// single events or lines, and intercepted WebSocket messages. Default is no limit. Read at start; restart required.
+        /// Never null. Added in 7.2.0.
+        /// </summary>
+        public HookBufferSettings HookBuffers
+        {
+            get
+            {
+                return _HookBuffers;
+            }
+            set
+            {
+                if (value == null) value = new HookBufferSettings();
+                _HookBuffers = value;
+            }
+        }
+
+        /// <summary>
         /// Graceful shutdown: how long the instance keeps serving after it reports not ready, and how long it waits for
         /// requests and connections in flight. Read when the shutdown starts. Never null.
         /// </summary>
@@ -414,6 +432,7 @@
         private AcmeSettings _Acme = new AcmeSettings();
         private SharedStateSettings _SharedState = new SharedStateSettings();
         private ShutdownSettings _Shutdown = new ShutdownSettings();
+        private HookBufferSettings _HookBuffers = new HookBufferSettings();
         private List<ErrorResponseTemplate> _ErrorResponses = new List<ErrorResponseTemplate>();
         private List<string> _BlockedHeaders = new List<string>
         {

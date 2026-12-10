@@ -31,6 +31,19 @@ namespace Switchboard.Core.Services
         /// </summary>
         internal const string PreservePathDotSegmentsWithPrefixPolicyCode = "PreservePathDotSegmentsWithPrefixPolicy";
 
+        /// <summary>
+        /// Warning code for an endpoint whose <c>Hooks.DecisionBodyLimitBytes</c> (with a decision handler) or
+        /// <c>Hooks.WebSocketMaxMessageBytes</c> (with a WebSocket interceptor) is above
+        /// <see cref="LargeHookBufferThresholdBytes"/> while <c>HookBuffers.MaxTotalBytes</c> is 0 (no budget). 7.2.0.
+        /// </summary>
+        internal const string LargeHookBufferCode = "LargeHookBuffer";
+
+        /// <summary>
+        /// Endpoint hook limit above which <see cref="LargeHookBufferCode"/> is reported without a budget: 64 MiB, the
+        /// largest limit before 7.2.0.
+        /// </summary>
+        internal const long LargeHookBufferThresholdBytes = 64L * 1024 * 1024;
+
         #endregion
 
         #region Internal-Methods
@@ -258,6 +271,32 @@ namespace Switchboard.Core.Services
                     message,
                     endpoint = endpoint.Identifier
                 }));
+            }
+
+            // SB-5 (7.2.0): an endpoint limit above the old maxima makes each request able to hold that much memory; without
+            // a budget nothing bounds their sum. Decision limits (ResponseBufferLimitBytes, StreamItemLimitBytes) are set in
+            // code per request and cannot be checked here.
+            long hookBudget = settings?.HookBuffers.MaxTotalBytes ?? 0;
+            if (hookBudget <= 0)
+            {
+                foreach (ApiEndpointConfig endpoint in endpoints)
+                {
+                    EndpointHooksPolicy? hooks = endpoint.Hooks;
+                    if (hooks == null) continue;
+                    List<string> fields = new List<string>();
+                    if (hooks.DecisionHandler != null && hooks.DecisionBodyLimitBytes > LargeHookBufferThresholdBytes) fields.Add("Hooks.DecisionBodyLimitBytes (" + hooks.DecisionBodyLimitBytes + ")");
+                    if (hooks.WebSocketInterceptor != null && hooks.WebSocketMaxMessageBytes > LargeHookBufferThresholdBytes) fields.Add("Hooks.WebSocketMaxMessageBytes (" + hooks.WebSocketMaxMessageBytes + ")");
+                    if (fields.Count == 0) continue;
+                    string message = "Endpoint '" + endpoint.Identifier + "' sets " + String.Join(" and ", fields) + ", above 64 MiB, while "
+                        + "HookBuffers.MaxTotalBytes is 0: every concurrent request or message may hold that much memory and nothing "
+                        + "bounds the total. Set HookBuffers.MaxTotalBytes to cap the memory held for hooks.";
+                    issues.Add(new ConfigurationIssue(LargeHookBufferCode, message, true, endpoint.Identifier, null, null, new
+                    {
+                        code = LargeHookBufferCode,
+                        message,
+                        endpoint = endpoint.Identifier
+                    }));
+                }
             }
 
             // Learned affinity and shared rate limits share nothing between instances with the Memory store (D22), or with

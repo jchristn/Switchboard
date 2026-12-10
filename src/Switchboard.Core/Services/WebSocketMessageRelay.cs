@@ -19,8 +19,8 @@ namespace Switchboard.Core.Services
     /// does the framing, masking, fragmentation, ping and pong, and close handshakes. Each complete text or binary message
     /// (reassembled into pooled buffers, up to the endpoint's limit) goes to the <see cref="IWebSocketInterceptor"/>, and
     /// its verdict is applied before the next message of that direction is read. A message over the limit closes both
-    /// sides with 1009; an interceptor failure closes both sides with 1011 (D4). Also the connection's
-    /// <see cref="IWebSocketConnectionHandle"/>. Thread-safe.
+    /// sides with 1009; one the hook buffer budget cannot hold (7.2.0) closes both sides with 1013; an interceptor failure
+    /// closes both sides with 1011 (D4). Also the connection's <see cref="IWebSocketConnectionHandle"/>. Thread-safe.
     /// </summary>
     internal sealed class WebSocketMessageRelay : IWebSocketConnectionHandle
     {
@@ -83,6 +83,11 @@ namespace Switchboard.Core.Services
         /// </summary>
         internal const string TooLargeNote = "WebSocket message over Hooks.WebSocketMaxMessageBytes; closed with 1009";
 
+        /// <summary>
+        /// The note recorded in request history when the hook buffer budget could not hold a message (7.2.0).
+        /// </summary>
+        internal const string OverBudgetNote = "WebSocket message over the hook buffer budget (HookBuffers.MaxTotalBytes); closed with 1013";
+
         #endregion
 
         #region Private-Members
@@ -92,6 +97,7 @@ namespace Switchboard.Core.Services
         private readonly int _HookTimeoutMs;
         private readonly int _IdleTimeoutMs;
         private readonly LoggingModule? _Logging;
+        private readonly HookBufferBudget? _HookBuffers;
         private readonly object _Lock = new object();
         private readonly CancellationTokenSource _Cts = new CancellationTokenSource();
         private readonly TaskCompletionSource _Completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -126,6 +132,7 @@ namespace Switchboard.Core.Services
         /// <param name="hookTimeoutMs">Time each interceptor call gets.</param>
         /// <param name="idleTimeoutMs">Close after this long without traffic; zero disables.</param>
         /// <param name="logging">Logging; may be null.</param>
+        /// <param name="hookBuffers">Hook buffer budget the message buffers are reserved from (7.2.0); null reserves nothing.</param>
         internal WebSocketMessageRelay(
             string connectionId,
             string endpointId,
@@ -136,7 +143,8 @@ namespace Switchboard.Core.Services
             int maxMessageBytes,
             int hookTimeoutMs,
             int idleTimeoutMs,
-            LoggingModule? logging)
+            LoggingModule? logging,
+            HookBufferBudget? hookBuffers = null)
         {
             ConnectionId = connectionId ?? throw new ArgumentNullException(nameof(connectionId));
             EndpointId = endpointId ?? throw new ArgumentNullException(nameof(endpointId));
@@ -149,6 +157,7 @@ namespace Switchboard.Core.Services
             _HookTimeoutMs = Math.Max(1, hookTimeoutMs);
             _IdleTimeoutMs = Math.Max(0, idleTimeoutMs);
             _Logging = logging;
+            _HookBuffers = hookBuffers;
         }
 
         #endregion
@@ -325,6 +334,9 @@ namespace Switchboard.Core.Services
             byte[] buffer = ArrayPool<byte>.Shared.Rent(InitialBufferBytes);
             bool returnBuffer = true;
             CancellationTokenSource? hookCts = null;
+            // SB-5: a buffer grown past its initial size for a large message is reserved from the hook buffer budget before
+            // it is used, and released when it shrinks back and when the pump ends.
+            using HookBufferLease? lease = _HookBuffers?.Lease(HookBufferTelemetry.Kind.WebSocket);
 
             try
             {
@@ -332,12 +344,19 @@ namespace Switchboard.Core.Services
                 {
                     // Read one complete message, growing the buffer up to one byte past the limit.
                     int filled = 0;
-                    ValueWebSocketReceiveResult received;
+                    bool overBudget = false;
+                    ValueWebSocketReceiveResult received = default;
                     while (true)
                     {
                         if (filled == buffer.Length)
                         {
-                            byte[] larger = ArrayPool<byte>.Shared.Rent(Math.Min(limit, buffer.Length * 2));
+                            int size = Math.Min(limit, buffer.Length * 2);
+                            if (lease != null && !lease.TryResize(size))
+                            {
+                                overBudget = true;
+                                break;
+                            }
+                            byte[] larger = ArrayPool<byte>.Shared.Rent(size);
                             Buffer.BlockCopy(buffer, 0, larger, 0, filled);
                             ArrayPool<byte>.Shared.Return(buffer);
                             buffer = larger;
@@ -358,6 +377,30 @@ namespace Switchboard.Core.Services
                     bool closing = Volatile.Read(ref _Closing) != 0;
                     IWebSocketInterceptor? interceptor = _Interceptor;
 
+                    if (overBudget)
+                    {
+                        // The budget cannot hold this message now: close with 1013 (try again later), then read and discard
+                        // the rest of it while the close handshake runs.
+                        if (!closing)
+                        {
+                            WebSocketInterceptionTelemetry.RecordMessage(direction, WebSocketInterceptionTelemetry.Verdict.OverBudget);
+                            _Logging?.Warn(_Header + "hook buffer budget cannot hold a WebSocket message (" + direction + ") for request " + ConnectionId + " on endpoint " + EndpointId + "; closing with 1013");
+                            Volatile.Write(ref _Note, OverBudgetNote);
+                            await CloseBothAsync(1013, "Try again later").ConfigureAwait(false);
+                        }
+                        while (!received.EndOfMessage)
+                        {
+                            received = await source.ReceiveAsync(buffer.AsMemory(), token).ConfigureAwait(false);
+                            if (received.MessageType == WebSocketMessageType.Close)
+                            {
+                                await ForwardCloseAsync(source, destination, destinationSend).ConfigureAwait(false);
+                                return;
+                            }
+                        }
+                        ShrinkBuffer(ref buffer, lease);
+                        continue;
+                    }
+
                     if (filled > _MaxMessageBytes)
                     {
                         // The rest of the message is read and discarded while the close handshake runs.
@@ -368,13 +411,13 @@ namespace Switchboard.Core.Services
                             Volatile.Write(ref _Note, TooLargeNote);
                             await CloseBothAsync(1009, "Message too big").ConfigureAwait(false);
                         }
-                        ShrinkBuffer(ref buffer);
+                        ShrinkBuffer(ref buffer, lease);
                         continue;
                     }
 
                     if (closing || interceptor == null)
                     {
-                        ShrinkBuffer(ref buffer);
+                        ShrinkBuffer(ref buffer, lease);
                         continue;
                     }
 
@@ -436,6 +479,7 @@ namespace Switchboard.Core.Services
 
                         buffer = ArrayPool<byte>.Shared.Rent(InitialBufferBytes);
                         returnBuffer = true;
+                        lease?.TryResize(0);
                         continue;
                     }
 
@@ -467,7 +511,7 @@ namespace Switchboard.Core.Services
                             break;
                     }
 
-                    ShrinkBuffer(ref buffer);
+                    ShrinkBuffer(ref buffer, lease);
                 }
             }
             catch (Exception e) when (e is WebSocketException || e is IOException || e is OperationCanceledException || e is ObjectDisposedException || e is InvalidOperationException)
@@ -482,11 +526,12 @@ namespace Switchboard.Core.Services
             }
         }
 
-        private static void ShrinkBuffer(ref byte[] buffer)
+        private static void ShrinkBuffer(ref byte[] buffer, HookBufferLease? lease)
         {
             if (buffer.Length <= InitialBufferBytes * 2) return;
             ArrayPool<byte>.Shared.Return(buffer);
             buffer = ArrayPool<byte>.Shared.Rent(InitialBufferBytes);
+            lease?.TryResize(0);
         }
 
         // The source sent a close frame: pass its code and reason on. When the destination already closed (it started the
