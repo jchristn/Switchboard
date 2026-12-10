@@ -168,6 +168,8 @@ namespace Test.Shared
                 suites.AddRange(V72LearnedAffinityApiSuites.Integration);
                 suites.AddRange(V72ResponseModeSuites.Unit);
                 suites.AddRange(V72ResponseModeSuites.Integration);
+                suites.AddRange(V72DrainDeadlineSuites.Unit);
+                suites.AddRange(V72DrainDeadlineSuites.Integration);
                 return suites;
             }
         }
@@ -250,6 +252,7 @@ namespace Test.Shared
                     .Concat(V72HealthIntervalSuites.Unit)
                     .Concat(V72DotSegmentsSuites.Unit)
                     .Concat(V72ResponseModeSuites.Unit)
+                    .Concat(V72DrainDeadlineSuites.Unit)
                     .ToList();
             }
         }

@@ -822,6 +822,7 @@ namespace Switchboard.Core.Services
                 // Drain state changes only through /origins/{id}/drain and /undrain.
                 config.Draining = false;
                 config.DrainStartedUtc = null;
+                config.DrainOptions = null;
                 OriginServerConfig created = await _Client.OriginServers.CreateAsync(config, ctx.Token).ConfigureAwait(false);
 
                 _Logging.Info(_Header + "created origin server " + created.Identifier);
@@ -864,6 +865,7 @@ namespace Switchboard.Core.Services
                 // Drain state changes only through /origins/{id}/drain and /undrain; an update keeps it.
                 config.Draining = existing.Draining;
                 config.DrainStartedUtc = existing.DrainStartedUtc;
+                config.DrainOptions = existing.DrainOptions;
                 if (!await ValidateOriginRelationsAsync(ctx, config, true).ConfigureAwait(false)) return;
                 OriginServerConfig updated = await _Client.OriginServers.UpdateAsync(config, ctx.Token).ConfigureAwait(false);
 

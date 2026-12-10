@@ -36,6 +36,8 @@ new in v7.2.0 is off until you configure it.
 Database changes, made by Switchboard at startup on SQLite and PostgreSQL:
 
 - a new column `api_endpoints.preserve_path_dot_segments` (false for existing rows).
+- new nullable columns `origin_servers.drain_deadline_ms`, `origin_servers.drain_close_websockets`, and
+  `origin_servers.drain_websocket_close_code` (the options of an origin drain; NULL for a drain without them).
 
 On PostgreSQL the database user Switchboard connects with needs the right to alter tables (DDL) for that first
 start, as it did for earlier upgrades.
@@ -90,6 +92,23 @@ Learned affinity and shared state (plan item SB-1):
   process, for a host that ends or creates sessions itself; it is purely additive. Its members throw
   `InvalidOperationException` until the daemon has started. See
   [EMBEDDING.md, Learned affinity in process](EMBEDDING.md#learned-affinity-in-process).
+
+What is new and how to adopt it:
+
+- **One drain deadline (plan item SB-7).** `POST /origins/{id}/drain` takes an optional body
+  (`{"DeadlineMs": 60000, "CloseWebSockets": true}`) and embedding hosts call
+  `SwitchboardOrigins.DrainAsync(id, new OriginDrainOptions { ... })`. The deadline replaces each endpoint's
+  `Affinity.DrainTimeoutMs` and each TCP endpoint's `DrainTimeoutMs` for that drain, and with `CloseWebSockets` the
+  WebSockets on the origin are closed at it. A drain without a body behaves exactly as in v7.1.x. Hosts that close
+  WebSockets themselves at a deadline of their own (through `GetWebSocketConnections` on every replica) can pass
+  `CloseWebSockets` instead. Mixed versions on one database: a v7.1.x instance applies the drain but ignores its
+  options, so finish the upgrade before relying on the deadline. See
+  [LOAD_BALANCING.md](LOAD_BALANCING.md#one-deadline-for-everything).
+- **`Shutdown.CloseWebSocketsAtDrainTimeout`** (default false) closes the WebSockets still open when
+  `Shutdown.DrainTimeoutMs` ends, instead of leaving them to the end of the process.
+- `OriginDrainStatus` gains `DeadlineUtc` and `WebSocketConnections`, `OriginServerConfig` gains the read-only
+  `DrainOptions`, and the live analytics draining-origin rows gain the same two fields. Clients that read these
+  bodies with strict schemas need to accept the new members.
 
 The [change log](../CHANGELOG.md) lists every addition.
 

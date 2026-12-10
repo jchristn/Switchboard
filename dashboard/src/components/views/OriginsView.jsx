@@ -277,6 +277,40 @@ DetailItem.propTypes = {
   title: PropTypes.string,
 };
 
+// Drain options (7.2.0, POST /origins/{id}/drain body). An empty deadline keeps each endpoint's own drain timeouts.
+const DRAIN_DEADLINE_MAX = 3600000;
+const DRAIN_OPTION_DEFAULTS = { deadlineMs: '', closeWebSockets: false, webSocketCloseCode: 1001 };
+
+// Close codes a server may send: 1000 to 1003, 1007 to 1011, and 3000 to 4999.
+function isSendableCloseCode(code) {
+  return Number.isInteger(code) && ((code >= 1000 && code <= 1003) || (code >= 1007 && code <= 1011) || (code >= 3000 && code <= 4999));
+}
+
+function drainOptionErrors(t, options) {
+  const errors = [];
+  if (options.deadlineMs !== '' && options.deadlineMs != null) {
+    const n = Number(options.deadlineMs);
+    if (!Number.isInteger(n) || n < 0 || n > DRAIN_DEADLINE_MAX)
+      errors.push(t('policies.v.range', { field: t('origins.drainDeadlineMs'), min: 0, max: DRAIN_DEADLINE_MAX }));
+  }
+  if (options.closeWebSockets) {
+    const code = options.webSocketCloseCode === '' ? NaN : Number(options.webSocketCloseCode);
+    if (!isSendableCloseCode(code)) errors.push(t('origins.drainCloseCodeInvalid'));
+  }
+  return errors;
+}
+
+// The request body, or null when nothing was set (the 7.1.0 request without a body).
+function drainOptionsPayload(options) {
+  const hasDeadline = options.deadlineMs !== '' && options.deadlineMs != null;
+  if (!hasDeadline && !options.closeWebSockets) return null;
+  return {
+    deadlineMs: hasDeadline ? Number(options.deadlineMs) : null,
+    closeWebSockets: !!options.closeWebSockets,
+    webSocketCloseCode: options.closeWebSockets ? Number(options.webSocketCloseCode) : 1001,
+  };
+}
+
 export default function OriginsView() {
   const { t } = useTranslation();
   const fmt = useFormatters();
@@ -314,6 +348,10 @@ export default function OriginsView() {
   // Drain or undrain confirmation: { row, drain: boolean }.
   const [drainAction, setDrainAction] = useState(null);
   const [drainBusy, setDrainBusy] = useState(false);
+  // Optional drain options (7.2.0); every drain dialog starts from the defaults, which send no body.
+  const [drainOptions, setDrainOptions] = useState(DRAIN_OPTION_DEFAULTS);
+  useEffect(() => setDrainOptions(DRAIN_OPTION_DEFAULTS), [drainAction]);
+  const drainErrors = drainAction?.drain ? drainOptionErrors(t, drainOptions) : [];
 
   // Live per-origin health keyed by GUID, refreshed on an interval separate from the config load.
   const [health, setHealth] = useState({});
@@ -469,8 +507,13 @@ export default function OriginsView() {
     const { row, drain } = drainAction;
     setDrainBusy(true);
     try {
-      if (drain) await apiClient.drainOrigin(row.guid);
-      else await apiClient.undrainOrigin(row.guid);
+      if (drain) {
+        const options = drainOptionsPayload(drainOptions);
+        if (options) await apiClient.drainOrigin(row.guid, options);
+        else await apiClient.drainOrigin(row.guid);
+      } else {
+        await apiClient.undrainOrigin(row.guid);
+      }
       showSuccess(drain ? t('origins.drained') : t('origins.undrained'));
       setDrainAction(null);
       loadHealth();
@@ -1341,11 +1384,46 @@ export default function OriginsView() {
         onConfirm={confirmDrain}
         variant="warning"
         title={drainAction?.drain ? t('origins.drainTitle') : t('origins.undrainTitle')}
-        message={t(drainAction?.drain ? 'origins.drainMessage' : 'origins.undrainMessage', {
-          name: drainAction?.row?.name || drainAction?.row?.identifier,
-        })}
+        message={
+          drainAction?.drain ? (
+            <>
+              <p>{t('origins.drainMessage', { name: drainAction?.row?.name || drainAction?.row?.identifier })}</p>
+              <NumberField
+                id="o-drain-deadline"
+                label={t('origins.drainDeadlineMs')}
+                tip={t('origins.drainDeadlineMsTip')}
+                value={drainOptions.deadlineMs}
+                onChange={(v) => setDrainOptions((o) => ({ ...o, deadlineMs: v }))}
+                min={0}
+                max={DRAIN_DEADLINE_MAX}
+                hint={t('origins.drainDeadlineMsHint')}
+              />
+              <CheckField
+                className="rv-check"
+                label={t('origins.drainCloseWebSockets')}
+                tip={t('origins.drainCloseWebSocketsTip')}
+                checked={drainOptions.closeWebSockets}
+                onChange={(v) => setDrainOptions((o) => ({ ...o, closeWebSockets: v }))}
+              />
+              <NumberField
+                id="o-drain-close-code"
+                label={t('origins.drainCloseCode')}
+                tip={t('origins.drainCloseCodeTip')}
+                value={drainOptions.webSocketCloseCode}
+                onChange={(v) => setDrainOptions((o) => ({ ...o, webSocketCloseCode: v }))}
+                disabled={!drainOptions.closeWebSockets}
+                min={1000}
+                max={4999}
+              />
+              <ValidationList title={t('policies.validationTitle')} errors={drainErrors} />
+            </>
+          ) : (
+            t('origins.undrainMessage', { name: drainAction?.row?.name || drainAction?.row?.identifier })
+          )
+        }
         confirmLabel={drainAction?.drain ? t('origins.drain') : t('origins.undrain')}
         busy={drainBusy}
+        confirmDisabled={drainErrors.length > 0}
       />
 
       <ConfirmModal

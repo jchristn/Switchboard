@@ -190,6 +190,7 @@ const SECTIONS = [
     fields: [
       { path: 'shutdown.readinessGraceMs', labelKey: 'settings.fieldReadinessGrace', tipKey: 'settings.fieldReadinessGraceTip', type: 'number', min: 0, max: 300000 },
       { path: 'shutdown.drainTimeoutMs', labelKey: 'settings.fieldDrainTimeout', tipKey: 'settings.fieldDrainTimeoutTip', type: 'number', min: 0, max: 3600000 },
+      { path: 'shutdown.closeWebSocketsAtDrainTimeout', labelKey: 'settings.fieldCloseWebSocketsAtDrainTimeout', tipKey: 'settings.fieldCloseWebSocketsAtDrainTimeoutTip', type: 'toggle' },
     ],
   },
   {

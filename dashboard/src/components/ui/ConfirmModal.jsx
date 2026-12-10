@@ -20,6 +20,7 @@ export default function ConfirmModal({
   confirmTip,
   cancelTip,
   busy = false,
+  confirmDisabled = false,
 }) {
   const { t } = useTranslation();
   const safeVariant = VARIANTS.includes(variant) ? variant : 'danger';
@@ -39,7 +40,7 @@ export default function ConfirmModal({
         type="button"
         className={`sb-btn sb-btn--${safeVariant}`}
         onClick={onConfirm}
-        disabled={busy}
+        disabled={busy || confirmDisabled}
         title={confirmTip || (safeVariant === 'danger' ? t('confirm.confirmDangerTip') : t('confirm.confirmWarningTip'))}
       >
         {confirmLabel || t('common.confirm')}
@@ -71,4 +72,5 @@ ConfirmModal.propTypes = {
   confirmTip: PropTypes.string,
   cancelTip: PropTypes.string,
   busy: PropTypes.bool,
+  confirmDisabled: PropTypes.bool,
 };

@@ -82,6 +82,28 @@ v7.1.0
   `InvalidResponseModeRule` validation code, the counter `switchboard_response_mode_resolved_total`, hook `chunk`
   (span `hook chunk`), and error reason `item_too_large`. `src/SampleGateway` adds a feed route that uses
   `ByContentType`. See [docs/EMBEDDING.md](docs/EMBEDDING.md#choosing-the-mode-by-content-type).
+- **One drain deadline for pins, TCP sessions, and WebSockets** (plan item SB-7). `POST /origins/{id}/drain` takes an
+  optional `OriginDrainOptions` body, and embedding hosts call the new
+  `SwitchboardOrigins.DrainAsync(id, OriginDrainOptions, token)` overload (the old one passes default options).
+  `DeadlineMs` (0 to 3600000, clamped) moves learned and cookie affinity pins and closes TCP sessions that long after
+  the drain starts, overriding each endpoint's `Affinity.DrainTimeoutMs` and each TCP endpoint's `DrainTimeoutMs`.
+  `CloseWebSockets` closes the WebSockets on the origin, its DNS instances, and its `HealthFrom` followers at the
+  deadline: intercepted connections with a close frame carrying `WebSocketCloseCode` (default 1001; a code a close
+  frame cannot carry is `400` from the API and `ArgumentOutOfRangeException` in process), tunnels on both sides.
+  The options are stored with the drain (new nullable `origin_servers` columns `drain_deadline_ms`,
+  `drain_close_websockets`, `drain_websocket_close_code`, added at startup on SQLite and PostgreSQL), so every
+  instance on the database applies the same deadline from the same start time, and are shown read-only as
+  `DrainOptions` on the origin. They apply when the drain starts; an undrain before the deadline cancels the closes
+  still pending. `OriginDrainStatus` (and the live analytics draining-origin rows) gain `DeadlineUtc` and
+  `WebSocketConnections`; `AffinityPinsUntilUtc` follows the deadline when one is given. WebSockets already count
+  in `InFlightRequests`, so with `CloseWebSockets` `WaitForIdleAsync` returns once they are closed.
+  `Shutdown.CloseWebSocketsAtDrainTimeout` (default false) closes the WebSockets still open when
+  `Shutdown.DrainTimeoutMs` ends (intercepted ones with 1001, tunnels on both sides) and gives them up to 2 seconds
+  to end. The dashboard's drain dialog has an optional deadline, a "close WebSockets" checkbox, and the close code;
+  the live drain monitor shows the deadline and the WebSocket count; Settings edits the new shutdown flag. The
+  sample gateway's admin drain uses a 2 second deadline that closes WebSockets. See
+  [LOAD_BALANCING.md](docs/LOAD_BALANCING.md#one-deadline-for-everything) and
+  [EMBEDDING.md](docs/EMBEDDING.md#origins-and-drain). Tests: `V72Unit_DrainDeadline`, `V72Int_DrainDeadline`.
 
 #### Behavior changes and notes
 
@@ -102,6 +124,9 @@ v7.1.0
   their defaults behave as in v7.1.0. An invalid rule in a decision answers `500` (`invalid_decision`); an invalid
   endpoint rule is rejected with `400` by the management API. Hook errors in a stream carry the hook (`event` or
   `chunk`) and the reason `event_too_large` or `item_too_large`; both answer `502` before the first byte.
+- A drain without options, and `POST /origins/{id}/drain` without a body (or with `{}`), behave as in 7.1.0
+  (plan item SB-7). Draining an origin that is already draining keeps its original options; undrain first to change
+  them. A v7.1.x instance sharing the database applies the drain but ignores its options.
 
 ### Changes in v7.1.0
 

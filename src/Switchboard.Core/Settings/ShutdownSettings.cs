@@ -45,6 +45,22 @@ namespace Switchboard.Core.Settings
         }
 
         /// <summary>
+        /// True to close open WebSockets with 1001 when <see cref="DrainTimeoutMs"/> ends (7.2.0), instead of leaving them
+        /// to the end of the process (without it, a byte-relayed tunnel outlives <c>SwitchboardDaemon.StopAsync</c> and ends
+        /// only when the daemon is disposed or the process exits): intercepted connections (endpoints with a <c>Hooks.WebSocketInterceptor</c>, which
+        /// are already told 1001 when the shutdown starts) are sent a close frame again and aborted if they do not finish,
+        /// and byte-relayed tunnels are closed on both sides, then shutdown waits up to
+        /// <see cref="WebSocketCloseGraceMs"/> for them to end. Default false (7.1.0 behavior).
+        /// </summary>
+        public bool CloseWebSocketsAtDrainTimeout { get; set; } = false;
+
+        /// <summary>
+        /// How long shutdown waits for the WebSockets <see cref="CloseWebSocketsAtDrainTimeout"/> closed to end, in
+        /// milliseconds.
+        /// </summary>
+        public const int WebSocketCloseGraceMs = 2000;
+
+        /// <summary>
         /// True when <see cref="DrainTimeoutMs"/> was set (for example by the settings file) rather than left at its
         /// default. Used to decide whether the deprecated <c>Listeners.ShutdownTimeoutMs</c> supplies the value. Not
         /// serialized.

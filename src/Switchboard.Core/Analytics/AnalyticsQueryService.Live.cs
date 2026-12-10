@@ -195,6 +195,8 @@ namespace Switchboard.Core.Analytics
                     DrainStartedUtc = status.DrainStartedUtc,
                     InFlightRequests = status.InFlightRequests,
                     TcpConnections = status.TcpConnections,
+                    WebSocketConnections = status.WebSocketConnections,
+                    DeadlineUtc = status.DeadlineUtc,
                     AffinityPinsUntilUtc = status.AffinityPinsUntilUtc,
                     Idle = status.Idle
                 });

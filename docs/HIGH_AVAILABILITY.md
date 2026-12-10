@@ -171,7 +171,10 @@ On SIGTERM (and `SwitchboardDaemon.StopAsync` when Switchboard is embedded), Swi
    to see the `503` and stop sending new connections.
 3. Every listener stops accepting connections.
 4. Requests in flight, and connections of any registered drainable such as the TCP listeners, get up to
-   `Shutdown.DrainTimeoutMs` (default 10000) to finish. Then the process exits.
+   `Shutdown.DrainTimeoutMs` (default 10000) to finish. Then the process exits. With
+   `Shutdown.CloseWebSocketsAtDrainTimeout` (7.2.0, default false), WebSockets still open at that point are closed
+   first (intercepted connections with `1001`, tunnels on both sides) and get up to 2 more seconds to end, so
+   clients see a close rather than a dropped connection.
 
 ```json
 "Shutdown": { "ReadinessGraceMs": 10000, "DrainTimeoutMs": 30000 }
@@ -200,16 +203,20 @@ more or may simply have to reconnect.
 Don't confuse this with draining an *origin*. `POST /_sb/v1.0/origins/{id}/drain` stops Switchboard from
 sending new requests to one of your backends so you can restart that backend. Its state is stored in the
 database, so one call drains the origin on every Switchboard instance within one reload interval.
-`GET /_sb/v1.0/origins/{id}/drain` reports the requests still in flight, the open TCP connections, and how long
-affinity pins are still honored, so a script can wait until the origin is idle before restarting the backend
-([LOAD_BALANCING.md](LOAD_BALANCING.md#rolling-restart) has a rolling-restart script). The exception is an
+`GET /_sb/v1.0/origins/{id}/drain` reports the requests still in flight, the open TCP connections and WebSockets,
+and how long affinity pins are still honored, so a script can wait until the origin is idle before restarting the
+backend ([LOAD_BALANCING.md](LOAD_BALANCING.md#rolling-restart) has a rolling-restart script). Since 7.2.0 the drain
+call can carry one deadline (`{"DeadlineMs": 60000, "CloseWebSockets": true}`) that is stored with the drain, so
+every Switchboard instance moves the pins, closes the TCP sessions, and closes the WebSockets on the origin at the
+same moment, and the origin goes idle by then even with long-lived WebSockets
+([LOAD_BALANCING.md](LOAD_BALANCING.md#one-deadline-for-everything)). The exception is an
 instance of an origin expanded from DNS (`origin@address`, below): instances are never stored, so its drain
 holds on the Switchboard instance that received the call only. With several Switchboard instances, drain it on
 each.
 
 An application that embeds Switchboard can do all of this without the management API, through
-`SwitchboardDaemon.Origins` (7.1.0): `DrainAsync`, `UndrainAsync`, `GetDrainStatusAsync`, and `WaitForIdleAsync`,
-which returns once nothing is in flight on the origin. The drain routes call the same methods, and a drain made in
+`SwitchboardDaemon.Origins` (7.1.0): `DrainAsync` (with `OriginDrainOptions` since 7.2.0), `UndrainAsync`,
+`GetDrainStatusAsync`, and `WaitForIdleAsync`, which returns once nothing is in flight on the origin. The drain routes call the same methods, and a drain made in
 process is stored like one made through the API, so the other instances on the database follow it. See
 [EMBEDDING.md](EMBEDDING.md#origins-and-drain).
 

@@ -1688,6 +1688,24 @@
             List<Task<bool>> waits = new List<Task<bool>>();
             foreach (IDrainable drainable in drainables) waits.Add(WaitForIdleAsync(drainable, timeout, token));
             bool[] idle = await Task.WhenAll(waits).ConfigureAwait(false);
+
+            // 7.2.0 (SB-7): with Shutdown.CloseWebSocketsAtDrainTimeout, WebSockets still open when the drain timeout ends
+            // are closed (intercepted ones with 1001, tunnels on both sides) instead of being dropped when the listeners
+            // close; their requests then end, which the listeners get a short grace to observe.
+            GatewayService gateway = _GatewayService;
+            if (_Settings?.Shutdown?.CloseWebSocketsAtDrainTimeout == true && gateway != null && gateway.WebSocketTunnelsOpen > 0)
+            {
+                int closed = gateway.CloseAllWebSockets(1001, "Server shutting down");
+                if (closed > 0)
+                {
+                    _Logging?.Info(_Header + "drain timeout ended; closing " + closed + " WebSocket connection(s) with 1001");
+                    TimeSpan grace = TimeSpan.FromMilliseconds(ShutdownSettings.WebSocketCloseGraceMs);
+                    List<Task<bool>> after = new List<Task<bool>>();
+                    foreach (IDrainable drainable in drainables) after.Add(WaitForIdleAsync(drainable, grace, token));
+                    idle = await Task.WhenAll(after).ConfigureAwait(false);
+                }
+            }
+
             for (int i = 0; i < drainables.Count; i++)
             {
                 if (!idle[i])

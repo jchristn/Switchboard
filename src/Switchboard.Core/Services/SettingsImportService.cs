@@ -123,7 +123,7 @@ namespace Switchboard.Core.Services
         private static string _Header = "[SettingsImportService] ";
         private static readonly string[] _IgnoredFields = new string[]
         {
-            "GUID", "CreatedUtc", "ModifiedUtc", "Source", "Draining", "DrainStartedUtc"
+            "GUID", "CreatedUtc", "ModifiedUtc", "Source", "Draining", "DrainStartedUtc", "DrainOptions"
         };
 
         private readonly SwitchboardSettings _Settings;
@@ -260,6 +260,7 @@ namespace Switchboard.Core.Services
             config.CreatedUtc = existing.CreatedUtc;
             config.Draining = existing.Draining;
             config.DrainStartedUtc = existing.DrainStartedUtc;
+            config.DrainOptions = existing.DrainOptions;
             await _Client.OriginServers.UpdateAsync(config, token).ConfigureAwait(false);
             result.OriginsUpdated++;
             WarnUpdated("origin", origin.Identifier, changed);

@@ -12,6 +12,7 @@ namespace Switchboard.Core.Tcp
     using System.Net.Sockets;
     using System.Threading;
     using System.Threading.Tasks;
+    using Switchboard.Core.Models;
     using Switchboard.Core.Models.Analytics;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Services;
@@ -1622,6 +1623,14 @@ namespace Switchboard.Core.Tcp
                     continue;
                 }
 
+                // 7.2.0: an origin drain started with options is cancelled by an undrain before its deadline.
+                if (c.DrainDeadlineUtc.HasValue && c.UndrainCancelsDrain && now < c.DrainDeadlineUtc.Value)
+                {
+                    OriginServer? drained = c.IsHandlerSession ? c.HandlerOrigin : c.Origin;
+                    if (drained != null && drained.DrainSource == null && c.CancelDrain())
+                        _Logging?.Debug(_Header + "connection " + c.ConnectionGUID + " no longer draining: origin " + drained.Identifier + " was undrained");
+                }
+
                 if (!c.DrainDeadlineUtc.HasValue)
                 {
                     TcpEndpoint? current = endpoints.FirstOrDefault(e => e != null && String.Equals(e.Identifier, snapshot.Identifier, StringComparison.Ordinal));
@@ -1644,8 +1653,12 @@ namespace Switchboard.Core.Tcp
                         OriginServer? source = serving.DrainSource;
                         if (source != null)
                         {
+                            // A drain with a deadline (7.2.0, OriginDrainOptions.DeadlineMs) overrides the endpoint's DrainTimeoutMs.
                             DateTime startedUtc = source.DrainStartedUtc ?? now;
-                            StartDrain(c, startedUtc.AddMilliseconds(current.DrainTimeoutMs), TcpCloseReasonEnum.Drained, "origin " + source.Identifier + " is draining");
+                            OriginDrainOptions? options = source.DrainOptions;
+                            int drainMs = options?.DeadlineMs ?? current.DrainTimeoutMs;
+                            StartDrain(c, startedUtc.AddMilliseconds(drainMs), TcpCloseReasonEnum.Drained, "origin " + source.Identifier + " is draining");
+                            if (options != null) c.UndrainCancelsDrain = true;
                         }
                     }
                 }

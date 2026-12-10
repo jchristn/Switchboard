@@ -799,6 +799,8 @@ restart:
   unavailable to them (`Pool` falls back, `Reject` answers `503`).
 
 `GET /origins/{id}/drain` reports the end of the hold as `AffinityPinsUntilUtc`, and is not `Idle` before it.
+A drain started with a deadline (7.2.0, `DeadlineMs` in the drain body) uses that deadline instead of
+`DrainTimeoutMs` for every endpoint; see [LOAD_BALANCING.md](LOAD_BALANCING.md#one-deadline-for-everything).
 
 ### Authentication
 

@@ -261,7 +261,7 @@
                                 "drain"
                             ]
                         },
-                        "description": "Drain state of the origin and the work still in flight on this Switchboard instance: Draining, DrainStartedUtc, InFlightRequests, TcpConnections (0 until the TCP proxy reports connections), and Idle. A rolling-restart script polls this until Idle is true. Followers lists the HealthFrom followers that drain with it; Instances lists DNS instances. Any credential. 404 when no origin matches."
+                        "description": "Drain state of the origin and the work still in flight on this Switchboard instance: Draining, DrainStartedUtc, InFlightRequests, TcpConnections (0 until the TCP proxy reports connections), WebSocketConnections and DeadlineUtc (7.2.0), and Idle. A rolling-restart script polls this until Idle is true. Followers lists the HealthFrom followers that drain with it; Instances lists DNS instances. Any credential. 404 when no origin matches."
                     }
                 },
                 {
@@ -280,7 +280,40 @@
                                 "drain"
                             ]
                         },
-                        "description": "Stop sending new requests to the origin; requests in flight finish. HealthFrom followers and DNS instances drain with it, affinity moves elsewhere, and a Reject pinning rule naming it answers 503. Draining a draining origin keeps the original start time. Admin only (403 otherwise). Returns the drain status."
+                        "description": "Stop sending new requests to the origin; requests in flight finish. HealthFrom followers and DNS instances drain with it, affinity moves elsewhere, and a Reject pinning rule naming it answers 503. Draining a draining origin keeps the original start time. No body is the 7.1.0 drain; see Drain origin with a deadline for the 7.2.0 options. Admin only (403 otherwise). Returns the drain status."
+                    }
+                },
+                {
+                    "name": "Drain origin with a deadline",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/origins/{{originId}}/drain",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "origins",
+                                "{{originId}}",
+                                "drain"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"DeadlineMs\": 60000,\n  \"CloseWebSockets\": true,\n  \"WebSocketCloseCode\": 1001\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Drain with one deadline (7.2.0, OriginDrainOptions): DeadlineMs (0 to 3600000, clamped) moves learned and cookie affinity pins and closes TCP sessions that long after the drain starts, overriding Affinity.DrainTimeoutMs and the TCP endpoint DrainTimeoutMs. CloseWebSockets closes the WebSockets on the origin, its DNS instances, and its HealthFrom followers at the deadline: intercepted connections with a close frame carrying WebSocketCloseCode (default 1001), tunnels on both sides. The options are stored with the drain, so every Switchboard instance on the database applies the same deadline; they apply when the drain starts, and an undrain before the deadline cancels the pending closes. 400 for a body that is not JSON or a close code a close frame cannot carry (1004 to 1006, 1012 to 2999). Admin only (403 otherwise). Returns the drain status with DeadlineUtc."
                     }
                 },
                 {

@@ -271,6 +271,7 @@
             {
                 if (disposing)
                 {
+                    StopWebSocketDrainTimer();
                     _HttpClients.Dispose();
                     _Jwt.Dispose();
                     _Random = null;
@@ -1925,6 +1926,11 @@
                 string originId = origin.Identifier;
                 long upgradedAt = 0;
                 Switchboard.Core.Analytics.AnalyticsOpenCell tunnelCell = null;
+                // 7.2.0 (SB-7): an upgraded WebSocket is tracked with its origin, so an origin drain with CloseWebSockets
+                // (or a shutdown with CloseWebSocketsAtDrainTimeout) can close it; cancelling this source closes a tunnel.
+                using CancellationTokenSource tunnelCts = new CancellationTokenSource();
+                OpenWebSocket trackedWebSocket = null;
+                bool intercepted = interceptorFactory != null;
                 options.OnResponseStarted = status =>
                 {
                     long headersAt = Stopwatch.GetTimestamp();
@@ -1939,6 +1945,7 @@
                         tunnelCell = _Analytics?.WebSocketTunnels.Cell(facts.ListenerId, endpointId);
                         tunnelCell?.Open();
                         Interlocked.Increment(ref _WebSocketTunnelsOpen);
+                        trackedWebSocket = TrackWebSocket(requestGuid.ToString(), origin, endpoint, tunnelCts, intercepted);
                     }
                     else
                     {
@@ -1957,10 +1964,11 @@
                 try
                 {
                     _Logging.Debug(_Header + "tunneling websocket request " + requestGuid.ToString() + " to origin " + origin.Identifier);
-                    result = await UpgradeTunnel.RunAsync(clientStream, options, CancellationToken.None).ConfigureAwait(false);
+                    result = await UpgradeTunnel.RunAsync(clientStream, options, tunnelCts.Token).ConfigureAwait(false);
                 }
                 finally
                 {
+                    UntrackWebSocket(trackedWebSocket);
                     Interlocked.Decrement(ref origin.ActiveRequests);
                     if (upgradedAt != 0)
                     {

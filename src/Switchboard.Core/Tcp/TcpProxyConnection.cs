@@ -265,6 +265,7 @@ namespace Switchboard.Core.Tcp
         private long _LastActivityTicks;
         private long _DrainDeadlineTicks = 0;
         private int _DrainReason = (int)TcpCloseReasonEnum.Drained;
+        private int _UndrainCancelsDrain = 0;
         private int _CloseReason = -1;
         private int _FirstFin = 0;
         private int _Disposed = 0;
@@ -403,6 +404,26 @@ namespace Switchboard.Core.Tcp
                 CancellationTokenSource? drain = Volatile.Read(ref _DrainCts);
                 if (drain != null) CancelDrainToken(drain);
             }
+        }
+
+        // A drain started by an origin drain with options (7.2.0, OriginDrainOptions): an undrain before the deadline
+        // cancels it. Set right after BeginDrain by the sweep; cleared by CancelDrain.
+        internal bool UndrainCancelsDrain
+        {
+            get => Volatile.Read(ref _UndrainCancelsDrain) == 1;
+            set => Volatile.Write(ref _UndrainCancelsDrain, value ? 1 : 0);
+        }
+
+        // Cancel a drain that has not closed the connection yet (7.2.0: its origin was undrained before the deadline). A
+        // session handler's DrainToken stays cancelled; DrainDeadlineUtc reads null again. Returns true when a drain was
+        // cancelled.
+        internal bool CancelDrain()
+        {
+            if (Interlocked.Exchange(ref _UndrainCancelsDrain, 0) == 0) return false;
+            long ticks = Interlocked.Read(ref _DrainDeadlineTicks);
+            if (ticks == 0) return false;
+            Volatile.Write(ref _DrainReason, (int)TcpCloseReasonEnum.Drained);
+            return Interlocked.CompareExchange(ref _DrainDeadlineTicks, 0, ticks) == ticks;
         }
 
         private static void CancelDrainToken(CancellationTokenSource cts)

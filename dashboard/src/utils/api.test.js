@@ -20,6 +20,18 @@ describe('ApiClient', () => {
     expect(r.objects).toEqual([{ identifier: 'o1', guid: 'g1' }]);
   });
 
+  it('drains an origin without a body by default and with the 7.2.0 options when given', async () => {
+    global.fetch.mockResolvedValue({ ok: true, status: 200, text: async () => '{"Identifier":"o1","Draining":true,"DeadlineUtc":null,"WebSocketConnections":2}' });
+    const c = new ApiClient('http://x:8000', 'tok');
+    const plain = await c.drainOrigin('g1');
+    expect(global.fetch.mock.calls[0][0]).toBe('http://x:8000/_sb/v1.0/origins/g1/drain');
+    expect(global.fetch.mock.calls[0][1].method).toBe('POST');
+    expect(global.fetch.mock.calls[0][1].body).toBeUndefined();
+    expect(plain).toMatchObject({ draining: true, deadlineUtc: null, webSocketConnections: 2 });
+    await c.drainOrigin('g1', { deadlineMs: 60000, closeWebSockets: true, webSocketCloseCode: 1001 });
+    expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({ DeadlineMs: 60000, CloseWebSockets: true, WebSocketCloseCode: 1001 });
+  });
+
   it.each([
     ['enumerateOrigins', '/origins'],
     ['enumerateOriginsHealth', '/origins/health'],

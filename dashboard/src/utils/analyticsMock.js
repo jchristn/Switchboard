@@ -1403,7 +1403,7 @@ function live(now, scenario) {
     ConnectionCount: connections.length,
     DrainingOrigins: quiet
       ? []
-      : [{ Identifier: DRAINING_ORIGIN, DrainStartedUtc: new Date(drainStart).toISOString(), InFlightRequests: 2, TcpConnections: 0, AffinityPinsUntilUtc: new Date(drainStart + 30000).toISOString(), Idle: false }],
+      : [{ Identifier: DRAINING_ORIGIN, DrainStartedUtc: new Date(drainStart).toISOString(), InFlightRequests: 2, TcpConnections: 0, AffinityPinsUntilUtc: new Date(drainStart + 30000).toISOString(), DeadlineUtc: new Date(drainStart + 60000).toISOString(), WebSocketConnections: 1, Idle: false }],
     DrainingOriginCount: quiet ? 0 : 1,
     InstanceDrain: { State: 'Ready', ChangedUtc: new Date(now - 3 * 86400000).toISOString(), InFlightRequests: listeners.reduce((sum, entry) => sum + entry.ActiveRequests, 0), TcpConnections: listeners.filter((entry) => entry.Type === 'Tcp').reduce((sum, entry) => sum + entry.OpenConnections, 0) },
     OtherInstances: [

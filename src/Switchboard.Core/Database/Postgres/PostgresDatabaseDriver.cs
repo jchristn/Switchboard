@@ -197,6 +197,9 @@ namespace Switchboard.Core.Database.Postgres
                     health_from VARCHAR(255),
                     draining BOOLEAN NOT NULL DEFAULT FALSE,
                     drain_started_utc TIMESTAMP,
+                    drain_deadline_ms INTEGER,
+                    drain_close_websockets BOOLEAN,
+                    drain_websocket_close_code INTEGER,
                     settings_file BOOLEAN NOT NULL DEFAULT FALSE,
                     created_utc TIMESTAMP NOT NULL,
                     modified_utc TIMESTAMP
@@ -477,6 +480,10 @@ namespace Switchboard.Core.Database.Postgres
             // v7.0.0 (O3): origin drain state.
             await AddColumnIfNotExistsAsync("origin_servers", "draining", "BOOLEAN NOT NULL DEFAULT FALSE", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("origin_servers", "drain_started_utc", "TIMESTAMP", token).ConfigureAwait(false);
+            // Schema migrations (v7.2.0, SB-7): the options a drain was started with (all NULL for a drain without them).
+            await AddColumnIfNotExistsAsync("origin_servers", "drain_deadline_ms", "INTEGER", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("origin_servers", "drain_close_websockets", "BOOLEAN", token).ConfigureAwait(false);
+            await AddColumnIfNotExistsAsync("origin_servers", "drain_websocket_close_code", "INTEGER", token).ConfigureAwait(false);
             // v7.0.0 (L4.4): the HTTP listener that received a request (NULL for older rows). The index behind the history
             // listener filter is created with the other history indexes below, after the column exists.
             await AddColumnIfNotExistsAsync("request_history", "listener_id", "VARCHAR(64)", token).ConfigureAwait(false);
@@ -1322,6 +1329,9 @@ namespace Switchboard.Core.Database.Postgres
                     values["health_from"] = o.HealthFrom;
                     values["draining"] = o.Draining;
                     values["drain_started_utc"] = NormalizeUtc(o.DrainStartedUtc);
+                    values["drain_deadline_ms"] = o.DrainOptions?.DeadlineMs;
+                    values["drain_close_websockets"] = o.DrainOptions?.CloseWebSockets;
+                    values["drain_websocket_close_code"] = o.DrainOptions?.WebSocketCloseCode;
                     values["policies_json"] = OriginPolicySet.ToJson(o);
                     values["created_utc"] = NormalizeUtc(o.CreatedUtc);
                     values["modified_utc"] = NormalizeUtc(o.ModifiedUtc);
@@ -1599,6 +1609,11 @@ namespace Switchboard.Core.Database.Postgres
                 o.Draining = reader.GetBoolean(reader.GetOrdinal("draining"));
                 if (!reader.IsDBNull(reader.GetOrdinal("drain_started_utc")))
                     o.DrainStartedUtc = ReadUtc(reader, "drain_started_utc");
+                int closeWebSocketsOrdinal = reader.GetOrdinal("drain_close_websockets");
+                o.DrainOptions = ReadDrainOptions(
+                    ReadNullableInt(reader, "drain_deadline_ms"),
+                    reader.IsDBNull(closeWebSocketsOrdinal) ? null : reader.GetBoolean(closeWebSocketsOrdinal),
+                    ReadNullableInt(reader, "drain_websocket_close_code"));
                 OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }

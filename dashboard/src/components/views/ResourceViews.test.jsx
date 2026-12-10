@@ -570,6 +570,7 @@ describe('OriginsView', () => {
     expect(within(dialog).getByText('Drain origin')).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Drain' }));
     await waitFor(() => expect(c.drainOrigin).toHaveBeenCalledWith('og'));
+    expect(c.drainOrigin.mock.calls[0]).toHaveLength(1);
     unmount();
 
     c.enumerateOriginsHealth = vi.fn().mockResolvedValue(page([{ guid: 'og', identifier: 'o1', isHealthy: true, draining: true, history: [] }]));
@@ -581,6 +582,42 @@ describe('OriginsView', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Undrain' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Undrain' }));
     await waitFor(() => expect(c.undrainOrigin).toHaveBeenCalledWith('og'));
+  });
+
+  it('drains with a deadline and WebSocket close options only when they are set, and validates them', async () => {
+    const c = client();
+    c.drainOrigin = vi.fn().mockResolvedValue({ draining: true });
+    mocks.auth.apiClient = c;
+    render(<OriginsView />);
+    const row = (await screen.findByText('Origin')).closest('tr');
+    fireEvent.click(within(row).getByRole('button', { name: /Actions for/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Drain' }));
+    const dialog = screen.getByRole('dialog');
+    const deadline = within(dialog).getByLabelText(en.origins.drainDeadlineMs);
+    const code = within(dialog).getByLabelText(en.origins.drainCloseCode);
+    const confirm = within(dialog).getByRole('button', { name: 'Drain' });
+    expect(deadline).toHaveAttribute('title', en.origins.drainDeadlineMsTip);
+    expect(code).toBeDisabled();
+
+    fireEvent.change(deadline, { target: { value: '3600001' } });
+    expect(within(dialog).getByRole('alert')).toBeInTheDocument();
+    expect(confirm).toBeDisabled();
+    fireEvent.change(deadline, { target: { value: '60000' } });
+    expect(confirm).toBeEnabled();
+
+    fireEvent.click(within(dialog).getByLabelText(en.origins.drainCloseWebSockets));
+    expect(code).toBeEnabled();
+    expect(code).toHaveValue(1001);
+    fireEvent.change(code, { target: { value: '1005' } });
+    expect(within(dialog).getByText(en.origins.drainCloseCodeInvalid)).toBeInTheDocument();
+    expect(confirm).toBeDisabled();
+    fireEvent.change(code, { target: { value: '4000' } });
+    expect(confirm).toBeEnabled();
+
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(c.drainOrigin).toHaveBeenCalledWith('og', { deadlineMs: 60000, closeWebSockets: true, webSocketCloseCode: 4000 })
+    );
   });
 
   it('hides drain actions from non-admins', async () => {

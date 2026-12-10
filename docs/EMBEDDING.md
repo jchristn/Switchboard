@@ -1609,20 +1609,44 @@ without failing requests. `daemon.Origins` (`SwitchboardOrigins`) provides it in
 
 | Member | What it does |
 |---|---|
-| `List()` | Every running origin with its health snapshot and its drain snapshot (in-flight requests, open TCP connections, idle), DNS instances included |
+| `List()` | Every running origin with its health snapshot and its drain snapshot (in-flight requests, open TCP connections and WebSockets, deadline, idle), DNS instances included |
 | `GetDrainStatusAsync(id)` | The body of `GET /origins/{id}/drain`; null when there is no such origin |
 | `DrainAsync(id)`, `UndrainAsync(id)` | The same as `POST /origins/{id}/drain` and `/undrain`; `KeyNotFoundException` when there is no such origin |
+| `DrainAsync(id, options)` | A drain with `OriginDrainOptions` (7.2.0), the same as `POST /origins/{id}/drain` with a body: one deadline for pins, TCP sessions, and WebSockets |
 | `WaitForIdleAsync(id, token)` | Returns once nothing is in flight on the origin; polls every `IdlePollIntervalMs` (default 100, 10 to 10,000) |
 
 An `id` is whatever the API accepts: the origin's GUID, its identifier, or the identifier of an instance expanded
 from DNS (`origin@address`). The management API's drain routes call these same methods, so the two never disagree.
-The sample's `POST /admin/origins/{id}/drain` drains, then waits a bounded time for the origin to go idle:
+
+A drain without options leaves three timers in charge, none of them yours: pins held by learned or cookie affinity
+move after each endpoint's `Affinity.DrainTimeoutMs`, TCP sessions close after each TCP endpoint's `DrainTimeoutMs`,
+and WebSockets are never closed, so a long-lived subscription keeps the origin busy and `WaitForIdleAsync` never
+returns. Since 7.2.0 one `OriginDrainOptions` settles all three:
+
+| Member | Default | What it does |
+|---|---|---|
+| `DeadlineMs` | null | Milliseconds from the drain start after which pins move and TCP sessions (and, with `CloseWebSockets`, WebSockets) close, whatever the endpoints say. 0 to 3,600,000, clamped. Null keeps the per-endpoint timers |
+| `CloseWebSockets` | false | Close the WebSockets on the origin, its DNS instances, and its `HealthFrom` followers at the deadline: intercepted connections get a close frame with `WebSocketCloseCode`, tunnels are closed on both sides. Without `DeadlineMs`, each WebSocket closes at its endpoint's `Affinity.DrainTimeoutMs` |
+| `WebSocketCloseCode` | 1001 | Close code for intercepted connections (going away, so clients reconnect elsewhere). 1000 to 4999, clamped; a code a close frame cannot carry throws `ArgumentOutOfRangeException` |
+
+The options are stored with the drain, so every Switchboard instance on the database applies the same deadline,
+measured from the same stored start time. They apply when the drain starts: draining a draining origin changes
+nothing, so undrain first to change them. Undraining before the deadline cancels the closes still pending.
+`OriginDrainStatus.DeadlineUtc` reports the deadline and `WebSocketConnections` the WebSockets still open (they also
+count in `InFlightRequests`, which is why a drain that closes them lets `WaitForIdleAsync` return). You no longer
+need to walk `GetWebSocketConnections` on every instance at a deadline of your own; keep that for closing particular
+connections, as in [Closing a connection from the application](#closing-a-connection-from-the-application).
+
+The sample's `POST /admin/origins/{id}/drain` drains with a 2 second deadline that closes WebSockets, then waits a
+bounded time for the origin to go idle:
 
 <!-- example: drain -->
 ```csharp
 private static async Task<OriginDrainStatus> DrainAsync(SwitchboardDaemon daemon, string originId, CancellationToken token)
 {
-    OriginDrainStatus status = await daemon.Origins.DrainAsync(originId, token).ConfigureAwait(false);
+    // One deadline for everything on the origin: pins move, and TCP sessions and WebSockets close, at DrainDeadlineMs.
+    OriginDrainOptions options = new OriginDrainOptions { DeadlineMs = DrainDeadlineMs, CloseWebSockets = true };
+    OriginDrainStatus status = await daemon.Origins.DrainAsync(originId, options, token).ConfigureAwait(false);
 
     using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(token))
     {
@@ -1643,7 +1667,9 @@ private static async Task<OriginDrainStatus> DrainAsync(SwitchboardDaemon daemon
 ```
 
 `WaitForIdleAsync` does not drain anything by itself. Call `DrainAsync` first, or new requests keep the origin busy
-for as long as traffic lasts. It counts what this daemon has in flight, so with several Switchboard instances in
+for as long as traffic lasts. Process shutdown has its own budget, `Shutdown.DrainTimeoutMs`; set
+`Shutdown.CloseWebSocketsAtDrainTimeout` to close the WebSockets still open when it ends instead of dropping them
+with the listeners. It counts what this daemon has in flight, so with several Switchboard instances in
 front of the node, wait on each. A drain made in process is stored in the database exactly like one made through
 the API, so every Switchboard instance on that database applies it on its next reload; an instance expanded from
 DNS is never stored, and its drain holds only on the daemon that made it. Undraining a node that has not passed a

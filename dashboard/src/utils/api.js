@@ -523,8 +523,10 @@ export class ApiClient {
   getOriginDrain(guid) {
     return this.get(`/origins/${guid}/drain`);
   }
-  drainOrigin(guid) {
-    return this.post(`/origins/${guid}/drain`);
+  // options (7.2.0): { deadlineMs, closeWebSockets, webSocketCloseCode }, sent as the request body. Without options
+  // no body is sent: the 7.1.0 request, where each endpoint's own drain timeouts apply.
+  drainOrigin(guid, options) {
+    return options ? this.post(`/origins/${guid}/drain`, options) : this.post(`/origins/${guid}/drain`);
   }
   undrainOrigin(guid) {
     return this.post(`/origins/${guid}/undrain`);

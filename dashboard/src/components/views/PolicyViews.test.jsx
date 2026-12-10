@@ -619,6 +619,20 @@ describe('SettingsView with v6 settings', () => {
     expect(c.updateSettings.mock.calls[0][0].shutdown).toEqual({ readinessGraceMs: 5000, drainTimeoutMs: 20000 });
   });
 
+  it('turns on closing WebSockets at the drain timeout and saves it with the shutdown settings', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const box = await screen.findByLabelText('Close WebSockets at the drain timeout');
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAttribute('title', i18n.t('settings.fieldCloseWebSocketsAtDrainTimeoutTip'));
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].shutdown.closeWebSocketsAtDrainTimeout).toBe(true);
+  });
+
   it('shows the instance readiness panel', async () => {
     const c = client();
     c.getInstanceStatus = vi.fn().mockResolvedValue({ state: 'Drained', ready: false, drained: true, changedUtc: '2026-12-07T10:00:00Z' });

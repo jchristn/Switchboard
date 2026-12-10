@@ -25,7 +25,9 @@ namespace Switchboard.Core.Services
                 ["AddressRemoved"] = Prop("boolean", "For an instance, true once its address left DNS; it is removed when idle."),
                 ["InFlightRequests"] = Prop("integer", "HTTP requests and WebSocket tunnels in flight on this Switchboard instance to this origin, its instances, and the origins that drain with it.", format: "int64"),
                 ["TcpConnections"] = Prop("integer", "Open TCP connections over the same origins. 0 until the TCP proxy reports connections.", format: "int64"),
-                ["AffinityPinsUntilUtc"] = Prop("string", "Until when requests already pinned by learned or cookie affinity may still reach the draining origin: DrainStartedUtc plus the largest Affinity.DrainTimeoutMs of the endpoints using it with that affinity. Null when not draining or none.", format: "date-time", nullable: true),
+                ["WebSocketConnections"] = Prop("integer", "Open WebSockets (tunnels and intercepted connections) over the same origins on this Switchboard instance; InFlightRequests counts them too. 7.2.0.", format: "int64"),
+                ["DeadlineUtc"] = Prop("string", "DrainStartedUtc plus the drain's DeadlineMs: when pins move, TCP sessions close, and (with CloseWebSockets) WebSockets close. Null when not draining or when the drain gave no deadline. 7.2.0.", format: "date-time", nullable: true),
+                ["AffinityPinsUntilUtc"] = Prop("string", "Until when requests already pinned by learned or cookie affinity may still reach the draining origin: DrainStartedUtc plus the largest Affinity.DrainTimeoutMs of the endpoints using it with that affinity, or DeadlineUtc when the drain gave a deadline. Null when not draining or none.", format: "date-time", nullable: true),
                 ["Idle"] = Prop("boolean", "True when InFlightRequests and TcpConnections are both 0 and AffinityPinsUntilUtc is null or has passed."),
                 ["Followers"] = new Dictionary<string, object>
                 {
@@ -47,6 +49,13 @@ namespace Switchboard.Core.Services
             });
             schemas["OriginDrainStatus"] = drainStatus;
 
+            schemas["OriginDrainOptions"] = Obj(new Dictionary<string, object>
+            {
+                ["DeadlineMs"] = Prop("integer", "Milliseconds from the drain start after which pinned requests move, TCP sessions close, and (with CloseWebSockets) WebSockets close, overriding each endpoint's Affinity.DrainTimeoutMs and TCP endpoint DrainTimeoutMs. Null keeps those (7.1.0 behavior). 0 to 3600000; clamped.", nullable: true),
+                ["CloseWebSockets"] = Prop("boolean", "True to close WebSockets on the origin, its DNS instances, and its HealthFrom followers at the deadline: intercepted connections with a close frame carrying WebSocketCloseCode, tunnels by closing both sockets. Without DeadlineMs, at the endpoint's Affinity.DrainTimeoutMs. Default false."),
+                ["WebSocketCloseCode"] = Prop("integer", "Close code for intercepted connections. Default 1001. Clamped to 1000 to 4999; a code a close frame cannot carry (1004 to 1006, 1012 to 2999) is a 400.")
+            });
+
             if (schemas.TryGetValue("OriginServerConfig", out object configSchema)
                 && configSchema is Dictionary<string, object> config
                 && config.TryGetValue("properties", out object configProps)
@@ -54,6 +63,13 @@ namespace Switchboard.Core.Services
             {
                 props["Draining"] = Prop("boolean", "True while the origin is draining. Read-only here: change it with POST /origins/{id}/drain and /undrain; create stores false and update keeps the stored value.", readOnly: true);
                 props["DrainStartedUtc"] = Prop("string", "When the current drain started (UTC). Read-only here.", format: "date-time", nullable: true, readOnly: true);
+                props["DrainOptions"] = new Dictionary<string, object>
+                {
+                    ["allOf"] = new List<object> { new Dictionary<string, object> { ["$ref"] = "#/components/schemas/OriginDrainOptions" } },
+                    ["nullable"] = true,
+                    ["readOnly"] = true,
+                    ["description"] = "The options the current drain was started with; null when not draining or drained without options. Read-only here. 7.2.0."
+                };
             }
 
             if (schemas.TryGetValue("OriginServerHealthStatus", out object healthSchema)
@@ -113,7 +129,9 @@ namespace Switchboard.Core.Services
                 "Drain an origin",
                 "Stop sending new requests to the origin; requests in flight finish. HealthFrom followers and DNS instances drain with it, and requests pinned by "
                     + "affinity go elsewhere (a Reject pinning rule naming the origin answers 503). Stored, so instances sharing the database apply it on their next "
-                    + "configuration reload; an instance expanded from DNS is drained on this Switchboard instance only. Draining a draining origin changes nothing. Admin only.",
+                    + "configuration reload; an instance expanded from DNS is drained on this Switchboard instance only. Draining a draining origin changes nothing. "
+                    + "Optional body (7.2.0): OriginDrainOptions, one deadline for pins, TCP sessions, and (with CloseWebSockets) WebSockets, stored with the drain so every "
+                    + "instance applies it; no body is the 7.1.0 drain. Admin only.",
                 secured: true,
                 requestSchema: null,
                 successCode: "200",
@@ -121,11 +139,23 @@ namespace Switchboard.Core.Services
                 successSchema: "OriginDrainStatus",
                 errors: new Dictionary<string, string>
                 {
+                    ["400"] = "Invalid drain options (body not OriginDrainOptions JSON, or a WebSocketCloseCode a close frame cannot carry)",
                     ["401"] = "Unauthorized",
                     ["403"] = "Read-only credential or not an administrator",
                     ["404"] = "Origin server not found"
                 });
             drain["parameters"] = new List<object> { idParameter };
+            drain["requestBody"] = new Dictionary<string, object>
+            {
+                ["required"] = false,
+                ["content"] = new Dictionary<string, object>
+                {
+                    ["application/json"] = new Dictionary<string, object>
+                    {
+                        ["schema"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/OriginDrainOptions" }
+                    }
+                }
+            };
 
             Dictionary<string, object> undrain = Operation(
                 "Origins",

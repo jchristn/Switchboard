@@ -274,6 +274,9 @@ namespace Switchboard.Core.Database.Sqlite
                     health_from TEXT,
                     draining INTEGER NOT NULL DEFAULT 0,
                     drain_started_utc TEXT,
+                    drain_deadline_ms INTEGER,
+                    drain_close_websockets INTEGER,
+                    drain_websocket_close_code INTEGER,
                     settings_file INTEGER NOT NULL DEFAULT 0,
                     created_utc TEXT NOT NULL,
                     modified_utc TEXT
@@ -545,6 +548,10 @@ namespace Switchboard.Core.Database.Sqlite
             // Schema migrations (v7.0.0, O3): origin drain state.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='draining'", "ALTER TABLE origin_servers ADD COLUMN draining INTEGER NOT NULL DEFAULT 0", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='drain_started_utc'", "ALTER TABLE origin_servers ADD COLUMN drain_started_utc TEXT", token).ConfigureAwait(false);
+            // Schema migrations (v7.2.0, SB-7): the options a drain was started with (all NULL for a drain without them).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='drain_deadline_ms'", "ALTER TABLE origin_servers ADD COLUMN drain_deadline_ms INTEGER", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='drain_close_websockets'", "ALTER TABLE origin_servers ADD COLUMN drain_close_websockets INTEGER", token).ConfigureAwait(false);
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='drain_websocket_close_code'", "ALTER TABLE origin_servers ADD COLUMN drain_websocket_close_code INTEGER", token).ConfigureAwait(false);
             // Schema migrations (v7.0.0, K1): passive ejection backoff cap and window.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='max_ejection_duration_ms'", "ALTER TABLE origin_servers ADD COLUMN max_ejection_duration_ms INTEGER NOT NULL DEFAULT 300000", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('origin_servers') WHERE name='ejection_backoff_window_ms'", "ALTER TABLE origin_servers ADD COLUMN ejection_backoff_window_ms INTEGER NOT NULL DEFAULT 60000", token).ConfigureAwait(false);
@@ -1498,6 +1505,9 @@ namespace Switchboard.Core.Database.Sqlite
                     values["health_from"] = o.HealthFrom;
                     values["draining"] = o.Draining ? 1 : 0;
                     values["drain_started_utc"] = NormalizeUtc(o.DrainStartedUtc)?.ToString("o");
+                    values["drain_deadline_ms"] = o.DrainOptions?.DeadlineMs;
+                    values["drain_close_websockets"] = o.DrainOptions == null ? null : (o.DrainOptions.CloseWebSockets ? 1 : 0);
+                    values["drain_websocket_close_code"] = o.DrainOptions?.WebSocketCloseCode;
                     values["policies_json"] = OriginPolicySet.ToJson(o);
                     values["created_utc"] = NormalizeUtc(o.CreatedUtc).ToString("o");
                     values["modified_utc"] = NormalizeUtc(o.ModifiedUtc)?.ToString("o");
@@ -1777,6 +1787,10 @@ namespace Switchboard.Core.Database.Sqlite
                 string? drainStarted = ReadNullableString(reader, "drain_started_utc");
                 if (!String.IsNullOrEmpty(drainStarted))
                     o.DrainStartedUtc = ParseUtc(drainStarted);
+                o.DrainOptions = ReadDrainOptions(
+                    ReadNullableInt(reader, "drain_deadline_ms"),
+                    ReadNullableInt(reader, "drain_close_websockets") is int closeWebSockets ? closeWebSockets == 1 : null,
+                    ReadNullableInt(reader, "drain_websocket_close_code"));
                 OriginPolicySet.ApplyJson(ReadNullableString(reader, "policies_json"), o);
                 return (o as T)!;
             }
