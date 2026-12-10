@@ -1761,8 +1761,9 @@ call, and each WebSocket message, has a child span of the request span (`hook de
 request's spans ended; correlate through `TraceId`. In analytics, a `Respond` answer has response source `Hook`, a
 hook failure is `NoOrigin` (or `Timeout` for a timeout), and TCP handler sessions end with close reasons
 `HandlerClosed` or `HandlerError`. The Grafana dashboards have a row each: "33 Policies and security" for the
-decision hook and the completion callbacks, "12 HTTP gateway" for response transforms, "13 WebSockets, SSE, and
-gRPC" for interception, and the TCP overview for session handlers.
+decision hook and the completion callbacks, "12 HTTP gateway" for response, event, and chunk transforms, response
+modes, and the hook buffer budget, "13 WebSockets, SSE, and gRPC" for interception, and the TCP overview for session
+handlers.
 
 ## Security checklist
 

@@ -926,7 +926,7 @@
       "id": 17,
       "type": "timeseries",
       "title": "Intercepted WebSocket messages / s by direction and verdict",
-      "description": "Messages on connections whose endpoint names a Hooks.WebSocketInterceptor, by direction (client_to_origin, origin_to_client) and verdict: forward, replace, drop, reply, close (the interceptor closed the connection), error (the interceptor threw, timed out, or returned no verdict; closed with 1011), and too_large (over Hooks.WebSocketMaxMessageBytes; closed with 1009) (switchboard_ws_messages_intercepted_total). Labels carry no endpoint, identity, or tenant.",
+      "description": "Messages on connections whose endpoint names a Hooks.WebSocketInterceptor, by direction (client_to_origin, origin_to_client) and verdict: forward, replace, drop, reply, close (the interceptor closed the connection), error (the interceptor threw, timed out, or returned no verdict; closed with 1011), too_large (over Hooks.WebSocketMaxMessageBytes; closed with 1009), and over_budget (the hook buffer budget, HookBuffers.MaxTotalBytes, could not hold it; closed with 1013) (switchboard_ws_messages_intercepted_total). Labels carry no endpoint, identity, or tenant.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
