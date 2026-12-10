@@ -1123,7 +1123,7 @@
       "id": 16,
       "type": "timeseries",
       "title": "Rejections / s by policy",
-      "description": "Gateway-generated responses by the policy that produced them (no_route, host_mismatch, predicate_mismatch, ip_filter, maintenance, http10_blocked, auth, rate_limit, body_too_large, pinned_unavailable, origin_capacity, timeout, no_origin, relay_failed, upgrade_unsupported, cors_preflight_rejected, exception).",
+      "description": "Gateway-generated responses by the policy that produced them (no_route, host_mismatch, predicate_mismatch, ip_filter, maintenance, http10_blocked, auth, rate_limit, body_too_large, pinned_unavailable, affinity_store_unavailable, origin_capacity, timeout, no_origin, relay_failed, upgrade_unsupported, cors_preflight_rejected, exception).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2873,7 +2873,7 @@
       "id": 46,
       "type": "timeseries",
       "title": "Response transforms / s by hook and outcome",
-      "description": "Response transform calls (hook response, once per response) and event transform calls (hook event, once per server-sent event) by outcome: transform, forward, drop, unbufferable (no length or over the limit with Fail502; answered 502), error, and timeout (switchboard_hook_invocations_total). Labels carry no endpoint, identity, or tenant.",
+      "description": "Response transform calls (hook response, once per response), event transform calls (hook event, once per server-sent event), and chunk transform calls (hook chunk, once per read or line of a Stream response) by outcome: transform, forward, drop, unbufferable (no length or over the limit with Fail502; answered 502), error, and timeout (switchboard_hook_invocations_total). Labels carry no endpoint, identity, or tenant.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2890,7 +2890,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (hook, outcome) (rate(switchboard_hook_invocations_total{service_instance_id=~\"$instance\", hook=~\"response|event\"}[$__rate_interval]))",
+          "expr": "sum by (hook, outcome) (rate(switchboard_hook_invocations_total{service_instance_id=~\"$instance\", hook=~\"response|event|chunk\"}[$__rate_interval]))",
           "legendFormat": "{{hook}} {{outcome}}",
           "refId": "A",
           "range": true,
@@ -2935,7 +2935,7 @@
       "id": 47,
       "type": "timeseries",
       "title": "Response transform latency (p95, p99)",
-      "description": "Time spent in each response transform and event transform call (switchboard_hook_duration_seconds). A call that passes Callbacks.HookTimeoutMs ends the response with 504, or closes an event stream that has started.",
+      "description": "Time spent in each response, event, and chunk transform call (switchboard_hook_duration_seconds). A call that passes Callbacks.HookTimeoutMs ends the response with 504, or closes a stream that has started. A chunk transform runs strictly in series, so its latency slows the origin as well as the client.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -2952,7 +2952,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le, hook) (rate(switchboard_hook_duration_seconds_bucket{service_instance_id=~\"$instance\", hook=~\"response|event\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le, hook) (rate(switchboard_hook_duration_seconds_bucket{service_instance_id=~\"$instance\", hook=~\"response|event|chunk\"}[$__rate_interval])))",
           "legendFormat": "{{hook}} p95",
           "refId": "A",
           "range": true,
@@ -2963,7 +2963,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le, hook) (rate(switchboard_hook_duration_seconds_bucket{service_instance_id=~\"$instance\", hook=~\"response|event\"}[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le, hook) (rate(switchboard_hook_duration_seconds_bucket{service_instance_id=~\"$instance\", hook=~\"response|event|chunk\"}[$__rate_interval])))",
           "legendFormat": "{{hook}} p99",
           "refId": "B",
           "range": true,
@@ -3008,7 +3008,7 @@
       "id": 48,
       "type": "timeseries",
       "title": "Response transform errors / s by reason",
-      "description": "Responses and event streams a transform failed closed, by hook and reason: exception and invalid_response (500, or the stream closed once it started), timeout (504), event_too_large (502), cancelled (the client left) (switchboard_hook_errors_total).",
+      "description": "Responses and streams a transform failed closed, by hook and reason: exception and invalid_response (500, or the stream closed once it started), timeout (504), event_too_large and item_too_large (an event, a Lines line, or an emitted item over StreamItemLimitBytes, or refused by the hook buffer budget; 502 before the first byte), cancelled (the client left) (switchboard_hook_errors_total).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -3025,7 +3025,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (hook, reason) (rate(switchboard_hook_errors_total{service_instance_id=~\"$instance\", hook=~\"response|event\"}[$__rate_interval]))",
+          "expr": "sum by (hook, reason) (rate(switchboard_hook_errors_total{service_instance_id=~\"$instance\", hook=~\"response|event|chunk\"}[$__rate_interval]))",
           "legendFormat": "{{hook}} {{reason}}",
           "refId": "A",
           "range": true,
@@ -3046,6 +3046,205 @@
       "fieldConfig": {
         "defaults": {
           "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 49,
+      "type": "timeseries",
+      "title": "Response modes / s by requested and resolved",
+      "description": "Origin responses to requests whose decision asked for a response transform, by the mode the decision asked for (requested, for example ByContentType) and the mode the response went through (resolved: HeadersOnly, Buffered, EventStream, Stream, or Unbufferable when it was answered with 502) (switchboard_response_mode_resolved_total). With ByContentType the mode comes from the first ResponseModeRules entry matching the origin's Content-Type.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 85,
+        "w": 24,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (requested, resolved) (rate(switchboard_response_mode_resolved_total{service_instance_id=~\"$instance\", endpoint=~\"$endpoint\"}[$__rate_interval]))",
+          "legendFormat": "{{requested}} to {{resolved}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 50,
+      "type": "row",
+      "title": "Hook buffer budget (embedding applications)",
+      "gridPos": {
+        "x": 0,
+        "y": 93,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 51,
+      "type": "timeseries",
+      "title": "Hook buffer bytes held",
+      "description": "Bytes held in memory for hooks right now, per instance: request bodies read for the decision hook, responses read for Buffered transforms, the single pending event or Lines line of a stream, and intercepted WebSocket messages being reassembled (switchboard_hook_buffer_bytes, summed over the daemons in the process). HookBuffers.MaxTotalBytes caps it when set (0, the default, means no limit).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 94,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_instance_id) (switchboard_hook_buffer_bytes{service_instance_id=~\"$instance\"})",
+          "legendFormat": "{{service_instance_id}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          },
+          "noValue": "0",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 52,
+      "type": "timeseries",
+      "title": "Hook buffer rejections / s by kind",
+      "description": "Reservations the hook buffer budget (HookBuffers.MaxTotalBytes) refused, by kind (switchboard_hook_buffer_rejections_total): decision_body (the decision hook sees OverBudget and the body streams to the origin), response (sent through OnUnbufferableResponse), event and line (the stream fails as event_too_large or item_too_large), and websocket (the intercepted connection closes with 1013, verdict over_budget). Nothing waits for space.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 94,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (kind) (rate(switchboard_hook_buffer_rejections_total{service_instance_id=~\"$instance\"}[$__rate_interval]))",
+          "legendFormat": "{{kind}}",
+          "refId": "A",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 1,

@@ -1274,7 +1274,7 @@
     {
       "type": "timeseries",
       "title": "Learned affinity / s",
-      "description": "Affinity entries learned from an origin response header, and requests that carried a learned key by outcome.",
+      "description": "Affinity entries learned from an origin response header, and requests that carried a learned key by outcome: hit, miss, origin_unavailable, and local_fallback (the store could not be read and the origin came from this instance's memory, Affinity.LearnedOnStoreFailure LocalFallback).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

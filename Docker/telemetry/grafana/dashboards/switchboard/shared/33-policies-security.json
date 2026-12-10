@@ -1544,7 +1544,7 @@
       "id": 27,
       "type": "timeseries",
       "title": "Gateway 503 / s by policy",
-      "description": "Gateway-generated 503 responses by the policy that produced them (maintenance, pinned_unavailable, no_origin, and others).",
+      "description": "Gateway-generated 503 responses by the policy that produced them (maintenance, pinned_unavailable, affinity_store_unavailable, no_origin, and others).",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"

@@ -2680,7 +2680,7 @@ subdirectory each, so HTTP endpoints and TCP endpoints each have a complete set:
 | **Switchboard** | **00 Overview** (`sb-overview`) | Is everything healthy right now? HTTP requests and TCP connections per listener, errors, bandwidth, latency, origin fleet state, rejections, retries, and instances. Start here. |
 | **Switchboard / HTTP** | **10 HTTP traffic and endpoints** (`sb-traffic`) | Which endpoint is slow or failing? Requests, status codes, latency, and body bytes per listener and endpoint: a scorecard, top-N panels, a latency heatmap, and compression. |
 | | **11 HTTP latency** (`sb-http-latency`) | Total time with p50, p95, p99, p99.9, and average per listener, endpoint, and origin. Time to first byte and connection setup (client TLS, origin DNS, connect, TLS) are measured by analytics only; the panels say where to read them. |
-| | **12 HTTP gateway** (`sb-gateway`) | What is the gateway answering itself and why (400 to 505 by policy), timeouts, retries, origin protocol negotiation, HTTP/3 downgrades, request decompression, Watson's HTTP layer, and ACME. |
+| | **12 HTTP gateway** (`sb-gateway`) | What is the gateway answering itself and why (400 to 505 by policy), timeouts, retries, origin protocol negotiation, HTTP/3 downgrades, request decompression, Watson's HTTP layer, ACME, response transforms (response, event, and chunk), response modes by requested and resolved, and the hook buffer budget (bytes held, rejections by kind). |
 | | **13 WebSockets, SSE, and gRPC** (`sb-http-streams`) | WebSocket tunnels: upgrades, open tunnels, bytes, and lifetimes. SSE and gRPC have no per-stream metric; the dashboard says where to look. |
 | **Switchboard / TCP** | **20 TCP overview** (`sb-tcp-overview`) | Active connections per listener, TCP endpoint, and origin; connections accepted and rejected; connect success rate; close outcomes; bandwidth by direction. |
 | | **21 TCP connections** (`sb-tcp-connections`) | Upstream connect latency (p50, p95, p99, p99.9), close reasons as a 100% stacked area, a session duration heatmap, and the bytes-per-connection distribution. |
@@ -2711,7 +2711,7 @@ TCP session history records the PROXY v2 header.
 Every metric label takes values from a fixed list; raw client data (keys, IPs, paths) is never a label.
 `switchboard_gateway_rejections_total{reason,endpoint,policy}` says which policy answered: `no_route`,
 `host_mismatch`, `predicate_mismatch`, `ip_filter`, `maintenance`, `http10_blocked`, `auth`, `rate_limit`,
-`body_too_large`, `bad_content_encoding`, `pinned_unavailable`, `origin_capacity`, `timeout`, `no_origin`, `relay_failed`,
+`body_too_large`, `bad_content_encoding`, `pinned_unavailable`, `affinity_store_unavailable`, `origin_capacity`, `timeout`, `no_origin`, `relay_failed`,
 `upgrade_unsupported`, `cors_preflight_rejected`, or `exception`. `switchboard_auth_failures_total{endpoint,scheme,reason}`
 covers built-in API key and JWT auth (use `scheme`; `method` is a compatibility alias), and
 `switchboard_rate_limited_total` carries the policy's `key_source`. Health checks report a failure `reason`
