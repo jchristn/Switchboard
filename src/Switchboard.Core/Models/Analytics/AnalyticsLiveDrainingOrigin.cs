@@ -35,6 +35,17 @@ namespace Switchboard.Core.Models.Analytics
         public long TcpConnections { get; set; } = 0;
 
         /// <summary>
+        /// WebSockets open to it (also counted in <see cref="InFlightRequests"/>). 7.2.0.
+        /// </summary>
+        public long WebSocketConnections { get; set; } = 0;
+
+        /// <summary>
+        /// The drain's deadline (7.2.0); null when the drain gave none.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+        public DateTime? DeadlineUtc { get; set; } = null;
+
+        /// <summary>
         /// When the last affinity pin to it expires; null when none.
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.Never)]

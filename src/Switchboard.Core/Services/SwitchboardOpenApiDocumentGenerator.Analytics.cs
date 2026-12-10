@@ -355,6 +355,8 @@ namespace Switchboard.Core.Services
                 ["DrainStartedUtc"] = Prop("string", "Drain start.", format: "date-time", nullable: true),
                 ["InFlightRequests"] = Prop("integer", "HTTP requests in flight to it.", format: "int64"),
                 ["TcpConnections"] = Prop("integer", "TCP connections open to it.", format: "int64"),
+                ["WebSocketConnections"] = Prop("integer", "WebSockets open to it (also counted in InFlightRequests). 7.2.0.", format: "int64"),
+                ["DeadlineUtc"] = Prop("string", "The drain's deadline; null when the drain gave none. 7.2.0.", format: "date-time", nullable: true),
                 ["AffinityPinsUntilUtc"] = Prop("string", "Existing affinity pins are honored until then.", format: "date-time", nullable: true),
                 ["Idle"] = Prop("boolean", "Nothing in flight and no pins left.")
             });

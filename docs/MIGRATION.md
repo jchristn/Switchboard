@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.1.x to v7.2.0](#upgrading-from-v71x-to-v720)
 - [Upgrading from v7.0.x to v7.1.0](#upgrading-from-v70x-to-v710)
 - [Upgrading from v7.0.0 to v7.0.1](#upgrading-from-v700-to-v701)
 - [Upgrading from v6 to v7](#upgrading-from-v6-to-v7)
@@ -24,6 +25,39 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.1.x to v7.2.0
+
+No action is required. Settings files, the management API, and the dashboard from v7.1.x keep working; everything
+new in v7.2.0 is off until you configure it.
+
+Database changes, made by Switchboard at startup on SQLite and PostgreSQL:
+
+- new nullable columns `origin_servers.drain_deadline_ms`, `origin_servers.drain_close_websockets`, and
+  `origin_servers.drain_websocket_close_code` (the options of an origin drain; NULL for a drain without them).
+
+On PostgreSQL the database user needs the right to alter tables for that first start, as for earlier upgrades.
+
+What is new and how to adopt it:
+
+- **One drain deadline (plan item SB-7).** `POST /origins/{id}/drain` takes an optional body
+  (`{"DeadlineMs": 60000, "CloseWebSockets": true}`) and embedding hosts call
+  `SwitchboardOrigins.DrainAsync(id, new OriginDrainOptions { ... })`. The deadline replaces each endpoint's
+  `Affinity.DrainTimeoutMs` and each TCP endpoint's `DrainTimeoutMs` for that drain, and with `CloseWebSockets` the
+  WebSockets on the origin are closed at it. A drain without a body behaves exactly as in v7.1.x. Hosts that close
+  WebSockets themselves at a deadline of their own (through `GetWebSocketConnections` on every replica) can pass
+  `CloseWebSockets` instead. Mixed versions on one database: a v7.1.x instance applies the drain but ignores its
+  options, so finish the upgrade before relying on the deadline. See
+  [LOAD_BALANCING.md](LOAD_BALANCING.md#one-deadline-for-everything).
+- **`Shutdown.CloseWebSocketsAtDrainTimeout`** (default false) closes the WebSockets still open when
+  `Shutdown.DrainTimeoutMs` ends, instead of leaving them to the end of the process.
+- `OriginDrainStatus` gains `DeadlineUtc` and `WebSocketConnections`, `OriginServerConfig` gains the read-only
+  `DrainOptions`, and the live analytics draining-origin rows gain the same two fields. Clients that read these
+  bodies with strict schemas need to accept the new members.
+
+The [change log](../CHANGELOG.md) lists every addition.
 
 ---
 

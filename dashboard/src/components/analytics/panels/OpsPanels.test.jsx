@@ -240,6 +240,9 @@ describe('wave B views on the mock', () => {
     renderAt('/dashboard/analytics/live');
     const drain = await waitFor(() => frameOf(t('analytics.drain.title')));
     await waitFor(() => expect(within(drain).getByText(/Affinity pins held, released now \(released\)\./)).toBeInTheDocument());
+    // 7.2.0 (SB-7): the drain deadline and the WebSockets still open.
+    expect(within(drain).getByText(t('analytics.drain.deadlineAt', { countdown: t('analytics.drain.released') }))).toBeInTheDocument();
+    expect(within(drain).getByText(t('analytics.drain.webSocketsLeft', { webSockets: '1' }))).toBeInTheDocument();
   });
 
   it('renders the Instances and Security views', async () => {

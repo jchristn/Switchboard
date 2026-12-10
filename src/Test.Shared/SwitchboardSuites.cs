@@ -157,6 +157,8 @@ namespace Test.Shared
                 suites.AddRange(V71EmbeddingGuideSuites.Integration);
                 suites.AddRange(V71ReviewFixesSuites.Unit);
                 suites.AddRange(V71ReviewFixesSuites.Integration);
+                suites.AddRange(V72DrainDeadlineSuites.Unit);
+                suites.AddRange(V72DrainDeadlineSuites.Integration);
                 return suites;
             }
         }
@@ -234,6 +236,7 @@ namespace Test.Shared
                     .Concat(V71FixesSuites.Unit)
                     .Concat(V71EmbeddingGuideSuites.Unit)
                     .Concat(V71ReviewFixesSuites.Unit)
+                    .Concat(V72DrainDeadlineSuites.Unit)
                     .ToList();
             }
         }

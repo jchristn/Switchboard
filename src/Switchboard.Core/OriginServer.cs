@@ -203,6 +203,17 @@
         }
 
         /// <summary>
+        /// Open WebSocket connections relayed to this origin (byte-relayed tunnels and intercepted connections), counted
+        /// from the origin's 101 until the connection ends (7.2.0). They are also counted in <see cref="InFlightRequests"/>.
+        /// Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public long WebSocketConnections
+        {
+            get => Interlocked.Read(ref _WebSocketConnections);
+        }
+
+        /// <summary>
         /// For a virtual instance created from DNS (<see cref="OriginConnectionSettings.ExpandAddresses"/>), the
         /// configured origin it was expanded from; null for a configured origin. Thread-safe.
         /// </summary>
@@ -640,6 +651,8 @@
         private bool _AddressRemoved = false;
         private long _DrainStartedTicks = 0;
         private long _TcpConnections = 0;
+        private long _WebSocketConnections = 0;
+        private OriginDrainOptions? _DrainOptions = null;
         private readonly object _DrainLock = new object();
 #nullable restore
 
@@ -691,15 +704,18 @@
         #endregion
 
         #region Internal-Methods
+#nullable enable
 
         // Set this origin's own drain flag. Draining again keeps the original start time; startedUtc (when given)
-        // is the persisted start time so instances sharing a database agree. Returns true when the flag changed.
-        internal bool ApplyDrain(bool draining, DateTime? startedUtc)
+        // is the persisted start time so instances sharing a database agree. options (7.2.0) are the drain's options,
+        // null for a drain without them; an undrain clears them. Returns true when the flag changed.
+        internal bool ApplyDrain(bool draining, DateTime? startedUtc, OriginDrainOptions? options = null)
         {
             lock (_DrainLock)
             {
                 bool was = _Draining;
                 _Draining = draining;
+                Volatile.Write(ref _DrainOptions, draining && options != null && !options.IsDefault ? options.Clone() : null);
                 if (draining)
                 {
                     long ticks = (startedUtc ?? (was ? DrainStartedUtc : null) ?? DateTime.UtcNow).ToUniversalTime().Ticks;
@@ -732,8 +748,35 @@
             get => Volatile.Read(ref _AddressRemoved);
         }
 
+        // The options of this origin's own drain (7.2.0), or null when it is not draining or was drained without options.
+        // Read them from the drain source (DrainSource), whose drain is the one that applies.
+        internal OriginDrainOptions? DrainOptions
+        {
+            get => Volatile.Read(ref _DrainOptions);
+        }
+
+        // The deadline of this origin's own drain in milliseconds from its start (7.2.0), or null when its drain gave none:
+        // the per-origin lookup that overrides Affinity.DrainTimeoutMs (pins) and TcpEndpoint.DrainTimeoutMs (TCP sessions).
+        internal int? DrainDeadlineMs
+        {
+            get => Volatile.Read(ref _DrainOptions)?.DeadlineMs;
+        }
+
+        // A WebSocket to this origin was upgraded (101) or ended.
+        internal void WebSocketOpened()
+        {
+            Interlocked.Increment(ref _WebSocketConnections);
+        }
+
+        internal void WebSocketClosed()
+        {
+            long after = Interlocked.Decrement(ref _WebSocketConnections);
+            if (after < 0) Interlocked.CompareExchange(ref _WebSocketConnections, 0, after);
+        }
+
         #endregion
 
+#nullable restore
         #region Private-Methods
 
         #endregion

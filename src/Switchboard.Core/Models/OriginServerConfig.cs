@@ -124,6 +124,15 @@ namespace Switchboard.Core.Models
         public DateTime? DrainStartedUtc { get; set; } = null;
 
         /// <summary>
+        /// The options the current drain was started with (7.2.0): its deadline, and whether WebSockets on the origin are
+        /// closed at it. Null when the origin is not draining or was drained without options (7.1.0 behavior). Set by the
+        /// drain route and <c>SwitchboardOrigins.DrainAsync</c>; ignored in create and update bodies like
+        /// <see cref="Draining"/>. Stored in the nullable <c>drain_deadline_ms</c>, <c>drain_close_websockets</c>, and
+        /// <c>drain_websocket_close_code</c> columns.
+        /// </summary>
+        public OriginDrainOptions? DrainOptions { get; set; } = null;
+
+        /// <summary>
         /// Interval at which health is checked against this origin.
         /// Default is 10 seconds (10000). Minimum is 1 second (1000).
         /// </summary>

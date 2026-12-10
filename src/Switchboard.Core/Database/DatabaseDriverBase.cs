@@ -990,7 +990,7 @@ namespace Switchboard.Core.Database
                 foreach (OriginServerConfig origin in replacement.Origins.Where(o => o != null))
                 {
                     await UpsertAsync(cmd, "origin_servers", "identifier", origin.Identifier, ConfigurationColumnValues(origin), originStored.Contains(origin.Identifier),
-                        new[] { "created_utc", "draining", "drain_started_utc" }, token).ConfigureAwait(false);
+                        new[] { "created_utc", "draining", "drain_started_utc", "drain_deadline_ms", "drain_close_websockets", "drain_websocket_close_code" }, token).ConfigureAwait(false);
                     await ExecuteStatementAsync(cmd, "DELETE FROM origin_labels WHERE origin_identifier = " + OneParameter(origin.Identifier, out List<KeyValuePair<string, object>> labelKey), labelKey, token).ConfigureAwait(false);
                     foreach (KeyValuePair<string, string> label in origin.Labels)
                     {
@@ -1356,6 +1356,27 @@ namespace Switchboard.Core.Database
         /// <param name="record">Row. Cannot be null.</param>
         /// <returns>Column values; a null value stores NULL. Never null.</returns>
         protected abstract Dictionary<string, object?> ConfigurationColumnValues(object record);
+
+        /// <summary>
+        /// The drain options stored in an origin row (7.2.0): the <c>drain_deadline_ms</c>,
+        /// <c>drain_close_websockets</c>, and <c>drain_websocket_close_code</c> columns. All NULL (a drain without options,
+        /// or a row written before 7.2.0) reads as null.
+        /// </summary>
+        /// <param name="deadlineMs">drain_deadline_ms.</param>
+        /// <param name="closeWebSockets">drain_close_websockets.</param>
+        /// <param name="closeCode">drain_websocket_close_code.</param>
+        /// <returns>Options, or null when every column is NULL.</returns>
+        protected static OriginDrainOptions? ReadDrainOptions(int? deadlineMs, bool? closeWebSockets, int? closeCode)
+        {
+            if (!deadlineMs.HasValue && !closeWebSockets.HasValue && !closeCode.HasValue) return null;
+            OriginDrainOptions options = new OriginDrainOptions
+            {
+                DeadlineMs = deadlineMs,
+                CloseWebSockets = closeWebSockets ?? false
+            };
+            if (closeCode.HasValue) options.WebSocketCloseCode = closeCode.Value;
+            return options;
+        }
 
         /// <summary>
         /// Map the current row of a reader produced by <see cref="CreateEnumerationCommandAsync"/> to a record.

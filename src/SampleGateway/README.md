@@ -135,7 +135,8 @@ curl -X POST -H "$A" http://127.0.0.1:8100/admin/tenants/acme/disconnect
 - `usage` shows, per tenant, requests, refusals (status 400 and above), body bytes each way, TCP sessions, and TCP
   bytes, from the completion callbacks (`UsageMeter.cs`). Requests without a usable token count as
   `(anonymous)`.
-- `drain` drains the origin through `daemon.Origins` and waits up to 3 seconds for it to go idle. The sample has a
+- `drain` drains the origin through `daemon.Origins` with a 2 second deadline that also closes its WebSockets (a
+  `websocat` session open on a project socket gets close code 1001), and waits up to 3 seconds for it to go idle. The sample has a
   single HTTP origin, so tenant routes answer 502 until you undrain it. A real deployment drains one of several.
 - `disconnect` closes every open WebSocket connection of the tenant with code 4001.
 

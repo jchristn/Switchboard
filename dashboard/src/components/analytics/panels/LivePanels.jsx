@@ -383,6 +383,13 @@ export function DrainMonitorPanel({ result, history }) {
       { key: 'started', label: t('analytics.drain.colStarted'), render: (row) => (row.drainStartedUtc ? fmt.dateTime(row.drainStartedUtc) : '-'), csv: (row) => row.drainStartedUtc ?? '' },
       { key: 'inFlight', label: t('analytics.drain.colInFlight'), align: 'right', render: (row) => f.exact(row.inFlightRequests), csv: (row) => row.inFlightRequests },
       { key: 'tcp', label: t('analytics.drain.colTcp'), align: 'right', render: (row) => f.exact(row.tcpConnections), csv: (row) => row.tcpConnections },
+      { key: 'webSockets', label: t('analytics.drain.colWebSockets'), align: 'right', render: (row) => f.exact(row.webSocketConnections ?? 0), csv: (row) => row.webSocketConnections ?? 0 },
+      {
+        key: 'deadline',
+        label: t('analytics.drain.colDeadline'),
+        render: (row) => (row.deadlineUtc ? fmt.dateTime(row.deadlineUtc) : t('analytics.drain.noDeadline')),
+        csv: (row) => row.deadlineUtc ?? '',
+      },
       {
         key: 'pins',
         label: t('analytics.drain.colPins'),
@@ -462,6 +469,18 @@ export function DrainMonitorPanel({ result, history }) {
                   </div>
                   <p className="sb-an-drain__values">
                     {t('analytics.drain.originLeft', { inFlight: f.exact(row.inFlightRequests), tcp: f.exact(row.tcpConnections) })}{' '}
+                    {row.webSocketConnections ? (
+                      <>
+                        <span>{t('analytics.drain.webSocketsLeft', { webSockets: f.exact(row.webSocketConnections) })}</span>{' '}
+                      </>
+                    ) : null}
+                    {row.deadlineUtc ? (
+                      <>
+                        <span title={fmt.dateTime(row.deadlineUtc)}>
+                          {t('analytics.drain.deadlineAt', { countdown: countdownText(t, secondsUntil(row.deadlineUtc, now)) })}
+                        </span>{' '}
+                      </>
+                    ) : null}
                     {row.affinityPinsUntilUtc ? (
                       <span title={fmt.dateTime(row.affinityPinsUntilUtc)}>
                         {t('analytics.drain.pinsHeld', { countdown: countdownText(t, pinSeconds) })}

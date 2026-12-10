@@ -76,10 +76,25 @@ namespace Switchboard.Core.Models
         public long TcpConnections { get; set; } = 0;
 
         /// <summary>
+        /// Open WebSocket connections (byte-relayed tunnels and intercepted connections) on this Switchboard instance over
+        /// the same set of origins as <see cref="InFlightRequests"/>, which counts them too (7.2.0).
+        /// </summary>
+        public long WebSocketConnections { get; set; } = 0;
+
+        /// <summary>
+        /// The deadline of the drain that applies (7.2.0): <see cref="DrainStartedUtc"/> plus the drain's
+        /// <see cref="OriginDrainOptions.DeadlineMs"/>. At this time pins move, TCP sessions close, and (when the drain
+        /// closes WebSockets) WebSockets close. Null when not draining or when the drain gave no deadline (each endpoint's
+        /// <c>Affinity.DrainTimeoutMs</c> and <c>TcpEndpoint.DrainTimeoutMs</c> apply, as in 7.1.0).
+        /// </summary>
+        public DateTime? DeadlineUtc { get; set; } = null;
+
+        /// <summary>
         /// Until when (UTC) requests already pinned by affinity (a learned entry or an affinity cookie) may still reach
         /// the draining origin: <see cref="DrainStartedUtc"/> plus the largest <c>Affinity.DrainTimeoutMs</c> of the HTTP
-        /// endpoints that use the origin (or an origin that drains with it) with learned or cookie affinity (D23). Null
-        /// when not draining or when no such endpoint exists.
+        /// endpoints that use the origin (or an origin that drains with it) with learned or cookie affinity (D23), or
+        /// <see cref="DeadlineUtc"/> when the drain gave a deadline (7.2.0). Null when not draining or when no such
+        /// endpoint exists.
         /// </summary>
         public DateTime? AffinityPinsUntilUtc { get; set; } = null;
 
@@ -175,6 +190,7 @@ namespace Switchboard.Core.Models
             OriginDrainStatus status = Describe(origin);
             long inFlight = 0;
             long tcp = 0;
+            long webSockets = 0;
             SortedSet<string> followers = new SortedSet<string>(StringComparer.Ordinal);
             HashSet<string> bound = new HashSet<string>(StringComparer.Ordinal);
             AddBindingNames(bound, origin);
@@ -183,6 +199,7 @@ namespace Switchboard.Core.Models
                 if (!DrainsWith(o, origin)) continue;
                 inFlight += o.InFlightRequests;
                 tcp += o.TcpConnections;
+                webSockets += o.WebSocketConnections;
                 AddBindingNames(bound, o);
                 // An origin lists the origins that follow it; an instance lists the instances paired with it by address.
                 bool sameLevel = (o.Parent == null) == (origin.Parent == null);
@@ -192,13 +209,18 @@ namespace Switchboard.Core.Models
             {
                 inFlight += origin.InFlightRequests;
                 tcp += origin.TcpConnections;
+                webSockets += origin.WebSocketConnections;
             }
 
             status.InFlightRequests = inFlight;
             status.TcpConnections = tcp;
+            status.WebSocketConnections = webSockets;
             if (status.Draining && status.DrainStartedUtc.HasValue && endpoints != null)
             {
-                int pinMs = MaxPinTimeoutMs(endpoints, bound);
+                // A drain deadline (7.2.0) overrides Affinity.DrainTimeoutMs for every endpoint that pins.
+                int? deadlineMs = origin.DrainSource?.DrainDeadlineMs;
+                int pinMs = MaxPinTimeoutMs(endpoints, bound, out bool pins);
+                if (deadlineMs.HasValue) pinMs = pins ? deadlineMs.Value : 0;
                 if (pinMs > 0) status.AffinityPinsUntilUtc = status.DrainStartedUtc.Value.ToUniversalTime().AddMilliseconds(pinMs);
             }
             status.Idle = inFlight == 0 && tcp == 0 && (!status.AffinityPinsUntilUtc.HasValue || nowUtc >= status.AffinityPinsUntilUtc.Value);
@@ -215,6 +237,7 @@ namespace Switchboard.Core.Models
                     OriginDrainStatus child = Describe(instance);
                     child.InFlightRequests = instance.InFlightRequests;
                     child.TcpConnections = instance.TcpConnections;
+                    child.WebSocketConnections = instance.WebSocketConnections;
                     child.Idle = child.InFlightRequests == 0 && child.TcpConnections == 0;
                     status.Instances.Add(child);
                 }
@@ -256,19 +279,23 @@ namespace Switchboard.Core.Models
             if (origin.Parent != null && !String.IsNullOrEmpty(origin.Parent.Identifier)) names.Add(origin.Parent.Identifier);
         }
 
-        // The largest Affinity.DrainTimeoutMs of the endpoints that use one of the names with learned or cookie affinity.
-        private static int MaxPinTimeoutMs(IEnumerable<ApiEndpoint> endpoints, HashSet<string> names)
+        // The largest Affinity.DrainTimeoutMs of the endpoints that use one of the names with learned or cookie affinity;
+        // any is true when at least one such endpoint exists (whatever its DrainTimeoutMs).
+        private static int MaxPinTimeoutMs(IEnumerable<ApiEndpoint> endpoints, HashSet<string> names, out bool any)
         {
             int max = 0;
+            any = false;
             foreach (ApiEndpoint endpoint in endpoints)
             {
                 if (endpoint == null) continue;
                 bool pins = endpoint.Affinity.Cookie.Enabled || !String.IsNullOrEmpty(endpoint.Affinity.LearnFromResponseHeader);
-                if (!pins || endpoint.Affinity.DrainTimeoutMs <= max) continue;
+                if (!pins || (any && endpoint.Affinity.DrainTimeoutMs <= max)) continue;
                 bool uses = endpoint.OriginBindings != null && endpoint.OriginBindings.Count > 0
                     ? endpoint.OriginBindings.Any(b => b != null && b.Identifier != null && names.Contains(b.Identifier))
                     : endpoint.OriginServers != null && endpoint.OriginServers.Any(id => id != null && names.Contains(id));
-                if (uses) max = endpoint.Affinity.DrainTimeoutMs;
+                if (!uses) continue;
+                any = true;
+                if (endpoint.Affinity.DrainTimeoutMs > max) max = endpoint.Affinity.DrainTimeoutMs;
             }
             return max;
         }
@@ -288,6 +315,9 @@ namespace Switchboard.Core.Models
                 DrainStartedUtc = source?.DrainStartedUtc,
                 AddressRemoved = origin.AddressRemoved
             };
+            int? deadlineMs = source?.DrainDeadlineMs;
+            if (status.DrainStartedUtc.HasValue && deadlineMs.HasValue)
+                status.DeadlineUtc = status.DrainStartedUtc.Value.ToUniversalTime().AddMilliseconds(deadlineMs.Value);
             return status;
         }
 

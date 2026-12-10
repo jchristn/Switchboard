@@ -26,7 +26,14 @@ namespace SampleGateway
         public const string AdminToken = "admin-secret";
 
         /// <summary>
-        /// Longest time a drain waits for the origin to go idle before it answers, in milliseconds.
+        /// The drain deadline, in milliseconds: affinity pins move, and TCP sessions and WebSockets on the origin close,
+        /// this long after the drain starts (7.2.0).
+        /// </summary>
+        public const int DrainDeadlineMs = 2000;
+
+        /// <summary>
+        /// Longest time a drain waits for the origin to go idle before it answers, in milliseconds: the deadline plus a
+        /// margin for the closes to finish.
         /// </summary>
         public const int DrainWaitMs = 3000;
 
@@ -109,7 +116,9 @@ namespace SampleGateway
         // guide:begin drain
         private static async Task<OriginDrainStatus> DrainAsync(SwitchboardDaemon daemon, string originId, CancellationToken token)
         {
-            OriginDrainStatus status = await daemon.Origins.DrainAsync(originId, token).ConfigureAwait(false);
+            // One deadline for everything on the origin: pins move, and TCP sessions and WebSockets close, at DrainDeadlineMs.
+            OriginDrainOptions options = new OriginDrainOptions { DeadlineMs = DrainDeadlineMs, CloseWebSockets = true };
+            OriginDrainStatus status = await daemon.Origins.DrainAsync(originId, options, token).ConfigureAwait(false);
 
             using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(token))
             {

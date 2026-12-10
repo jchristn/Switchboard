@@ -336,7 +336,7 @@ namespace Switchboard.Core.Services
                 foreach (OriginServerConfig cfg in originConfigs)
                 {
                     if (cfg.Identifier == null || !newById.TryGetValue(cfg.Identifier, out OriginServer drainTarget)) continue;
-                    if (drainTarget.ApplyDrain(cfg.Draining, cfg.Draining ? cfg.DrainStartedUtc : null))
+                    if (drainTarget.ApplyDrain(cfg.Draining, cfg.Draining ? cfg.DrainStartedUtc : null, cfg.Draining ? cfg.DrainOptions : null))
                         LogDrainChange(_Logging, _Header, drainTarget, "configuration reload");
                 }
 
@@ -690,6 +690,7 @@ namespace Switchboard.Core.Services
                     .Append(o.MaxCaptureRequestBodySize).Append('|').Append(o.MaxCaptureResponseBodySize).Append('|')
                     .Append(o.Type).Append('|').Append(o.HealthFrom).Append('|')
                     .Append(o.Draining).Append('|').Append(o.DrainStartedUtc?.ToUniversalTime().Ticks).Append('|')
+                    .Append(o.DrainOptions?.DeadlineMs).Append('|').Append(o.DrainOptions?.CloseWebSockets).Append('|').Append(o.DrainOptions?.WebSocketCloseCode).Append('|')
                     .Append(String.Join(",", o.Labels.OrderBy(l => l.Key, StringComparer.Ordinal).Select(l => l.Key + "=" + l.Value))).Append('|')
                     .Append(PolicyCloner.OriginSignature(o)).Append(';');
             }

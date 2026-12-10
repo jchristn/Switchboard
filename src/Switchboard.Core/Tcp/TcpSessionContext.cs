@@ -79,7 +79,9 @@ namespace Switchboard.Core.Tcp
         /// Cancelled when the connection starts draining: its endpoint was deleted or moved, the origin it uses is
         /// draining or left the endpoint, or its listener stopped. The connection is closed at
         /// <see cref="DrainDeadlineUtc"/> unless the handler returns first, so a handler can finish the current exchange
-        /// and tell its client to reconnect. Never cancelled for a connection that does not drain.
+        /// and tell its client to reconnect. Never cancelled for a connection that does not drain. When the origin was
+        /// drained with options (7.2.0, <c>OriginDrainOptions</c>) and is undrained before the deadline, the close is
+        /// cancelled: <see cref="DrainDeadlineUtc"/> reads null again, but this token stays cancelled.
         /// </summary>
         public CancellationToken DrainToken { get; }
 

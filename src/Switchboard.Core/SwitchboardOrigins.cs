@@ -117,7 +117,8 @@ namespace Switchboard.Core
         /// Drain an origin or DNS instance: it takes no new requests or connections (affinity pins aside, per the
         /// endpoint's <c>Affinity.DrainTimeoutMs</c>) while those in flight finish. Its <c>HealthFrom</c> followers drain
         /// with it. Draining an origin that is already draining changes nothing. The same as
-        /// <c>POST /origins/{id}/drain</c>.
+        /// <c>POST /origins/{id}/drain</c> without a body, and as <see cref="DrainAsync(string, OriginDrainOptions, CancellationToken)"/>
+        /// with <c>new OriginDrainOptions()</c>.
         /// </summary>
         /// <param name="id">GUID or identifier of an origin, or an instance identifier. Cannot be null or empty.</param>
         /// <param name="token">Cancellation token.</param>
@@ -127,7 +128,37 @@ namespace Switchboard.Core
         /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
         public Task<OriginDrainStatus> DrainAsync(string id, CancellationToken token = default)
         {
-            return SetDrainAsync(id, true, "in process", token);
+            return DrainAsync(id, new OriginDrainOptions(), token);
+        }
+
+        /// <summary>
+        /// Drain an origin or DNS instance with one deadline for everything on it (7.2.0): requests pinned by learned or
+        /// cookie affinity move, TCP sessions close, and (with <see cref="OriginDrainOptions.CloseWebSockets"/>) WebSockets
+        /// close at <see cref="OriginDrainOptions.DeadlineMs"/> after the drain starts, whatever each endpoint's
+        /// <c>Affinity.DrainTimeoutMs</c> and <c>TcpEndpoint.DrainTimeoutMs</c>. The deadline covers the origin, its
+        /// instances expanded from DNS, and its <c>HealthFrom</c> followers. A stored origin's options are stored with the
+        /// drain, so every instance sharing the database applies the same deadline on its next reload; a DNS instance's
+        /// drain holds only on this instance. The options apply when the drain starts: draining an origin that is already
+        /// draining changes nothing (undrain first to change them). An undrain before the deadline cancels the pending
+        /// closes. Default options are the 7.1.0 drain. The same as <c>POST /origins/{id}/drain</c> with a body.
+        /// </summary>
+        /// <param name="id">GUID or identifier of an origin, or an instance identifier. Cannot be null or empty.</param>
+        /// <param name="options">Drain options. Cannot be null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Drain status after the change. Never null.</returns>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="id"/> is null or blank.</exception>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="options"/> is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when <see cref="OriginDrainOptions.WebSocketCloseCode"/> is a
+        /// code a close frame cannot carry (valid: 1000 to 1003, 1007 to 1011, 3000 to 4999).</exception>
+        /// <exception cref="KeyNotFoundException">Thrown when no such origin or instance exists.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
+        public async Task<OriginDrainStatus> DrainAsync(string id, OriginDrainOptions options, CancellationToken token = default)
+        {
+            RequireId(id);
+            ArgumentNullException.ThrowIfNull(options);
+            CheckOptions(options);
+            DrainTarget target = await FindTargetAsync(id, token).ConfigureAwait(false) ?? throw NotFound(id);
+            return await SetDrainAsync(target, true, "in process", token, options).ConfigureAwait(false);
         }
 
         /// <summary>
@@ -149,7 +180,9 @@ namespace Switchboard.Core
         /// Wait until an origin or DNS instance is idle (<see cref="OriginDrainStatus.Idle"/>: no HTTP requests in flight,
         /// no open TCP connections, and no affinity pins left on a drain), checking every
         /// <see cref="IdlePollIntervalMs"/>. Returns at once when it is idle already. It does not drain the origin; call
-        /// <see cref="DrainAsync"/> first, or new requests keep arriving. Counts are this Switchboard instance's own.
+        /// <see cref="DrainAsync(string, CancellationToken)"/> first, or new requests keep arriving. Open WebSockets count
+        /// as requests in flight, so with a drain that closes them (<see cref="OriginDrainOptions.CloseWebSockets"/>) the
+        /// wait returns once they are closed at the deadline. Counts are this Switchboard instance's own.
         /// </summary>
         /// <param name="id">GUID or identifier of an origin, or an instance identifier. Cannot be null or empty.</param>
         /// <param name="token">Cancellation token; bound the wait with a timeout through it.</param>
@@ -210,10 +243,12 @@ namespace Switchboard.Core
         }
 
         // Persist first (stored origins only), so every instance sharing the database applies it on its next reload; then
-        // apply it here.
-        internal async Task<OriginDrainStatus> SetDrainAsync(DrainTarget target, bool draining, string cause, CancellationToken token)
+        // apply it here. options (7.2.0) apply only when the drain starts; default or null options store nothing.
+        internal async Task<OriginDrainStatus> SetDrainAsync(DrainTarget target, bool draining, string cause, CancellationToken token, OriginDrainOptions? options = null)
         {
+            OriginDrainOptions? requested = draining && options != null && !options.IsDefault ? options.Clone() : null;
             DateTime? startedUtc = null;
+            OriginDrainOptions? applied = null;
             if (target.Config != null)
             {
                 OriginServerConfig config = target.Config;
@@ -221,13 +256,20 @@ namespace Switchboard.Core
                 {
                     config.Draining = draining;
                     config.DrainStartedUtc = draining ? DateTime.UtcNow : null;
+                    config.DrainOptions = requested;
                     target.Config = await _Client.OriginServers.UpdateAsync(config, token).ConfigureAwait(false);
                 }
                 startedUtc = target.Config.DrainStartedUtc;
+                applied = draining ? target.Config.DrainOptions : null;
+            }
+            else if (target.Runtime != null && draining)
+            {
+                // A DNS instance is never stored; a drain already in place keeps its options.
+                applied = target.Runtime.Draining ? target.Runtime.DrainOptions : requested;
             }
 
             LoggingModule? logging = _Logging();
-            if (target.Runtime != null && target.Runtime.ApplyDrain(draining, draining ? startedUtc : null))
+            if (target.Runtime != null && target.Runtime.ApplyDrain(draining, draining ? startedUtc : null, applied))
             {
                 if (logging != null) ConfigurationReloadService.LogDrainChange(logging, _Header, target.Runtime, cause);
             }
@@ -252,8 +294,25 @@ namespace Switchboard.Core
                 GUID = DeterministicGuid.FromString(config.Identifier),
                 Draining = config.Draining,
                 DrainedDirectly = config.Draining,
-                DrainStartedUtc = config.Draining ? config.DrainStartedUtc : null
+                DrainStartedUtc = config.Draining ? config.DrainStartedUtc : null,
+                DeadlineUtc = config.Draining && config.DrainStartedUtc.HasValue && config.DrainOptions?.DeadlineMs != null
+                    ? config.DrainStartedUtc.Value.ToUniversalTime().AddMilliseconds(config.DrainOptions.DeadlineMs.Value)
+                    : null
             };
+        }
+
+        // The checks DrainAsync applies to options; the drain route answers 400 for the same problems.
+        internal static void CheckOptions(OriginDrainOptions options)
+        {
+            string? problem = OptionsProblem(options);
+            if (problem != null) throw new ArgumentOutOfRangeException(nameof(options), problem);
+        }
+
+        internal static string? OptionsProblem(OriginDrainOptions options)
+        {
+            if (!WebSocketVerdict.IsValidCloseCode(options.WebSocketCloseCode))
+                return "WebSocketCloseCode " + options.WebSocketCloseCode + " cannot be sent in a close frame; use 1000 to 1003, 1007 to 1011, or 3000 to 4999.";
+            return null;
         }
 
         #endregion

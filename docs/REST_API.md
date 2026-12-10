@@ -796,14 +796,27 @@ addressed by its name (`api%4010.0.0.7`) or its GUID.
 
 - `POST .../drain` (admin only): starts the drain and stores it (`Draining`, `DrainStartedUtc`), so it survives
   a restart and other Switchboard instances sharing the database apply it on their next configuration reload.
-  Draining a draining origin keeps the original start time. An instance's drain is held in memory by this
-  Switchboard instance only.
+  Draining a draining origin keeps the original start time (and its options). An instance's drain is held in
+  memory by this Switchboard instance only. Optional JSON body (7.2.0), [OriginDrainOptions](#origindrainoptions):
+  one deadline for pins, TCP sessions, and WebSockets, stored with the drain so every instance applies it. No body
+  (or `{}`) is the 7.1.0 drain.
 - `POST .../undrain` (admin only): ends the drain. An instance whose address left DNS keeps draining.
 - `GET .../drain` (any credential): the current state and the work still in flight on this Switchboard
   instance.
 
-**Response:** [OriginDrainStatus](#origindrainstatus); `401` without a credential, `403` for a read-only
-credential or a user who is not an administrator (POST only), `404` when no origin matches.
+**Request body (optional, `POST .../drain` only):**
+
+```json
+{
+  "DeadlineMs": 60000,
+  "CloseWebSockets": true,
+  "WebSocketCloseCode": 1001
+}
+```
+
+**Response:** [OriginDrainStatus](#origindrainstatus); `400` for a body that is not `OriginDrainOptions` JSON or a
+`WebSocketCloseCode` a close frame cannot carry, `401` without a credential, `403` for a read-only credential or a
+user who is not an administrator (POST only), `404` when no origin matches.
 
 **Example:**
 
@@ -820,7 +833,9 @@ credential or a user who is not an administrator (POST only), `404` when no orig
   "AddressRemoved": false,
   "InFlightRequests": 3,
   "TcpConnections": 0,
-  "AffinityPinsUntilUtc": "2026-12-07T10:15:30.0000000Z",
+  "WebSocketConnections": 1,
+  "DeadlineUtc": "2026-12-07T10:16:00.0000000Z",
+  "AffinityPinsUntilUtc": "2026-12-07T10:16:00.0000000Z",
   "Idle": false,
   "Followers": [ "backend-api-1-grpc" ],
   "FollowerCount": 1,
@@ -1733,6 +1748,7 @@ The `Shutdown` block (applies immediately; replaced by `PUT /settings` only when
 |-------|------|---------|-------------|
 | `Shutdown.ReadinessGraceMs` | integer | 0 | After SIGTERM, how long every listener keeps serving while `/_sb/ready` answers `503`, ms (0-300000) |
 | `Shutdown.DrainTimeoutMs` | integer | 10000 | After the listeners stop accepting, how long requests in flight and TCP connections get to finish, ms (0-3600000) |
+| `Shutdown.CloseWebSocketsAtDrainTimeout` | boolean | false | Close the WebSockets still open when `Shutdown.DrainTimeoutMs` ends (intercepted connections with `1001`, tunnels on both sides), then wait up to 2 seconds for them to end, instead of leaving them to the end of the process (7.2.0) |
 
 A deprecated v6 `Webserver` object, when present, sets the management listener's `Hostname`, `Port`, and `Ssl`
 for any of them `Management` does not set.
@@ -2220,6 +2236,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `Connection` | object | No | see below | Connection pooling and DNS refresh |
 | `Draining` | boolean | No | false | True while the origin is draining. Read-only: changed only with [`POST .../drain` and `.../undrain`](#drain-an-origin-server); create stores false and update keeps the stored value |
 | `DrainStartedUtc` | datetime | No | null | When the current drain started (UTC). Read-only |
+| `DrainOptions` | object | No | null | The [OriginDrainOptions](#origindrainoptions) the current drain was started with; null when not draining or drained without options. Read-only: ignored on create and update (7.2.0) |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 | `Source` | string | No | `"Database"` | Read-only. `SettingsFile` when the origin is defined in the answering instance's settings file, else `Database`. `PUT` and `DELETE` return `409 SettingsFileOrigin`; drain and undrain still work. Not stored; ignored on create and update (v7.0.0) |
@@ -2352,12 +2369,27 @@ Switchboard instance's own.
 | `AddressRemoved` | boolean | For an instance, true once its address left DNS; it is removed when idle |
 | `InFlightRequests` | integer (int64) | HTTP requests and WebSocket tunnels in flight to this origin, its instances, and the origins that drain with it |
 | `TcpConnections` | integer (int64) | Open TCP connections relayed by the TCP proxy over the same origins |
-| `AffinityPinsUntilUtc` | datetime | Until when requests already pinned by a learned entry or the affinity cookie may still reach the draining origin: `DrainStartedUtc` plus the largest `Affinity.DrainTimeoutMs` of the endpoints using it (or an origin that drains with it) with learned or cookie affinity. Null when not draining or no such endpoint |
+| `WebSocketConnections` | integer (int64) | Open WebSockets (tunnels and intercepted connections) over the same origins; `InFlightRequests` counts them too (7.2.0) |
+| `DeadlineUtc` | datetime | `DrainStartedUtc` plus the drain's `DeadlineMs` ([OriginDrainOptions](#origindrainoptions)): when pins move, TCP sessions close, and (with `CloseWebSockets`) WebSockets close. Null when not draining or when the drain gave no deadline (7.2.0) |
+| `AffinityPinsUntilUtc` | datetime | Until when requests already pinned by a learned entry or the affinity cookie may still reach the draining origin: `DrainStartedUtc` plus the largest `Affinity.DrainTimeoutMs` of the endpoints using it (or an origin that drains with it) with learned or cookie affinity, or `DeadlineUtc` when the drain gave a deadline. Null when not draining or no such endpoint |
 | `Idle` | boolean | True when `InFlightRequests` and `TcpConnections` are both 0 and `AffinityPinsUntilUtc` is null or has passed |
 | `Followers` | array of string | Origins that drain with this one (`HealthFrom` followers), in ordinal order, at most 100. For an instance expanded from DNS, the follower instances paired with it by address |
 | `FollowerCount` | integer | Number of origins that drain with this one, including any left out of `Followers` |
 | `Instances` | array | For an origin expanded from DNS, an `OriginDrainStatus` per instance, ordered by identifier, at most 100; null otherwise |
 | `InstanceCount` | integer | For an origin expanded from DNS, the number of instances, including any left out of `Instances` (`InFlightRequests` and `TcpConnections` cover them all); 0 otherwise |
+
+### OriginDrainOptions
+
+The optional body of `POST /origins/{guid}/drain` (7.2.0), and `SwitchboardOrigins.DrainAsync(id, options)` in
+process. Stored with the drain (`DrainOptions` on the [origin](#originserverconfig)) and cleared by the undrain. The
+options apply when the drain starts; draining a draining origin does not change them. An undrain before the deadline
+cancels the closes still pending.
+
+| Field | Type | Required | Default | Description |
+|-------|------|----------|---------|-------------|
+| `DeadlineMs` | integer | No | null | Milliseconds from the drain start after which requests pinned by learned or cookie affinity move, TCP sessions close, and (with `CloseWebSockets`) WebSockets close, overriding each endpoint's `Affinity.DrainTimeoutMs` and each TCP endpoint's `DrainTimeoutMs`. Null keeps those (7.1.0 behavior). 0 to 3600000, clamped |
+| `CloseWebSockets` | boolean | No | false | Close the WebSockets on the origin, its DNS instances, and its `HealthFrom` followers at the deadline: intercepted connections (`Hooks.WebSocketInterceptor`) with a close frame carrying `WebSocketCloseCode`, tunnels by closing both sockets. Without `DeadlineMs`, each WebSocket closes at its endpoint's `Affinity.DrainTimeoutMs` after the drain start |
+| `WebSocketCloseCode` | integer | No | 1001 | Close code for intercepted connections. Clamped to 1000 to 4999; a code a close frame cannot carry (1004 to 1006, 1012 to 2999) is a `400` |
 
 ---
 

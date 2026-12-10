@@ -267,7 +267,8 @@ Ejections, early returns, and backoffs are logged and counted: `switchboard_orig
 
 Draining takes an origin out of rotation without cutting the work it is doing: it gets no new requests, and
 requests (and WebSocket tunnels) already in flight run to completion. It is the step before restarting or
-patching a backend.
+patching a backend. Since 7.2.0 a drain can also end that work by one deadline: see
+[One deadline for everything](#one-deadline-for-everything).
 
 ```
 POST /_sb/v1.0/origins/{id}/drain      start draining (admin only)
@@ -284,9 +285,10 @@ curl -H "Authorization: Bearer sbadmin" http://localhost:9000/_sb/v1.0/origins/a
 ```
 
 `{id}` is the origin's GUID or its identifier (URL-encoded). The GET answer, `OriginDrainStatus`, carries
-`Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, `AffinityPinsUntilUtc` (the end of the affinity
-hold below; null when no endpoint using the origin has learned or cookie affinity), and `Idle` (true when both
-counts are 0 and `AffinityPinsUntilUtc` is null or has passed).
+`Draining`, `DrainStartedUtc`, `InFlightRequests`, `TcpConnections`, `WebSocketConnections` (also counted in
+`InFlightRequests`), `DeadlineUtc` (the drain's deadline, null without one), `AffinityPinsUntilUtc` (the end of the
+affinity hold below; null when no endpoint using the origin has learned or cookie affinity), and `Idle` (true when
+both counts are 0 and `AffinityPinsUntilUtc` is null or has passed).
 The counts are this Switchboard instance's own, so a script polls every instance it runs. `TcpConnections`
 counts open connections relayed by the TCP proxy; a draining origin's TCP connections get the TCP endpoint's
 `DrainTimeoutMs` (counted from `DrainStartedUtc`) and are then closed gracefully (see [TCP selection](#tcp-selection)).
@@ -313,6 +315,38 @@ counts open connections relayed by the TCP proxy; a draining origin's TCP connec
 Compared with a `Weight` of 0: weight is per endpoint mapping and is configuration, while a drain is per origin,
 applies to every endpoint at once, and is meant to be turned on and off by automation.
 
+### One deadline for everything
+
+Without options a drain is governed by three timers that belong to the endpoints, not to the drain: affinity pins
+hold for each HTTP endpoint's `Affinity.DrainTimeoutMs`, TCP sessions close after each TCP endpoint's
+`DrainTimeoutMs`, and WebSockets are never closed, so a long-lived subscription keeps the origin from ever going
+idle. Since 7.2.0 the drain request can carry one deadline for all of them:
+
+```bash
+curl -X POST -H "Authorization: Bearer sbadmin" -H "Content-Type: application/json" \
+  -d '{"DeadlineMs": 60000, "CloseWebSockets": true}' \
+  http://127.0.0.1:9000/_sb/v1.0/origins/api-1/drain
+```
+
+| Member | Default | Effect |
+|---|---|---|
+| `DeadlineMs` | null | At `DrainStartedUtc` plus this many milliseconds, pins move and TCP sessions close, whatever `Affinity.DrainTimeoutMs` and the TCP endpoint's `DrainTimeoutMs` say. 0 to 3600000, clamped. Null keeps the per-endpoint timers |
+| `CloseWebSockets` | false | Close the WebSockets on the origin, its DNS instances, and its `HealthFrom` followers at the deadline: an intercepted connection (`Hooks.WebSocketInterceptor`) gets a close frame with `WebSocketCloseCode`, a tunnel is closed on both sides. Without `DeadlineMs`, at the WebSocket endpoint's `Affinity.DrainTimeoutMs` |
+| `WebSocketCloseCode` | 1001 | Close code for intercepted connections (1001 is "going away", so clients reconnect to another origin). 1000 to 4999, clamped; 1004 to 1006 and 1012 to 2999 are rejected with `400` |
+
+- The options are stored with the drain (`drain_deadline_ms`, `drain_close_websockets`,
+  `drain_websocket_close_code`), so every Switchboard instance on the database applies the same deadline, counted
+  from the same stored start time. A drain of a DNS instance is not stored and holds only on the instance that
+  made it.
+- They apply when the drain starts: draining a draining origin changes nothing. Undrain and drain again to change
+  them. An undrain before the deadline cancels the closes still pending (TCP sessions and WebSockets stay open).
+- WebSockets count in `InFlightRequests`, so with `CloseWebSockets` the origin goes `Idle` once they are closed, and
+  a restart script that waits for `Idle` finishes by the deadline. Without it, a WebSocket keeps the origin busy for
+  as long as it is open (7.1.0 behavior).
+- No body, or `{}`, is the 7.1.0 drain. Embedding hosts call `SwitchboardOrigins.DrainAsync(id, options)`.
+- Process shutdown has its own budget, `Shutdown.DrainTimeoutMs`. Set `Shutdown.CloseWebSocketsAtDrainTimeout` to
+  close the WebSockets still open when it ends instead of leaving them to the end of the process.
+
 ### Rolling restart
 
 Drain one origin, wait until it is idle, restart it, wait until it is healthy, undrain it, and move on:
@@ -324,7 +358,9 @@ SB="${SB:-http://localhost:9000}/_sb/v1.0"
 AUTH="Authorization: Bearer ${SB_TOKEN:?set SB_TOKEN to an admin bearer token}"
 
 for origin in backend-1 backend-2 backend-3; do
-  curl -fsS -X POST -H "$AUTH" "$SB/origins/$origin/drain" > /dev/null
+  # One 2 minute deadline for pins, TCP sessions, and WebSockets on every Switchboard instance.
+  curl -fsS -X POST -H "$AUTH" -H "Content-Type: application/json" \
+    -d '{"DeadlineMs": 120000, "CloseWebSockets": true}' "$SB/origins/$origin/drain" > /dev/null
   echo "$origin: draining"
 
   # Wait until nothing is in flight and affinity pins have moved (at most 5 minutes).

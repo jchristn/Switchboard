@@ -378,7 +378,8 @@ namespace Switchboard.Core.Services
         }
 
         // Availability for a request pinned to the origin by learned affinity or an affinity cookie (D23): as
-        // IsAvailable, except that a draining origin stays available until drainTimeoutMs after its drain started.
+        // IsAvailable, except that a draining origin stays available until drainTimeoutMs after its drain started. A
+        // drain started with a deadline (7.2.0, OriginDrainOptions.DeadlineMs) uses that deadline instead.
         private static bool IsAvailableForPin(OriginServer origin, OriginBinding binding, int drainTimeoutMs, DateTime nowUtc)
         {
             if (binding.Weight <= 0) return false;
@@ -386,6 +387,7 @@ namespace Switchboard.Core.Services
             OriginServer? source = origin.DrainSource;
             if (source != null)
             {
+                drainTimeoutMs = source.DrainDeadlineMs ?? drainTimeoutMs;
                 DateTime? started = source.DrainStartedUtc;
                 if (!started.HasValue || drainTimeoutMs <= 0) return false;
                 if (nowUtc >= started.Value.AddMilliseconds(drainTimeoutMs)) return false;
