@@ -3,7 +3,7 @@
 # Multi-stage build: Node.js build + nginx serve
 #
 # Build from the dashboard directory:
-#   docker build -t jchristn77/switchboard-ui:v7.1.0 .
+#   docker build -t jchristn77/switchboard-ui:v7.2.0 .
 #
 
 #

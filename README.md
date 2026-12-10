@@ -35,6 +35,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 
 - [Why Switchboard](#why-switchboard)
 - [Quick Start](#quick-start)
+- [New in v7.2.0](#new-in-v720)
 - [New in v7.1.0](#new-in-v710)
 - [New in v7.0.1](#new-in-v701)
 - [New in v7.0.0](#new-in-v700)
@@ -234,6 +235,42 @@ Upgrading a v6 installation? Read [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIG
 with endpoints needs a `Listeners` section before v7 will start.
 
 ---
+
+## New in v7.2.0
+
+v7.2.0 is for deployments that run several Switchboard replicas behind a load balancer and for applications that
+rewrite bodies as they stream. Everything new is off until configured, and nothing needs to change when upgrading
+([upgrade notes](docs/MIGRATION.md#upgrading-from-v71x-to-v720)).
+
+**Several replicas**
+- Learned session affinity across replicas on any store: an embedding application passes its own `ISharedStateStore`
+  (`SwitchboardHostOptions.SharedStateStore`, or `LearnedAffinityStore` for affinity only), so a stateful session
+  (for example an MCP `MCP-Session-Id`) reaches the origin that holds it through any replica
+- Explicit behavior when the store fails (`Affinity.LearnedOnStoreFailure`: `Balance`, `LocalFallback`, or
+  `Reject503`), when an origin is briefly unavailable on one replica (`LearnedOnOriginUnavailable`: `Keep` leaves
+  the route for the others), and fewer store writes (`LearnedRefreshIntervalSeconds`)
+- Learned affinity from code (`SwitchboardDaemon.LearnedAffinity`): look up, record, or forget a session's route,
+  for applications that end or create sessions themselves
+- One drain deadline for an origin (`POST /origins/{id}/drain` body, the dashboard's drain dialog, or
+  `SwitchboardOrigins.DrainAsync` with `OriginDrainOptions`) that moves affinity pins, closes TCP sessions, and
+  optionally closes WebSockets at the same moment on every instance; `Shutdown.CloseWebSocketsAtDrainTimeout` does
+  the same on shutdown
+- Origin health checks every 250 ms or more, with a warning when a check's timeout exceeds its interval
+
+**Streaming and inspection (embedding)**
+- The response mode chosen when the origin's headers arrive (`ResponseMode = ByContentType`, rules by
+  `Content-Type`), so a reply that switches from JSON to server-sent events is rewritten in both cases
+- Transforms for streamed bodies one chunk or one line at a time (`Stream`, `Callbacks.TransformChunk`), for example
+  newline-delimited JSON; event and chunk transforms can add items (`EmitBefore`, `EmitAfter`) and are told when the
+  stream ends (`NotifyStreamEnd`)
+- Decision and transform delegates registered per handler key (`Callbacks.DecisionHandlers`, `ResponseTransforms`,
+  `EventTransforms`, `ChunkTransforms`)
+- Inspection limits up to 256 MiB for request bodies, buffered responses, and WebSocket messages, with a memory
+  budget across all of them (`HookBuffers.MaxTotalBytes`), and buffering of bodies sent without a `Content-Length`
+- Opt-in preservation of `.` and `..` path segments for origins that treat the path as an opaque key
+  (`PreservePathDotSegments`, for object stores)
+
+The [change log](CHANGELOG.md#changes-in-v720) lists every addition.
 
 ## New in v7.1.0
 
@@ -448,7 +485,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 
 This table reflects the publicly documented capabilities of each project as of late 2026 and is meant as a
 starting point. Check each project's documentation for your version. Switchboard's own column lists only
-what ships in v7.1.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
+what ships in v7.2.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
 
 ---
 
@@ -512,14 +549,14 @@ Switchboard provides:
 
 ## What It Doesn't Do
 
-Switchboard is **intentionally lightweight**. As of v7.1.0 it does not include:
+Switchboard is **intentionally lightweight**. As of v7.2.0 it does not include:
 
 - ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](docs/POLICIES.md#grpc-proxying))
-- ❌ Body transformation from the settings file: the standalone server passes bodies through unchanged (headers and URLs can be rewritten). An application that embeds Switchboard can rewrite request bodies, responses, and server-sent events in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
+- ❌ Body transformation from the settings file: the standalone server passes bodies through unchanged (headers and URLs can be rewritten). An application that embeds Switchboard can rewrite request bodies, responses, server-sent events, and streamed bodies chunk by chunk or line by line in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
 - ❌ Traffic mirroring or shadowing
 - ❌ Wildcard certificates and DNS-01 validation for automatic TLS (HTTP-01 certificates for exact host names are built in)
 - ❌ Service discovery through Consul, Kubernetes, or DNS SRV records: origins are configured explicitly. An origin can expand its host name into one instance per A or AAAA address (`Connection.ExpandAddresses`)
-- ❌ A web application firewall or bot detection (an embedding application's decision hook can read request bodies up to 16 MiB and refuse requests, but no rules ship with Switchboard)
+- ❌ A web application firewall or bot detection (an embedding application's decision hook can read request bodies up to 256 MiB and refuse requests, but no rules ship with Switchboard)
 - ❌ A plugin or scripting system (extend Switchboard in .NET code when embedding it; see [EMBEDDING.md](docs/EMBEDDING.md))
 - ❌ OAuth flows or token issuance (Switchboard validates JWTs; it does not issue them)
 - ❌ GraphQL federation or service mesh control planes
@@ -551,10 +588,10 @@ Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v7.1.0
+docker pull jchristn77/switchboard:v7.2.0
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v7.1.0
+docker pull jchristn77/switchboard-ui:v7.2.0
 ```
 
 Docker images:
@@ -860,7 +897,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.1.0
+Switchboard Server v7.2.0
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/
@@ -1075,7 +1112,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v7.1.0
+  jchristn77/switchboard:v7.2.0
 ```
 
 #### Container Health Check

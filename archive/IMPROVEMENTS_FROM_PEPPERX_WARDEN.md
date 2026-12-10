@@ -1,7 +1,8 @@
 # Switchboard improvements: shared session affinity, streamed response transforms, and embedding limits
 
-Status: **Draft for maintainer review** (2026-12-09). Nothing in this file has been implemented. Do not change the
-version number until the maintainer approves the bump proposed in [Version](#version).
+Status: **Done** (2026-12-09). The maintainer approved the plan and version 7.2.0; every item (SB-1 to SB-8) is
+implemented and released in v7.2.0. See `CHANGELOG.md` ("Changes in v7.2.0") and `docs/MIGRATION.md` for what shipped,
+including the small decisions taken where this plan left a choice open.
 
 **Origin.** These gaps were found while embedding Switchboard 7.1.0 in a multi-tenant gateway that runs several
 proxy replicas behind a load balancer and rewrites JSON bodies in both directions. Every item below is framed as a

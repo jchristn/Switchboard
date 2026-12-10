@@ -2,9 +2,15 @@
 
 ## Current Version
 
-v7.1.0
+v7.2.0
 
-## [Unreleased]
+### Changes in v7.2.0
+
+Released 2026-12-09. Learned session affinity that works across replicas, streamed response transforms, larger
+inspection limits with a memory budget, and one drain deadline that covers WebSockets. Everything new is off until
+configured: a configuration that sets none of the new members behaves as it did in v7.1.0 (the `Compat` suite runs
+unchanged). See [Upgrading from v7.1.x to v7.2.0](docs/MIGRATION.md#upgrading-from-v71x-to-v720) and
+[docs/EMBEDDING.md](docs/EMBEDDING.md).
 
 #### New features
 
@@ -21,7 +27,7 @@ v7.1.0
   resolved when `DecisionHandlers` has it or `DecideRequest` is assigned; transforms are not part of that warning.
   `src/SampleGateway` registers its tenant policy by key and keeps `DecideRequest` for its admin routes. See
   [docs/EMBEDDING.md](docs/EMBEDDING.md#callbacks-and-handler-keys).
-- Host-supplied shared state store and learned affinity across replicas (plan item SB-1).
+- **Host-supplied shared state store and learned affinity across replicas** (plan item SB-1).
   `SwitchboardHostOptions.SharedStateStore` lets an embedding application pass its own `ISharedStateStore` for shared
   rate limits and learned affinity, `LearnedAffinityStore` one for learned affinity only, and
   `SharedStateStoreTimeoutMs` (default 500, 50-60,000) bounds each operation on it. A host store is wrapped for

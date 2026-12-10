@@ -30,8 +30,9 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Upgrading from v7.1.x to v7.2.0
 
-No action is required. Settings files, the management API, and the dashboard from v7.1.x keep working. Everything
-new in v7.2.0 is off until you configure it.
+No action is required. Settings files, the management API, and the dashboard from v7.1.x keep working; pull the
+`v7.2.0` images (or update the `SwitchboardApplicationProxy` NuGet package to 7.2.0) and restart. Everything new in
+v7.2.0 is off until you configure it.
 
 Database changes, made by Switchboard at startup on SQLite and PostgreSQL:
 

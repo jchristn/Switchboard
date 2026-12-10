@@ -2,7 +2,8 @@
 
 This is the complete reference for the request policies added in Switchboard v6.0.0 and extended in v7.0.0
 (shared rate limits, learned affinity, affinity during a drain, and request history controls) and v7.1.0 (the
-`Hooks` policy for applications that embed Switchboard): what each one does,
+`Hooks` policy for applications that embed Switchboard) and v7.2.0 (learned affinity across replicas, response mode
+rules, larger inspection limits with a buffer budget, and dot segments in paths): what each one does,
 every field with its default and range, the order in which they run, and the status codes they produce.
 For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, retries) see
 [LOAD_BALANCING.md](LOAD_BALANCING.md). For the management API shapes see [REST_API.md](REST_API.md).
@@ -1957,7 +1958,7 @@ Added in v7.1.0:
 | `switchboard_hook_duration_seconds` (histogram) | hook | Time spent in the hook (not recorded for `tcp_session`) |
 | `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_response`, `event_too_large`, `item_too_large`, `invalid_verdict`, `timeout`, `not_registered`, `cancelled`) | Requests, streams, and WebSocket connections a hook failed closed, and completion callbacks that threw |
 | `switchboard_response_mode_resolved_total` | endpoint, requested (the decision's `ResponseMode`, for example `ByContentType`), resolved (`HeadersOnly`, `Buffered`, `EventStream`, `Stream`, or `Unbufferable` when answered with `502`) | Origin responses to requests whose decision asked for a [response transform](#response-transforms), by the mode they went through (v7.2.0) |
-| `switchboard_ws_messages_intercepted_total` | direction (`client_to_origin`, `origin_to_client`), verdict (`forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large`) | Messages on intercepted WebSocket connections |
+| `switchboard_ws_messages_intercepted_total` | direction (`client_to_origin`, `origin_to_client`), verdict (`forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large`, `over_budget` (v7.2.0)) | Messages on intercepted WebSocket connections |
 | `switchboard_completion_dropped_total` | kind (`request`, `tcp_session`) | Completion summaries dropped because the completion queue was full or the daemon had stopped |
 
 Labels never carry an endpoint, identity, tenant, or handler key. Each call is traced as a child span named
@@ -1972,7 +1973,9 @@ with response source `Hook` in analytics.
 Added in v7.2.0: `switchboard_gateway_rejections_total` policy `affinity_store_unavailable` counts requests carrying a
 learned key that were answered `503` because the store failed and the endpoint's
 [`LearnedOnStoreFailure`](#learned-affinity) is `Reject503`, and `switchboard_affinity_learned_hits_total` has the
-outcome `local_fallback`.
+outcome `local_fallback`. The [buffer budget](#hooks) adds `switchboard_hook_buffer_bytes` (bytes held now for
+hooks and transforms) and `switchboard_hook_buffer_rejections_total` (label `kind`), and an intercepted WebSocket
+message refused by the budget counts with verdict `over_budget`.
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 

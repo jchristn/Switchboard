@@ -229,7 +229,7 @@ function api(path, url, state) {
   }
   switch (path) {
     case '/health':
-      return { status: 200, body: { status: 'Healthy', version: '7.1.0', uptime: '1.02:03:04' } };
+      return { status: 200, body: { status: 'Healthy', version: '7.2.0', uptime: '1.02:03:04' } };
     case '/me':
       return { status: 200, body: { username: 'admin', email: 'admin@switchboard', isAdmin: true } };
     case '/settings':
@@ -254,7 +254,7 @@ function api(path, url, state) {
         status: 200,
         body: {
           openapi: '3.0.1',
-          info: { title: 'Switchboard Management API', version: '7.1.0' },
+          info: { title: 'Switchboard Management API', version: '7.2.0' },
           paths: { '/_sb/v1.0/origins': { get: { tags: ['Origins'], summary: 'List origins', responses: { 200: { description: 'OK' } } } } },
         },
       };

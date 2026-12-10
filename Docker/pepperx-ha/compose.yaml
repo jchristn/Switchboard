@@ -80,7 +80,7 @@ services:
 
   switchboard:
     container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-switchboard'
-    image: '${SWITCHBOARD_IMAGE:-jchristn77/switchboard}:${SWITCHBOARD_VERSION:-v7.1.0}'
+    image: '${SWITCHBOARD_IMAGE:-jchristn77/switchboard}:${SWITCHBOARD_VERSION:-v7.2.0}'
     depends_on:
       postgres:
         condition: service_healthy
@@ -112,7 +112,7 @@ services:
   switchboard-ui:
     profiles: ["ui"]
     container_name: '${PEPPERX_HA_PREFIX:-pepperx-ha}-switchboard-ui'
-    image: '${SWITCHBOARD_UI_IMAGE:-jchristn77/switchboard-ui}:${SWITCHBOARD_VERSION:-v7.1.0}'
+    image: '${SWITCHBOARD_UI_IMAGE:-jchristn77/switchboard-ui}:${SWITCHBOARD_VERSION:-v7.2.0}'
     ports:
       - "${PEPPERX_HA_SWITCHBOARD_UI_PORT:-3002}:80"
     depends_on:

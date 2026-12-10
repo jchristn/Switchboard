@@ -26,6 +26,20 @@ standalone binary, or as these containers.
 
 ## What's inside
 
+New in v7.2.0:
+
+- Several replicas behind a load balancer keep stateful sessions on their origin: an embedding application can
+  supply its own shared state store for learned affinity and shared rate limits, with explicit behavior when the
+  store fails or an origin is briefly unavailable.
+- One drain deadline for an origin covers affinity pins, TCP sessions, and (optionally) WebSockets, set in the
+  dashboard, the management API (`POST /origins/{id}/drain` body), or code.
+- Origin health checks down to every 250 ms.
+- For applications that embed the library: the response mode chosen from the origin's `Content-Type` (a reply that
+  switches from JSON to server-sent events is still rewritten), transforms for streamed bodies and newline-delimited
+  JSON, events a transform adds and an end-of-stream call, delegates registered per handler key, inspection limits up
+  to 256 MiB with a memory budget, opt-in preservation of `.` and `..` path segments, and learned affinity from code.
+- Everything new is off until configured, and nothing needs to change when upgrading.
+
 New in v7.1.0:
 
 - TCP listeners can accept the PROXY protocol v2 header from a Layer 4 load balancer in front
@@ -115,7 +129,7 @@ Run the server on its own:
 ```bash
 docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
-  jchristn77/switchboard:v7.1.0
+  jchristn77/switchboard:v7.2.0
 ```
 
 Port 8000 is the gateway (the HTTP listener in `Listeners.Http`). Port 9000 is the management API, OpenAPI,
@@ -201,6 +215,7 @@ so adding or changing one needs a restart.
 
 ## Tags
 
+- `v7.2.0`: shared session affinity across replicas from a host-supplied store, one drain deadline including WebSockets, response mode by content type and streamed transforms, larger inspection limits with a memory budget, 250 ms health checks
 - `v7.1.0`: hooks and lifecycle for applications that embed the library, inbound PROXY protocol v2 on TCP listeners, request history tags, and a `HEAD` fix
 - `v7.0.1`: fix release (the first start no longer prints the default password and bearer token to standard output)
 - `v7.0.0`: listeners, the TCP proxy, the management port, shared state, and analytics (see the upgrade guide)
