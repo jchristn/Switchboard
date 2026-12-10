@@ -21,6 +21,8 @@ import {
   COMPRESSION_TOKENS,
   DEFAULT_COMPRESSION_CONTENT_TYPES,
   MAX_CACHE_VARY_HEADERS,
+  MAX_RESPONSE_MODE_RULES,
+  RESPONSE_MODES,
   RATE_LIMIT_SCOPES,
   RATE_LIMIT_STORE_FAILURE,
   LEARNED_STORE_FAILURE,
@@ -32,6 +34,7 @@ import {
   defaultHeaderRule,
   defaultStaticKey,
   defaultPinningRule,
+  defaultResponseModeRule,
   normalizeEndpointPolicies,
   endpointHooks,
   hooksAtDefaults,
@@ -137,7 +140,7 @@ export default function EndpointPolicyEditor({ form, setForm, readOnly = false, 
         {section === 'cache' && <CacheSection {...shared} />}
         {section === 'pinning' && <PinningSection {...shared} boundOrigins={boundOrigins} />}
         {section === 'history' && <HistorySection {...shared} />}
-        {section === 'hooks' && <HooksSection p={form} t={t} />}
+        {section === 'hooks' && <HooksSection p={form} set={set} readOnly={readOnly} t={t} />}
       </section>
     </div>
   );
@@ -1368,9 +1371,10 @@ function HistorySection({ p, set, readOnly, t }) {
 HistorySection.propTypes = sectionPropTypes;
 
 // ---- Hooks ----
-// Read-only: hooks are code in the application that embeds Switchboard, named here by key. The section reads the
-// loaded record (not the normalized one) and has no inputs, so a save sends the Hooks object back as it was loaded.
-function HooksSection({ p, t }) {
+// Hooks are code in the application that embeds Switchboard, named here by key. The keys and limits are read-only: the
+// section reads the loaded record (not the normalized one) and has no inputs for them, so a save sends them back as they
+// were loaded. The response mode rules (7.2.0) are edited below them.
+function HooksSection({ p, set, readOnly, t }) {
   const fmt = useFormatters();
   const h = endpointHooks(p);
   const notSet = (
@@ -1453,7 +1457,71 @@ function HooksSection({ p, t }) {
           ))}
         </dl>
       )}
+      <ResponseModeRulesEditor rules={h.responseModeRules} set={set} readOnly={readOnly} t={t} />
     </>
   );
 }
-HooksSection.propTypes = { p: PropTypes.object.isRequired, t: PropTypes.func.isRequired };
+HooksSection.propTypes = sectionPropTypes;
+
+// Hooks.ResponseModeRules: content type and mode per rule, first match wins, at most MAX_RESPONSE_MODE_RULES.
+function ResponseModeRulesEditor({ rules, set, readOnly, t }) {
+  const save = (next) => set(['hooks', 'responseModeRules'], next);
+  const update = (i, patch) => save(rules.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const modeOptions = RESPONSE_MODES.map((m) => ({ value: m, label: m, tip: t(`policies.hooks.modeTips.${m}`) }));
+  const full = rules.length >= MAX_RESPONSE_MODE_RULES;
+  return (
+    <fieldset className="pol-fieldset" data-testid="response-mode-rules">
+      <legend className="form-label" title={t('policies.hooks.responseModeRulesTip')}>
+        {t('policies.hooks.responseModeRules')}
+      </legend>
+      <Help>{t('policies.hooks.responseModeRulesHelp', { max: MAX_RESPONSE_MODE_RULES })}</Help>
+      {rules.map((r, i) => (
+        <div className="pol-grid" key={i} data-testid={`response-mode-rule-${i}`} title={t('policies.hooks.rule', { n: i + 1 })}>
+          <TextField
+            label={t('policies.hooks.ruleContentType')}
+            tip={t('policies.hooks.ruleContentTypeTip')}
+            value={r?.contentType ?? ''}
+            mono
+            readOnly={readOnly}
+            onChange={(v) => update(i, { contentType: v })}
+          />
+          <SelectField
+            label={t('policies.hooks.ruleMode')}
+            tip={t('policies.hooks.ruleModeTip')}
+            value={r?.mode ?? ''}
+            options={RESPONSE_MODES.includes(r?.mode) ? modeOptions : [{ value: r?.mode ?? '', label: String(r?.mode ?? ''), tip: t('policies.hooks.ruleModeTip') }, ...modeOptions]}
+            readOnly={readOnly}
+            onChange={(v) => update(i, { mode: v })}
+          />
+          <RowActions
+            index={i}
+            count={rules.length}
+            readOnly={readOnly}
+            removeTip={t('policies.hooks.removeRuleTip')}
+            onMove={(from, to) => save(moveItem(rules, from, to))}
+            onRemove={(idx) => save(rules.filter((_, j) => j !== idx))}
+          />
+        </div>
+      ))}
+      {full && <p className="pol-muted">{t('policies.hooks.rulesMax', { max: MAX_RESPONSE_MODE_RULES })}</p>}
+      {!readOnly && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          title={t('policies.hooks.addRuleTip')}
+          disabled={full}
+          onClick={() => save([...rules, defaultResponseModeRule()])}
+        >
+          <Icons.Plus size={14} />
+          {t('policies.hooks.addRule')}
+        </button>
+      )}
+    </fieldset>
+  );
+}
+ResponseModeRulesEditor.propTypes = {
+  rules: PropTypes.arrayOf(PropTypes.object).isRequired,
+  set: PropTypes.func.isRequired,
+  readOnly: PropTypes.bool,
+  t: PropTypes.func.isRequired,
+};

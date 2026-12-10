@@ -127,6 +127,8 @@ namespace Test.Shared
                     executeAsync: BodyRewriteAsync),
                 new TestCaseDescriptor(IntId, "EventStream", "Server-sent events reach the client with public names and without the ping events",
                     executeAsync: EventStreamAsync),
+                new TestCaseDescriptor(IntId, "ContentTypeFeed", "7.2.0 SB-2: the feed route asks for ByContentType; NDJSON goes through the chunk transform line by line and JSON through the response transform, both with public names",
+                    executeAsync: ContentTypeFeedAsync),
                 new TestCaseDescriptor(IntId, "WebSocketInterceptor", "The interceptor renames project and projectId both ways, answers an unknown project itself, and the admin route closes the tenant's socket with 4001",
                     executeAsync: WebSocketInterceptorAsync),
                 new TestCaseDescriptor(IntId, "TcpPasswordGate", "The TCP handler refuses a wrong password line and relays to the echo origin after AUTH",
@@ -274,6 +276,30 @@ namespace Test.Shared
                 for (int i = 1; i <= 3; i++) Check.Contains(body, "data: {\"project\":\"images\",\"seq\":" + i + "}", "update " + i);
                 Check.Contains(body, "event: done", "the last event");
                 Check.Contains(origin.Received.Single(), "/projects/p-7f3a91/events", "origin path");
+            }, ct);
+        }
+
+        private static Task ContentTypeFeedAsync(CancellationToken ct)
+        {
+            return WithGatewayAsync(async (gateway, origin, http, token) =>
+            {
+                HttpResponseMessage ndjson = await SendAsync(http, HttpMethod.Get, "/v1/projects/images/feed", AcmeToken, token).ConfigureAwait(false);
+                Check.Equal(HttpStatusCode.OK, ndjson.StatusCode, "NDJSON status");
+                Check.Equal("application/x-ndjson", ndjson.Content.Headers.ContentType?.MediaType, "NDJSON content type");
+                string lines = await BodyAsync(ndjson, token).ConfigureAwait(false);
+                string expected = "";
+                for (int i = 1; i <= 3; i++) expected += "{\"project\":\"images\",\"seq\":" + i + "}\n";
+                Check.Equal(expected, lines, "every NDJSON record with the public name, records split across origin chunks");
+
+                HttpResponseMessage json = await SendAsync(http, HttpMethod.Get, "/v1/projects/images/feed?format=json", AcmeToken, token).ConfigureAwait(false);
+                Check.Equal(HttpStatusCode.OK, json.StatusCode, "JSON status");
+                Check.True(json.Content.Headers.ContentLength.HasValue, "buffered JSON has a Content-Length");
+                string document = await BodyAsync(json, token).ConfigureAwait(false);
+                Check.False(document.Contains("p-7f3a91", StringComparison.Ordinal), "no internal name in the JSON body");
+                Check.Contains(document, "\"project\":\"images\"", "public name in the JSON body");
+
+                Check.Equal(2, origin.Received.Count, "both requests reached the origin");
+                Check.Contains(origin.Received[0], "/projects/p-7f3a91/feed", "origin path");
             }, ct);
         }
 

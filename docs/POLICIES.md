@@ -1256,20 +1256,22 @@ and `RequestHistory.Enable` does not turn connection logs off. See [README.md](.
 application embedding Switchboard registers on `SwitchboardDaemon.Callbacks`. Configuration never holds the code,
 only a key that names it, so the same `policies_json` works in a standalone server and an embedded one. A
 standalone server has no hooks registered, which is what the `HookHandlerNotRegistered` warning is about (see
-[Validation](#validation)). The dashboard shows this policy read-only. The management API and the settings file
-accept it like any other policy.
+[Validation](#validation)). The dashboard shows this policy read-only, except `ResponseModeRules` (v7.2.0), which
+its endpoint policy editor edits. The management API and the settings file accept it like any other policy.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `DecisionHandler` | string | `null` | 1-64 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, the delegate registered under the key in `Callbacks.DecisionHandlers` (v7.2.0), else `Callbacks.DecideRequest`, runs for every route of the endpoint and receives the key. The key also selects the endpoint's entries in `Callbacks.ResponseTransforms` and `Callbacks.EventTransforms` |
+| `DecisionHandler` | string | `null` | 1-64 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, the delegate registered under the key in `Callbacks.DecisionHandlers` (v7.2.0), else `Callbacks.DecideRequest`, runs for every route of the endpoint and receives the key. The key also selects the endpoint's entries in `Callbacks.ResponseTransforms`, `Callbacks.EventTransforms`, and `Callbacks.ChunkTransforms` (v7.2.0) |
 | `DecisionTimeoutMs` | int | `null` | 100-60,000 | Time the hook gets per request; `null` uses `Callbacks.HookTimeoutMs` (default 5000) |
 | `DecisionBodyLimitBytes` | long | `0` | 0-16 MiB | Largest request body read into memory so the hook can see and replace it. `0` reads nothing for the hook. See [Request bodies in the hook](#request-bodies-in-the-hook) |
 | `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are read for the hook; empty means every route. Methods match without regard to case |
 | `WebSocketInterceptor` | string | `null` | as `DecisionHandler` | Key of a WebSocket interceptor factory in `Callbacks.WebSocketInterceptors`. When set, WebSocket connections are relayed message by message through it; see [WebSocket interception](#websocket-interception) |
 | `WebSocketMaxMessageBytes` | int | `1048576` | 1 KiB-64 MiB | Largest WebSocket message an interceptor is handed, after reassembly; a larger one closes the connection with `1009` |
+| `ResponseModeRules` | array | `[]` | at most 32 rules | Rules (`ContentType`, `Mode`) for a decision that asks for `ResponseMode` `ByContentType` without rules of its own; first match wins, and empty uses the defaults. See [Response transforms](#response-transforms). v7.2.0 |
 
-Numbers outside their range are clamped. A malformed key, an invalid method, or an invalid route pattern is
-rejected with `400` like other policy errors. Hook keys follow one rule everywhere (v7.1.0): 1 to 64 ASCII
+Numbers outside their range are clamped. A malformed key, an invalid method, an invalid route pattern, or an invalid
+response mode rule is rejected with `400` like other policy errors; `POST /config/validate` reports an invalid
+rule with code `InvalidResponseModeRule`. Hook keys follow one rule everywhere (v7.1.0): 1 to 64 ASCII
 letters, digits, `_`, `-`, `.`, or `:`, case-sensitive. The same rule applies to a TCP endpoint's `Handler`
 ([REST_API.md](REST_API.md)); both validators share `HookKeyRules.IsValid`.
 
@@ -1278,7 +1280,12 @@ letters, digits, `_`, `-`, `.`, or `:`, case-sensitive. The same rule applies to
   "DecisionHandler": "tenant-gate",
   "DecisionTimeoutMs": 1500,
   "DecisionBodyLimitBytes": 65536,
-  "DecisionBodyRoutes": { "POST": [ "/rpc", "/v1/{tenant}/batch" ] }
+  "DecisionBodyRoutes": { "POST": [ "/rpc", "/v1/{tenant}/batch" ] },
+  "ResponseModeRules": [
+    { "ContentType": "text/event-stream", "Mode": "EventStream" },
+    { "ContentType": "application/x-ndjson", "Mode": "Stream" },
+    { "ContentType": "*/*", "Mode": "Buffered" }
+  ]
 }
 ```
 
@@ -1356,16 +1363,19 @@ Notes:
 #### Response transforms
 
 A decision can ask for the origin's response to pass through the application on its way back (v7.1.0), by setting
-`ResponseMode` on a `Continue` decision. Nothing here is configured on the endpoint; the decision chooses per
-request. Each callback below is the entry under the endpoint's handler key in `ResponseTransforms` or
-`EventTransforms` when there is one (v7.2.0), else the single delegate named.
+`ResponseMode` on a `Continue` decision. The decision chooses per request; the only endpoint setting is
+`Hooks.ResponseModeRules`, used by `ByContentType`. Each callback below is the entry under the endpoint's handler
+key in `ResponseTransforms`, `EventTransforms`, or `ChunkTransforms` when there is one (v7.2.0), else the single
+delegate named. A decision whose callback is missing is answered `500` before the origin is contacted.
 
 | `ResponseMode` | What the application sees | Callback |
 |---|---|---|
 | `None` (default) | Nothing; the response is relayed as before | |
 | `HeadersOnly` | The status and headers; it may change the headers (for example rewrite `Location`). The body streams as usual | `TransformResponse` |
 | `Buffered` | The status, headers, and whole body; it may change all three. Only for a response with a `Content-Length` up to `ResponseBufferLimitBytes` (default 1 MiB, at most 64 MiB) | `TransformResponse` |
-| `EventStream` | Each complete server-sent event of a `text/event-stream` response; it may forward, change, or drop each one. Events are parsed across reads, up to `ResponseBufferLimitBytes` per event | `TransformEvent` (and `TransformResponse`, if assigned, for the head) |
+| `EventStream` | Each complete server-sent event of a `text/event-stream` response; it may forward, change, or drop each one, and add events before and after it. Events are parsed across reads, up to `StreamItemLimitBytes` (default `ResponseBufferLimitBytes`) per event | `TransformEvent` (and `TransformResponse`, if assigned, for the head) |
+| `Stream` (v7.2.0) | The body as it arrives, one read (`ChunkFraming` `Raw`, up to 16 KiB) or one line (`Lines`, up to `StreamItemLimitBytes`) at a time; it may forward, replace, or drop each one, and add bytes before and after it. Sent chunked | `TransformChunk` (and `TransformResponse`, if assigned, for the head) |
+| `ByContentType` (v7.2.0) | One of the four above, chosen when the origin's headers arrive by the first rule whose content type matches the origin's `Content-Type`: the decision's `ResponseModeRules`, else the endpoint's `Hooks.ResponseModeRules`, else the defaults (`text/event-stream` to `EventStream`, `application/x-ndjson` to `Stream`, `*/*` to `Buffered`). No match is `HeadersOnly` | Each mode's callback; every mode a rule names needs its own |
 
 Rules:
 
@@ -1373,13 +1383,23 @@ Rules:
   (`x-sb-*`, CORS, `RateLimit-*`, the affinity cookie, response header rules) and step 17 (compression), so it
   cannot remove what Switchboard adds and compression applies to what it returns. `Content-Length` is computed
   from the body it returns.
-- For `Buffered` and `EventStream`, the origin is asked for `Accept-Encoding: identity`. If the origin compresses
-  anyway, a `Buffered` body in gzip, deflate, or br is decoded for the transform (and its `Content-Encoding`
-  removed); a compressed event stream cannot be parsed.
-- A response `Buffered` cannot hold (no `Content-Length`, over the limit, or an encoding it cannot decode) follows
-  `OnUnbufferableResponse`: `PassThrough` (default) relays it untouched with `HeadersOnly` semantics, `Fail502`
-  answers `502` `BadGateway` and counts policy `response_unbufferable`. A `Buffered` transform takes precedence
-  over the 1 MiB large-response relay up to its own limit.
+- For `Buffered`, `EventStream`, `Stream`, and `ByContentType`, the origin is asked for `Accept-Encoding:
+  identity`. If the origin compresses anyway, a `Buffered` body in gzip, deflate, or br is decoded for the
+  transform (and its `Content-Encoding` removed); a compressed event stream or streamed body cannot be parsed.
+- A response `Buffered` cannot hold (no `Content-Length`, over the limit, or an encoding it cannot decode), or a
+  compressed stream, follows `OnUnbufferableResponse`: `PassThrough` (default) relays it untouched with
+  `HeadersOnly` semantics, `Fail502` answers `502` `BadGateway` and counts policy `response_unbufferable`, and
+  `Stream` (v7.2.0) sends it through `TransformEvent` (event streams) or `TransformChunk` (anything else) instead,
+  answering `502` when that callback is missing or the body is compressed. A `Buffered` transform takes
+  precedence over the 1 MiB large-response relay up to its own limit.
+- With `BufferUnknownLength` (v7.2.0), a `Buffered` body without `Content-Length` is read into memory when it ends
+  within `ResponseBufferLimitBytes`. A longer one follows `OnUnbufferableResponse`, with the bytes already read
+  sent first, byte for byte.
+- Streams are relayed strictly in turn: one read, one transform call, one write. Nothing is queued in between, so
+  a slow client slows the origin through TCP flow control, and memory per stream is one read buffer plus at most
+  one pending event or line.
+- With `NotifyStreamEnd` (v7.2.0), the event or chunk transform is called once more when the origin's body ends
+  normally, so it can add trailing data. Items a transform adds count against `StreamItemLimitBytes`.
 - Responses without a body (`HEAD`, `204`, `304`) get `HeadersOnly` semantics in every mode: the transform's
   context has `Mode` `HeadersOnly` (and `RequestedMode` what the decision asked for), and it may change only the
   headers. gRPC responses, WebSocket upgrades, `Respond` answers, responses Switchboard generates, and cache hits
@@ -1394,10 +1414,11 @@ Rules:
 - Server-sent events: an event the transform leaves unchanged is sent byte for byte. A changed event keeps its
   unchanged lines as they were and writes changed lines as `name: value` with the origin's line ending. Blank
   lines between events and a leading byte order mark pass through. An unfinished event at the end of the stream
-  is dropped, as browsers drop it. An event over the limit fails the stream.
+  is dropped, as browsers drop it. An event over the limit fails the stream (`502` before any byte, reason
+  `event_too_large`), and so does a line or added chunk over the limit in `Stream` mode (reason `item_too_large`).
 - Failures are closed. Before any byte is sent, an exception or an invalid result answers `500` and a timeout
-  (`Callbacks.HookTimeoutMs`, per response or per event) answers `504`. Once an event stream has started, a
-  failing event closes the client connection so the client sees the stream end early. The origin is not counted
+  (`Callbacks.HookTimeoutMs`, per response, per event, or per chunk) answers `504`. Once an event stream or a
+  streamed body has started, a failing event or chunk closes the client connection so the client sees the stream end early. The origin is not counted
   as failed for passive health checks.
 - Request history records the response as sent to the client, after the transform.
 
@@ -1890,9 +1911,10 @@ Added in v7.1.0:
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `switchboard_hook_invocations_total` | hook (`decision`, `response`, `event`, `websocket`, `tcp_session`, `request_completed`, `tcp_session_completed`), outcome (`continue`, `respond`, `transform`, `unbufferable`, `forward`, `replace`, `drop`, `reply`, `close`, `ok`, `error`, `timeout`, `cancelled`, `not_registered`; `cancelled` is a decision hook whose client went away, not an error) | [Decision hook](#hooks) calls, [response transform](#response-transforms) calls (one per response, and one per server-sent event for `event`), [WebSocket interceptor](#websocket-interception) calls (one per message), TCP session handler runs (one per connection; see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)), and [completion callback](EMBEDDING.md#completion-callbacks) calls (one per summary) by result |
+| `switchboard_hook_invocations_total` | hook (`decision`, `response`, `event`, `chunk`, `websocket`, `tcp_session`, `request_completed`, `tcp_session_completed`), outcome (`continue`, `respond`, `transform`, `unbufferable`, `forward`, `replace`, `drop`, `reply`, `close`, `ok`, `error`, `timeout`, `cancelled`, `not_registered`; `cancelled` is a decision hook whose client went away, not an error) | [Decision hook](#hooks) calls, [response transform](#response-transforms) calls (one per response, one per server-sent event for `event`, and one per chunk or line for `chunk`), [WebSocket interceptor](#websocket-interception) calls (one per message), TCP session handler runs (one per connection; see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)), and [completion callback](EMBEDDING.md#completion-callbacks) calls (one per summary) by result |
 | `switchboard_hook_duration_seconds` (histogram) | hook | Time spent in the hook (not recorded for `tcp_session`) |
-| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_response`, `event_too_large`, `invalid_verdict`, `timeout`, `not_registered`, `cancelled`) | Requests, streams, and WebSocket connections a hook failed closed, and completion callbacks that threw |
+| `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_response`, `event_too_large`, `item_too_large`, `invalid_verdict`, `timeout`, `not_registered`, `cancelled`) | Requests, streams, and WebSocket connections a hook failed closed, and completion callbacks that threw |
+| `switchboard_response_mode_resolved_total` | endpoint, requested (the decision's `ResponseMode`, for example `ByContentType`), resolved (`HeadersOnly`, `Buffered`, `EventStream`, `Stream`, or `Unbufferable` when answered with `502`) | Origin responses to requests whose decision asked for a [response transform](#response-transforms), by the mode they went through (v7.2.0) |
 | `switchboard_ws_messages_intercepted_total` | direction (`client_to_origin`, `origin_to_client`), verdict (`forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large`) | Messages on intercepted WebSocket connections |
 | `switchboard_completion_dropped_total` | kind (`request`, `tcp_session`) | Completion summaries dropped because the completion queue was full or the daemon had stopped |
 

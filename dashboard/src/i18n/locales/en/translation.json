@@ -3148,7 +3148,10 @@
       "acmeHostNamesMax": "Automatic TLS: one certificate order takes at most {{max}} host names, and {{count}} are listed. Remove {{over}} of them.",
       "analyticsInstanceId": "Analytics instance ID \"{{value}}\" must be 1 to 64 letters, digits, '.', '-', '_', or ':'.",
       "analyticsExcludePathsMax": "Analytics keeps at most {{max}} excluded paths; {{count}} are listed.",
-      "learnedRefreshInterval": "Lifetime refresh interval ({{value}}) must be less than half the learned entry lifetime ({{ttl}})."
+      "learnedRefreshInterval": "Lifetime refresh interval ({{value}}) must be less than half the learned entry lifetime ({{ttl}}).",
+      "responseModeRuleType": "Response mode rule {{n}}: '{{value}}' is not type/subtype, type/*, or */* (without parameters).",
+      "responseModeRuleMode": "Response mode rule {{n}}: choose HeadersOnly, Buffered, EventStream, or Stream.",
+      "responseModeRulesTooMany": "At most {{max}} response mode rules are allowed."
     },
     "showTip": "Reveal the secret as plain text so you can check it. Make sure nobody can see your screen.",
     "hideTip": "Mask the secret again.",
@@ -3382,7 +3385,7 @@
     "hooks": {
       "help": "Set by the application that embeds Switchboard; hooks run only in that application's process.",
       "readOnly": "Read-only",
-      "readOnlyTip": "Hooks are set in the embedding application's code, its settings file, or the management API. The dashboard cannot change them, and saving this endpoint keeps them as they are.",
+      "readOnlyTip": "Hooks are set in the embedding application's code, its settings file, or the management API. The dashboard cannot change them, and saving this endpoint keeps them as they are. Only the response mode rules below can be edited here.",
       "none": "No hooks",
       "noneTip": "No decision hook, no request body for a hook, and no WebSocket interceptor. Requests go through the built-in policies only.",
       "notSet": "Not set",
@@ -3406,7 +3409,25 @@
       "webSocketInterceptor": "WebSocket interceptor",
       "webSocketInterceptorTip": "Key of the WebSocket interceptor registered in code. It sees the messages of this endpoint's WebSocket connections.",
       "webSocketMaxMessage": "WebSocket message limit",
-      "webSocketMaxMessageTip": "Largest WebSocket message handed to the interceptor; a larger one closes the connection with code 1009. Default 1 MiB, up to 64 MiB."
+      "webSocketMaxMessageTip": "Largest WebSocket message handed to the interceptor; a larger one closes the connection with code 1009. Default 1 MiB, up to 64 MiB.",
+      "responseModeRules": "Response mode rules",
+      "responseModeRulesTip": "Rules for decisions on this endpoint that ask for the ByContentType response mode without rules of their own. The first rule whose content type matches the origin's Content-Type chooses how the response goes through the application's transforms.",
+      "responseModeRulesHelp": "First match wins. With no rules the defaults apply: text/event-stream to EventStream, application/x-ndjson to Stream, everything else to Buffered. At most {{max}} rules.",
+      "ruleContentType": "Content type",
+      "ruleContentTypeTip": "Media type to match, without parameters: an exact type such as application/json, a type wildcard such as text/*, or */*. Compared without regard to case; a response without Content-Type matches only */*.",
+      "ruleMode": "Mode",
+      "ruleModeTip": "How a matching response goes through the application's transforms.",
+      "modeTips": {
+        "HeadersOnly": "The response transform sees the headers and may change them; the body passes untouched.",
+        "Buffered": "The whole body is read into memory and the response transform may change it.",
+        "EventStream": "Each server-sent event goes through the event transform.",
+        "Stream": "The body goes through the chunk transform piece by piece as it arrives."
+      },
+      "rule": "Rule {{n}}",
+      "addRule": "Add rule",
+      "addRuleTip": "Add a rule at the end of the list. It matches every content type until you change it.",
+      "removeRuleTip": "Remove this rule.",
+      "rulesMax": "The maximum of {{max}} rules is reached."
     }
   },
   "copy": {

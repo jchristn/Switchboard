@@ -1,16 +1,18 @@
 namespace SampleGateway
 {
     using System;
+    using System.Text;
     using System.Text.Json.Nodes;
     using System.Threading;
     using System.Threading.Tasks;
     using Switchboard.Core;
 
     /// <summary>
-    /// The sample's response transforms, registered in <see cref="SwitchboardCallbacks.ResponseTransforms"/> and
-    /// <see cref="SwitchboardCallbacks.EventTransforms"/> under <see cref="TenantGate.HandlerKey"/>: every internal project name in a JSON body or in the JSON
-    /// data of a server-sent event goes back to the tenant's public name, and <c>ping</c> events are dropped. Thread
-    /// safe (no state).
+    /// The sample's response transforms, registered in <see cref="SwitchboardCallbacks.ResponseTransforms"/>,
+    /// <see cref="SwitchboardCallbacks.EventTransforms"/>, and <see cref="SwitchboardCallbacks.ChunkTransforms"/> under
+    /// <see cref="TenantGate.HandlerKey"/>: every internal project name in a JSON body, in the JSON data of a server-sent
+    /// event, or in a line of newline-delimited JSON goes back to the tenant's public name, and <c>ping</c> events are
+    /// dropped. Thread safe (no state).
     /// </summary>
     public static class TenantResponseTransforms
     {
@@ -61,6 +63,24 @@ namespace SampleGateway
             return Task.CompletedTask;
         }
         // guide:end transform-event
+
+        /// <summary>
+        /// Map internal project names back in each line of a newline-delimited JSON body, as it streams.
+        /// </summary>
+        /// <param name="ctx">One line of the body, including its line feed.</param>
+        /// <param name="token">Cancellation token, linked to <see cref="SwitchboardCallbacks.HookTimeoutMs"/>.</param>
+        /// <returns>A completed task.</returns>
+        // guide:begin transform-chunk
+        public static Task TransformChunkAsync(GatewayResponseChunkContext ctx, CancellationToken token)
+        {
+            if (ctx.IsEndOfStream || ctx.State is not Tenant tenant) return Task.CompletedTask;
+
+            JsonNode? record = JsonNames.TryParse(Encoding.UTF8.GetString(ctx.Data.Span));
+            if (record != null && JsonNames.RenameValues(record, tenant.ToPublic) > 0)
+                ctx.Replace(Encoding.UTF8.GetBytes(record.ToJsonString() + "\n"));
+            return Task.CompletedTask;
+        }
+        // guide:end transform-chunk
 
         #endregion
     }

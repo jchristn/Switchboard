@@ -2100,6 +2100,7 @@ rest by count); `originCount` is the full count.
 | `NoRoutes` | error | An endpoint has no routes |
 | `InvalidRoutePattern` | error | A route's `UrlPattern` is invalid (for example a catch-all that is not the last segment); the entry also carries `endpoint` and `pattern` |
 | `InvalidEndpointPolicy` | error | An endpoint policy is invalid (CIDR, regex, template variable, CORS, API key, JWT, pinning to an unmapped origin, ...); one entry per problem, with `endpoint` |
+| `InvalidResponseModeRule` | error | An endpoint's `Hooks.ResponseModeRules` is invalid: more than 32 rules, a null rule, a `ContentType` that is not `type/subtype`, `type/*`, or `*/*` without parameters, or a `Mode` other than `HeadersOnly`, `Buffered`, `EventStream`, or `Stream`; one entry per problem, with `endpoint` (v7.2.0) |
 | `InvalidOriginPolicy` | error | An origin's `HealthCheckRules` are invalid (status list, header name, `HostHeader`); one entry per problem, with `origin` |
 | `HttpEndpointRequiresHttpOrigin` | error | A mapping sends an HTTP endpoint to a `Tcp` origin; with `endpoint` and `origin` |
 | `InvalidHealthFrom` | error | An origin's `HealthFrom` is invalid (see [above](#origin-type-healthfrom-and-labels-errors)); with `origin` |
@@ -2430,7 +2431,7 @@ A single health check result within the rolling history window.
 | `Compression` | object | No | disabled | Response compression (Brotli, gzip, deflate). At most 64 `ContentTypes` |
 | `PinningRules` | array | No | `[]` | Key-to-origin pinning rules. At most 64, each with at most 256 values |
 | `History` | object | No | null | Request history controls (`Enabled`, `SampleRate` 0.0 to 1.0, `AlwaysRecordErrors`); null inherits the default, which records every request (v7.0.0) |
-| `Hooks` | object | No | no hooks | Keys of the decision handler and WebSocket interceptor registered in code by an application that embeds Switchboard (each 1 to 64 letters, digits, `_`, `-`, `.`, or `:`), and their limits. A key with no registered handler answers `503`. See [POLICIES.md, Hooks](POLICIES.md#hooks) (v7.1.0) |
+| `Hooks` | object | No | no hooks | Keys of the decision handler and WebSocket interceptor registered in code by an application that embeds Switchboard (each 1 to 64 letters, digits, `_`, `-`, `.`, or `:`), and their limits. A key with no registered handler answers `503`. `ResponseModeRules` (v7.2.0, at most 32 `{ "ContentType", "Mode" }` rules) choose the response transform mode for decisions that ask for `ByContentType`; an invalid rule is rejected with `400`. See [POLICIES.md, Hooks](POLICIES.md#hooks) (v7.1.0) |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 
@@ -2479,7 +2480,7 @@ The policy objects are summarized below with their defaults. Every field, range,
   ],
   "History": null,
   "Hooks": { "DecisionHandler": null, "DecisionTimeoutMs": null, "DecisionBodyLimitBytes": 0, "DecisionBodyRoutes": {},
-             "WebSocketInterceptor": null, "WebSocketMaxMessageBytes": 1048576 }
+             "WebSocketInterceptor": null, "WebSocketMaxMessageBytes": 1048576, "ResponseModeRules": [] }
 }
 ```
 

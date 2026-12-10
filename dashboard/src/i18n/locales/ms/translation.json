@@ -3145,7 +3145,10 @@
       "acmeHostNamesMax": "TLS automatik: satu pesanan sijil mengambil paling banyak {{max}} nama hos, dan {{count}} disenaraikan. Buang {{over}} daripadanya.",
       "analyticsInstanceId": "ID instans analitik \"{{value}}\" mestilah 1 hingga 64 huruf, digit, '.', '-', '_' atau ':'.",
       "analyticsExcludePathsMax": "Analitik menyimpan paling banyak {{max}} laluan dikecualikan; {{count}} disenaraikan.",
-      "learnedRefreshInterval": "Selang pembaharuan hayat ({{value}}) mesti kurang daripada separuh hayat entri dipelajari ({{ttl}})."
+      "learnedRefreshInterval": "Selang pembaharuan hayat ({{value}}) mesti kurang daripada separuh hayat entri dipelajari ({{ttl}}).",
+      "responseModeRuleType": "Peraturan mod respons {{n}}: '{{value}}' bukan type/subtype, type/* atau */* (tanpa parameter).",
+      "responseModeRuleMode": "Peraturan mod respons {{n}}: pilih HeadersOnly, Buffered, EventStream atau Stream.",
+      "responseModeRulesTooMany": "Paling banyak {{max}} peraturan mod respons dibenarkan."
     },
     "showTip": "Dedahkan rahsia sebagai teks biasa supaya anda dapat menyemaknya. Pastikan tiada sesiapa dapat melihat skrin anda.",
     "hideTip": "Topengkan rahsia semula.",
@@ -3379,7 +3382,7 @@
     "hooks": {
       "help": "Ditetapkan oleh aplikasi yang membenamkan Switchboard; cangkuk hanya berjalan dalam proses aplikasi itu.",
       "readOnly": "Baca sahaja",
-      "readOnlyTip": "Cangkuk ditetapkan dalam kod aplikasi hos, fail tetapannya, atau melalui API pengurusan. Papan pemuka tidak dapat mengubahnya, dan menyimpan titik akhir ini mengekalkannya seperti sedia ada.",
+      "readOnlyTip": "Cangkuk ditetapkan dalam kod aplikasi hos, fail tetapannya, atau melalui API pengurusan. Papan pemuka tidak dapat mengubahnya, dan menyimpan titik akhir ini mengekalkannya seperti sedia ada. Hanya peraturan mod respons di bawah boleh disunting di sini.",
       "none": "Tiada cangkuk",
       "noneTip": "Tiada cangkuk keputusan, tiada badan permintaan untuk cangkuk, dan tiada pemintas WebSocket. Permintaan hanya melalui dasar terbina dalam.",
       "notSet": "Tidak ditetapkan",
@@ -3403,7 +3406,25 @@
       "webSocketInterceptor": "Pemintas WebSocket",
       "webSocketInterceptorTip": "Kunci pemintas WebSocket yang didaftarkan dalam kod. Ia melihat mesej sambungan WebSocket titik akhir ini.",
       "webSocketMaxMessage": "Had mesej WebSocket",
-      "webSocketMaxMessageTip": "Mesej WebSocket terbesar yang diserahkan kepada pemintas; mesej yang lebih besar menutup sambungan dengan kod 1009. Lalai 1 MiB, sehingga 64 MiB."
+      "webSocketMaxMessageTip": "Mesej WebSocket terbesar yang diserahkan kepada pemintas; mesej yang lebih besar menutup sambungan dengan kod 1009. Lalai 1 MiB, sehingga 64 MiB.",
+      "responseModeRules": "Peraturan mod respons",
+      "responseModeRulesTip": "Peraturan untuk keputusan pada titik akhir ini yang meminta mod respons ByContentType tanpa peraturan sendiri. Peraturan pertama yang jenis kandungannya sepadan dengan Content-Type asal menentukan cara respons melalui transformasi aplikasi.",
+      "responseModeRulesHelp": "Padanan pertama digunakan. Tanpa peraturan, lalai digunakan: text/event-stream kepada EventStream, application/x-ndjson kepada Stream, selain itu kepada Buffered. Paling banyak {{max}} peraturan.",
+      "ruleContentType": "Jenis kandungan",
+      "ruleContentTypeTip": "Jenis media untuk dipadankan, tanpa parameter: jenis tepat seperti application/json, kad bebas jenis seperti text/*, atau */*. Huruf besar dan kecil tidak dibezakan; respons tanpa Content-Type hanya sepadan dengan */*.",
+      "ruleMode": "Mod",
+      "ruleModeTip": "Cara respons yang sepadan melalui transformasi aplikasi.",
+      "modeTips": {
+        "HeadersOnly": "Transformasi respons melihat pengepala dan boleh mengubahnya; badan dihantar tanpa perubahan.",
+        "Buffered": "Seluruh badan dibaca ke dalam memori dan transformasi respons boleh mengubahnya.",
+        "EventStream": "Setiap peristiwa yang dihantar pelayan melalui transformasi peristiwa.",
+        "Stream": "Badan melalui transformasi cebisan sedikit demi sedikit sebaik sahaja tiba."
+      },
+      "rule": "Peraturan {{n}}",
+      "addRule": "Tambah peraturan",
+      "addRuleTip": "Tambah peraturan di hujung senarai. Ia sepadan dengan semua jenis kandungan sehingga anda mengubahnya.",
+      "removeRuleTip": "Buang peraturan ini.",
+      "rulesMax": "Had maksimum {{max}} peraturan telah dicapai."
     }
   },
   "copy": {

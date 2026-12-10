@@ -3145,7 +3145,10 @@
       "acmeHostNamesMax": "自動 TLS：每張證書訂單最多 {{max}} 個主機名稱，而家列咗 {{count}} 個。請移除 {{over}} 個。",
       "analyticsInstanceId": "分析實例 ID「{{value}}」必須係 1 至 64 個字母、數字、'.'、'-'、'_' 或 ':'。",
       "analyticsExcludePathsMax": "分析最多保留 {{max}} 個排除路徑；而家列咗 {{count}} 個。",
-      "learnedRefreshInterval": "有效期更新間隔 ({{value}}) 一定要細過學習條目有效期 ({{ttl}}) 嘅一半。"
+      "learnedRefreshInterval": "有效期更新間隔 ({{value}}) 一定要細過學習條目有效期 ({{ttl}}) 嘅一半。",
+      "responseModeRuleType": "回應模式規則 {{n}}：'{{value}}' 唔係 type/subtype、type/* 或者 */*（唔帶參數）。",
+      "responseModeRuleMode": "回應模式規則 {{n}}：請揀 HeadersOnly、Buffered、EventStream 或者 Stream。",
+      "responseModeRulesTooMany": "回應模式規則最多 {{max}} 條。"
     },
     "showTip": "以純文字顯示密鑰，方便你核對。請確保冇人睇到你嘅螢幕。",
     "hideTip": "再次遮蔽密鑰。",
@@ -3379,7 +3382,7 @@
     "hooks": {
       "help": "由嵌入 Switchboard 嘅應用程式設定；鉤子只會喺嗰個應用程式嘅程序入面運行。",
       "readOnly": "唯讀",
-      "readOnlyTip": "鉤子喺嵌入應用程式嘅程式碼、佢嘅設定檔或者管理 API 度設定。儀表板改唔到佢哋，儲存呢個端點嘅時候會原封不動保留。",
+      "readOnlyTip": "鉤子喺嵌入應用程式嘅程式碼、佢嘅設定檔或者管理 API 度設定。儀表板改唔到佢哋，儲存呢個端點嘅時候會原封不動保留。 呢度淨係可以改下面嘅回應模式規則。",
       "none": "冇鉤子",
       "noneTip": "冇決策鉤子，冇俾鉤子讀嘅請求內容，亦冇 WebSocket 攔截器。請求只會經過內置策略。",
       "notSet": "未設定",
@@ -3403,7 +3406,25 @@
       "webSocketInterceptor": "WebSocket 攔截器",
       "webSocketInterceptorTip": "喺程式碼度註冊嘅 WebSocket 攔截器嘅鍵。佢睇到呢個端點 WebSocket 連線入面嘅訊息。",
       "webSocketMaxMessage": "WebSocket 訊息上限",
-      "webSocketMaxMessageTip": "交俾攔截器嘅最大 WebSocket 訊息；再大嘅訊息會以代碼 1009 關閉連線。預設 1 MiB，最多 64 MiB。"
+      "webSocketMaxMessageTip": "交俾攔截器嘅最大 WebSocket 訊息；再大嘅訊息會以代碼 1009 關閉連線。預設 1 MiB，最多 64 MiB。",
+      "responseModeRules": "回應模式規則",
+      "responseModeRulesTip": "用喺呢個端點上要求 ByContentType 回應模式但冇自己規則嘅決策。第一條內容類型同源站 Content-Type 啱嘅規則，決定回應點樣經過應用程式嘅轉換。",
+      "responseModeRulesHelp": "第一條啱嘅規則生效。冇規則嘅時候用預設值：text/event-stream 去 EventStream，application/x-ndjson 去 Stream，其他全部去 Buffered。最多 {{max}} 條規則。",
+      "ruleContentType": "內容類型",
+      "ruleContentTypeTip": "要對比嘅媒體類型，唔帶參數：準確類型例如 application/json，類型萬用字元例如 text/*，或者 */*。唔分大細楷；冇 Content-Type 嘅回應淨係對到 */*。",
+      "ruleMode": "模式",
+      "ruleModeTip": "對到嘅回應點樣經過應用程式嘅轉換。",
+      "modeTips": {
+        "HeadersOnly": "回應轉換睇到標頭，亦可以改；內文原封不動咁過。",
+        "Buffered": "成個內文讀入記憶體，回應轉換可以改佢。",
+        "EventStream": "每個伺服器傳送事件都會經過事件轉換。",
+        "Stream": "內文一到就逐舊經過分塊轉換。"
+      },
+      "rule": "規則 {{n}}",
+      "addRule": "加規則",
+      "addRuleTip": "喺清單尾加一條規則。喺你改佢之前，佢對到所有內容類型。",
+      "removeRuleTip": "刪除呢條規則。",
+      "rulesMax": "已經到咗 {{max}} 條規則嘅上限。"
     }
   },
   "copy": {

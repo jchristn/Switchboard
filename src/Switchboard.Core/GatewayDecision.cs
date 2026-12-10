@@ -21,8 +21,11 @@ namespace Switchboard.Core
     /// </para>
     /// <para>
     /// <see cref="ResponseMode"/>, <see cref="ResponseBufferLimitBytes"/>, and <see cref="OnUnbufferableResponse"/> ask for
-    /// the response transforms (<see cref="SwitchboardCallbacks.TransformResponse"/> and
-    /// <see cref="SwitchboardCallbacks.TransformEvent"/>) on a <see cref="GatewayDecisionKindEnum.Continue"/> decision.
+    /// the response transforms (<see cref="SwitchboardCallbacks.TransformResponse"/>,
+    /// <see cref="SwitchboardCallbacks.TransformEvent"/>, and <see cref="SwitchboardCallbacks.TransformChunk"/>) on a
+    /// <see cref="GatewayDecisionKindEnum.Continue"/> decision; <see cref="ResponseModeRules"/>,
+    /// <see cref="StreamItemLimitBytes"/>, <see cref="ChunkFraming"/>, <see cref="NotifyStreamEnd"/>, and
+    /// <see cref="BufferUnknownLength"/> (7.2.0) refine them.
     /// <see cref="ReplaceBody"/> needs a buffered request body (<see cref="GatewayBodyStateEnum.Buffered"/>); without one
     /// it fails closed.
     /// </para>
@@ -172,16 +175,20 @@ namespace Switchboard.Core
         /// How the response transforms see the origin's response (see <see cref="GatewayResponseModeEnum"/>). Default is
         /// <see cref="GatewayResponseModeEnum.None"/>, which runs no transform. Any other value on a
         /// <see cref="GatewayDecisionKindEnum.Continue"/> decision also bypasses the response cache for this request
-        /// (lookup and store, whatever <see cref="CacheVaryKey"/> says), and needs the matching delegate: <see cref="SwitchboardCallbacks.TransformResponse"/> for
+        /// (lookup and store, whatever <see cref="CacheVaryKey"/> says), and needs the matching delegate (the entry under
+        /// the endpoint's key, else the single delegate): <see cref="SwitchboardCallbacks.TransformResponse"/> for
         /// <c>HeadersOnly</c> and <c>Buffered</c>, <see cref="SwitchboardCallbacks.TransformEvent"/> for
-        /// <c>EventStream</c>; a decision without it fails closed with 500. Ignored on a
+        /// <c>EventStream</c>, <see cref="SwitchboardCallbacks.TransformChunk"/> for <c>Stream</c>, and for
+        /// <c>ByContentType</c> every delegate one of its rules (<see cref="ResponseModeRules"/>) could need; a decision
+        /// without it fails closed with 500 before the origin is contacted. Ignored on a
         /// <see cref="GatewayDecisionKindEnum.Respond"/> decision, a WebSocket upgrade, and a gRPC call.
         /// </summary>
         public GatewayResponseModeEnum ResponseMode { get; set; } = GatewayResponseModeEnum.None;
 
         /// <summary>
-        /// Largest response body (<see cref="GatewayResponseModeEnum.Buffered"/>), or single server-sent event
-        /// (<see cref="GatewayResponseModeEnum.EventStream"/>), held in memory for a response transform, in bytes. A
+        /// Largest response body (<see cref="GatewayResponseModeEnum.Buffered"/>), or single server-sent event or line
+        /// (<see cref="GatewayResponseModeEnum.EventStream"/>, <see cref="GatewayResponseModeEnum.Stream"/>; unless
+        /// <see cref="StreamItemLimitBytes"/> is set), held in memory for a response transform, in bytes. A
         /// response body with a <c>Content-Length</c> up to this size is read into memory even when it is larger than the
         /// 1 MiB above which responses are otherwise relayed as they arrive. Default is 1 MiB. Minimum is 1 KiB. Maximum is
         /// 64 MiB. Values are clamped.
@@ -199,6 +206,52 @@ namespace Switchboard.Core
         /// (compressed). Default is <see cref="UnbufferableResponseEnum.PassThrough"/>.
         /// </summary>
         public UnbufferableResponseEnum OnUnbufferableResponse { get; set; } = UnbufferableResponseEnum.PassThrough;
+
+        /// <summary>
+        /// Rules for <see cref="GatewayResponseModeEnum.ByContentType"/>, first match wins. Null (the default) uses the
+        /// endpoint's <c>Hooks.ResponseModeRules</c>, or <see cref="GatewayResponseModeRule.Defaults"/> when that is
+        /// empty. At most 32 rules (<see cref="GatewayResponseModeRule.MaxRules"/>); each rule's mode must be
+        /// <c>HeadersOnly</c>, <c>Buffered</c>, <c>EventStream</c>, or <c>Stream</c>, and its content type well formed, or
+        /// the decision is invalid. Ignored for other modes. Added in 7.2.0.
+        /// </summary>
+        public List<GatewayResponseModeRule>? ResponseModeRules { get; set; } = null;
+
+        /// <summary>
+        /// Largest single server-sent event (<see cref="GatewayResponseModeEnum.EventStream"/>) or line
+        /// (<see cref="GatewayResponseModeEnum.Stream"/> with <see cref="GatewayChunkFramingEnum.Lines"/>) held for a
+        /// transform, in bytes; also the largest item a transform may emit. Null (the default) uses
+        /// <see cref="ResponseBufferLimitBytes"/> (the 7.1.0 behavior). Minimum is 1 KiB. Maximum is
+        /// <see cref="MaxResponseBufferLimitBytes"/>. Values are clamped. Added in 7.2.0.
+        /// </summary>
+        public long? StreamItemLimitBytes
+        {
+            get => _StreamItemLimitBytes;
+            set => _StreamItemLimitBytes = value.HasValue ? Math.Clamp(value.Value, 1024, MaxResponseBufferLimitBytes) : null;
+        }
+
+        /// <summary>
+        /// How a <see cref="GatewayResponseModeEnum.Stream"/> body is cut for the chunk transform. Default is
+        /// <see cref="GatewayChunkFramingEnum.Raw"/>. Added in 7.2.0.
+        /// </summary>
+        public GatewayChunkFramingEnum ChunkFraming { get; set; } = GatewayChunkFramingEnum.Raw;
+
+        /// <summary>
+        /// True to call the event or chunk transform once more when the origin's body ends normally, with
+        /// <c>IsEndOfStream</c> true, so it can emit trailing data (<c>EmitBefore</c>) before the stream ends. Not called
+        /// when the client left, the origin failed, or the stream failed. Default is false. Added in 7.2.0.
+        /// </summary>
+        public bool NotifyStreamEnd { get; set; } = false;
+
+        /// <summary>
+        /// True to read a <see cref="GatewayResponseModeEnum.Buffered"/> body that has no <c>Content-Length</c> (chunked,
+        /// or ended by closing the connection) into memory when it ends within <see cref="ResponseBufferLimitBytes"/>; it
+        /// is read under the response timeout, up to the limit plus one byte. A longer one follows
+        /// <see cref="OnUnbufferableResponse"/>, with the bytes already read sent first, byte for byte, unchanged
+        /// (<c>PassThrough</c>) or through the chunk transform (<c>Stream</c>); <c>Fail502</c> answers 502. A
+        /// <c>text/event-stream</c> response is never read this way. Default is false (7.1.0: such a body cannot be
+        /// buffered). Added in 7.2.0.
+        /// </summary>
+        public bool BufferUnknownLength { get; set; } = false;
 
         /// <summary>
         /// Key and value pairs stored with the request's history record (table <c>request_history_tags</c>) and
@@ -250,6 +303,7 @@ namespace Switchboard.Core
 
         private string? _RewriteQuery = null;
         private long _ResponseBufferLimitBytes = DefaultResponseBufferLimitBytes;
+        private long? _StreamItemLimitBytes = null;
 
         #endregion
 
@@ -400,6 +454,8 @@ namespace Switchboard.Core
             if (!Enum.IsDefined(typeof(GatewayDecisionKindEnum), Kind)) problems.Add("Kind is not a defined value.");
             if (!Enum.IsDefined(typeof(GatewayResponseModeEnum), ResponseMode)) problems.Add("ResponseMode is not a defined value.");
             if (!Enum.IsDefined(typeof(UnbufferableResponseEnum), OnUnbufferableResponse)) problems.Add("OnUnbufferableResponse is not a defined value.");
+            if (!Enum.IsDefined(typeof(GatewayChunkFramingEnum), ChunkFraming)) problems.Add("ChunkFraming is not a defined value.");
+            problems.AddRange(GatewayResponseModeRule.Validate(ResponseModeRules, "ResponseModeRules"));
 
             if (Kind == GatewayDecisionKindEnum.Respond)
             {

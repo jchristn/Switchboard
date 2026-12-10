@@ -24,7 +24,7 @@ counters.
 |---|---|
 | base (8100) | Gateway, HTTP listener `gateway` |
 | base + 1 (8101) | Gateway, TCP listener `gateway-tcp` |
-| base + 2 (8102) | Demo HTTP origin: JSON, server-sent events, WebSocket echo (`DemoHttpOrigin.cs`) |
+| base + 2 (8102) | Demo HTTP origin: JSON, server-sent events, newline-delimited JSON, WebSocket echo (`DemoHttpOrigin.cs`) |
 | base + 3 (8103) | Demo TCP echo origin (`DemoTcpEchoOrigin.cs`) |
 
 Everything binds to 127.0.0.1. The origin prints one line per request it receives, so you can see what the gateway
@@ -83,6 +83,19 @@ curl -N -H 'Authorization: Bearer acme-token' http://127.0.0.1:8100/v1/projects/
 
 The origin sends `update` and `ping` events and then `done`. The client sees the `update` events with `images` in
 their data and no `ping` events. Code: `TenantResponseTransforms.cs`, `TransformEventAsync`.
+
+### Response mode by content type
+
+```bash
+curl -N -H 'Authorization: Bearer acme-token' http://127.0.0.1:8100/v1/projects/images/feed
+curl -H 'Authorization: Bearer acme-token' 'http://127.0.0.1:8100/v1/projects/images/feed?format=json'
+```
+
+The decision asks for `ByContentType`, so the origin's `Content-Type` picks the transform. Without `format` the
+origin answers newline-delimited JSON in pieces that split records; the chunk transform sees one whole line at a
+time and the client gets each record with `images`. With `?format=json` the origin answers one JSON document,
+which goes through the buffered response transform. Code: `TenantGate.cs`, `ChooseByContentType`, and
+`TenantResponseTransforms.cs`, `TransformChunkAsync`.
 
 ### WebSocket interceptor
 

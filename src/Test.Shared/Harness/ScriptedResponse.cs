@@ -58,6 +58,13 @@ namespace Test.Shared.Harness
         /// </summary>
         public long WriterLength { get; set; } = 0;
 
+        /// <summary>
+        /// With <see cref="Chunked"/>, produces the body as it likes instead of <see cref="Pieces"/>: it is handed a
+        /// function that writes one chunk and flushes it (an exception from it means the gateway went away). The final
+        /// empty chunk is written when it returns. Null to send <see cref="Pieces"/>.
+        /// </summary>
+        public Func<Func<byte[], Task>, Task>? ChunkSource { get; set; } = null;
+
         #endregion
 
         #region Public-Methods
