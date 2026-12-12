@@ -35,6 +35,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 
 - [Why Switchboard](#why-switchboard)
 - [Quick Start](#quick-start)
+- [New in v7.3.0](#new-in-v730)
 - [New in v7.2.2](#new-in-v722)
 - [New in v7.2.0](#new-in-v720)
 - [New in v7.1.0](#new-in-v710)
@@ -120,7 +121,7 @@ Switchboard includes them, and when no setting expresses what you need, a hook c
 | Security and TLS | TLS and mTLS per listener; certificates from Let's Encrypt or any ACME service, issued and renewed automatically; origin TLS with a private CA, server name, and client certificates; trusted proxies for forwarded headers; secrets masked in API responses ([Automatic TLS](#automatic-tls-acme--lets-encrypt)) |
 | Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
 | Operations and dashboard | Management REST API with an OpenAPI document and Swagger UI; React dashboard in 14 languages (Arabic and Persian right to left) with dark mode, a setup wizard, and an API explorer; configuration in a JSON file and in SQLite or PostgreSQL, with API and dashboard changes applied live; liveness and readiness probes, instance drain, and graceful shutdown; several instances on one database ([DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md), [HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md)) |
-| Embedding and extensibility | The NuGet package with an explicit lifecycle (`SwitchboardHostOptions`, `StartAsync`, `StopAsync`) and configuration built in code; a decision hook that can allow, deny, answer, or rewrite each request and read small bodies; response and server-sent event transforms; WebSocket message interception; TCP session handlers; completion callbacks for metering and audit; origin drain from code ([EMBEDDING.md](docs/EMBEDDING.md)) |
+| Embedding and extensibility | The NuGet package with an explicit lifecycle (`SwitchboardHostOptions`, `StartAsync`, `StopAsync`) and configuration built in code; a decision hook that can allow, deny, answer, or rewrite each request and read small bodies; request body filters that inspect or refuse uploads as they stream; response and server-sent event transforms; WebSocket message interception; TCP session handlers; completion callbacks for metering and audit; origin drain from code ([EMBEDDING.md](docs/EMBEDDING.md)) |
 
 Switchboard has no scripting language, service mesh control plane, or web application firewall.
 [What It Doesn't Do](#what-it-doesnt-do) lists the gaps, and
@@ -223,7 +224,7 @@ From another terminal, `curl http://localhost:8000/_sb/health` answers `200`. Ad
 dotnet add package SwitchboardApplicationProxy
 ```
 
-Use version 7.2.2 or later; the 7.2.0 package contains the 7.1.0 assembly.
+Use version 7.2.2 or later (7.3.0 for request body filters); the 7.2.0 package contains the 7.1.0 assembly.
 
 [Integrated (Library)](#integrated-library) shows a complete program. To see every hook working first, run the
 sample gateway from a clone (`cd src/SampleGateway && dotnet run`): it brings its own origins and prints a `curl`,
@@ -236,6 +237,24 @@ dashboard connection use port 9000. If another program already serves one of the
 
 Upgrading a v6 installation? Read [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md) first: a v6 `sb.json`
 with endpoints needs a `Listeners` section before v7 will start.
+
+---
+
+## New in v7.3.0
+
+Request body filters for applications that embed Switchboard. Off until configured; nothing needs to change when
+upgrading.
+
+- A decision can put the application's filter between the client and the origin (`Hooks.RequestBodyFilter`,
+  `GatewayDecision.RequestBodyFilterMode`, `Callbacks.RequestBodyFilters`). The filter is a `Stream` that wraps the
+  request body, so it sees every byte before the origin does: verify a signature over each chunk of an upload, check
+  a declared checksum, scan for malware, enforce a limit of your own, or change the bytes on the way.
+- A filter can refuse the body part way through (`GatewayRequestBodyRejectedException`). The upstream request is
+  aborted, so the origin never receives a complete body, and the client gets the filter's response, over HTTP/1.1,
+  HTTP/2, and HTTP/3. Memory stays independent of the body's size.
+- Endpoints and decisions that do not ask for a filter run exactly as in v7.2.2.
+
+See [docs/EMBEDDING.md](docs/EMBEDDING.md#request-body-filters) and the [changelog](CHANGELOG.md).
 
 ---
 
@@ -410,7 +429,7 @@ field by field in **[POLICIES.md](docs/POLICIES.md)**. v6.0.1 fixed large reques
 - ✅ **Maintenance and Error Pages**: Per-endpoint maintenance mode and templated error bodies ([details](docs/POLICIES.md))
 - ✅ **Logging**: Built-in syslog integration with multiple severity levels
 - ✅ **Docker Ready**: Server and Dashboard available on Docker Hub ([switchboard](https://hub.docker.com/r/jchristn77/switchboard), [switchboard-ui](https://hub.docker.com/r/jchristn77/switchboard-ui))
-- ✅ **Embeddable**: Integrate directly into your application via NuGet, with a request decision hook for custom authentication, policy engines, and multi-tenant routing, response and server-sent event transforms, WebSocket message interception for per-message authorization and rewriting, TCP session handlers, and completion callbacks with one summary per request and TCP session for metering and audit ([details](docs/EMBEDDING.md))
+- ✅ **Embeddable**: Integrate directly into your application via NuGet, with a request decision hook for custom authentication, policy engines, and multi-tenant routing, response and server-sent event transforms, streaming request body filters that can verify or refuse an upload part way through, WebSocket message interception for per-message authorization and rewriting, TCP session handlers, and completion callbacks with one summary per request and TCP session for metering and audit ([details](docs/EMBEDDING.md))
 - ✅ **OpenAPI Support**: Auto-generate OpenAPI 3.0.3 docs with Swagger UI
 - ✅ **Management API**: RESTful API for runtime configuration changes
 - ✅ **Web Dashboard**: React-based UI for configuration and monitoring
@@ -563,7 +582,7 @@ Switchboard provides:
 11. **Retries and Timeouts**: Retry idempotent requests with backoff, jitter, `Retry-After`, and a retry budget; separate connect, header, and idle timeouts
 12. **Response Compression**: Brotli, gzip, or deflate for clients that accept it, including streamed responses
 13. **Logging and Telemetry**: Request history, TCP session history, built-in analytics, syslog logging, and OpenTelemetry metrics and traces
-14. **Extensibility**: When embedded, runs the application's own code at each hook point: request decisions, response and event transforms, WebSocket messages, TCP sessions, and completion summaries (see [EMBEDDING.md](docs/EMBEDDING.md))
+14. **Extensibility**: When embedded, runs the application's own code at each hook point: request decisions, request body filters, response and event transforms, WebSocket messages, TCP sessions, and completion summaries (see [EMBEDDING.md](docs/EMBEDDING.md))
 
 ---
 
@@ -572,7 +591,7 @@ Switchboard provides:
 Switchboard is **intentionally lightweight**. As of v7.2.0 it does not include:
 
 - ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](docs/POLICIES.md#grpc-proxying))
-- ❌ Body transformation from the settings file: the standalone server passes bodies through unchanged (headers and URLs can be rewritten). An application that embeds Switchboard can rewrite request bodies, responses, server-sent events, and streamed bodies chunk by chunk or line by line in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
+- ❌ Body transformation from the settings file: the standalone server passes bodies through unchanged (headers and URLs can be rewritten). An application that embeds Switchboard can rewrite or filter request bodies (also while they stream), responses, server-sent events, and streamed bodies chunk by chunk or line by line in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
 - ❌ Traffic mirroring or shadowing
 - ❌ Wildcard certificates and DNS-01 validation for automatic TLS (HTTP-01 certificates for exact host names are built in)
 - ❌ Service discovery through Consul, Kubernetes, or DNS SRV records: origins are configured explicitly. An origin can expand its host name into one instance per A or AAAA address (`Connection.ExpandAddresses`)
@@ -825,6 +844,8 @@ An endpoint can also let the hook read small request bodies, such as JSON-RPC ca
 on its way back (`ResponseMode`) and rewrite its headers, its body, or each server-sent event with
 `Callbacks.TransformResponse` and `Callbacks.TransformEvent`. [docs/EMBEDDING.md](docs/EMBEDDING.md) covers the
 callbacks in full, including request bodies, response transforms, timeouts, and how failures are answered.
+Since v7.3.0 a decision can also run a request body filter (`Callbacks.RequestBodyFilters`) over an upload as it
+streams to the origin, and refuse it part way through.
 WebSocket connections can be intercepted message by message (`Hooks.WebSocketInterceptor`), a TCP endpoint can hand
 each connection to the application's own session handler (`Handler`), and `Callbacks.RequestCompleted` and
 `Callbacks.TcpSessionCompleted` report how each request and connection ended, for metering and audit.
@@ -917,7 +938,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.2.2
+Switchboard Server v7.3.0
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/

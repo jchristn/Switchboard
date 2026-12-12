@@ -2133,7 +2133,7 @@ rest by count); `originCount` is the full count.
 | `HealthCheckTimeoutExceedsInterval` | warning | An origin's `HealthCheckRules.TimeoutMs` is greater than its `HealthCheckIntervalMs`. Checks never overlap, so a check that runs to the timeout delays the next one; with `origin`, `timeoutMs`, and `intervalMs` (v7.2.0) |
 | `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while the store it uses is not shared (`SharedState.Store` `Memory`, or a host store whose `IsShared` is false), so each instance keeps its own state; with `endpoint` |
 | `InvalidLearnedRefreshInterval` | error | An endpoint's `Affinity.LearnedRefreshIntervalSeconds` is positive and not less than half of `LearnedTtlSeconds` (v7.2.0); with `endpoint`. The endpoint routes answer `400` for it |
-| `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no delegate under the key in `Callbacks.DecisionHandlers` and no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`, or its `Hooks.WebSocketInterceptor` names a key with no factory in `Callbacks.WebSocketInterceptors`, so its WebSocket upgrades are answered with `503`; with `endpoint`, `handler`, and `hook` (`Decision` or `WebSocket`). One warning per unresolved key. Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
+| `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no delegate under the key in `Callbacks.DecisionHandlers` and no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`, or its `Hooks.WebSocketInterceptor` names a key with no factory in `Callbacks.WebSocketInterceptors`, so its WebSocket upgrades are answered with `503`, or (v7.3.0) it sets `Hooks.RequestBodyFilter` while the key has no entry in `Callbacks.RequestBodyFilters` and no `Callbacks.FilterRequestBody` is assigned, so decisions that ask for a filter are answered with `500`; with `endpoint`, `handler`, and `hook` (`Decision`, `WebSocket`, or `RequestBodyFilter`). One warning per unresolved key. Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
 | `LargeHookBuffer` | warning | An endpoint's `Hooks.DecisionBodyLimitBytes` (with a `DecisionHandler`) or `Hooks.WebSocketMaxMessageBytes` (with a `WebSocketInterceptor`) is above 64 MiB while `HookBuffers.MaxTotalBytes` is `0`, so concurrent requests can hold that much memory each with no total limit; with `endpoint`. A decision's own `ResponseBufferLimitBytes` is set per request in code and is not checked (v7.2.0) |
 | `InvalidEndpointListeners` | error | An endpoint's `Listeners` is invalid (an ID that is not letters, digits, `-`, `_`; a duplicate; more than 64) |
 | `ListenerIdRequired` | error | A listener has no `Id`; with `listener` and `field` |
@@ -2520,7 +2520,7 @@ The policy objects are summarized below with their defaults. Every field, range,
   ],
   "History": null,
   "Hooks": { "DecisionHandler": null, "DecisionTimeoutMs": null, "DecisionBodyLimitBytes": 0, "DecisionBodyRoutes": {},
-             "DecisionBodyBufferUnknownLength": false, "WebSocketInterceptor": null, "WebSocketMaxMessageBytes": 1048576, "ResponseModeRules": [] }
+             "DecisionBodyBufferUnknownLength": false, "RequestBodyFilter": false, "RequestBodyFilterRoutes": {}, "WebSocketInterceptor": null, "WebSocketMaxMessageBytes": 1048576, "ResponseModeRules": [] }
 }
 ```
 

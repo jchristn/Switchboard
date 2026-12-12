@@ -140,6 +140,35 @@ describe('EndpointsView with policies', () => {
     expect(keysToPascalCase(body).Hooks).toEqual(server.Hooks);
   });
 
+  it('shows the request body filter and its routes read-only and saves them back as loaded (SB-12)', async () => {
+    const server = {
+      Hooks: {
+        DecisionHandler: 'object-store',
+        RequestBodyFilter: true,
+        RequestBodyFilterRoutes: { PUT: ['/v1/{bucket}/{*key}'] },
+      },
+    };
+    const { hooks } = keysToCamelCase(server);
+    const client = makeEndpointClient(endpointRecord({ hooks }));
+    mocks.auth.apiClient = client;
+    renderEndpoints();
+    const row = (await screen.findByText('Endpoint One')).closest('tr');
+    fireEvent.click(row.querySelector('td'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Policies' }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Hooks/ }));
+    const panel = screen.getByRole('tabpanel');
+    expect(within(panel).getByText('Request body filter')).toBeInTheDocument();
+    expect(within(panel).getByText('Allowed')).toBeInTheDocument();
+    expect(within(panel).getByText('Filter routes')).toBeInTheDocument();
+    expect(within(panel).getByText('/v1/{bucket}/{*key}')).toBeInTheDocument();
+    expect(panel.querySelectorAll('input, select, textarea')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('tab', { name: /^Maintenance/ }));
+    fireEvent.click(screen.getByLabelText('Maintenance mode'));
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(client.updateEndpoint).toHaveBeenCalledTimes(1));
+    expect(keysToPascalCase(client.updateEndpoint.mock.calls[0][1]).Hooks).toEqual(server.Hooks);
+  });
+
   it('blocks saving on client validation errors and shows them', async () => {
     const client = makeEndpointClient();
     mocks.auth.apiClient = client;

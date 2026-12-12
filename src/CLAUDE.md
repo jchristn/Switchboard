@@ -337,6 +337,23 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
   when compressed). `KnownLengthRelayStream` reports `CanSeek` so Watson's HTTP/2 and HTTP/3 responses stream it
   instead of reading it in full, applies the idle timeout, fails on an early end, and records `OriginFailure`
   (Watson's HTTP/1.1 `Send` returns false for any failure).
+- Request body filters (7.3.0 SB-12): `Hooks.RequestBodyFilter` (+ `RequestBodyFilterRoutes`) on the endpoint, a
+  `Continue` decision with `RequestBodyFilterMode` `Inspect` or `Transform`, and a delegate from
+  `SwitchboardCallbacks.ResolveRequestBodyFilter` (`RequestBodyFilters[key]`, else `FilterRequestBody`).
+  `RunDecisionHookAsync` checks the combination (`CheckRequestBodyFilter`; problems are `invalid_decision` 500) and
+  stores a `RequestBodyFilterPlan` on `RequestFacts.RequestBodyFilter` when the request has a body.
+  `GatewayService.RequestBodyFilter.cs`: `TryFilterBufferedBodyAsync` (region Request-Body-Filter, after request
+  decompression) runs the filter over a body in memory before the cache and origin selection, under the hook timeout,
+  and keeps the output in `ProxyAttemptState.FilteredRequestBody` (a lease of kind `request_filter`); a streamed body
+  gets `ClientBodyContent.Filter` (a `RequestBodyFilterRun`) in `ProxyRequest`, and `SerializeToStreamAsync` runs
+  `RequestBodyFilterRun.RunAsync` over a `RequestBodyFilterInput` (the chunk reader, with the size and malformed
+  accounting as before). A failed run aborts the upstream request by throwing out of `SerializeToStreamAsync`; the
+  retry loop answers through `SendRequestBodyFilterFailureAsync` (never retried, no passive health record), which for
+  HTTP/1.1 first drains the rest of the client's body (`LingerOnRequestBodyAsync`, 64 MiB or 5 s) because Watson
+  closes the connection as soon as the response is written when the body was not read to its end. `Inspect` output
+  is checked against the input length (`invalid_length`). An exception from the client's stream is kept in
+  `RequestBodyFilterInput.Failure` and passes through as outcome `cancelled`. Leases are released in the request's
+  `finally`. Tests: `V73Unit_RequestBodyFilter`, `V73Int_RequestBodyFilter`, `V71Int_EmbeddingGuide` (blob route).
 - HEAD (7.1.0 fix): a proxied `HEAD` whose origin response has a `Content-Length` is sent with
   `ctx.Response.Send(length, KnownLengthRelayStream over Stream.Null)`, so the client gets that length and no body.
   Do not use `Send(long)`: Watson's HTTP/2 and HTTP/3 responses reset its length to 0. HEAD is never compressed

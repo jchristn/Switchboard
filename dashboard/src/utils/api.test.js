@@ -457,6 +457,13 @@ describe('key conversion for v6 policy payloads', () => {
     expect(keysToPascalCase(camel)).toEqual(server);
   });
 
+  it('keeps the method keys of Hooks.RequestBodyFilterRoutes untouched in both directions (SB-12)', () => {
+    const server = { Hooks: { RequestBodyFilter: true, RequestBodyFilterRoutes: { PUT: ['/v1/{bucket}/{*key}'], POST: ['/upload'] } } };
+    const camel = keysToCamelCase(server);
+    expect(camel.hooks).toEqual({ requestBodyFilter: true, requestBodyFilterRoutes: { PUT: ['/v1/{bucket}/{*key}'], POST: ['/upload'] } });
+    expect(keysToPascalCase(camel)).toEqual(server);
+  });
+
   it('round-trips Hooks.ResponseModeRules with the spelling the server deserializes (SB-2)', () => {
     const server = { Hooks: { ResponseModeRules: [{ ContentType: 'text/event-stream', Mode: 'EventStream' }, { ContentType: '*/*', Mode: 'Buffered' }] } };
     const camel = keysToCamelCase(server);

@@ -1383,7 +1383,31 @@ function HooksSection({ p, set, readOnly, t }) {
     </span>
   );
   const key = (value) => (value ? <code className="pol-mono pol-hooks__key">{value}</code> : notSet);
-  const routes = Object.entries(h.decisionBodyRoutes).filter(([, patterns]) => Array.isArray(patterns) && patterns.length > 0);
+  // A method -> patterns dictionary as a list, or "Every route" (with its own tip) when empty.
+  const routeList = (dict, allTip) => {
+    const routes = Object.entries(dict).filter(([, patterns]) => Array.isArray(patterns) && patterns.length > 0);
+    if (routes.length === 0) {
+      return (
+        <span className="pol-muted" title={t(allTip)}>
+          {t('policies.hooks.decisionBodyRoutesAll')}
+        </span>
+      );
+    }
+    return (
+      <ul className="pol-hooks__routes">
+        {routes.map(([method, patterns]) => (
+          <li key={method}>
+            <code className="pol-mono">{method}</code>{' '}
+            {patterns.map((pattern) => (
+              <code key={pattern} className="pol-mono pol-hooks__pattern">
+                {pattern}
+              </code>
+            ))}
+          </li>
+        ))}
+      </ul>
+    );
+  };
   const rows = [
     ['decisionHandler', key(h.decisionHandler)],
     [
@@ -1406,27 +1430,7 @@ function HooksSection({ p, set, readOnly, t }) {
         </span>
       ),
     ],
-    [
-      'decisionBodyRoutes',
-      routes.length === 0 ? (
-        <span className="pol-muted" title={t('policies.hooks.decisionBodyRoutesAllTip')}>
-          {t('policies.hooks.decisionBodyRoutesAll')}
-        </span>
-      ) : (
-        <ul className="pol-hooks__routes">
-          {routes.map(([method, patterns]) => (
-            <li key={method}>
-              <code className="pol-mono">{method}</code>{' '}
-              {patterns.map((pattern) => (
-                <code key={pattern} className="pol-mono pol-hooks__pattern">
-                  {pattern}
-                </code>
-              ))}
-            </li>
-          ))}
-        </ul>
-      ),
-    ],
+    ['decisionBodyRoutes', routeList(h.decisionBodyRoutes, 'policies.hooks.decisionBodyRoutesAllTip')],
     [
       'decisionBodyUnknownLength',
       h.decisionBodyBufferUnknownLength ? (
@@ -1437,6 +1441,17 @@ function HooksSection({ p, set, readOnly, t }) {
         </span>
       ),
     ],
+    [
+      'requestBodyFilter',
+      h.requestBodyFilter ? (
+        <span title={t('policies.hooks.requestBodyFilterOnTip')}>{t('policies.hooks.requestBodyFilterOn')}</span>
+      ) : (
+        <span className="pol-muted" title={t('policies.hooks.requestBodyFilterOffTip')}>
+          {t('policies.hooks.requestBodyFilterOff')}
+        </span>
+      ),
+    ],
+    ['requestBodyFilterRoutes', routeList(h.requestBodyFilterRoutes, 'policies.hooks.requestBodyFilterRoutesAllTip')],
     ['webSocketInterceptor', key(h.webSocketInterceptor)],
     [
       'webSocketMaxMessage',

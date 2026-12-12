@@ -101,13 +101,14 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 7a | [Decision hook](#hooks), on every route of an endpoint whose `Hooks.DecisionHandler` names a key (v7.1.0). With `Hooks.DecisionBodyLimitBytes`, the request body is read first, and decoded when `Compression.DecompressRequests` applies ([Request bodies in the hook](#request-bodies-in-the-hook)) | The hook's own answer (`Respond`), `500` `InternalError`, `503` `ServiceUnavailable`, or `504` `GatewayTimeout`; for a body read for the hook, `400` `BadRequest` or `413` `TooLarge` from decoding |
 | 8 | [RateLimit](#ratelimit) | `429` `SlowDown` |
 | 9 | `MaxRequestBodySize` | `413` `TooLarge` |
+| 9a | [Request body filter](#request-body-filters) on a body already in memory, when the decision set `RequestBodyFilterMode` (v7.3.0) | The filter's rejection, `500` `InternalError`, `503` `ServiceUnavailable` (hook buffer budget), `504` `GatewayTimeout`, or `413` `TooLarge` (`Transform` output) |
 | 10 | Read and verify the [affinity cookie](#affinity) | |
 | 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)), message by message through the interceptor when `Hooks.WebSocketInterceptor` names one | `503` `ServiceUnavailable` when no interceptor is registered under the key |
 | 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17. Skipped, along with the store after step 15, when the decision asks for a [response transform](#response-transforms) | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
 | 12 | Origin selection: [PinningRules](#pinningrules), [learned affinity](#learned-affinity), canary, availability (draining origins keep their pins until `Affinity.DrainTimeoutMs`), priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
 | 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
 | 14 | Build the forwarded request: the path and query (`RewriteUrls`, then the decision's `RewritePath` and `RewriteQuery`), forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules), the decision's `RemoveHeaders` and `SetHeaders` (blocked headers still win), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
-| 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop; when the origin's response headers arrive, the value of `Affinity.LearnFromResponseHeader` is recorded for that origin | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered) |
+| 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop; when the origin's response headers arrive, the value of `Affinity.LearnFromResponseHeader` is recorded for that origin. A streamed body passes through the [request body filter](#request-body-filters) as it is sent (v7.3.0) | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered); the filter's rejection or `500` `InternalError`, with the upstream request aborted and not retried |
 | 15a | [Response transform](#response-transforms), when the decision set `ResponseMode` (v7.1.0): hop-by-hop headers are stripped, then `TransformResponse` sees the final origin response (never one that is retried); `EventStream` hands each server-sent event to `TransformEvent` while the body is relayed | `500` `InternalError` or `504` `GatewayTimeout` when the transform fails, `502` `BadGateway` for a response it cannot buffer under `Fail502` or an event over the limit; once bytes were sent, a failing event stream is closed |
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
 | 17 | [Compression](#compression) of the response body, when the client accepts it | |
@@ -1277,6 +1278,8 @@ its endpoint policy editor edits. The management API and the settings file accep
 | `DecisionBodyRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) whose bodies are read for the hook; empty means every route. Methods match without regard to case |
 | `WebSocketInterceptor` | string | `null` | as `DecisionHandler` | Key of a WebSocket interceptor factory in `Callbacks.WebSocketInterceptors`. When set, WebSocket connections are relayed message by message through it; see [WebSocket interception](#websocket-interception) |
 | `WebSocketMaxMessageBytes` | int | `1048576` | 1 KiB-256 MiB | Largest WebSocket message an interceptor is handed, after reassembly; a larger one closes the connection with `1009`. The maximum was 64 MiB before v7.2.0 |
+| `RequestBodyFilter` | bool | `false` | | Allow the decision to run a [request body filter](#request-body-filters) over the request body (v7.3.0). Needs `DecisionHandler`. The filter is `Callbacks.RequestBodyFilters[key]`, else `Callbacks.FilterRequestBody` |
+| `RequestBodyFilterRoutes` | object | `{}` | at most 64 patterns | HTTP method to route patterns (endpoint route syntax) on which a filter may run; empty means every route (v7.3.0) |
 | `ResponseModeRules` | array | `[]` | at most 32 rules | Rules (`ContentType`, `Mode`) for a decision that asks for `ResponseMode` `ByContentType` without rules of its own; first match wins, and empty uses the defaults. See [Response transforms](#response-transforms). v7.2.0 |
 
 Numbers outside their range are clamped. A malformed key, an invalid method, an invalid route pattern, or an invalid
@@ -1302,7 +1305,7 @@ bounds the total:
   with `1013` (see [WebSocket interception](#websocket-interception)).
 - Metrics: `switchboard_hook_buffer_bytes` (up-down counter, bytes reserved now) and
   `switchboard_hook_buffer_rejections_total` (counter, label `kind`: `decision_body`, `response`, `event`, `line`,
-  `websocket`).
+  `websocket`, and `request_filter` since v7.3.0).
 - `POST /config/validate` warns with `LargeHookBuffer` when an endpoint's `DecisionBodyLimitBytes` (with a decision
   handler) or `WebSocketMaxMessageBytes` (with an interceptor) is above 64 MiB while `MaxTotalBytes` is `0`. A
   decision's own `ResponseBufferLimitBytes` is chosen per request in code and cannot be checked ahead of time.
@@ -1313,6 +1316,8 @@ bounds the total:
   "DecisionTimeoutMs": 1500,
   "DecisionBodyLimitBytes": 65536,
   "DecisionBodyRoutes": { "POST": [ "/rpc", "/v1/{tenant}/batch" ] },
+  "RequestBodyFilter": true,
+  "RequestBodyFilterRoutes": { "PUT": [ "/v1/{tenant}/objects/{*key}" ] },
   "ResponseModeRules": [
     { "ContentType": "text/event-stream", "Mode": "EventStream" },
     { "ContentType": "application/x-ndjson", "Mode": "Stream" },
@@ -1361,6 +1366,21 @@ hook error counted. [EMBEDDING.md](EMBEDDING.md) has the full callback reference
 example.
 
 A `Continue` decision can also ask for a [response transform](#response-transforms) with `ResponseMode`.
+
+#### Request body filters
+
+Since v7.3.0 a `Continue` decision can set `RequestBodyFilterMode` to `Inspect` or `Transform` on an endpoint with
+`RequestBodyFilter`, on a route covered by `RequestBodyFilterRoutes`. The application's filter (a `Stream` that wraps
+the client's body) then sees every byte before the origin does. It can hold bytes back, change them (`Transform`), or
+refuse the body part way through by throwing `GatewayRequestBodyRejectedException`, which aborts the upstream request
+(the origin never receives the end of the body) and answers the client with the exception's status, content type,
+body, and headers. `Inspect` keeps the client's framing and must hand on exactly the bytes it read; `Transform`
+output goes to the origin chunked. A body already in memory is filtered at step 9a, before any origin is contacted; any
+other body as it is sent, at step 15, and is never retried once refused. Over HTTP/1.1 the rest of a refused body is
+read and discarded (up to 64 MiB or 5 seconds) before the answer, so a client that writes its whole body first still
+reads the response; over HTTP/2 and HTTP/3 only the request's stream is reset, with `NO_ERROR`. gRPC calls and
+WebSocket upgrades cannot be filtered. [EMBEDDING.md](EMBEDDING.md#request-body-filters) has the full contract, the
+failure table, and an example.
 
 #### Request bodies in the hook
 
@@ -1901,8 +1921,9 @@ Checks performed:
   empty while enabled.
 - Cache: `VaryHeaders` are valid header names; at most 16.
 - Health checks: `ExpectedStatusCodes` parses; valid header names; `HostHeader` non-empty without spaces.
-- Hooks: keys are 1 to 64 letters, digits, `_`, `-`, `.`, or `:` (the TCP `Handler` rule too); `DecisionBodyRoutes` methods are valid
-  tokens and its patterns start with `/` and parse as endpoint routes; at most 64 patterns.
+- Hooks: keys are 1 to 64 letters, digits, `_`, `-`, `.`, or `:` (the TCP `Handler` rule too); `DecisionBodyRoutes` and
+  `RequestBodyFilterRoutes` methods are valid tokens and their patterns start with `/` and parse as endpoint routes; at
+  most 64 patterns each; `RequestBodyFilter` needs a `DecisionHandler`.
 
 Example `400`:
 

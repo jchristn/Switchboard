@@ -286,6 +286,8 @@ export const defaultHooks = () => ({
   decisionBodyLimitBytes: 0,
   decisionBodyRoutes: {},
   decisionBodyBufferUnknownLength: false,
+  requestBodyFilter: false,
+  requestBodyFilterRoutes: {},
   webSocketInterceptor: null,
   webSocketMaxMessageBytes: DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES,
   responseModeRules: [],
@@ -316,6 +318,8 @@ export function endpointHooks(endpoint) {
     decisionBodyLimitBytes: Number(h.decisionBodyLimitBytes) || 0,
     decisionBodyRoutes: isPlainObject(h.decisionBodyRoutes) ? h.decisionBodyRoutes : {},
     decisionBodyBufferUnknownLength: h.decisionBodyBufferUnknownLength === true,
+    requestBodyFilter: h.requestBodyFilter === true,
+    requestBodyFilterRoutes: isPlainObject(h.requestBodyFilterRoutes) ? h.requestBodyFilterRoutes : {},
     webSocketInterceptor: h.webSocketInterceptor || null,
     webSocketMaxMessageBytes: h.webSocketMaxMessageBytes ?? d.webSocketMaxMessageBytes,
     responseModeRules: Array.isArray(h.responseModeRules) ? h.responseModeRules : [],
@@ -337,6 +341,8 @@ export function hooksAtDefaults(endpoint) {
     h.decisionBodyLimitBytes === 0 &&
     Object.keys(h.decisionBodyRoutes).length === 0 &&
     !h.decisionBodyBufferUnknownLength &&
+    !h.requestBodyFilter &&
+    Object.keys(h.requestBodyFilterRoutes).length === 0 &&
     !h.webSocketInterceptor &&
     Number(h.webSocketMaxMessageBytes) === DEFAULT_WEBSOCKET_MAX_MESSAGE_BYTES &&
     h.responseModeRules.length === 0

@@ -14,6 +14,7 @@ const OPAQUE_DICTIONARIES = [
   [null, 'Labels'],
   // Endpoint Hooks policy: HTTP method -> route patterns (method names are not property names).
   ['Hooks', 'DecisionBodyRoutes'],
+  ['Hooks', 'RequestBodyFilterRoutes'],
   // Request history tags set by the embedding application's decision hook (record field and enumeration filter).
   [null, 'Tags'],
 ];

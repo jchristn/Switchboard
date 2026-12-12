@@ -2,7 +2,66 @@
 
 ## Current Version
 
-v7.2.2
+v7.3.0
+
+### Changes in v7.3.0
+
+Released 2026-12-12. Request body filters: an embedding application can inspect, hold back, change, or refuse a
+request body while it streams to the origin. Off until configured: a configuration and callbacks that set none of the
+new members behave as in v7.2.2 (the `Compat` suite runs unchanged). See
+[Upgrading from v7.2.x to v7.3.0](docs/MIGRATION.md#upgrading-from-v72x-to-v730) and
+[docs/EMBEDDING.md](docs/EMBEDDING.md#request-body-filters).
+
+#### New features
+
+- **Streaming request body filter** (plan item SB-12). For checks that need the whole body but cannot hold it in
+  memory (a signature over every chunk of an upload, a checksum the client declared, a virus scan, a byte or rate
+  limit of your own) and for changes made on the way (re-framing, encryption, redaction):
+  - The endpoint opts in with `Hooks.RequestBodyFilter` (needs a `DecisionHandler`) and can name routes with
+    `Hooks.RequestBodyFilterRoutes`. A `Continue` decision sets the new `GatewayDecision.RequestBodyFilterMode`:
+    `Inspect` (hand on exactly the bytes read, framing and `Content-Length` kept) or `Transform` (any bytes; the
+    origin gets a streamed body chunked). The decision's `State` reaches the filter.
+  - The application registers a `Func<GatewayRequestBodyContext, Stream, Stream>` in the new
+    `SwitchboardCallbacks.RequestBodyFilters` under the endpoint's key, or assigns `SwitchboardCallbacks.FilterRequestBody`.
+    It wraps the client's body; the new abstract `GatewayRequestBodyFilterStream` leaves one `ReadAsync` to write.
+    `GatewayRequestBodyContext` carries the request's identifiers, method, path, a copy of the headers, `State`,
+    `ContentLength`, `IsBuffered`, and `TryReserveBuffer`, which reserves held bytes against the hook buffer budget.
+  - To refuse, a read throws the new `GatewayRequestBodyRejectedException(status, contentType, body, headers)`: the
+    upstream request is aborted, so the origin never receives the end of the body, and the client gets that response
+    (`x-sb-request-id` and CORS added). Any other exception is a `500`. A refused body is never retried or failed
+    over and does not count against the origin's health.
+  - A body already in memory (hook-buffered, or up to 1 MiB with a declared length) is filtered before the cache and
+    before any origin is contacted, under `HookTimeoutMs` (`504`); its output is held against the hook buffer budget
+    (`503` with `Retry-After` when full) and sent on every retry.
+  - The client's unread body (open question Q2, answered by test): over HTTP/2 and HTTP/3 the response is sent and
+    only the request's stream is reset with `NO_ERROR`; the connection stays usable. Over HTTP/1.1 the connection is
+    closed after the response, so the gateway first reads and discards up to 64 MiB or 5 seconds of the rest of the
+    body; every client in the tests read the response, including clients that write their whole body before reading.
+  - Fails closed with `500` `invalid_decision` before any origin is contacted for an endpoint without
+    `RequestBodyFilter`, a route outside `RequestBodyFilterRoutes`, no delegate, gRPC, a WebSocket upgrade, or a
+    decision that also calls `ReplaceBody`. Requests without a body never call the filter.
+  - Telemetry: hook `request_body` with outcomes `pass`, `reject`, `error`, `cancelled`; error reason
+    `invalid_length`; rejection policy `request_body_rejected` (response source `Hook` in analytics, completion
+    summary `ErrorCategory`); hook buffer kind `request_filter`; one `hook request_body` span per body; and
+    `GatewayRequestSummary.RequestBodyBytesForwarded`. Grafana's "12 HTTP gateway" transform panels include the hook.
+  - `HookHandlerNotRegistered` gains hook `RequestBodyFilter` for an endpoint with `RequestBodyFilter` whose key
+    resolves to no filter. `PolicyValidator` checks `RequestBodyFilterRoutes` like `DecisionBodyRoutes`.
+  - Dashboard: the endpoint policy editor's Hooks tab shows the two fields (read-only, like the other keys).
+  - `src/SampleGateway` has a new route, `PUT /v1/projects/{project}/blobs/{name}`, whose `BlobDigestFilter` hashes
+    the upload as it streams, holds back the last 16 KiB, and refuses with `400` when the SHA-256 does not match
+    `X-Content-SHA256`.
+
+#### Performance
+
+- Endpoints and decisions that do not ask for a filter run the 7.2.2 code path: the only new work per request is one
+  field check. Measured against 7.2.2 in the same session (`benchmarks/run-hook-overhead.sh`, new `body-filter`
+  arm); see [docs/BENCHMARKING.md](docs/BENCHMARKING.md#request-body-filter-730) and
+  [benchmarks/RESULTS.md](benchmarks/RESULTS.md#request-body-filter-730).
+
+#### For contributors
+
+- New suites `V73Unit_RequestBodyFilter` and `V73Int_RequestBodyFilter`; `V71Int_EmbeddingGuide` runs the sample's
+  blob route. The benchmark host gains the `body-filter` hook arm, and `run-hook-overhead` the `post16m` group.
 
 ### Changes in v7.2.2
 

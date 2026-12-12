@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.2.x to v7.3.0](#upgrading-from-v72x-to-v730)
 - [Upgrading from v7.1.x to v7.2.0](#upgrading-from-v71x-to-v720)
 - [Upgrading from v7.0.x to v7.1.0](#upgrading-from-v70x-to-v710)
 - [Upgrading from v7.0.0 to v7.0.1](#upgrading-from-v700-to-v701)
@@ -27,6 +28,32 @@ upgrading across several versions, start with the oldest section that applies an
 - [Getting Help](#getting-help)
 
 ---
+
+## Upgrading from v7.2.x to v7.3.0
+
+No action is required. Settings files, the management API, the dashboard, and embedding code from v7.2.x keep
+working; update the `SwitchboardApplicationProxy` NuGet package to 7.3.0 and restart. There are no database changes.
+No new Docker images are published for 7.3.0 (the tags stay `v7.2.0`): request body filters are code, so a
+standalone server cannot run one. The dashboard's read-only display of the two new `Hooks` fields comes with the next
+image build; until then the v7.2.0 dashboard keeps them unchanged when it saves an endpoint.
+
+What is new, and off until configured:
+
+- **Request body filters.** `Hooks.RequestBodyFilter` and `Hooks.RequestBodyFilterRoutes` on an endpoint,
+  `GatewayDecision.RequestBodyFilterMode` on a decision, and `SwitchboardCallbacks.RequestBodyFilters` (or
+  `FilterRequestBody`) for the code. See [EMBEDDING.md](EMBEDDING.md#request-body-filters).
+- A stored endpoint policy without the two fields reads as `RequestBodyFilter: false`, so nothing changes. A
+  configuration that sets `RequestBodyFilter: true` loaded by a v7.2.x server is accepted and the field ignored.
+
+For code that embeds Switchboard:
+
+- Every change to the public API is an addition; nothing was renamed or removed. A decision that sets
+  `RequestBodyFilterMode` bypasses the response cache unless it sets `CacheVaryKey`, as `ReplaceBody` does.
+- A new `HookHandlerNotRegistered` warning, with hook `RequestBodyFilter`, appears for an endpoint that sets
+  `Hooks.RequestBodyFilter` while no filter is registered under its key. Register one, or turn the field off.
+- Telemetry gains values, never renames one: hook `request_body`, outcomes `pass` and `reject`, error reason
+  `invalid_length`, rejection policy `request_body_rejected`, and hook buffer kind `request_filter`. Alerts that
+  match on an exact set of `policy` or `hook` values should include them.
 
 ## Upgrading from v7.1.x to v7.2.0
 
