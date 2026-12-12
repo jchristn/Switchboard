@@ -198,7 +198,8 @@ namespace SampleGateway
                     ParameterizedUrls = new Dictionary<string, List<string>>
                     {
                         { "GET", new List<string> { "/v1/projects/{project}", "/v1/projects/{project}/events", "/v1/projects/{project}/feed", "/v1/projects/{project}/socket" } },
-                        { "POST", new List<string> { "/v1/search" } }
+                        { "POST", new List<string> { "/v1/search" } },
+                        { "PUT", new List<string> { "/v1/projects/{project}/blobs/{name}" } }
                     }
                 }
             };
@@ -206,6 +207,8 @@ namespace SampleGateway
             api.Hooks.DecisionHandler = TenantGate.HandlerKey;
             api.Hooks.DecisionBodyLimitBytes = 64 * 1024;   // read JSON bodies up to 64 KiB for the hook...
             api.Hooks.DecisionBodyRoutes = new Dictionary<string, List<string>> { { "POST", new List<string> { "/v1/search" } } };   // ...on this route only
+            api.Hooks.RequestBodyFilter = true;   // the decision may ask for BlobDigestFilter...
+            api.Hooks.RequestBodyFilterRoutes = new Dictionary<string, List<string>> { { "PUT", new List<string> { "/v1/projects/{project}/blobs/{name}" } } };   // ...on uploads only
             api.Hooks.WebSocketInterceptor = ProjectSocketInterceptorFactory.Key;
             api.Hooks.WebSocketMaxMessageBytes = 64 * 1024;
 
@@ -240,6 +243,7 @@ namespace SampleGateway
             callbacks.ResponseTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformResponseAsync;
             callbacks.EventTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformEventAsync;
             callbacks.ChunkTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformChunkAsync;
+            callbacks.RequestBodyFilters[TenantGate.HandlerKey] = BlobDigestFilter.Create;
             callbacks.DecideRequest = _Admin.HandleAsync;   // no key: requests that match no endpoint...
             callbacks.DecideUnmatchedRequests = true;       // ...are handed to it, and AdminRoutes answers /admin/...
             callbacks.WebSocketInterceptors[ProjectSocketInterceptorFactory.Key] = new ProjectSocketInterceptorFactory();

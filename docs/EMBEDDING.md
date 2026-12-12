@@ -36,6 +36,12 @@ the guide shows every part of the sample that touches Switchboard.
   - [Telling 401 from 403 in the legacy callback](#telling-401-from-403-in-the-legacy-callback)
   - [Decision failures](#decision-failures)
 - [Request bodies](#request-bodies)
+- [Request body filters](#request-body-filters)
+  - [Asking for a filter](#asking-for-a-filter)
+  - [Writing a filter](#writing-a-filter)
+  - [Where the filter runs](#where-the-filter-runs)
+  - [Rejecting mid-stream: what the client sees](#rejecting-mid-stream-what-the-client-sees)
+  - [Filter failures](#filter-failures)
 - [Response transforms](#response-transforms)
   - [Asking for a transform](#asking-for-a-transform)
   - [Transforming a response](#transforming-a-response)
@@ -463,7 +469,8 @@ private SwitchboardConfiguration BuildConfiguration()
             ParameterizedUrls = new Dictionary<string, List<string>>
             {
                 { "GET", new List<string> { "/v1/projects/{project}", "/v1/projects/{project}/events", "/v1/projects/{project}/feed", "/v1/projects/{project}/socket" } },
-                { "POST", new List<string> { "/v1/search" } }
+                { "POST", new List<string> { "/v1/search" } },
+                { "PUT", new List<string> { "/v1/projects/{project}/blobs/{name}" } }
             }
         }
     };
@@ -471,6 +478,8 @@ private SwitchboardConfiguration BuildConfiguration()
     api.Hooks.DecisionHandler = TenantGate.HandlerKey;
     api.Hooks.DecisionBodyLimitBytes = 64 * 1024;   // read JSON bodies up to 64 KiB for the hook...
     api.Hooks.DecisionBodyRoutes = new Dictionary<string, List<string>> { { "POST", new List<string> { "/v1/search" } } };   // ...on this route only
+    api.Hooks.RequestBodyFilter = true;   // the decision may ask for BlobDigestFilter...
+    api.Hooks.RequestBodyFilterRoutes = new Dictionary<string, List<string>> { { "PUT", new List<string> { "/v1/projects/{project}/blobs/{name}" } } };   // ...on uploads only
     api.Hooks.WebSocketInterceptor = ProjectSocketInterceptorFactory.Key;
     api.Hooks.WebSocketMaxMessageBytes = 64 * 1024;
 
@@ -560,6 +569,7 @@ private SwitchboardCallbacks BuildCallbacks()
     callbacks.ResponseTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformResponseAsync;
     callbacks.EventTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformEventAsync;
     callbacks.ChunkTransforms[TenantGate.HandlerKey] = TenantResponseTransforms.TransformChunkAsync;
+    callbacks.RequestBodyFilters[TenantGate.HandlerKey] = BlobDigestFilter.Create;
     callbacks.DecideRequest = _Admin.HandleAsync;   // no key: requests that match no endpoint...
     callbacks.DecideUnmatchedRequests = true;       // ...are handed to it, and AdminRoutes answers /admin/...
     callbacks.WebSocketInterceptors[ProjectSocketInterceptorFactory.Key] = new ProjectSocketInterceptorFactory();
@@ -583,7 +593,9 @@ Every member is optional. With none assigned, Switchboard behaves exactly like t
 | `ResponseTransforms` | `IDictionary<string, Func<GatewayResponseContext, CancellationToken, Task>>` | empty | Response transforms by key (v7.2.0); the entry under the endpoint's key is used instead of `TransformResponse` |
 | `TransformEvent` | `Func<GatewayEventStreamContext, CancellationToken, Task>` | `null` | The [event transform](#transforming-server-sent-events), once per server-sent event of an `EventStream` decision, for keys with no `EventTransforms` entry |
 | `EventTransforms` | `IDictionary<string, Func<GatewayEventStreamContext, CancellationToken, Task>>` | empty | Event transforms by key (v7.2.0); the entry under the endpoint's key is used instead of `TransformEvent` |
-| `HookTimeoutMs` | int | `5000` | Time the decision hook gets per request (an endpoint can override it), a WebSocket interceptor per message, the response transform per response, and the event transform per event; 100 to 60,000, clamped |
+| `FilterRequestBody` | `Func<GatewayRequestBodyContext, Stream, Stream>` | `null` | The [request body filter](#request-body-filters) (7.3.0), for decisions that set `RequestBodyFilterMode`, for keys with no `RequestBodyFilters` entry |
+| `RequestBodyFilters` | `IDictionary<string, Func<GatewayRequestBodyContext, Stream, Stream>>` | empty | Request body filters by key (7.3.0); the entry under the endpoint's key is used instead of `FilterRequestBody` |
+| `HookTimeoutMs` | int | `5000` | Time the decision hook gets per request (an endpoint can override it), a WebSocket interceptor per message, the response transform per response, the event transform per event, and the request body filter per body already in memory; 100 to 60,000, clamped |
 | `WebSocketInterceptors` | `IDictionary<string, IWebSocketInterceptorFactory>` | empty | [WebSocket interceptor](#websocket-interception) factories by key, for endpoints whose `Hooks.WebSocketInterceptor` names the key |
 | `TcpSessionHandlers` | `IDictionary<string, ITcpSessionHandlerFactory>` | empty | [TCP session handler](#tcp-session-handlers) factories by key, for TCP endpoints whose `Handler` names the key |
 | `RequestCompleted` | `Action<GatewayRequestSummary>` | `null` | Called once per HTTP request after it ended; see [Completion callbacks](#completion-callbacks) |
@@ -597,9 +609,10 @@ each upgrade or connection reads its factory once, so a change applies to the ne
 digits, `_`, `-`, `.`, or `:`, case-sensitive (`InvalidEndpointPolicy` or `TcpEndpointHandlerInvalid` otherwise).
 The full `Hooks` policy is in [POLICIES.md, Hooks](POLICIES.md#hooks).
 
-An endpoint's `Hooks.DecisionHandler` key selects three delegates, each resolved the same way: the entry under the
-key in `DecisionHandlers`, `ResponseTransforms`, or `EventTransforms` when there is one, else the single delegate
-(`DecideRequest`, `TransformResponse`, or `TransformEvent`). So an application with several policies registers one
+An endpoint's `Hooks.DecisionHandler` key selects its delegates, each resolved the same way: the entry under the
+key in `DecisionHandlers`, `ResponseTransforms`, `EventTransforms`, `ChunkTransforms`, or `RequestBodyFilters` when
+there is one, else the single delegate (`DecideRequest`, `TransformResponse`, `TransformEvent`, `TransformChunk`, or
+`FilterRequestBody`). So an application with several policies registers one
 delegate per key and writes no dispatcher of its own, while one that prefers a single delegate still reads the key
 from `GatewayDecisionContext.HandlerKey` (or `GatewayResponseContext.HandlerKey`) and switches on it. The two styles
 mix: the sample registers its tenant policy by key and keeps `DecideRequest` for requests that match no endpoint,
@@ -636,12 +649,12 @@ in bold. The full table, with every policy and the status code each one answers,
 | 5 | Authentication, on routes in the endpoint's `Authenticated` group: built-in API key and JWT, then | **`AuthenticateAndAuthorize`** |
 | 6 | Request body read for the hook (`Hooks.DecisionBodyLimitBytes`), decoded when `Compression.DecompressRequests` applies | |
 | 7 | Decision, on every route of an endpoint whose `Hooks.DecisionHandler` names a key | **`DecideRequest`** |
-| 8 | Rate limit, body size limit, request decompression, affinity cookie | |
+| 8 | Rate limit, body size limit, request decompression, affinity cookie | **`RequestBodyFilters`** (7.3.0) on a body already in memory, when the decision asked for a filter |
 | 9 | WebSocket upgrade: tunnel to the origin | **`WebSocketInterceptors`**: the factory after the `101`, then the interceptor per message |
 | 10 | Response cache lookup | Skipped when the decision asks for a response transform |
 | 11 | Origin selection and the per-origin concurrency limit | |
 | 12 | Forwarded request: `RewriteUrls`, then the decision's `RewritePath` and `RewriteQuery`; request header rules, then the decision's header changes (blocked headers always win); the decision's replacement body | |
-| 13 | Proxy, with timeouts and retries | |
+| 13 | Proxy, with timeouts and retries | **`RequestBodyFilters`** (7.3.0) on a streamed body, as it is sent |
 | 14 | Response transform on the final origin response | **`TransformResponse`**, and **`TransformEvent`** per server-sent event |
 | 15 | Decoration (`x-sb-*`, CORS, `RateLimit-*`, affinity cookie, response header rules), then compression | |
 | 16 | Request history, metrics, analytics | |
@@ -749,10 +762,11 @@ private static GatewayDecision ContinueFor(Tenant tenant)
 | `RewritePath` | Path sent to the origin, applied after `RewriteUrls` and on every retry. Absolute, without `?`, `#`, control characters, or `.` and `..` segments (checked after decoding). On an endpoint with `PreservePathDotSegments` (v7.2.0) `.` and `..` segments are allowed and reach the origin as written; the other rules still apply (see [POLICIES.md](POLICIES.md#dot-segments-in-paths-preservepathdotsegments)) |
 | `RewriteQuery` | Query sent to the origin, with or without a leading `?`; an empty string removes it. A stripped API key query parameter stays stripped |
 | `ReplaceBody(body, contentType)` | A new request body for the origin, sent on every attempt with its own `Content-Length`. Only a `Buffered` body can be replaced; see [Request bodies](#request-bodies) |
+| `RequestBodyFilterMode` | 7.3.0: `Inspect` or `Transform` runs the endpoint's [request body filter](#request-body-filters) over the body as it is forwarded. Needs `Hooks.RequestBodyFilter`; cannot be combined with `ReplaceBody` |
 | `SetHeaders`, `RemoveHeaders` (`SetHeader`, `RemoveHeader`) | Request headers for the origin. Removes run first, then sets, after the endpoint's request header rules. `Host` and the framing and hop-by-hop headers cannot be set; a header on the blocked headers list is never sent |
 | `Identity`, `Claims` | Replace the authenticated identity for `AuthIdentity` rate limits, sticky affinity, pinning, the `{identity}` template variable, and the auth context header. Up to 1,024 characters. The request counts as authenticated in history |
 | `ResponseMode`, `ResponseBufferLimitBytes`, `OnUnbufferableResponse` | Ask for a [response transform](#response-transforms) of the origin's response |
-| `CacheVaryKey` | Cache partition for a request the decision rewrites (1 to 256 characters, no control characters). Without it, a decision that sets `RewritePath`, `RewriteQuery`, `SetHeaders`, `RemoveHeaders`, or `ReplaceBody` bypasses the cache; see [Caching and compression](#caching-and-compression) |
+| `CacheVaryKey` | Cache partition for a request the decision rewrites (1 to 256 characters, no control characters). Without it, a decision that sets `RewritePath`, `RewriteQuery`, `SetHeaders`, `RemoveHeaders`, `ReplaceBody`, or `RequestBodyFilterMode` bypasses the cache; see [Caching and compression](#caching-and-compression) |
 
 Both kinds can also carry:
 
@@ -917,6 +931,187 @@ origin from memory with a `Content-Length`. One that runs past it is `TooLarge`,
 the bytes already read first, so the origin gets exactly what the client sent. Code that checks for `Buffered`
 works the same for both kinds of body. A client that goes away during the read ends the request as `499` and the
 hook does not run.
+
+## Request body filters
+
+A decision sees at most a buffered body. Some checks need the whole body and cannot wait for it in memory: a
+signature over every chunk of an upload, a virus scan, a byte or rate limit of your own, a checksum the client
+declared. Others change the body as it goes: a format conversion, encryption, redaction. Since 7.3.0 a decision
+can put a **request body filter** between the client and the origin. The filter is a `Stream` that wraps the
+client's body; Switchboard reads the origin's body from it, so the filter sees every byte before the origin does,
+can hold bytes back, and can refuse the body part way through. A refusal aborts the upstream request, so the origin
+never receives the end of the body, and the client gets the filter's response.
+
+### Asking for a filter
+
+Two settings and one decision field are needed, so a filter never runs by accident:
+
+- The endpoint sets `Hooks.RequestBodyFilter = true` (it needs a `Hooks.DecisionHandler`), and can name the routes
+  with `Hooks.RequestBodyFilterRoutes` in the endpoint route syntax (empty covers every route). The sample turns it
+  on for `PUT /v1/projects/{project}/blobs/{name}` only, as its [configuration](#applying-a-configuration) shows.
+- The application registers the filter in `Callbacks.RequestBodyFilters` under the endpoint's key, or assigns the
+  single `Callbacks.FilterRequestBody`. They resolve like the other keyed delegates.
+- The decision sets `RequestBodyFilterMode` to `Inspect` or `Transform`. `None` (the default) runs no filter, so an
+  endpoint that allows filters costs nothing on requests whose decision asks for none.
+
+The sample's upload route checks the digest header, rewrites the path, and asks for the filter:
+
+<!-- example: decision-body-filter -->
+```csharp
+private static GatewayDecision DecideBlobUpload(GatewayDecisionContext ctx, Tenant tenant)
+{
+    string? internalName = tenant.ToInternal(ctx.RouteParameters["project"]);
+    if (internalName == null) return Refuse(tenant, 404, "no such project");
+    string? digest = ctx.Headers?[BlobDigestFilter.DigestHeader];
+    if (digest == null || digest.Length != 64 || !IsHex(digest))
+        return Refuse(tenant, 400, "send X-Content-SHA256 with the body's SHA-256 in hexadecimal");
+
+    GatewayDecision decision = ContinueFor(tenant);
+    decision.RewritePath = "/projects/" + internalName + "/blobs/" + ctx.RouteParameters["name"];
+    decision.RequestBodyFilterMode = GatewayRequestBodyFilterModeEnum.Inspect;   // BlobDigestFilter checks the body as it streams
+    decision.CaptureBodies = false;
+    return decision;
+}
+```
+
+The decision's `State` reaches the filter as `GatewayRequestBodyContext.State`, which is how a hook hands a filter
+what it worked out (a verified signing key, a tenant, an expected digest). A decision that asks for a filter fails
+closed with `500` (`invalid_decision`) before any origin is contacted when the endpoint does not set
+`Hooks.RequestBodyFilter`, the route is outside `Hooks.RequestBodyFilterRoutes`, no delegate is registered, the
+request is a WebSocket upgrade or gRPC, or the decision also calls `ReplaceBody`. A request without a body never
+calls the filter. A filter forces the request past the response cache unless the decision sets `CacheVaryKey`, as
+`ReplaceBody` does.
+
+### Writing a filter
+
+The delegate gets a `GatewayRequestBodyContext` and the client's body as a read-only, forward-only stream, and
+returns the stream to read from. Deriving from `GatewayRequestBodyFilterStream` leaves one method to write,
+`ReadAsync(Memory<byte>, CancellationToken)`; the base class keeps the inner stream as `Inner`, routes every other
+read to that method, and disposes `Inner`. The sample's filter hashes the body and holds the last 16 KiB until the
+hash is known:
+
+<!-- example: body-filter-create, body-filter-read -->
+```csharp
+/// <summary>
+/// The filter delegate: wrap the client's body for one request.
+/// </summary>
+/// <param name="ctx">The request.</param>
+/// <param name="inner">The client's body.</param>
+/// <returns>The filtered body.</returns>
+public static Stream Create(GatewayRequestBodyContext ctx, Stream inner)
+{
+    // The decision hook already checked the header; the filter's buffer counts against the hook buffer budget.
+    string expected = ctx.Headers[DigestHeader]!.ToLowerInvariant();
+    IDisposable? lease = ctx.TryReserveBuffer(BufferBytes);
+    if (lease == null) throw new GatewayRequestBodyRejectedException(503, "application/json", "{\"error\":\"busy, retry\"}");
+    return new BlobDigestFilter(inner, expected, lease);
+}
+
+/// <inheritdoc />
+public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+{
+    while (true)
+    {
+        if (_Verified) return Release(buffer);
+
+        // Hand on everything but the last HoldBackBytes seen so far.
+        if (_Count > HoldBackBytes) return Shift(buffer, _Count - HoldBackBytes);
+
+        int n = await Inner.ReadAsync(_Buffer.AsMemory(_Count), cancellationToken).ConfigureAwait(false);
+        if (n == 0)
+        {
+            string actual = Convert.ToHexString(_Hash.GetHashAndReset()).ToLowerInvariant();
+            if (actual != _Expected)
+                throw new GatewayRequestBodyRejectedException(400, "application/json", "{\"error\":\"the body does not match X-Content-SHA256\"}");
+            _Verified = true;   // the held tail may go now
+            continue;
+        }
+
+        _Hash.AppendData(_Buffer, _Count, n);
+        _Count += n;
+    }
+}
+```
+
+`GatewayRequestBodyContext` carries `RequestId`, `TraceId`, `ListenerId`, `EndpointId`, `HandlerKey`, `Method`,
+`Path` (as received, before rewrites), a copy of the request `Headers`, `ClientIp`, `HttpVersion`, the decision's
+`State`, the `Mode`, `ContentLength` (the declared length, `-1` when unknown or when the body is decoded), and
+`IsBuffered` (true when the whole body was already in memory). `TryReserveBuffer(bytes)` reserves space in the
+hook buffer budget for bytes the filter holds; it returns `null` when the budget is full, and every reservation is
+released when the filter is done. A filter can choose what a full budget means: the sample refuses with `503`.
+
+Rules for the stream:
+
+- Read the given stream only, and return `0` once, at the end. A read waits for the client under the endpoint's
+  idle timeout; there is no other time limit on a streamed body, so do not block on anything else for long.
+- To hold bytes back, do not return them yet. To refuse the body, throw
+  `GatewayRequestBodyRejectedException(status, contentType, body, headers)` from a read (or from the delegate). The
+  status is 400 to 599; the headers follow the decision's rules (no `Content-Type`, framing, or hop-by-hop headers).
+- Any other exception is a filter failure: the upstream request is aborted and the client gets `500`. The message
+  is never logged or sent; the log has the exception's type only.
+- An exception from the given stream (the client went away, the idle timeout, `MaxRequestBodySize`, a body that
+  cannot be decoded) is handled exactly as without a filter, even when the filter catches and wraps it.
+- Switchboard disposes the returned stream when the body is done, on every outcome.
+
+| `RequestBodyFilterMode` | The filter may | The origin gets |
+|---|---|---|
+| `Inspect` | Read, hold back, and reject. It must hand on exactly the bytes it read, in order | The client's framing: its `Content-Length`, or chunked. Handing on more bytes than were read so far, or a different total, fails the request with `500` (`invalid_length`) |
+| `Transform` | Also change, add, or drop bytes | A streamed body chunked, without `Content-Length`; a body in memory with the output's length. The output is limited by `MaxRequestBodySize` (`413`) |
+
+`MaxRequestBodySize` always counts the client's bytes, after request decompression; the filter sees the decoded
+body when the endpoint decompresses requests.
+
+### Where the filter runs
+
+A body that is already in memory (one the decision hook buffered, or a body of up to 1 MiB with a declared length)
+is filtered as soon as the decision is accepted, before the response cache and before any origin
+is contacted, under `Callbacks.HookTimeoutMs` (`504` when it takes longer). A refusal there means the origin never
+sees the request at all. The output is held in memory, counted against the hook buffer budget (`503` with
+`Retry-After` when it does not fit), and sent on every retry under the endpoint's retry rules.
+
+Any other body is filtered while it streams to the origin. Such a request is not retried after its body started,
+as without a filter; a refused body is never retried or sent to another origin, and does not count against the
+origin's health.
+
+### Rejecting mid-stream: what the client sees
+
+When the filter refuses a streamed body, Switchboard aborts the upstream request (an HTTP/1.1 origin connection is
+closed before the end of the body; an HTTP/2 origin stream is reset), then answers the client with the filter's
+status, content type, body, and headers, decorated like any hook answer (`x-sb-request-id`, CORS). How the
+response reaches a client that is still sending depends on the protocol. This was measured with the 7.3.0
+integration suite (`V73Int_RequestBodyFilter`):
+
+- HTTP/2 and HTTP/3: the response is sent, then only the request's stream is reset with `NO_ERROR` (RFC 9113,
+  section 8.1). The client reads the response and stops sending; the connection stays open for other requests.
+- HTTP/1.1: the web server cannot keep a connection whose request body was not read to its end, so it answers with
+  `Connection: close` and closes the connection after the response. Closing a socket with unread data resets it,
+  and a client that writes its whole body before it reads (the .NET `HttpClient` does) would see the reset instead
+  of the response. Switchboard therefore reads and discards the rest of the body, up to 64 MiB or 5 seconds, before
+  it answers. Within those bounds every client got the response in the tests (20 of 20 clients that read while
+  writing, 10 of 10 that wrote first, `Content-Length` and chunked). A larger remainder gets the response and a
+  closed connection, which a client that writes first may see as a reset.
+
+The origin may also answer before the body ends (some origins send `413` early). If the client's response has not
+started when the filter refuses, the filter's response wins; otherwise the client connection is closed. If the
+origin's response is complete before the filter refuses, the origin's response is relayed.
+
+### Filter failures
+
+| Failure | Client gets | Metrics |
+|---|---|---|
+| The filter rejects | The rejection's status, body, and headers | outcome `reject`; rejection policy `request_body_rejected` |
+| A rejection with an invalid status or headers | `500` | outcome `error`, reason `invalid_response` |
+| Any other exception, or a null stream | `500` | outcome `error`, reason `exception` |
+| `Inspect` output of the wrong length | `500` | outcome `error`, reason `invalid_length` |
+| A body in memory not filtered within `HookTimeoutMs` | `504` | outcome `error`, reason `timeout` |
+| `Transform` output over `MaxRequestBodySize` | `413` | outcome `cancelled` |
+| The output of a body in memory over the hook buffer budget | `503` with `Retry-After: 1` | outcome `cancelled`; buffer rejection kind `request_filter` |
+| The client goes away, or its body fails | As without a filter (`499` in history) | outcome `cancelled` |
+| The response already started | The client connection is closed | as above |
+
+Every failure aborts the upstream request; none is retried. The completion summary has `ErrorCategory`
+`request_body_rejected` for a rejection, and `RequestBodyBytesForwarded`, the bytes the filter handed to the origin
+(`0` when a body in memory was refused before any origin was contacted, `null` when no filter ran).
 
 ## Response transforms
 
@@ -1746,14 +1941,14 @@ balancer's PROXY v2 header (`AcceptProxyProtocol`, `TrustedProxies`); see
 ## Telemetry for hooks
 
 Every hook reports on three shared metrics, told apart by the `hook` label: `decision`, `response`, `event`,
-`chunk` (7.2.0), `websocket`, `tcp_session`, `request_completed`, and `tcp_session_completed`.
+`chunk` (7.2.0), `request_body` (7.3.0), `websocket`, `tcp_session`, `request_completed`, and `tcp_session_completed`.
 
 | Metric | Labels and values |
 |---|---|
-| `switchboard_hook_invocations_total{hook,outcome}` | `decision`: `continue`, `respond`, `error`, `timeout`, `cancelled` (the client left; not an error), `not_registered`. `response`: `transform`, `unbufferable`, `error`, `timeout`. `event`: `forward`, `drop`, `error`, `timeout`. `chunk` (7.2.0): `forward`, `drop`, `transform`, `error`, `timeout`. `websocket`: `forward`, `replace`, `drop`, `reply`, `close`, `error`, `timeout`. `tcp_session`: `ok`, `error`, `not_registered`. The completion callbacks: `ok`, `error` |
+| `switchboard_hook_invocations_total{hook,outcome}` | `decision`: `continue`, `respond`, `error`, `timeout`, `cancelled` (the client left; not an error), `not_registered`. `response`: `transform`, `unbufferable`, `error`, `timeout`. `event`: `forward`, `drop`, `error`, `timeout`. `chunk` (7.2.0): `forward`, `drop`, `transform`, `error`, `timeout`. `request_body` (7.3.0): `pass`, `reject`, `error`, `cancelled`. `websocket`: `forward`, `replace`, `drop`, `reply`, `close`, `error`, `timeout`. `tcp_session`: `ok`, `error`, `not_registered`. The completion callbacks: `ok`, `error` |
 | `switchboard_hook_duration_seconds{hook}` | Time spent in the hook per call. Not recorded for `tcp_session`, whose time is on `switchboard_tcp_connection_duration_seconds` |
-| `switchboard_hook_errors_total{hook,reason}` | `exception`, `timeout`, `invalid_decision`, `invalid_response`, `event_too_large`, `item_too_large` (7.2.0, a stream line or emitted item over the limit), `invalid_verdict`, `not_registered`, `cancelled` (transforms and interceptors; the decision hook counts a client that left as outcome `cancelled` only), as in each hook's failure table |
-| `switchboard_gateway_rejections_total{policy}` | `hook_respond` (a `Respond` of 400 or more; a 2xx or 3xx answer is a completed request), `hook_error`, `hook_timeout`, `hook_not_registered`, `response_unbufferable`, `affinity_store_unavailable` (7.2.0, learned affinity `Reject503`) |
+| `switchboard_hook_errors_total{hook,reason}` | `exception`, `timeout`, `invalid_decision`, `invalid_response`, `event_too_large`, `item_too_large` (7.2.0, a stream line or emitted item over the limit), `invalid_verdict`, `invalid_length` (7.3.0, an `Inspect` filter changed the length), `not_registered`, `cancelled` (transforms and interceptors; the decision hook counts a client that left as outcome `cancelled` only), as in each hook's failure table |
+| `switchboard_gateway_rejections_total{policy}` | `hook_respond` (a `Respond` of 400 or more; a 2xx or 3xx answer is a completed request), `hook_error`, `hook_timeout`, `hook_not_registered`, `response_unbufferable`, `affinity_store_unavailable` (7.2.0, learned affinity `Reject503`), `request_body_rejected` (7.3.0, a request body filter refused the body) |
 | `switchboard_ws_messages_intercepted_total{direction,verdict}` | Verdicts `forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large`, `over_budget` (7.2.0, the buffer budget was full; closed with 1013) |
 | `switchboard_tcp_handler_sessions_total{outcome}` | `closed`, `error`, `reset`, `no_origin`, `stopped`, `not_registered` |
 | `switchboard_tcp_connections_total{outcome}` | `handled` for a handler session, `handler_not_registered` for a key with no factory |
@@ -1763,9 +1958,9 @@ Every hook reports on three shared metrics, told apart by the `hook` label: `dec
 
 Labels never carry the endpoint, identity, tenant, handler key, or `State`. Each decision, response, and event
 call, and each WebSocket message, has a child span of the request span (`hook decision`, `hook response`,
-`hook event`, `hook chunk`, `hook websocket`) with its status set to Ok or Error; each TCP handler session has a
+`hook event`, `hook chunk`, `hook request_body` (one per filtered body, with the bytes in and out), `hook websocket`) with its status set to Ok or Error; each TCP handler session has a
 `hook tcp_session` span under the accept span. The completion callbacks have no spans, because they run after the
-request's spans ended; correlate through `TraceId`. In analytics, a `Respond` answer has response source `Hook`, a
+request's spans ended; correlate through `TraceId`. In analytics, a `Respond` answer and a request body filter's rejection have response source `Hook`, a
 hook failure is `NoOrigin` (or `Timeout` for a timeout), and TCP handler sessions end with close reasons
 `HandlerClosed` or `HandlerError`. The Grafana dashboards have a row each: "33 Policies and security" for the
 decision hook and the completion callbacks, "12 HTTP gateway" for response, event, and chunk transforms, response
@@ -1799,6 +1994,11 @@ Go through this list before an embedding application ships. The sample follows e
 - If a decision hook rewrites requests on a cached endpoint, let those requests bypass the cache (the default) or
   set `CacheVaryKey` to exactly what the rewrite depends on. A key broader than that would share one caller's
   response with another.
+- Treat a request body filter as part of the request path. Never log the bytes it reads, keep the rejection body to
+  what the client may know, and remember that an `Inspect` filter holds back bytes, not the request: the origin
+  receives everything before the held bytes, so a filter that must keep an unverified body from the origin entirely
+  has to hold all of it (and reserve the memory with `TryReserveBuffer`), or the origin must discard an upload that
+  did not complete. An origin never sees the end of a refused body.
 - Strip what the origin must not see. Remove the client's credentials with `RemoveHeader`, replace a query that
   carried a token with `RewriteQuery`, and remember that blocked headers win over `SetHeaders`.
 - Keep hooks fast and bounded. Each has a timeout (`HookTimeoutMs`, `Hooks.DecisionTimeoutMs`), a hook that fails
@@ -1852,7 +2052,7 @@ and set a budget for the total with `SwitchboardSettings.HookBuffers.MaxTotalByt
   the item limit, and a WebSocket closes with `1013`.
 - Watch `switchboard_hook_buffer_bytes` (bytes reserved now, summed over the daemons of the process) and
   `switchboard_hook_buffer_rejections_total` (by `kind`: `decision_body`, `response`, `event`, `line`,
-  `websocket`). Rejections mean the budget is too small for the traffic, or a few clients are sending very large
+  `websocket`, and since 7.3.0 `request_filter` for a request body filter's output and `TryReserveBuffer`). Rejections mean the budget is too small for the traffic, or a few clients are sending very large
   bodies.
 - `POST /config/validate` and `ApplyConfigurationAsync` report the warning `LargeHookBuffer` for an endpoint whose request
   body or WebSocket message limit is above 64 MiB while no budget is set.

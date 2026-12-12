@@ -136,7 +136,9 @@ namespace Test.Shared
                 new TestCaseDescriptor(IntId, "CompletionCounters", "The completion callbacks count requests, refusals, bytes, and TCP sessions per tenant, and anonymous refusals separately",
                     executeAsync: CompletionCountersAsync),
                 new TestCaseDescriptor(IntId, "AdminDrain", "The admin routes need the admin token, list origins, and drain and undrain through daemon.Origins",
-                    executeAsync: AdminDrainAsync)
+                    executeAsync: AdminDrainAsync),
+                new TestCaseDescriptor(IntId, "BlobDigestFilter", "7.3.0 SB-12: a blob upload whose body matches X-Content-SHA256 reaches the origin whole, small or streamed; a mismatch is refused with 400 and the origin records nothing; a missing digest is refused by the hook",
+                    executeAsync: BlobDigestFilterAsync)
             });
         }
 
@@ -384,6 +386,48 @@ namespace Test.Shared
 
                 HttpResponseMessage usage = await SendAsync(http, HttpMethod.Get, "/admin/usage", AdminRoutes.AdminToken, token).ConfigureAwait(false);
                 Check.Contains(await BodyAsync(usage, token).ConfigureAwait(false), "\"acme\"", "GET /admin/usage reports the counters");
+            }, ct);
+        }
+
+        private static Task BlobDigestFilterAsync(CancellationToken ct)
+        {
+            return WithGatewayAsync(async (gateway, origin, http, token) =>
+            {
+                foreach (int size in new[] { 1000, 3 * 1024 * 1024 })
+                {
+                    byte[] blob = new byte[size];
+                    new Random(size).NextBytes(blob);
+                    string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(blob)).ToLowerInvariant();
+
+                    using (HttpRequestMessage good = Request(HttpMethod.Put, "/v1/projects/images/blobs/cat-" + size + ".png", AcmeToken))
+                    {
+                        good.Content = new ByteArrayContent(blob);
+                        good.Headers.TryAddWithoutValidation(BlobDigestFilter.DigestHeader, digest);
+                        using HttpResponseMessage response = await http.SendAsync(good, token).ConfigureAwait(false);
+                        Check.Equal(HttpStatusCode.OK, response.StatusCode, "matching digest, " + size + " bytes");
+                        Check.Contains(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false), "\"bytes\":" + size, "the origin got every byte");
+                    }
+                    Check.True(origin.Received.Any(l => l == "PUT /projects/p-7f3a91/blobs/cat-" + size + ".png for acme, " + size + " bytes"), "recorded with the internal name");
+
+                    blob[size / 2] ^= 0xFF;
+                    using (HttpRequestMessage bad = Request(HttpMethod.Put, "/v1/projects/images/blobs/bad-" + size + ".png", AcmeToken))
+                    {
+                        bad.Content = new ByteArrayContent(blob);
+                        bad.Headers.TryAddWithoutValidation(BlobDigestFilter.DigestHeader, digest);
+                        using HttpResponseMessage response = await http.SendAsync(bad, token).ConfigureAwait(false);
+                        Check.Equal(HttpStatusCode.BadRequest, response.StatusCode, "mismatch, " + size + " bytes");
+                        Check.Contains(await response.Content.ReadAsStringAsync(token).ConfigureAwait(false), "does not match X-Content-SHA256", "the filter's body");
+                    }
+                    await Task.Delay(200, token).ConfigureAwait(false);
+                    Check.False(origin.Received.Any(l => l.Contains("/blobs/bad-" + size)), "the origin recorded no mismatched upload");
+                }
+
+                using (HttpRequestMessage none = Request(HttpMethod.Put, "/v1/projects/images/blobs/x.png", AcmeToken))
+                {
+                    none.Content = new ByteArrayContent(new byte[10]);
+                    using HttpResponseMessage response = await http.SendAsync(none, token).ConfigureAwait(false);
+                    Check.Equal(HttpStatusCode.BadRequest, response.StatusCode, "no digest");
+                }
             }, ct);
         }
 

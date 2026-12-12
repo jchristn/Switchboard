@@ -63,6 +63,7 @@ namespace SampleGateway
             // guide:end decision-authenticate
 
             if (ctx.Method == "POST" && ctx.Path == "/v1/search") return Task.FromResult(DecideSearch(ctx, tenant));
+            if (ctx.Method == "PUT") return Task.FromResult(DecideBlobUpload(ctx, tenant));
             return Task.FromResult(DecideProject(ctx, tenant));
         }
 
@@ -164,6 +165,32 @@ namespace SampleGateway
             return decision;
         }
         // guide:end decision-body
+
+        // guide:begin decision-body-filter
+        private static GatewayDecision DecideBlobUpload(GatewayDecisionContext ctx, Tenant tenant)
+        {
+            string? internalName = tenant.ToInternal(ctx.RouteParameters["project"]);
+            if (internalName == null) return Refuse(tenant, 404, "no such project");
+            string? digest = ctx.Headers?[BlobDigestFilter.DigestHeader];
+            if (digest == null || digest.Length != 64 || !IsHex(digest))
+                return Refuse(tenant, 400, "send X-Content-SHA256 with the body's SHA-256 in hexadecimal");
+
+            GatewayDecision decision = ContinueFor(tenant);
+            decision.RewritePath = "/projects/" + internalName + "/blobs/" + ctx.RouteParameters["name"];
+            decision.RequestBodyFilterMode = GatewayRequestBodyFilterModeEnum.Inspect;   // BlobDigestFilter checks the body as it streams
+            decision.CaptureBodies = false;
+            return decision;
+        }
+        // guide:end decision-body-filter
+
+        private static bool IsHex(string value)
+        {
+            foreach (char c in value)
+            {
+                if (!Uri.IsHexDigit(c)) return false;
+            }
+            return true;
+        }
 
         #endregion
     }

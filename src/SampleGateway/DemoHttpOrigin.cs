@@ -15,7 +15,8 @@ namespace SampleGateway
     /// The sample's built-in HTTP origin: a stand-in for an internal service that only knows internal project names.
     /// It answers <c>GET /health</c>, <c>GET /projects/{id}</c> (JSON), <c>GET /projects/{id}/events</c> (server-sent
     /// events, with <c>ping</c> events between updates), <c>GET /projects/{id}/feed</c> (newline-delimited JSON, or
-    /// JSON with <c>?format=json</c>), <c>POST /search</c> (JSON), and a WebSocket at
+    /// JSON with <c>?format=json</c>), <c>POST /search</c> (JSON), <c>PUT /projects/{id}/blobs/{name}</c> (counts the
+    /// bytes), and a WebSocket at
     /// <c>/socket?project={id}</c> that greets the client and echoes every JSON message back. Every request it receives
     /// is recorded (and written to <see cref="Output"/>), so the rewrites Switchboard made are visible. Thread safe.
     /// </summary>
@@ -142,6 +143,15 @@ namespace SampleGateway
                     ["results"] = new JsonArray("cat.png", "cat-2.png")
                 };
                 await ctx.Response.Send(answer.ToJsonString()).ConfigureAwait(false);
+                return;
+            }
+
+            if (method == "PUT" && parts.Length == 4 && parts[0] == "projects" && parts[2] == "blobs")
+            {
+                // Reached only with a complete body: the gateway's filter holds the end back until the digest matches.
+                byte[] blob = ctx.Request.DataAsBytes ?? Array.Empty<byte>();
+                Record("PUT " + path + " for " + tenant + ", " + blob.Length + " bytes");
+                await ctx.Response.Send(new JsonObject { ["project"] = parts[1], ["name"] = parts[3], ["bytes"] = blob.Length }.ToJsonString()).ConfigureAwait(false);
                 return;
             }
 
