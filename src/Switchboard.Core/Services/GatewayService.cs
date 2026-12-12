@@ -687,6 +687,16 @@
 
                 #endregion
 
+                #region Request-Body-Filter
+
+                // SB-12: a body already in memory (or read into memory now, within the buffered limit) goes through the
+                // decision's request body filter before the cache and origin selection, so a rejection never reaches an
+                // origin and the filtered bytes can be retried. A streamed body is filtered as it is forwarded.
+                if (facts.RequestBodyFilter != null && !await TryFilterBufferedBodyAsync(ctx, facts, endpoint, state, captureContext).ConfigureAwait(false))
+                    return;
+
+                #endregion
+
                 #region Affinity-Cookie
 
                 // cookieResult is the affinity outcome known before selection (miss or invalid_signature);
@@ -899,6 +909,15 @@
                         return;
                     }
 
+                    if (state.RequestBody?.Filter != null && state.RequestBody.Filter.Failed)
+                    {
+                        // SB-12: the request body filter rejected or failed while the body streamed. The upstream request
+                        // was aborted, so the origin never got the end of the body. Never retried, never failed over, and
+                        // not counted against the origin.
+                        await SendRequestBodyFilterFailureAsync(ctx, facts, endpoint, state.RequestBody.Filter, captureContext).ConfigureAwait(false);
+                        return;
+                    }
+
                     if (state.RequestBody != null && state.RequestBody.Malformed)
                     {
                         // A streamed compressed body turned out not to be valid for its Content-Encoding. Never retried.
@@ -1069,6 +1088,8 @@
             {
                 // SB-5: the body read for the decision hook is no longer needed once the request is answered.
                 attemptState?.DecisionBodyLease?.Dispose();
+                // SB-12: whatever a request body filter still holds.
+                facts.RequestBodyFilter?.Run?.ReleaseLeases();
 
                 // Record the request-level metrics from the final response, regardless of outcome.
                 SwitchboardTelemetry.RecordRequest(telemetryEndpoint, telemetryMethod, ctx.Response.StatusCode, telemetryListener);
@@ -3606,9 +3627,17 @@
                         // E4: a body the decision hook replaced (only ever a buffered one) is sent from memory on every
                         // attempt, with its own Content-Length.
                         byte[] replacementBody = facts?.Decision?.ReplacementBody;
+                        // SB-12: the decision's request body filter, if it asked for one.
+                        RequestBodyFilterPlan bodyFilter = facts?.RequestBodyFilter;
                         if (replacementBody != null)
                         {
                             req.Content = new ByteArrayContent(replacementBody);
+                        }
+                        else if (state.FilteredRequestBody != null)
+                        {
+                            // SB-12: a body in memory was filtered before any origin was contacted; its output is sent on
+                            // every attempt, with its own Content-Length.
+                            req.Content = new ByteArrayContent(state.FilteredRequestBody);
                         }
                         else if (grpcRequest)
                         {
@@ -3667,7 +3696,12 @@
                             if (state.RequestCodings != null)
                                 streamedBody = new ClientBodyContent(RequestDecompressor.Streamed(readChunk, state.RequestCodings), DecompressedBodyLimit(ep));
                             else
-                                streamedBody = new ClientBodyContent(readChunk, ep.MaxRequestBodySize, knownLength);
+                                streamedBody = new ClientBodyContent(readChunk, ep.MaxRequestBodySize, bodyFilter != null && bodyFilter.Mode == GatewayRequestBodyFilterModeEnum.Transform ? -1 : knownLength);
+
+                            // SB-12: the body goes through the filter as it is forwarded; Inspect keeps the client's length,
+                            // Transform sends it without one. The filter itself is created when the body is first read.
+                            if (bodyFilter != null)
+                                streamedBody.Filter = StartRequestBodyFilterRun(ctx, facts, ep, bodyFilter, false, state.RequestCodings != null ? -1 : knownLength);
                             req.Content = streamedBody;
                         }
                         else if (state.DecodedRequestBody != null)
@@ -4391,6 +4425,13 @@
                     LogClientDisconnected(origin, ep, requestGuid, responseStarted ? "relaying the response" : (enteredSemaphore ? "waiting for the origin's response" : "queued for the origin"));
                     return ProxyOutcome.ClientDisconnected;
                 }
+                catch (Exception) when (!refreshOnly && state.RequestBody?.Filter != null && state.RequestBody.Filter.Failed)
+                {
+                    // SB-12: the request body filter stopped the upload; the caller answers the client. Nothing the filter
+                    // said is logged.
+                    _Logging.Debug(_Header + "request body filter stopped the upload to origin " + origin.Identifier + " for request " + requestGuid.ToString());
+                    return responseStarted ? ProxyOutcome.FailedResponseStarted : ProxyOutcome.Failed;
+                }
                 catch (OperationCanceledException oce)
                 {
                     string phase = null;
@@ -4504,7 +4545,8 @@
                     // Feed the outcome into passive health checking and latency-aware balancing before the
                     // response is disposed. A null response or a 5xx status counts as a failure.
                     // A client that left before the origin answered says nothing about the origin.
-                    if (resp != null || !clientDisconnected)
+                    // SB-12: neither is a body the request body filter refused (not the origin's fault).
+                    if ((resp != null || !clientDisconnected) && !(resp == null && state.RequestBody?.Filter != null && state.RequestBody.Filter.Failed))
                         RecordProxyOutcome(origin, ep.Identifier, facts?.ListenerId, resp != null ? (int)resp.StatusCode : 0, resp != null, (double)ts.TotalMs, resp != null ? OriginProtocolSelector.Label(resp.Version) : "unknown");
 
                     if (facts != null && !refreshOnly && resp != null)

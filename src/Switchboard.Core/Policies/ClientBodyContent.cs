@@ -62,6 +62,12 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public Action? OnCompleted { get; set; } = null;
 
+        /// <summary>
+        /// The request body filter run the body passes through on its way to the origin (plan item SB-12), or null for
+        /// none. Set before the content is sent.
+        /// </summary>
+        internal RequestBodyFilterRun? Filter { get; set; } = null;
+
         #endregion
 
         #region Private-Members
@@ -111,6 +117,12 @@ namespace Switchboard.Core.Policies
                 throw new InvalidOperationException("The client's request body was already sent and cannot be sent again.");
             OnStarted?.Invoke();
 
+            if (Filter != null)
+            {
+                await SerializeFilteredAsync(stream, Filter, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
             while (true)
             {
                 byte[]? data;
@@ -149,6 +161,58 @@ namespace Switchboard.Core.Policies
         {
             length = _KnownLength;
             return _KnownLength >= 0;
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        // SB-12: the client's body (counted against the limit, as without a filter) goes through the filter, and the
+        // filter's output to the origin. A failure of either stops the send, so the origin never gets the end of the body.
+        private async Task SerializeFilteredAsync(Stream stream, RequestBodyFilterRun filter, CancellationToken cancellationToken)
+        {
+            RequestBodyFilterInput input = new RequestBodyFilterInput(async token =>
+            {
+                byte[]? data;
+                bool isFinal;
+                try
+                {
+                    (data, isFinal) = await _ReadChunk(token).ConfigureAwait(false);
+                }
+                catch (InvalidDataException)
+                {
+                    Volatile.Write(ref _Malformed, 1);
+                    throw;
+                }
+                if (data != null && data.Length > 0)
+                {
+                    long total = Interlocked.Add(ref _BytesRead, data.Length);
+                    if (_MaxBytes > 0 && total > _MaxBytes)
+                    {
+                        Volatile.Write(ref _LimitExceeded, 1);
+                        throw new RequestBodyTooLargeException(_MaxBytes, total);
+                    }
+                }
+                return (data, isFinal);
+            });
+
+            try
+            {
+                await filter.RunAsync(input, async (data, token) =>
+                {
+                    await stream.WriteAsync(data, token).ConfigureAwait(false);
+                    await stream.FlushAsync(token).ConfigureAwait(false);
+                }, false, cancellationToken).ConfigureAwait(false);
+            }
+            catch (RequestBodyTooLargeException)
+            {
+                // The client's bytes or (Transform) the filter's output passed the limit.
+                Volatile.Write(ref _LimitExceeded, 1);
+                throw;
+            }
+
+            Volatile.Write(ref _Completed, 1);
+            OnCompleted?.Invoke();
         }
 
         #endregion

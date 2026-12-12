@@ -83,6 +83,12 @@ namespace Switchboard.Core.Services
         public HookBufferLease? DecisionBodyLease { get; set; } = null;
 
         /// <summary>
+        /// The output of the request body filter over a body already in memory (plan item SB-12, 7.3.0): sent in place of
+        /// the client's body on every attempt. Null otherwise.
+        /// </summary>
+        public byte[]? FilteredRequestBody { get; set; } = null;
+
+        /// <summary>
         /// Value of a Set-Cookie header to add for cookie affinity, or null.
         /// </summary>
         public string? AffinityCookie { get; set; } = null;

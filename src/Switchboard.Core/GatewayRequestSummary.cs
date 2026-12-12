@@ -132,7 +132,8 @@ namespace Switchboard.Core
         /// <c>switchboard_gateway_rejections_total</c> (<see cref="Switchboard.Core.Telemetry.TelemetryLabels.Policy"/>:
         /// <c>no_route</c>, <c>ip_filter</c>, <c>maintenance</c>, <c>auth</c>, <c>rate_limit</c>, <c>body_too_large</c>,
         /// <c>timeout</c>, <c>no_origin</c>, <c>relay_failed</c>, <c>hook_error</c>, <c>hook_timeout</c>,
-        /// <c>cors_preflight_rejected</c>, <c>exception</c>, and the rest), plus <see cref="ClientDisconnectedCategory"/>.
+        /// <c>cors_preflight_rejected</c>, <c>exception</c>, <c>request_body_rejected</c> (7.3.0), and the rest), plus
+        /// <see cref="ClientDisconnectedCategory"/>.
         /// A status an origin sent (for example its own 500) is not an error category.
         /// </summary>
         public string? ErrorCategory { get; init; } = null;
@@ -153,6 +154,14 @@ namespace Switchboard.Core
         /// or not request history records it. Null when no decision hook ran or the decision set none.
         /// </summary>
         public IReadOnlyDictionary<string, string>? HistoryTags { get; init; } = null;
+
+        /// <summary>
+        /// For a request whose decision asked for a request body filter (<c>GatewayDecision.RequestBodyFilterMode</c>, added
+        /// in 7.3.0), how many bytes of the filter's output reached the origin before the outcome, so an audit trail can tell
+        /// a body refused before the origin was contacted (0) from one refused part way through. For a body already in memory
+        /// it is the filtered length once the request was sent, else 0. Null when no filter ran.
+        /// </summary>
+        public long? RequestBodyBytesForwarded { get; init; } = null;
 
         /// <summary>
         /// The opaque state of the decision the hook returned for this request (<c>GatewayDecision.State</c>), handed back

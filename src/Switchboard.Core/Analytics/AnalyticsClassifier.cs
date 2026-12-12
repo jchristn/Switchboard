@@ -170,6 +170,7 @@ namespace Switchboard.Core.Analytics
                 case TelemetryLabels.Policy.HookTimeout:
                     return ResponseSourceEnum.Timeout;
                 case TelemetryLabels.Policy.HookRespond:
+                case TelemetryLabels.Policy.RequestBodyRejected:
                     return ResponseSourceEnum.Hook;
                 case TelemetryLabels.Policy.NotCached:
                     return ResponseSourceEnum.Cache;

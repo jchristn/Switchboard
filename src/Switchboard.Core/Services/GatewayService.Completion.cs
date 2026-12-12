@@ -116,8 +116,19 @@ namespace Switchboard.Core.Services
                 IsWebSocket = UpgradeTunnel.IsWebSocketUpgrade(ctx.Request.Method.ToString(), ctx.Request.Headers),
                 TunnelDurationMs = tunnelMs,
                 HistoryTags = tags,
+                RequestBodyBytesForwarded = RequestBodyBytesForwarded(facts),
                 State = decision?.State
             };
+        }
+
+        // SB-12: the filter's output that reached the origin; null when no filter ran. A body in memory counts once the
+        // request was sent (its output is handed to an origin whole).
+        private static long? RequestBodyBytesForwarded(RequestFacts facts)
+        {
+            RequestBodyFilterRun run = facts.RequestBodyFilter?.Run;
+            if (run == null) return null;
+            if (run.InMemory) return facts.OriginTarget != null ? run.BytesOut : 0;
+            return run.BytesOut;
         }
 
         // Who produced the response, as analytics records it: the noted source, else the origin when one answered, else

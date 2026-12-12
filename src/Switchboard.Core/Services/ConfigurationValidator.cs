@@ -336,6 +336,20 @@ namespace Switchboard.Core.Services
                     }));
                 }
 
+                string? bodyFilter = HookHandlerValidator.UnresolvedRequestBodyFilter(callbacks, endpoint);
+                if (bodyFilter != null)
+                {
+                    string message = HookHandlerValidator.RequestBodyFilterMessage(endpoint.Identifier, bodyFilter);
+                    issues.Add(new ConfigurationIssue(HookHandlerValidator.WarningCode, message, true, endpoint.Identifier, null, null, new
+                    {
+                        code = HookHandlerValidator.WarningCode,
+                        message,
+                        endpoint = endpoint.Identifier,
+                        handler = bodyFilter,
+                        hook = HookHandlerValidator.RequestBodyFilterHook
+                    }));
+                }
+
                 string? interceptor = HookHandlerValidator.UnresolvedWebSocketInterceptor(callbacks, endpoint);
                 if (interceptor != null)
                 {

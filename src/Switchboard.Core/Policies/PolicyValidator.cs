@@ -542,27 +542,39 @@ namespace Switchboard.Core.Policies
             if (hooks.WebSocketInterceptor != null && !EndpointHooksPolicy.IsValidKey(hooks.WebSocketInterceptor))
                 errors.Add("Hooks.WebSocketInterceptor '" + hooks.WebSocketInterceptor + "' is not valid; " + HookKeyRules.Description + ".");
 
+            ValidateHookRoutes(errors, "Hooks.DecisionBodyRoutes", hooks.DecisionBodyRoutes);
+
+            // SB-12 (7.3.0): a request body filter is chosen by the decision, so it needs a decision handler.
+            if (hooks.RequestBodyFilter && hooks.DecisionHandler == null)
+                errors.Add("Hooks.RequestBodyFilter needs Hooks.DecisionHandler: the decision hook asks for the filter.");
+            ValidateHookRoutes(errors, "Hooks.RequestBodyFilterRoutes", hooks.RequestBodyFilterRoutes);
+
+            errors.AddRange(GatewayResponseModeRule.Validate(hooks.ResponseModeRules, ResponseModeRulesField));
+        }
+
+        // Route patterns by HTTP method (Hooks.DecisionBodyRoutes, Hooks.RequestBodyFilterRoutes): valid methods, patterns in
+        // the endpoint route syntax, at most MaxDecisionBodyRoutes in all.
+        private static void ValidateHookRoutes(List<string> errors, string field, Dictionary<string, List<string>> routes)
+        {
             int patterns = 0;
-            foreach (KeyValuePair<string, List<string>> kvp in hooks.DecisionBodyRoutes)
+            foreach (KeyValuePair<string, List<string>> kvp in routes)
             {
                 if (!IsToken(kvp.Key))
-                    errors.Add("Hooks.DecisionBodyRoutes method '" + kvp.Key + "' is not a valid HTTP method.");
+                    errors.Add(field + " method '" + kvp.Key + "' is not a valid HTTP method.");
                 if (kvp.Value == null) continue;
                 foreach (string pattern in kvp.Value)
                 {
                     patterns++;
                     if (String.IsNullOrWhiteSpace(pattern) || !pattern.StartsWith("/", StringComparison.Ordinal))
                     {
-                        errors.Add("Hooks.DecisionBodyRoutes " + kvp.Key + " pattern '" + pattern + "' must start with '/'.");
+                        errors.Add(field + " " + kvp.Key + " pattern '" + pattern + "' must start with '/'.");
                         continue;
                     }
                     if (!RouteMatcher.TryParsePattern(pattern, out _, out string patternError))
-                        errors.Add("Hooks.DecisionBodyRoutes " + kvp.Key + " pattern '" + pattern + "' is invalid: " + patternError);
+                        errors.Add(field + " " + kvp.Key + " pattern '" + pattern + "' is invalid: " + patternError);
                 }
             }
-            CheckCount(errors, "Hooks.DecisionBodyRoutes", patterns, MaxDecisionBodyRoutes);
-
-            errors.AddRange(GatewayResponseModeRule.Validate(hooks.ResponseModeRules, ResponseModeRulesField));
+            CheckCount(errors, field, patterns, MaxDecisionBodyRoutes);
         }
 
         private static void CheckCount(List<string> errors, string field, int count, int max)

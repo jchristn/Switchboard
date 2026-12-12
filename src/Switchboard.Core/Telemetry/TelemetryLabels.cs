@@ -71,6 +71,9 @@ namespace Switchboard.Core.Telemetry
             /// <summary>The learned affinity store could not be read and the endpoint's
             /// <c>Affinity.LearnedOnStoreFailure</c> is <c>Reject503</c>, for a request carrying a learned key (503, 7.2.0).</summary>
             public const string AffinityStoreUnavailable = "affinity_store_unavailable";
+            /// <summary>A request body filter rejected the body (<c>GatewayRequestBodyRejectedException</c>); the client got the
+            /// filter's response, or its connection was aborted when the response had already started (7.3.0).</summary>
+            public const string RequestBodyRejected = "request_body_rejected";
         }
 
         #endregion

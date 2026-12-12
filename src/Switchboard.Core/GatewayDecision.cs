@@ -293,16 +293,35 @@ namespace Switchboard.Core
         public string? CacheVaryKey { get; set; } = null;
 
         /// <summary>
+        /// Ask for the request body to pass through the application's request body filter on its way to the origin
+        /// (added in 7.3.0): the entry under the endpoint's key in <see cref="SwitchboardCallbacks.RequestBodyFilters"/>, else
+        /// <see cref="SwitchboardCallbacks.FilterRequestBody"/>. <see cref="GatewayRequestBodyFilterModeEnum.Inspect"/> lets
+        /// the filter hold back and reject but not change the bytes; <see cref="GatewayRequestBodyFilterModeEnum.Transform"/>
+        /// lets it change them. The filter runs after request decompression and the size limit, and its output is what the
+        /// origin receives; it gets this decision's <see cref="State"/>. A body already in memory (up to 1 MiB, or one the
+        /// hook buffered) is filtered in full before any origin is contacted; a larger or chunked one is filtered as it
+        /// streams, and a rejection then aborts the upstream request so the origin never receives a complete body. Default
+        /// <see cref="GatewayRequestBodyFilterModeEnum.None"/>. A decision that sets another value is invalid (500, before the
+        /// origin is contacted) on an endpoint without <c>Hooks.RequestBodyFilter</c>, on a route outside
+        /// <c>Hooks.RequestBodyFilterRoutes</c>, together with <see cref="ReplaceBody"/>, on a gRPC call, on a WebSocket
+        /// upgrade, or when no filter delegate is registered for the key. Like <see cref="ReplaceBody"/>, it bypasses the
+        /// response cache unless <see cref="CacheVaryKey"/> is set. Ignored on a <see cref="GatewayDecisionKindEnum.Respond"/>
+        /// decision and on a request without a body.
+        /// </summary>
+        public GatewayRequestBodyFilterModeEnum RequestBodyFilterMode { get; set; } = GatewayRequestBodyFilterModeEnum.None;
+
+        /// <summary>
         /// True when the decision changes what the origin is sent: <see cref="RewritePath"/>, <see cref="RewriteQuery"/>,
         /// <see cref="SetHeaders"/>, <see cref="RemoveHeaders"/>, or <see cref="ReplacementBody"/> is set (a non-empty
-        /// collection for the headers).
+        /// collection for the headers), or a request body filter is asked for (<see cref="RequestBodyFilterMode"/>).
         /// </summary>
         internal bool RewritesRequest =>
             RewritePath != null
             || RewriteQuery != null
             || (SetHeaders != null && SetHeaders.Count > 0)
             || (RemoveHeaders != null && RemoveHeaders.Count > 0)
-            || ReplacementBody != null;
+            || ReplacementBody != null
+            || RequestBodyFilterMode != GatewayRequestBodyFilterModeEnum.None;
 
         #endregion
 
@@ -462,6 +481,9 @@ namespace Switchboard.Core
             if (!Enum.IsDefined(typeof(GatewayResponseModeEnum), ResponseMode)) problems.Add("ResponseMode is not a defined value.");
             if (!Enum.IsDefined(typeof(UnbufferableResponseEnum), OnUnbufferableResponse)) problems.Add("OnUnbufferableResponse is not a defined value.");
             if (!Enum.IsDefined(typeof(GatewayChunkFramingEnum), ChunkFraming)) problems.Add("ChunkFraming is not a defined value.");
+            if (!Enum.IsDefined(typeof(GatewayRequestBodyFilterModeEnum), RequestBodyFilterMode)) problems.Add("RequestBodyFilterMode is not a defined value.");
+            if (Kind == GatewayDecisionKindEnum.Continue && RequestBodyFilterMode != GatewayRequestBodyFilterModeEnum.None && ReplacementBody != null)
+                problems.Add("RequestBodyFilterMode cannot be combined with ReplaceBody.");
             problems.AddRange(GatewayResponseModeRule.Validate(ResponseModeRules, "ResponseModeRules"));
 
             if (Kind == GatewayDecisionKindEnum.Respond)

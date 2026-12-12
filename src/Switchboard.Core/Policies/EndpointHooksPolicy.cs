@@ -55,8 +55,8 @@ namespace Switchboard.Core.Policies
         /// <see cref="SwitchboardCallbacks.DecideRequest"/>, the decision hook (the keyed entry first) runs for every route
         /// of the endpoint (authenticated and unauthenticated groups alike) and receives this key in
         /// <see cref="GatewayDecisionContext.HandlerKey"/>; the same key selects the endpoint's entries in
-        /// <see cref="SwitchboardCallbacks.ResponseTransforms"/>, <see cref="SwitchboardCallbacks.EventTransforms"/>, and
-        /// <see cref="SwitchboardCallbacks.ChunkTransforms"/>.
+        /// <see cref="SwitchboardCallbacks.ResponseTransforms"/>, <see cref="SwitchboardCallbacks.EventTransforms"/>,
+        /// <see cref="SwitchboardCallbacks.ChunkTransforms"/>, and <see cref="SwitchboardCallbacks.RequestBodyFilters"/>.
         /// When set and neither is registered, the endpoint's requests are answered with 503 (fail closed). Null (the
         /// default) runs no decision hook. Keys follow <see cref="HookKeyRules"/> (1 to 64 characters of letters, digits,
         /// <c>_</c>, <c>-</c>, <c>.</c>, and <c>:</c>, the same rule as TCP session handler keys);
@@ -172,6 +172,30 @@ namespace Switchboard.Core.Policies
             set => _ResponseModeRules = value ?? new List<GatewayResponseModeRule>();
         }
 
+        /// <summary>
+        /// True to let decisions on this endpoint ask for a request body filter (<see cref="GatewayDecision.RequestBodyFilterMode"/>,
+        /// added in 7.3.0): application code that sees, and may hold back, change, or reject, the request body as it is
+        /// forwarded to the origin (<see cref="SwitchboardCallbacks.RequestBodyFilters"/> under <see cref="DecisionHandler"/>,
+        /// else <see cref="SwitchboardCallbacks.FilterRequestBody"/>). Needs <see cref="DecisionHandler"/>
+        /// (<see cref="PolicyValidator"/> rejects it without one). Costs nothing per request: a filter exists only when a
+        /// decision asks for one. A decision that asks for a filter on an endpoint without this, or on a route outside
+        /// <see cref="RequestBodyFilterRoutes"/>, fails closed with 500. Default false.
+        /// </summary>
+        public bool RequestBodyFilter { get; set; } = false;
+
+        /// <summary>
+        /// Routes where decisions may ask for a request body filter, keyed by HTTP method, with patterns in the syntax of
+        /// endpoint routes (for example <c>{"PUT": ["/v1/{bucket}/{*key}"]}</c>). Empty (the default) means every route of the
+        /// endpoint when <see cref="RequestBodyFilter"/> is true. Methods compare without regard to case. At most 64 patterns
+        /// in all (<see cref="PolicyValidator.MaxDecisionBodyRoutes"/>). Null sets an empty dictionary. Never null. Added in
+        /// 7.3.0.
+        /// </summary>
+        public Dictionary<string, List<string>> RequestBodyFilterRoutes
+        {
+            get => _RequestBodyFilterRoutes;
+            set => _RequestBodyFilterRoutes = value ?? new Dictionary<string, List<string>>();
+        }
+
         #endregion
 
         #region Private-Members
@@ -183,6 +207,7 @@ namespace Switchboard.Core.Policies
         private string? _WebSocketInterceptor = null;
         private int _WebSocketMaxMessageBytes = DefaultWebSocketMaxMessageBytes;
         private List<GatewayResponseModeRule> _ResponseModeRules = new List<GatewayResponseModeRule>();
+        private Dictionary<string, List<string>> _RequestBodyFilterRoutes = new Dictionary<string, List<string>>();
 
         #endregion
 

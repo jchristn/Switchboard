@@ -31,6 +31,9 @@ namespace Switchboard.Core.Telemetry
             public const string Line = "line";
             /// <summary>A WebSocket message held for the interceptor.</summary>
             public const string WebSocket = "websocket";
+            /// <summary>Bytes a request body filter held (<c>GatewayRequestBodyContext.TryReserveBuffer</c>), or the filtered
+            /// output of a body already in memory, kept for every attempt (7.3.0).</summary>
+            public const string RequestFilter = "request_filter";
         }
 
         #endregion
@@ -38,9 +41,9 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly UpDownCounter<long> _Bytes = SwitchboardTelemetry.Meter.CreateUpDownCounter<long>(
-            "switchboard_hook_buffer_bytes", "By", "Bytes held in memory for hooks (decision bodies, buffered responses, single events or lines, intercepted WebSocket messages), summed over the daemons in the process.");
+            "switchboard_hook_buffer_bytes", "By", "Bytes held in memory for hooks (decision bodies, buffered responses, single events or lines, intercepted WebSocket messages, request body filters), summed over the daemons in the process.");
         private static readonly Counter<long> _RejectionsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_hook_buffer_rejections_total", "{reservation}", "Hook buffer reservations refused because the budget (HookBuffers.MaxTotalBytes) was exhausted, by kind (decision_body, response, event, line, websocket).");
+            "switchboard_hook_buffer_rejections_total", "{reservation}", "Hook buffer reservations refused because the budget (HookBuffers.MaxTotalBytes) was exhausted, by kind (decision_body, response, event, line, websocket, request_filter).");
 
         #endregion
 

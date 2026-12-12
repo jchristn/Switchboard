@@ -3,6 +3,7 @@
     using System;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
+    using System.IO;
     using System.Linq;
     using System.Text;
     using System.Threading;
@@ -151,6 +152,38 @@
         public IDictionary<string, Func<GatewayResponseChunkContext, CancellationToken, Task>> ChunkTransforms { get; } = new ConcurrentDictionary<string, Func<GatewayResponseChunkContext, CancellationToken, Task>>(StringComparer.Ordinal);
 
         /// <summary>
+        /// Request body filter (added in 7.3.0). Called once per request whose decision set
+        /// <see cref="GatewayDecision.RequestBodyFilterMode"/>, on an endpoint with <c>Hooks.RequestBodyFilter</c>, when the
+        /// body is first needed, with a <see cref="GatewayRequestBodyContext"/> and a read-only, forward-only stream over the
+        /// client's body (after request decompression, counted against <c>MaxRequestBodySize</c>). It returns the stream
+        /// Switchboard reads the origin's body from, usually one that wraps the given stream (see
+        /// <see cref="GatewayRequestBodyFilterStream"/>). To hold bytes back, the returned stream does not return them yet; to
+        /// refuse the body, a read throws <see cref="GatewayRequestBodyRejectedException"/>, and Switchboard aborts the
+        /// upstream request (the origin never receives the end of the body) and answers the client with the exception's
+        /// response. Any other exception from the delegate or a read is a filter error: the upstream request is aborted and
+        /// the client gets 500. An exception that came from the given stream (the client went away, the idle timeout, the
+        /// size limit, a body that cannot be decoded) is handled as it is without a filter, whatever the filter does with
+        /// it. Reads of a streamed body have no timeout of their own: a read waits for the client, under the endpoint's idle
+        /// timeout, so a filter must not block on anything but the given stream. A body already in memory is filtered before
+        /// any origin is contacted, under <see cref="HookTimeoutMs"/>. Switchboard disposes the returned stream. Called
+        /// concurrently for concurrent requests, so it must be thread-safe; each returned stream is used by one request.
+        /// Null (the default) runs none; a decision that asks for a filter without it (and without an entry in
+        /// <see cref="RequestBodyFilters"/> under the endpoint's key, which runs instead) fails closed with 500.
+        /// </summary>
+        public Func<GatewayRequestBodyContext, Stream, Stream>? FilterRequestBody { get; set; } = null;
+
+        /// <summary>
+        /// Request body filters by the key an endpoint names in <c>Hooks.DecisionHandler</c> (added in 7.3.0; keys compare
+        /// ordinally, case-sensitive). When a decision asks for a filter, the entry under the endpoint's key is used; with no
+        /// entry (or a null one) <see cref="FilterRequestBody"/> is used, and with neither the decision fails closed with 500.
+        /// Each entry follows the contract of <see cref="FilterRequestBody"/>. The delegate is read once, when the decision is
+        /// accepted. An endpoint with <c>Hooks.RequestBodyFilter</c> whose key resolves to neither is reported as
+        /// <c>HookHandlerNotRegistered</c> (hook <c>RequestBodyFilter</c>). Thread-safe (a concurrent dictionary). Empty by
+        /// default; never null.
+        /// </summary>
+        public IDictionary<string, Func<GatewayRequestBodyContext, Stream, Stream>> RequestBodyFilters { get; } = new ConcurrentDictionary<string, Func<GatewayRequestBodyContext, Stream, Stream>>(StringComparer.Ordinal);
+
+        /// <summary>
         /// Time a hook may take for one request, in milliseconds, unless the endpoint's <c>Hooks.DecisionTimeoutMs</c>
         /// says otherwise (for the decision hook). Also the time a WebSocket interceptor may take for one message, a
         /// response transform (<see cref="TransformResponse"/> or a <see cref="ResponseTransforms"/> entry) for one
@@ -296,6 +329,17 @@
         internal Func<GatewayResponseChunkContext, CancellationToken, Task>? ResolveChunkTransform(string? handlerKey)
         {
             return ResolveKeyed(ChunkTransforms, handlerKey, TransformChunk);
+        }
+
+        /// <summary>
+        /// The request body filter for a handler key: the <see cref="RequestBodyFilters"/> entry, else
+        /// <see cref="FilterRequestBody"/>.
+        /// </summary>
+        /// <param name="handlerKey">The endpoint's <c>Hooks.DecisionHandler</c>.</param>
+        /// <returns>The delegate, or null when neither is set.</returns>
+        internal Func<GatewayRequestBodyContext, Stream, Stream>? ResolveRequestBodyFilter(string? handlerKey)
+        {
+            return ResolveKeyed(RequestBodyFilters, handlerKey, FilterRequestBody);
         }
 
         /// <summary>

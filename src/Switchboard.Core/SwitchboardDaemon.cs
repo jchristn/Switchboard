@@ -797,6 +797,8 @@
                     if (endpoint == null) continue;
                     string key = HookHandlerValidator.UnresolvedDecisionHandler(callbacks, endpoint);
                     if (key != null) logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.DecisionMessage(endpoint.Identifier, key));
+                    string bodyFilter = HookHandlerValidator.UnresolvedRequestBodyFilter(callbacks, endpoint);
+                    if (bodyFilter != null) logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.RequestBodyFilterMessage(endpoint.Identifier, bodyFilter));
                     string interceptor = HookHandlerValidator.UnresolvedWebSocketInterceptor(callbacks, endpoint);
                     if (interceptor != null) logging.Warn(_Header + HookHandlerValidator.WarningCode + ": " + HookHandlerValidator.WebSocketMessage(endpoint.Identifier, interceptor));
                 }

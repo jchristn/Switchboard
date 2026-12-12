@@ -194,6 +194,12 @@ namespace Switchboard.Core.Policies
         /// </summary>
         internal Switchboard.Core.Services.ResponseTransformPlan? ResponseTransform;
 
+        /// <summary>
+        /// The request body filter the decision asked for (plan item SB-12), with its run once the body was filtered, or
+        /// null when it asked for none. A field, so a request without a filter allocates nothing.
+        /// </summary>
+        internal RequestBodyFilterPlan? RequestBodyFilter;
+
         #endregion
 
         #region Private-Members

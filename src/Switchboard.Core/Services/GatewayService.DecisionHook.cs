@@ -105,6 +105,8 @@ namespace Switchboard.Core.Services
             Func<GatewayEventStreamContext, CancellationToken, Task> transformEvent = null;
             Func<GatewayResponseChunkContext, CancellationToken, Task> transformChunk = null;
             List<GatewayResponseModeRule> modeRules = null;
+            // SB-12: the request body filter, resolved the same way.
+            Func<GatewayRequestBodyContext, Stream, Stream> bodyFilter = null;
 
             if (failure == null)
             {
@@ -129,6 +131,12 @@ namespace Switchboard.Core.Services
                     {
                         CheckTransformDelegate(problems, decision.ResponseMode, "ResponseMode ", transformResponse, transformEvent, transformChunk);
                     }
+                }
+                if (decision != null && endpoint != null && decision.Kind == GatewayDecisionKindEnum.Continue && decision.RequestBodyFilterMode != GatewayRequestBodyFilterModeEnum.None)
+                {
+                    // Fail closed: a verifier that is silently skipped is worse than a refused request.
+                    bodyFilter = callbacks.ResolveRequestBodyFilter(handlerKey);
+                    CheckRequestBodyFilter(problems, ctx, endpoint, bodyFilter);
                 }
                 if (problems.Count > 0)
                 {
@@ -199,6 +207,18 @@ namespace Switchboard.Core.Services
                     TimeoutMs = callbacks.HookTimeoutMs,
                     HandlerKey = handlerKey,
                     State = decision.State
+                };
+            }
+
+            if (endpoint != null && decision.RequestBodyFilterMode != GatewayRequestBodyFilterModeEnum.None && HasRequestBody(ctx))
+            {
+                facts.RequestBodyFilter = new RequestBodyFilterPlan
+                {
+                    Mode = decision.RequestBodyFilterMode,
+                    Filter = bodyFilter,
+                    HandlerKey = handlerKey,
+                    State = decision.State,
+                    TimeoutMs = callbacks.HookTimeoutMs
                 };
             }
 
@@ -522,7 +542,7 @@ namespace Switchboard.Core.Services
         /// headers, and body, plus <c>x-sb-request-id</c>, the endpoint's CORS headers and response header rules, and
         /// response compression. Recorded with response source <c>Hook</c>. Response transforms never run on it (E5.5).
         /// </summary>
-        private async Task SendDecisionResponseAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, GatewayDecision decision, RequestCaptureContext captureContext)
+        private async Task SendDecisionResponseAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, GatewayDecision decision, RequestCaptureContext captureContext, string policy = TelemetryLabels.Policy.HookRespond)
         {
             if (ctx.Response.ResponseSent) return;
 
@@ -530,7 +550,7 @@ namespace Switchboard.Core.Services
             if (status >= 400)
             {
                 // A refusal: counted with the gateway's other rejections.
-                RecordGatewayResponse(ctx, facts, endpoint, status, TelemetryLabels.Policy.HookRespond);
+                RecordGatewayResponse(ctx, facts, endpoint, status, policy);
             }
             else
             {

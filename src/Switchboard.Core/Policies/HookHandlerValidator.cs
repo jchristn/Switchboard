@@ -11,8 +11,9 @@ namespace Switchboard.Core.Policies
     /// is unresolved answers its WebSocket upgrades with 503, and a TCP endpoint whose <c>Handler</c> is unresolved closes
     /// each connection at accept. Used at startup, when <c>SwitchboardDaemon.Callbacks</c> is assigned, and by
     /// <c>POST /config/validate</c>, whose warnings carry <c>endpoint</c>, <c>handler</c>, and <c>hook</c>
-    /// (<see cref="DecisionHook"/>, <see cref="WebSocketHook"/>, or <see cref="TcpSessionHook"/>). Since 7.1.0 the decision
-    /// handler, the WebSocket interceptor, and TCP session handlers are checked. Stateless and thread-safe.
+    /// (<see cref="DecisionHook"/>, <see cref="WebSocketHook"/>, <see cref="TcpSessionHook"/>, or
+    /// <see cref="RequestBodyFilterHook"/>). Since 7.1.0 the decision handler, the WebSocket interceptor, and TCP session
+    /// handlers are checked; since 7.3.0 the request body filter of an endpoint with <c>Hooks.RequestBodyFilter</c> too. Stateless and thread-safe.
     /// </summary>
     public static class HookHandlerValidator
     {
@@ -37,6 +38,11 @@ namespace Switchboard.Core.Policies
         /// Value of the warning's <c>hook</c> field for the WebSocket interceptor.
         /// </summary>
         public const string WebSocketHook = "WebSocket";
+
+        /// <summary>
+        /// Value of the warning's <c>hook</c> field for the request body filter (7.3.0).
+        /// </summary>
+        public const string RequestBodyFilterHook = "RequestBodyFilter";
 
         #endregion
 
@@ -113,6 +119,37 @@ namespace Switchboard.Core.Policies
             if (String.IsNullOrEmpty(key)) return null;
             if (callbacks != null && callbacks.WebSocketInterceptors.TryGetValue(key, out IWebSocketInterceptorFactory? factory) && factory != null) return null;
             return key;
+        }
+
+        /// <summary>
+        /// The request body filter key of an endpoint that this process cannot resolve (7.3.0): the endpoint sets
+        /// <c>Hooks.RequestBodyFilter</c> and names <c>Hooks.DecisionHandler</c>, <see cref="SwitchboardCallbacks.RequestBodyFilters"/>
+        /// has no delegate under that key, and <see cref="SwitchboardCallbacks.FilterRequestBody"/> is not assigned. A decision
+        /// that asks for a filter there fails closed with 500.
+        /// </summary>
+        /// <param name="callbacks">The process's callbacks; null counts as none assigned.</param>
+        /// <param name="policies">The endpoint's policies; null returns null.</param>
+        /// <returns>The unresolved key, or null when there is nothing to warn about.</returns>
+        public static string? UnresolvedRequestBodyFilter(SwitchboardCallbacks? callbacks, IEndpointPolicies? policies)
+        {
+            EndpointHooksPolicy? hooks = policies?.Hooks;
+            if (hooks == null || !hooks.RequestBodyFilter) return null;
+            string? key = hooks.DecisionHandler;
+            if (String.IsNullOrEmpty(key)) return null;
+            return callbacks?.ResolveRequestBodyFilter(key) == null ? key : null;
+        }
+
+        /// <summary>
+        /// The warning message for an unresolved request body filter.
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="key">The unresolved key.</param>
+        /// <returns>Message.</returns>
+        public static string RequestBodyFilterMessage(string? endpoint, string key)
+        {
+            return "Endpoint '" + endpoint + "' sets Hooks.RequestBodyFilter with handler key '" + key + "', but this process has no "
+                + "delegate registered under that key in Callbacks.RequestBodyFilters and no Callbacks.FilterRequestBody assigned; "
+                + "a decision that asks for a request body filter there is answered with 500 until the embedding application registers one.";
         }
 
         /// <summary>

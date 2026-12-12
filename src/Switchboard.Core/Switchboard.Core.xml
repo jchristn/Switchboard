@@ -10861,11 +10861,29 @@
             default) for none.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.GatewayDecision.RequestBodyFilterMode">
+            <summary>
+            Ask for the request body to pass through the application's request body filter on its way to the origin
+            (added in 7.3.0): the entry under the endpoint's key in <see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/>, else
+            <see cref="P:Switchboard.Core.SwitchboardCallbacks.FilterRequestBody"/>. <see cref="F:Switchboard.Core.GatewayRequestBodyFilterModeEnum.Inspect"/> lets
+            the filter hold back and reject but not change the bytes; <see cref="F:Switchboard.Core.GatewayRequestBodyFilterModeEnum.Transform"/>
+            lets it change them. The filter runs after request decompression and the size limit, and its output is what the
+            origin receives; it gets this decision's <see cref="P:Switchboard.Core.GatewayDecision.State"/>. A body already in memory (up to 1 MiB, or one the
+            hook buffered) is filtered in full before any origin is contacted; a larger or chunked one is filtered as it
+            streams, and a rejection then aborts the upstream request so the origin never receives a complete body. Default
+            <see cref="F:Switchboard.Core.GatewayRequestBodyFilterModeEnum.None"/>. A decision that sets another value is invalid (500, before the
+            origin is contacted) on an endpoint without <c>Hooks.RequestBodyFilter</c>, on a route outside
+            <c>Hooks.RequestBodyFilterRoutes</c>, together with <see cref="M:Switchboard.Core.GatewayDecision.ReplaceBody(System.Byte[],System.String)"/>, on a gRPC call, on a WebSocket
+            upgrade, or when no filter delegate is registered for the key. Like <see cref="M:Switchboard.Core.GatewayDecision.ReplaceBody(System.Byte[],System.String)"/>, it bypasses the
+            response cache unless <see cref="P:Switchboard.Core.GatewayDecision.CacheVaryKey"/> is set. Ignored on a <see cref="F:Switchboard.Core.GatewayDecisionKindEnum.Respond"/>
+            decision and on a request without a body.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.GatewayDecision.RewritesRequest">
             <summary>
             True when the decision changes what the origin is sent: <see cref="P:Switchboard.Core.GatewayDecision.RewritePath"/>, <see cref="P:Switchboard.Core.GatewayDecision.RewriteQuery"/>,
             <see cref="P:Switchboard.Core.GatewayDecision.SetHeaders"/>, <see cref="P:Switchboard.Core.GatewayDecision.RemoveHeaders"/>, or <see cref="P:Switchboard.Core.GatewayDecision.ReplacementBody"/> is set (a non-empty
-            collection for the headers).
+            collection for the headers), or a request body filter is asked for (<see cref="P:Switchboard.Core.GatewayDecision.RequestBodyFilterMode"/>).
             </summary>
         </member>
         <member name="M:Switchboard.Core.GatewayDecision.#ctor">
@@ -11285,6 +11303,281 @@
             Events emitted after this one, in call order; null when none.
             </summary>
         </member>
+        <member name="T:Switchboard.Core.GatewayRequestBodyContext">
+            <summary>
+            What a request body filter (<see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/>,
+            <see cref="P:Switchboard.Core.SwitchboardCallbacks.FilterRequestBody"/>, added in 7.3.0) is told about the request whose body it filters.
+            Built once per filtered body, when the body is first needed. The init-only properties let a host build a context in
+            its own tests. <see cref="P:Switchboard.Core.GatewayRequestBodyContext.State"/> is never serialized. Not thread-safe; the filter owns the instance.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.RequestId">
+            <summary>
+            The request identifier (also sent as <c>x-sb-request-id</c>). Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.TraceId">
+            <summary>
+            The W3C trace ID of the request, as 32 hexadecimal characters, or null when tracing is off.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.ListenerId">
+            <summary>
+            Identifier of the HTTP listener that received the request, or null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.EndpointId">
+            <summary>
+            Identifier of the matched endpoint. Never null when Switchboard builds the context.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.HandlerKey">
+            <summary>
+            The endpoint's <c>Hooks.DecisionHandler</c> key, so one delegate can serve several endpoints.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.Method">
+            <summary>
+            HTTP method of the request, upper case. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.Path">
+            <summary>
+            The request path as the client sent it, without the query and before any rewrite. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.Headers">
+            <summary>
+            A copy of the request headers as the client sent them (case-insensitive names). Changing it changes nothing.
+            Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.ClientIp">
+            <summary>
+            The resolved client address (after <c>Forwarding.TrustedProxies</c>), or null when unknown.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.HttpVersion">
+            <summary>
+            The client's HTTP version, for example <c>HTTP/1.1</c> or <c>HTTP/2</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.State">
+            <summary>
+            The opaque <see cref="P:Switchboard.Core.GatewayDecision.State"/> of the request's decision, unchanged: how the decision hands the
+            filter what it established (a caller, a key, a signature to chain from). Null when the decision set none. Never
+            serialized.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.Mode">
+            <summary>
+            The mode the decision asked for: <see cref="F:Switchboard.Core.GatewayRequestBodyFilterModeEnum.Inspect"/> or
+            <see cref="F:Switchboard.Core.GatewayRequestBodyFilterModeEnum.Transform"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.ContentLength">
+            <summary>
+            The body's length when known: the client's declared <c>Content-Length</c>, or the length of a body already in
+            memory (after request decompression, when it applies). -1 when unknown (a chunked upload, or a body decoded as it
+            streams).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyContext.IsBuffered">
+            <summary>
+            True when the whole body is already in memory and the filter runs to completion before any origin is contacted
+            (a body of up to 1 MiB, or one the decision hook buffered): a rejection then means the origin never sees the
+            request, and the filtered bytes are what every attempt sends, so the request may be retried. False when the body
+            streams to the origin as the filter returns it.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyContext.#ctor">
+            <summary>
+            Instantiate with no hook buffer budget: <see cref="M:Switchboard.Core.GatewayRequestBodyContext.TryReserveBuffer(System.Int64)"/> always grants (for tests).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyContext.#ctor(System.Func{System.Int64,System.IDisposable})">
+            <summary>
+            Instantiate with a reservation delegate.
+            </summary>
+            <param name="reserveBuffer">Reserves bytes from the hook buffer budget; returns a lease, or null when refused.</param>
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyContext.TryReserveBuffer(System.Int64)">
+            <summary>
+            Reserve <paramref name="bytes"/> in the instance's hook buffer budget (<c>SwitchboardSettings.HookBuffers.MaxTotalBytes</c>)
+            for bytes the filter holds in memory, so many concurrent filters cannot exhaust memory together. Dispose the
+            returned lease when the bytes are released; every lease is released at the latest when the request ends. A filter
+            that holds more than a few KiB at a time should reserve it and reject the body (or fail) when the reservation is
+            refused. A refusal is counted on <c>switchboard_hook_buffer_rejections_total{kind="request_filter"}</c>. With no
+            budget configured (<c>MaxTotalBytes</c> 0) every reservation is granted.
+            </summary>
+            <param name="bytes">Bytes to reserve; 0 or less is granted without reserving anything.</param>
+            <returns>A lease to dispose when the bytes are released, or null when the budget cannot hold them now.</returns>
+        </member>
+        <member name="T:Switchboard.Core.GatewayRequestBodyFilterModeEnum">
+            <summary>
+            How a request body filter (<see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/>,
+            <see cref="P:Switchboard.Core.SwitchboardCallbacks.FilterRequestBody"/>) may change the body it passes to the origin, chosen per request by
+            <see cref="P:Switchboard.Core.GatewayDecision.RequestBodyFilterMode"/> (added in 7.3.0). Values are only ever appended, so a
+            <c>switch</c> over this enum should keep a default branch.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.GatewayRequestBodyFilterModeEnum.None">
+            <summary>
+            No filter. The body goes to the origin as it does without one. The default.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.GatewayRequestBodyFilterModeEnum.Inspect">
+            <summary>
+            The filter must return exactly the bytes it read, in order. It may hold bytes back and release them later, and it
+            may reject the body, but the origin gets the client's length and framing: a declared <c>Content-Length</c> is kept,
+            a chunked body stays chunked. Output longer than the input read so far, or a different total, fails the request
+            (hook error reason <c>invalid_length</c>). The mode for verifiers: signatures, checksums, scanners, and limits.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.GatewayRequestBodyFilterModeEnum.Transform">
+            <summary>
+            The filter may return any bytes. A streamed body is sent to the origin without a <c>Content-Length</c> (chunked
+            on HTTP/1.1, DATA frames on HTTP/2 and HTTP/3); a body already in memory is sent with the length of the filter's
+            output. The decision is responsible for any header that describes the body (<see cref="M:Switchboard.Core.GatewayDecision.SetHeader(System.String,System.String)"/>,
+            <see cref="M:Switchboard.Core.GatewayDecision.RemoveHeader(System.String)"/>). The output still counts against the endpoint's
+            <c>MaxRequestBodySize</c> as the client's bytes do.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.GatewayRequestBodyFilterStream">
+            <summary>
+            An optional base class for request body filters (<see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/>, added in
+            7.3.0): a read-only, forward-only stream over <see cref="P:Switchboard.Core.GatewayRequestBodyFilterStream.Inner"/>, the client's body. A subclass overrides
+            <see cref="M:Switchboard.Core.GatewayRequestBodyFilterStream.ReadAsync(System.Memory{System.Byte},System.Threading.CancellationToken)"/> only: read from <see cref="P:Switchboard.Core.GatewayRequestBodyFilterStream.Inner"/>, check or change the
+            bytes, and return what the origin should get; return 0 at the end. To hold bytes back, keep them and return them from a
+            later read; to refuse the body, throw <see cref="T:Switchboard.Core.GatewayRequestBodyRejectedException"/>. Switchboard reads
+            asynchronously, once at a time, and never seeks or writes. A filter does not have to derive from this class: any
+            readable <see cref="T:System.IO.Stream"/> works. Not thread-safe, like any stream.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyFilterStream.CanRead">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyFilterStream.CanSeek">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyFilterStream.CanWrite">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyFilterStream.Length">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyFilterStream.Position">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyFilterStream.Inner">
+            <summary>
+            The stream the filter reads the client's body from. Never null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyFilterStream.#ctor(System.IO.Stream)">
+            <summary>
+            Instantiate over the client's body.
+            </summary>
+            <param name="inner">The stream Switchboard handed the filter delegate.</param>
+            <exception cref="T:System.ArgumentNullException">Thrown when inner is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyFilterStream.ReadAsync(System.Memory{System.Byte},System.Threading.CancellationToken)">
+            <summary>
+            Read the next bytes the origin should get. Return 0 at the end of the body.
+            </summary>
+            <param name="buffer">Destination.</param>
+            <param name="cancellationToken">Cancellation token; pass it to the reads of <see cref="P:Switchboard.Core.GatewayRequestBodyFilterStream.Inner"/>.</param>
+            <returns>Bytes written to <paramref name="buffer"/>; 0 at the end.</returns>
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyFilterStream.ReadAsync(System.Byte[],System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyFilterStream.Read(System.Byte[],System.Int32,System.Int32)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyFilterStream.Flush">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyFilterStream.Seek(System.Int64,System.IO.SeekOrigin)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyFilterStream.SetLength(System.Int64)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyFilterStream.Write(System.Byte[],System.Int32,System.Int32)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyFilterStream.Dispose(System.Boolean)">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.GatewayRequestBodyRejectedException">
+            <summary>
+            Thrown by a request body filter (<see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/>,
+            <see cref="P:Switchboard.Core.SwitchboardCallbacks.FilterRequestBody"/>, added in 7.3.0) from a read of the stream it returned, to refuse
+            the body. Switchboard then aborts the upstream request, so the origin never receives the end of the body, never
+            retries or fails over, and answers the client with this status, content type, body, and headers, decorated as a
+            decision's <c>Respond</c> is (<c>x-sb-request-id</c>, CORS, the endpoint's response header rules). When the response
+            to the client has already started (an origin that answered early), the client connection is aborted instead. Over
+            HTTP/1.1 the connection is closed after the response when the client had not finished sending the body; over HTTP/2
+            the stream is reset with <c>NO_ERROR</c>. The response follows the rules of
+            <see cref="M:Switchboard.Core.GatewayDecision.Respond(System.Int32,System.String,System.Byte[],System.Collections.Specialized.NameValueCollection)"/> and <see cref="M:Switchboard.Core.GatewayRequestBodyRejectedException.Validate"/>; one that
+            breaks them fails the request with 500 (hook error reason <c>invalid_response</c>). Switchboard never logs the message,
+            the body, or the headers.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyRejectedException.StatusCode">
+            <summary>
+            Status code sent to the client, 400 to 599.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyRejectedException.ResponseContentType">
+            <summary>
+            Content type of <see cref="P:Switchboard.Core.GatewayRequestBodyRejectedException.ResponseBody"/>; null sends <c>application/octet-stream</c> when there is a body.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyRejectedException.ResponseBody">
+            <summary>
+            Response body; empty for none. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestBodyRejectedException.ResponseHeaders">
+            <summary>
+            Extra response headers, or null for none. No <c>Content-Type</c> (use <see cref="P:Switchboard.Core.GatewayRequestBodyRejectedException.ResponseContentType"/>), framing,
+            or hop-by-hop headers.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyRejectedException.#ctor(System.Int32,System.String,System.Byte[],System.Collections.Specialized.NameValueCollection)">
+            <summary>
+            Reject the body with a response.
+            </summary>
+            <param name="statusCode">Status code, 400 to 599.</param>
+            <param name="contentType">Content type of the body; null for <c>application/octet-stream</c> when there is a body.</param>
+            <param name="body">Response body; null for none.</param>
+            <param name="headers">Extra response headers; null for none.</param>
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyRejectedException.#ctor(System.Int32,System.String,System.String,System.Collections.Specialized.NameValueCollection)">
+            <summary>
+            Reject the body with a UTF-8 text response.
+            </summary>
+            <param name="statusCode">Status code, 400 to 599.</param>
+            <param name="contentType">Content type of the body, for example <c>application/json</c>.</param>
+            <param name="body">Body text; null for none.</param>
+            <param name="headers">Extra response headers; null for none.</param>
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyRejectedException.Validate">
+            <summary>
+            Check the response this rejection describes: a status from 400 to 599, a content type without control
+            characters, and headers as <see cref="P:Switchboard.Core.GatewayDecision.ResponseHeaders"/> allows them. Switchboard calls this before
+            answering and fails the request with 500 when it returns any problem. Messages name the field and the rule, never
+            the value.
+            </summary>
+            <returns>Problems; empty when the response is valid. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.GatewayRequestBodyRejectedException.ToDecision">
+            <summary>
+            The rejection as a <see cref="F:Switchboard.Core.GatewayDecisionKindEnum.Respond"/> decision.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.GatewayRequestSummary">
             <summary>
             How one HTTP request through a gateway listener ended, handed to <see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestCompleted"/>
@@ -11409,7 +11702,8 @@
             <c>switchboard_gateway_rejections_total</c> (<see cref="T:Switchboard.Core.Telemetry.TelemetryLabels.Policy"/>:
             <c>no_route</c>, <c>ip_filter</c>, <c>maintenance</c>, <c>auth</c>, <c>rate_limit</c>, <c>body_too_large</c>,
             <c>timeout</c>, <c>no_origin</c>, <c>relay_failed</c>, <c>hook_error</c>, <c>hook_timeout</c>,
-            <c>cors_preflight_rejected</c>, <c>exception</c>, and the rest), plus <see cref="F:Switchboard.Core.GatewayRequestSummary.ClientDisconnectedCategory"/>.
+            <c>cors_preflight_rejected</c>, <c>exception</c>, <c>request_body_rejected</c> (7.3.0), and the rest), plus
+            <see cref="F:Switchboard.Core.GatewayRequestSummary.ClientDisconnectedCategory"/>.
             A status an origin sent (for example its own 500) is not an error category.
             </summary>
         </member>
@@ -11428,6 +11722,14 @@
             <summary>
             The history tags of the decision the hook returned for this request (<c>GatewayDecision.HistoryTags</c>), whether
             or not request history records it. Null when no decision hook ran or the decision set none.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.GatewayRequestSummary.RequestBodyBytesForwarded">
+            <summary>
+            For a request whose decision asked for a request body filter (<c>GatewayDecision.RequestBodyFilterMode</c>, added
+            in 7.3.0), how many bytes of the filter's output reached the origin before the outcome, so an audit trail can tell
+            a body refused before the origin was contacted (0) from one refused part way through. For a body already in memory
+            it is the filtered length once the request was sent, else 0. Null when no filter ran.
             </summary>
         </member>
         <member name="P:Switchboard.Core.GatewayRequestSummary.State">
@@ -20428,6 +20730,12 @@
             response headers timer.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Policies.ClientBodyContent.Filter">
+            <summary>
+            The request body filter run the body passes through on its way to the origin (plan item SB-12), or null for
+            none. Set before the content is sent.
+            </summary>
+        </member>
         <member name="M:Switchboard.Core.Policies.ClientBodyContent.#ctor(System.Func{System.Threading.CancellationToken,System.Threading.Tasks.Task{System.ValueTuple{System.Byte[],System.Boolean}}},System.Int64,System.Int64)">
             <summary>
             Instantiate over a chunk reader.
@@ -20778,8 +21086,8 @@
             <see cref="P:Switchboard.Core.SwitchboardCallbacks.DecideRequest"/>, the decision hook (the keyed entry first) runs for every route
             of the endpoint (authenticated and unauthenticated groups alike) and receives this key in
             <see cref="P:Switchboard.Core.GatewayDecisionContext.HandlerKey"/>; the same key selects the endpoint's entries in
-            <see cref="P:Switchboard.Core.SwitchboardCallbacks.ResponseTransforms"/>, <see cref="P:Switchboard.Core.SwitchboardCallbacks.EventTransforms"/>, and
-            <see cref="P:Switchboard.Core.SwitchboardCallbacks.ChunkTransforms"/>.
+            <see cref="P:Switchboard.Core.SwitchboardCallbacks.ResponseTransforms"/>, <see cref="P:Switchboard.Core.SwitchboardCallbacks.EventTransforms"/>,
+            <see cref="P:Switchboard.Core.SwitchboardCallbacks.ChunkTransforms"/>, and <see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/>.
             When set and neither is registered, the endpoint's requests are answered with 503 (fail closed). Null (the
             default) runs no decision hook. Keys follow <see cref="T:Switchboard.Core.Policies.HookKeyRules"/> (1 to 64 characters of letters, digits,
             <c>_</c>, <c>-</c>, <c>.</c>, and <c>:</c>, the same rule as TCP session handler keys);
@@ -20864,6 +21172,26 @@
             <c>type/*</c>, or <c>*/*</c>, and each mode <c>HeadersOnly</c>, <c>Buffered</c>, <c>EventStream</c>, or
             <c>Stream</c> (<see cref="T:Switchboard.Core.Policies.PolicyValidator"/>, and <c>InvalidResponseModeRule</c> in <c>/config/validate</c>).
             Null sets an empty list. Never null. Added in 7.2.0.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.EndpointHooksPolicy.RequestBodyFilter">
+            <summary>
+            True to let decisions on this endpoint ask for a request body filter (<see cref="P:Switchboard.Core.GatewayDecision.RequestBodyFilterMode"/>,
+            added in 7.3.0): application code that sees, and may hold back, change, or reject, the request body as it is
+            forwarded to the origin (<see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/> under <see cref="P:Switchboard.Core.Policies.EndpointHooksPolicy.DecisionHandler"/>,
+            else <see cref="P:Switchboard.Core.SwitchboardCallbacks.FilterRequestBody"/>). Needs <see cref="P:Switchboard.Core.Policies.EndpointHooksPolicy.DecisionHandler"/>
+            (<see cref="T:Switchboard.Core.Policies.PolicyValidator"/> rejects it without one). Costs nothing per request: a filter exists only when a
+            decision asks for one. A decision that asks for a filter on an endpoint without this, or on a route outside
+            <see cref="P:Switchboard.Core.Policies.EndpointHooksPolicy.RequestBodyFilterRoutes"/>, fails closed with 500. Default false.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.EndpointHooksPolicy.RequestBodyFilterRoutes">
+            <summary>
+            Routes where decisions may ask for a request body filter, keyed by HTTP method, with patterns in the syntax of
+            endpoint routes (for example <c>{"PUT": ["/v1/{bucket}/{*key}"]}</c>). Empty (the default) means every route of the
+            endpoint when <see cref="P:Switchboard.Core.Policies.EndpointHooksPolicy.RequestBodyFilter"/> is true. Methods compare without regard to case. At most 64 patterns
+            in all (<see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxDecisionBodyRoutes"/>). Null sets an empty dictionary. Never null. Added in
+            7.3.0.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.EndpointHooksPolicy.#ctor">
@@ -21559,8 +21887,9 @@
             is unresolved answers its WebSocket upgrades with 503, and a TCP endpoint whose <c>Handler</c> is unresolved closes
             each connection at accept. Used at startup, when <c>SwitchboardDaemon.Callbacks</c> is assigned, and by
             <c>POST /config/validate</c>, whose warnings carry <c>endpoint</c>, <c>handler</c>, and <c>hook</c>
-            (<see cref="F:Switchboard.Core.Policies.HookHandlerValidator.DecisionHook"/>, <see cref="F:Switchboard.Core.Policies.HookHandlerValidator.WebSocketHook"/>, or <see cref="F:Switchboard.Core.Policies.HookHandlerValidator.TcpSessionHook"/>). Since 7.1.0 the decision
-            handler, the WebSocket interceptor, and TCP session handlers are checked. Stateless and thread-safe.
+            (<see cref="F:Switchboard.Core.Policies.HookHandlerValidator.DecisionHook"/>, <see cref="F:Switchboard.Core.Policies.HookHandlerValidator.WebSocketHook"/>, <see cref="F:Switchboard.Core.Policies.HookHandlerValidator.TcpSessionHook"/>, or
+            <see cref="F:Switchboard.Core.Policies.HookHandlerValidator.RequestBodyFilterHook"/>). Since 7.1.0 the decision handler, the WebSocket interceptor, and TCP session
+            handlers are checked; since 7.3.0 the request body filter of an endpoint with <c>Hooks.RequestBodyFilter</c> too. Stateless and thread-safe.
             </summary>
         </member>
         <member name="F:Switchboard.Core.Policies.HookHandlerValidator.WarningCode">
@@ -21581,6 +21910,11 @@
         <member name="F:Switchboard.Core.Policies.HookHandlerValidator.WebSocketHook">
             <summary>
             Value of the warning's <c>hook</c> field for the WebSocket interceptor.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.HookHandlerValidator.RequestBodyFilterHook">
+            <summary>
+            Value of the warning's <c>hook</c> field for the request body filter (7.3.0).
             </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.HookHandlerValidator.UnresolvedDecisionHandler(Switchboard.Core.SwitchboardCallbacks,Switchboard.Core.Policies.IEndpointPolicies)">
@@ -21629,6 +21963,25 @@
             <param name="callbacks">The process's callbacks; null counts as none registered.</param>
             <param name="policies">The endpoint's policies; null returns null.</param>
             <returns>The unresolved key, or null when there is nothing to warn about.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HookHandlerValidator.UnresolvedRequestBodyFilter(Switchboard.Core.SwitchboardCallbacks,Switchboard.Core.Policies.IEndpointPolicies)">
+            <summary>
+            The request body filter key of an endpoint that this process cannot resolve (7.3.0): the endpoint sets
+            <c>Hooks.RequestBodyFilter</c> and names <c>Hooks.DecisionHandler</c>, <see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/>
+            has no delegate under that key, and <see cref="P:Switchboard.Core.SwitchboardCallbacks.FilterRequestBody"/> is not assigned. A decision
+            that asks for a filter there fails closed with 500.
+            </summary>
+            <param name="callbacks">The process's callbacks; null counts as none assigned.</param>
+            <param name="policies">The endpoint's policies; null returns null.</param>
+            <returns>The unresolved key, or null when there is nothing to warn about.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HookHandlerValidator.RequestBodyFilterMessage(System.String,System.String)">
+            <summary>
+            The warning message for an unresolved request body filter.
+            </summary>
+            <param name="endpoint">Endpoint identifier.</param>
+            <param name="key">The unresolved key.</param>
+            <returns>Message.</returns>
         </member>
         <member name="M:Switchboard.Core.Policies.HookHandlerValidator.WebSocketMessage(System.String,System.String)">
             <summary>
@@ -23692,6 +24045,244 @@
             <param name="value">Value; null hashes as empty.</param>
             <returns>Hash.</returns>
         </member>
+        <member name="T:Switchboard.Core.Policies.RequestBodyFilterInput">
+            <summary>
+            The read-only, forward-only stream a request body filter reads the client's body from (plan item SB-12): either a
+            chunk reader over the client's connection (a streamed body) or a body already in memory. Switchboard owns it, so it
+            records what it threw (<see cref="P:Switchboard.Core.Policies.RequestBodyFilterInput.Failure"/>): an exception that came from here is the client's or the transport's,
+            never the filter's, whatever the filter does with it. Also counts the bytes delivered and the time spent waiting for
+            them, so the filter's own time can be measured. Not thread-safe; one reader.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterInput.BytesRead">
+            <summary>
+            Bytes handed to the filter.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterInput.Ended">
+            <summary>
+            True once the end of the body was delivered (or seen).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterInput.Failure">
+            <summary>
+            The first exception a read of the client's body threw, or null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterInput.WaitTicks">
+            <summary>
+            Stopwatch ticks spent waiting for the client's body.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterInput.CanRead">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterInput.CanSeek">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterInput.CanWrite">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterInput.Length">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterInput.Position">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterInput.#ctor(System.Func{System.Threading.CancellationToken,System.Threading.Tasks.Task{System.ValueTuple{System.Byte[],System.Boolean}}})">
+            <summary>
+            Instantiate over a chunk reader (a streamed body).
+            </summary>
+            <param name="readChunk">Returns the client's next chunk and whether it is the last one; may throw.</param>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterInput.#ctor(System.Byte[])">
+            <summary>
+            Instantiate over a body already in memory.
+            </summary>
+            <param name="body">The body; null is empty.</param>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterInput.ReadAsync(System.Memory{System.Byte},System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterInput.ReadAsync(System.Byte[],System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterInput.Read(System.Byte[],System.Int32,System.Int32)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterInput.Flush">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterInput.Seek(System.Int64,System.IO.SeekOrigin)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterInput.SetLength(System.Int64)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterInput.Write(System.Byte[],System.Int32,System.Int32)">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.Policies.RequestBodyFilterOutcomeEnum">
+            <summary>
+            How a request body filter run ended (plan item SB-12).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestBodyFilterOutcomeEnum.None">
+            <summary>Not started or still running.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestBodyFilterOutcomeEnum.Pass">
+            <summary>The filter passed the whole body.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestBodyFilterOutcomeEnum.Reject">
+            <summary>The filter threw <see cref="T:Switchboard.Core.GatewayRequestBodyRejectedException"/>.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestBodyFilterOutcomeEnum.Error">
+            <summary>The filter failed: an exception, a null stream, a wrong length (Inspect), or a timeout (in memory).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestBodyFilterOutcomeEnum.Cancelled">
+            <summary>The body did not complete for a reason outside the filter: the client went away, the idle timeout,
+            the size limit, a body that cannot be decoded, or the origin connection failed.</summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.RequestBodyFilterException">
+            <summary>
+            Thrown in place of a filter's own exception when a filter rejects or fails, so nothing the filter said reaches the
+            transport's error messages or the logs. Internal to the gateway.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.RequestBodyFilterOverBudgetException">
+            <summary>
+            Thrown when the hook buffer budget cannot hold the filtered output of a body already in memory.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.RequestBodyFilterPlan">
+            <summary>
+            The request body filter a decision asked for (plan item SB-12): the delegate, resolved once when the decision was
+            accepted, and its mode. One per request.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterPlan.Run">
+            <summary>
+            The run that filtered (or is filtering) the body, once one started; null before.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.RequestBodyFilterRun">
+            <summary>
+            One run of a request body filter over one body (plan item SB-12): creates the filter over a
+            <see cref="T:Switchboard.Core.Policies.RequestBodyFilterInput"/>, reads its output into a sink (the origin connection, or memory), enforces the
+            <c>Inspect</c> length rule and the output limit, tells the filter's own failures from those of the client's body, and
+            records the outcome and the hook telemetry once (<c>hook="request_body"</c>, one span per body). Thread-safe for the
+            reads of its outcome; one run at a time.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestBodyFilterRun.ReadSize">
+            <summary>
+            Size of each read from the filter.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterRun.Outcome">
+            <summary>
+            How the run ended; <see cref="F:Switchboard.Core.Policies.RequestBodyFilterOutcomeEnum.None"/> while it runs.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterRun.Failed">
+            <summary>
+            True when the filter rejected or failed (the body must not be completed or retried).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterRun.ErrorReason">
+            <summary>
+            The <c>reason</c> label of a filter error (<see cref="T:Switchboard.Core.Telemetry.HookTelemetry.Reason"/>), or null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterRun.Rejection">
+            <summary>
+            The rejection the filter threw: valid when <see cref="P:Switchboard.Core.Policies.RequestBodyFilterRun.Outcome"/> is <see cref="F:Switchboard.Core.Policies.RequestBodyFilterOutcomeEnum.Reject"/>,
+            invalid when it is <see cref="F:Switchboard.Core.Policies.RequestBodyFilterOutcomeEnum.Error"/> with reason <c>invalid_response</c>; else null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterRun.ExceptionType">
+            <summary>
+            The type name of the exception the filter threw (for the log), or null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterRun.BytesIn">
+            <summary>
+            Bytes of the client's body the filter read.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterRun.BytesOut">
+            <summary>
+            Bytes of the filter's output handed to the sink (written to the origin, or kept in memory).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterRun.OutputLimitExceeded">
+            <summary>
+            True when the output passed <see cref="P:Switchboard.Core.Policies.RequestBodyFilterRun.MaxOutputBytes"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterRun.MaxOutputBytes">
+            <summary>
+            Most output bytes (<c>Transform</c>); 0 or less is no limit.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RequestBodyFilterRun.InMemory">
+            <summary>
+            True when the run filters a body already in memory, before any origin is contacted.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterRun.#ctor(Switchboard.Core.Policies.RequestBodyFilterPlan,Switchboard.Core.Services.HookBufferBudget,System.String,System.Diagnostics.ActivityContext,System.Func{Switchboard.Core.Policies.RequestBodyFilterRun,Switchboard.Core.GatewayRequestBodyContext})">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="plan">The decision's filter plan.</param>
+            <param name="budget">The instance's hook buffer budget.</param>
+            <param name="endpointId">Endpoint identifier, for the span.</param>
+            <param name="parent">Parent span context; default uses the current span.</param>
+            <param name="buildContext">Builds the filter's context; its reservation delegate is <see cref="M:Switchboard.Core.Policies.RequestBodyFilterRun.Reserve(System.Int64)"/>.</param>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterRun.Reserve(System.Int64)">
+            <summary>
+            Reserve bytes for the filter from the hook buffer budget (<see cref="M:Switchboard.Core.GatewayRequestBodyContext.TryReserveBuffer(System.Int64)"/>).
+            </summary>
+            <param name="bytes">Bytes.</param>
+            <returns>The lease, or null when refused.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterRun.OwnLease">
+            <summary>
+            Start a lease of the hook buffer budget owned by this run (released with the run's leases).
+            </summary>
+            <returns>The lease, or null once the run's leases were released.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterRun.ReleaseLeases">
+            <summary>
+            Release every reservation the run and its filter hold. Idempotent; called when the run ends and again when the
+            request ends.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterRun.RunAsync(Switchboard.Core.Policies.RequestBodyFilterInput,System.Func{System.ReadOnlyMemory{System.Byte},System.Threading.CancellationToken,System.Threading.Tasks.ValueTask},System.Boolean,System.Threading.CancellationToken)">
+            <summary>
+            Run the filter over <paramref name="input"/> and hand its output to <paramref name="sink"/> read by read, until the
+            filter ends the body. On success returns normally; otherwise throws: the input's own exception (as thrown) when
+            the client's body failed, <see cref="T:Switchboard.Core.Policies.RequestBodyTooLargeException"/> when the output passed
+            <see cref="P:Switchboard.Core.Policies.RequestBodyFilterRun.MaxOutputBytes"/>, the sink's exception when the sink failed, an <see cref="T:System.OperationCanceledException"/>
+            on cancellation, and <see cref="T:Switchboard.Core.Policies.RequestBodyFilterException"/> when the filter rejected or failed (see
+            <see cref="P:Switchboard.Core.Policies.RequestBodyFilterRun.Outcome"/>). Records telemetry once.
+            </summary>
+            <param name="input">The client's body.</param>
+            <param name="sink">Takes each piece of output; must copy it before returning.</param>
+            <param name="keepLeases">True to keep the run's reservations after a successful run (output kept in memory).</param>
+            <param name="token">Cancellation token, handed to the filter's reads.</param>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterRun.MarkTimeout">
+            <summary>
+            Mark the run failed with a timeout (a body in memory whose filter did not finish within the hook timeout).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RequestBodyFilterRun.OutcomeLabel(Switchboard.Core.Policies.RequestBodyFilterOutcomeEnum)">
+            <summary>
+            The <c>outcome</c> label of an outcome.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Policies.RequestBodyTooLargeException">
             <summary>
             Thrown by <see cref="T:Switchboard.Core.Policies.ClientBodyContent"/> when a streamed request body passes the endpoint's
@@ -23917,6 +24508,12 @@
             <summary>
             The response transform the decision asked for (plan item E5), or null when it asked for none or no decision
             hook ran. A field, so a request without a transform allocates nothing.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestFacts.RequestBodyFilter">
+            <summary>
+            The request body filter the decision asked for (plan item SB-12), with its run once the body was filtered, or
+            null when it asked for none. A field, so a request without a filter allocates nothing.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.RequestFacts.#ctor">
@@ -26173,6 +26770,11 @@
             decisions to the request sent to the origin.
             </summary>
             <summary>
+            Request body filters (plan item SB-12, 7.3.0): validating a decision that asks for one, filtering a body already in
+            memory before any origin is contacted, attaching the filter to a streamed body, and answering the client when the
+            filter rejects or fails.
+            </summary>
+            <summary>
             Response transforms (<see cref="P:Switchboard.Core.SwitchboardCallbacks.TransformResponse"/>, <see cref="P:Switchboard.Core.SwitchboardCallbacks.TransformEvent"/>,
             plan item E5, and <see cref="P:Switchboard.Core.SwitchboardCallbacks.TransformChunk"/>, plan item SB-2): choosing what a transform may
             see of an origin response, running it with a timeout, failing closed, and relaying a server-sent event stream event
@@ -26676,7 +27278,7 @@
             changed).
             </summary>
         </member>
-        <member name="M:Switchboard.Core.Services.GatewayService.SendDecisionResponseAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.GatewayDecision,Switchboard.Core.Services.RequestCaptureContext)">
+        <member name="M:Switchboard.Core.Services.GatewayService.SendDecisionResponseAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.GatewayDecision,Switchboard.Core.Services.RequestCaptureContext,System.String)">
             <summary>
             Answer a request with a <see cref="F:Switchboard.Core.GatewayDecisionKindEnum.Respond"/> decision: its status, content type,
             headers, and body, plus <c>x-sb-request-id</c>, the endpoint's CORS headers and response header rules, and
@@ -26694,6 +27296,47 @@
             <summary>
             True when the legacy callback's result must be refused with 403 under
             <see cref="F:Switchboard.Core.LegacyDenialStatusEnum.DistinguishForbidden"/>: authentication succeeded, authorization was denied.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.CheckRequestBodyFilter(System.Collections.Generic.List{System.String},WatsonWebserver.Core.HttpContextBase,Switchboard.Core.ApiEndpoint,System.Func{Switchboard.Core.GatewayRequestBodyContext,System.IO.Stream,System.IO.Stream})">
+            <summary>
+            Add a problem for each reason a decision may not have the request body filter it asks for: an endpoint without <c>Hooks.RequestBodyFilter</c>, a route outside <c>Hooks.RequestBodyFilterRoutes</c>, a gRPC call,
+            a WebSocket upgrade, or no delegate for the key. (<c>ReplaceBody</c> is checked by <see cref="M:Switchboard.Core.GatewayDecision.Validate(System.Boolean)"/>.)
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.StartRequestBodyFilterRun(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.Policies.RequestBodyFilterPlan,System.Boolean,System.Int64)">
+            <summary>
+            Start a filter run for the request: the context the filter sees, its reservations, and its span.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.TryFilterBufferedBodyAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.Services.ProxyAttemptState,Switchboard.Core.Services.RequestCaptureContext)">
+            <summary>
+            Filter a request body that is already in memory, or can be read into memory now (a declared length within the
+            buffered limit, or a body the decision hook read), before the response cache and origin selection. The output
+            is kept, reserved from the hook buffer budget, and sent on every attempt. Returns false when the request has been
+            answered: the filter rejected (its response) or failed (500, or 504 for a filter that did not finish within the
+            hook timeout), the output passed <c>MaxRequestBodySize</c> (413), the budget could not hold the output (503 with
+            <c>Retry-After: 1</c>), or the client went away. Returns true, doing nothing, for a body that streams (it is
+            filtered as it is forwarded, see <see cref="M:Switchboard.Core.Services.GatewayService.ProxyRequest(System.Guid,WatsonWebserver.Core.HttpContextBase,Switchboard.Core.MatchingApiEndpoint,Switchboard.Core.OriginServer,Switchboard.Core.AuthContext,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.Services.ProxyAttemptState,Switchboard.Core.Services.RequestCaptureContext,System.Boolean,System.Int32,Switchboard.Core.Policies.PinningRule)"/>).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.SendRequestBodyFilterFailureAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.Policies.RequestBodyFilterRun,Switchboard.Core.Services.RequestCaptureContext)">
+            <summary>
+            Answer a request whose filter rejected or failed: the rejection's response (validated), else 500. When the
+            response to the client already started, the client connection is aborted instead. Logs the request ID, the
+            endpoint, and the exception type only.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.LingerOnRequestBodyAsync(WatsonWebserver.Core.HttpContextBase)">
+            <summary>
+            Read and discard what an HTTP/1.1 client is still sending of a refused body, for at most
+            <see cref="F:Switchboard.Core.Services.GatewayService.RequestBodyLingerMs"/> and <see cref="F:Switchboard.Core.Services.GatewayService.RequestBodyLingerBytes"/>, before the response goes out. When
+            the body was not read to its end, the web server answers with <c>Connection: close</c> and closes the connection
+            as soon as the response is written; closing a socket with unread data resets it, and a client that writes its
+            whole body before reading (the .NET <c>HttpClient</c> on HTTP/1.1, for example) then sees the reset instead of
+            the response. Reading the rest first, within bounds, avoids that; the bytes go nowhere (the upstream request is
+            already aborted). Past the bounds the response is sent and the connection closed as before. HTTP/2 and HTTP/3
+            need nothing: the web server resets only the stream, with <c>NO_ERROR</c>, after the response.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Services.GatewayService.TransformOriginResponseAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.OriginServer,Switchboard.Core.Services.ResponseTransformPlan,Switchboard.Core.Services.OriginResponseView,Switchboard.Core.Services.RequestCaptureContext,System.Threading.CancellationToken)">
@@ -28271,6 +28914,12 @@
             <summary>
             The hook buffer reservation of the request body read for the decision hook (7.2.0), released when the request
             ends; null when nothing was reserved.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ProxyAttemptState.FilteredRequestBody">
+            <summary>
+            The output of the request body filter over a body already in memory (plan item SB-12, 7.3.0): sent in place of
+            the client's body on every attempt. Null otherwise.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Services.ProxyAttemptState.AffinityCookie">
@@ -32699,6 +33348,38 @@
             dictionary). Empty by default; never null.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.SwitchboardCallbacks.FilterRequestBody">
+            <summary>
+            Request body filter (added in 7.3.0). Called once per request whose decision set
+            <see cref="P:Switchboard.Core.GatewayDecision.RequestBodyFilterMode"/>, on an endpoint with <c>Hooks.RequestBodyFilter</c>, when the
+            body is first needed, with a <see cref="T:Switchboard.Core.GatewayRequestBodyContext"/> and a read-only, forward-only stream over the
+            client's body (after request decompression, counted against <c>MaxRequestBodySize</c>). It returns the stream
+            Switchboard reads the origin's body from, usually one that wraps the given stream (see
+            <see cref="T:Switchboard.Core.GatewayRequestBodyFilterStream"/>). To hold bytes back, the returned stream does not return them yet; to
+            refuse the body, a read throws <see cref="T:Switchboard.Core.GatewayRequestBodyRejectedException"/>, and Switchboard aborts the
+            upstream request (the origin never receives the end of the body) and answers the client with the exception's
+            response. Any other exception from the delegate or a read is a filter error: the upstream request is aborted and
+            the client gets 500. An exception that came from the given stream (the client went away, the idle timeout, the
+            size limit, a body that cannot be decoded) is handled as it is without a filter, whatever the filter does with
+            it. Reads of a streamed body have no timeout of their own: a read waits for the client, under the endpoint's idle
+            timeout, so a filter must not block on anything but the given stream. A body already in memory is filtered before
+            any origin is contacted, under <see cref="P:Switchboard.Core.SwitchboardCallbacks.HookTimeoutMs"/>. Switchboard disposes the returned stream. Called
+            concurrently for concurrent requests, so it must be thread-safe; each returned stream is used by one request.
+            Null (the default) runs none; a decision that asks for a filter without it (and without an entry in
+            <see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/> under the endpoint's key, which runs instead) fails closed with 500.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters">
+            <summary>
+            Request body filters by the key an endpoint names in <c>Hooks.DecisionHandler</c> (added in 7.3.0; keys compare
+            ordinally, case-sensitive). When a decision asks for a filter, the entry under the endpoint's key is used; with no
+            entry (or a null one) <see cref="P:Switchboard.Core.SwitchboardCallbacks.FilterRequestBody"/> is used, and with neither the decision fails closed with 500.
+            Each entry follows the contract of <see cref="P:Switchboard.Core.SwitchboardCallbacks.FilterRequestBody"/>. The delegate is read once, when the decision is
+            accepted. An endpoint with <c>Hooks.RequestBodyFilter</c> whose key resolves to neither is reported as
+            <c>HookHandlerNotRegistered</c> (hook <c>RequestBodyFilter</c>). Thread-safe (a concurrent dictionary). Empty by
+            default; never null.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.SwitchboardCallbacks.HookTimeoutMs">
             <summary>
             Time a hook may take for one request, in milliseconds, unless the endpoint's <c>Hooks.DecisionTimeoutMs</c>
@@ -32797,6 +33478,14 @@
         <member name="M:Switchboard.Core.SwitchboardCallbacks.ResolveChunkTransform(System.String)">
             <summary>
             The chunk transform for a handler key: the <see cref="P:Switchboard.Core.SwitchboardCallbacks.ChunkTransforms"/> entry, else <see cref="P:Switchboard.Core.SwitchboardCallbacks.TransformChunk"/>.
+            </summary>
+            <param name="handlerKey">The endpoint's <c>Hooks.DecisionHandler</c>.</param>
+            <returns>The delegate, or null when neither is set.</returns>
+        </member>
+        <member name="M:Switchboard.Core.SwitchboardCallbacks.ResolveRequestBodyFilter(System.String)">
+            <summary>
+            The request body filter for a handler key: the <see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/> entry, else
+            <see cref="P:Switchboard.Core.SwitchboardCallbacks.FilterRequestBody"/>.
             </summary>
             <param name="handlerKey">The endpoint's <c>Hooks.DecisionHandler</c>.</param>
             <returns>The delegate, or null when neither is set.</returns>
@@ -35499,6 +36188,10 @@
         <member name="F:Switchboard.Core.Telemetry.HookBufferTelemetry.Kind.WebSocket">
             <summary>A WebSocket message held for the interceptor.</summary>
         </member>
+        <member name="F:Switchboard.Core.Telemetry.HookBufferTelemetry.Kind.RequestFilter">
+            <summary>Bytes a request body filter held (<c>GatewayRequestBodyContext.TryReserveBuffer</c>), or the filtered
+            output of a body already in memory, kept for every attempt (7.3.0).</summary>
+        </member>
         <member name="M:Switchboard.Core.Telemetry.HookBufferTelemetry.RecordBytes(System.Int64)">
             <summary>
             Add to (positive) or take from (negative) the bytes held.
@@ -35516,7 +36209,8 @@
             Instruments shared by every hook the embedding application registers (<see cref="T:Switchboard.Core.SwitchboardCallbacks"/>):
             <c>switchboard_hook_invocations_total</c> (<c>hook</c>, <c>outcome</c>), <c>switchboard_hook_duration_seconds</c>
             (<c>hook</c>), <c>switchboard_hook_errors_total</c> (<c>hook</c>, <c>reason</c>), and one child span per invocation
-            named <c>hook {name}</c> (<c>hook decision</c>, <c>hook tcp_session</c>, <c>hook websocket</c>, <c>hook chunk</c>). Uses the process-wide
+            named <c>hook {name}</c> (<c>hook decision</c>, <c>hook tcp_session</c>, <c>hook websocket</c>, <c>hook chunk</c>,
+            <c>hook request_body</c>). Uses the process-wide
             <see cref="F:Switchboard.Core.Telemetry.SwitchboardTelemetry.Meter"/> and <see cref="F:Switchboard.Core.Telemetry.SwitchboardTelemetry.ActivitySource"/>. Labels are the hook
             name, outcome, and reason only; request IDs, identities, tenants, handler keys, hook state, headers, bodies, and
             addresses never become labels or span attributes. Completion callbacks (<see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestCompleted"/>,
@@ -35547,6 +36241,9 @@
         </member>
         <member name="F:Switchboard.Core.Telemetry.HookTelemetry.HookName.Chunk">
             <summary>The chunk transform (<see cref="P:Switchboard.Core.SwitchboardCallbacks.TransformChunk"/>, 7.2.0); one invocation per chunk or line.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.HookTelemetry.HookName.RequestBody">
+            <summary>A request body filter (<see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters"/>, 7.3.0); one invocation per filtered body.</summary>
         </member>
         <member name="F:Switchboard.Core.Telemetry.HookTelemetry.HookName.RequestCompleted">
             <summary>The request completion callback (<see cref="P:Switchboard.Core.SwitchboardCallbacks.RequestCompleted"/>); one invocation per delivered summary.</summary>
@@ -35614,6 +36311,12 @@
             <summary>The response could not be buffered for the transform and was answered with 502
             (<c>OnUnbufferableResponse</c> <c>Fail502</c>); no hook ran.</summary>
         </member>
+        <member name="F:Switchboard.Core.Telemetry.HookTelemetry.Outcome.Pass">
+            <summary>A request body filter passed the whole body (7.3.0).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.HookTelemetry.Outcome.Reject">
+            <summary>A request body filter rejected the body (<see cref="T:Switchboard.Core.GatewayRequestBodyRejectedException"/>, 7.3.0).</summary>
+        </member>
         <member name="T:Switchboard.Core.Telemetry.HookTelemetry.Reason">
             <summary>
             Values of the <c>reason</c> label on <c>switchboard_hook_errors_total</c>.
@@ -35647,6 +36350,9 @@
         <member name="F:Switchboard.Core.Telemetry.HookTelemetry.Reason.ItemTooLarge">
             <summary>A line of a <c>Stream</c> body (<c>Lines</c> framing), or an item a chunk transform emitted, was larger
             than the stream item limit; the stream failed (7.2.0).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.HookTelemetry.Reason.InvalidLength">
+            <summary>A request body filter in <c>Inspect</c> mode returned more or fewer bytes than it read (7.3.0).</summary>
         </member>
         <member name="M:Switchboard.Core.Telemetry.HookTelemetry.Start(System.String,System.String)">
             <summary>
@@ -36724,6 +37430,10 @@
         <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.Policy.AffinityStoreUnavailable">
             <summary>The learned affinity store could not be read and the endpoint's
             <c>Affinity.LearnedOnStoreFailure</c> is <c>Reject503</c>, for a request carrying a learned key (503, 7.2.0).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.Policy.RequestBodyRejected">
+            <summary>A request body filter rejected the body (<c>GatewayRequestBodyRejectedException</c>); the client got the
+            filter's response, or its connection was aborted when the response had already started (7.3.0).</summary>
         </member>
         <member name="T:Switchboard.Core.Telemetry.TelemetryLabels.AuthReason">
             <summary>
