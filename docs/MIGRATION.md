@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.3.0 to v7.3.1](#upgrading-from-v730-to-v731)
 - [Upgrading from v7.2.x to v7.3.0](#upgrading-from-v72x-to-v730)
 - [Upgrading from v7.1.x to v7.2.0](#upgrading-from-v71x-to-v720)
 - [Upgrading from v7.0.x to v7.1.0](#upgrading-from-v70x-to-v710)
@@ -26,6 +27,19 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.3.0 to v7.3.1
+
+No action is required; update the `SwitchboardApplicationProxy` NuGet package to 7.3.1 and restart. There are no
+public API, settings, or database changes, and no new Docker images.
+
+One fix, for applications with a request body filter: a `GatewayRequestBodyRejectedException` thrown from the filter
+delegate itself (not from a read) now gives the client the rejection's status, headers, and body, as one thrown from a
+read always did. In 7.3.0 it was answered with `500` and counted as a filter error (`outcome="error"`,
+`reason="exception"`, policy `hook_error`); it now counts as `outcome="reject"` with policy `request_body_rejected`, so
+alerts on filter errors may see fewer, and rejection counts more.
 
 ---
 

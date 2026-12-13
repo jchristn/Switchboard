@@ -224,7 +224,7 @@ From another terminal, `curl http://localhost:8000/_sb/health` answers `200`. Ad
 dotnet add package SwitchboardApplicationProxy
 ```
 
-Use version 7.2.2 or later (7.3.0 for request body filters); the 7.2.0 package contains the 7.1.0 assembly.
+Use version 7.2.2 or later (7.3.1 for request body filters); the 7.2.0 package contains the 7.1.0 assembly.
 
 [Integrated (Library)](#integrated-library) shows a complete program. To see every hook working first, run the
 sample gateway from a clone (`cd src/SampleGateway && dotnet run`): it brings its own origins and prints a `curl`,
@@ -253,6 +253,8 @@ upgrading.
   aborted, so the origin never receives a complete body, and the client gets the filter's response, over HTTP/1.1,
   HTTP/2, and HTTP/3. Memory stays independent of the body's size.
 - Endpoints and decisions that do not ask for a filter run exactly as in v7.2.2.
+- v7.3.1 fixes a rejection thrown from the filter delegate itself (not from a read): the client now gets the
+  rejection's response instead of `500`.
 
 See [docs/EMBEDDING.md](docs/EMBEDDING.md#request-body-filters) and the [changelog](CHANGELOG.md).
 
@@ -938,7 +940,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.3.0
+Switchboard Server v7.3.1
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/

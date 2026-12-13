@@ -2,7 +2,38 @@
 
 ## Current Version
 
-v7.3.0
+v7.3.1
+
+### Changes in v7.3.1
+
+Released 2026-12-12. A fix for request body filters. No public API, settings, or database changes; a configuration
+and callbacks that worked in v7.3.0 work unchanged. See
+[Upgrading from v7.3.0 to v7.3.1](docs/MIGRATION.md#upgrading-from-v730-to-v731).
+
+#### Fixes
+
+- **A rejection thrown from the filter delegate is answered as a rejection.** `docs/EMBEDDING.md` allows a filter to
+  throw `GatewayRequestBodyRejectedException` from a read or from the delegate (the
+  `Func<GatewayRequestBodyContext, Stream, Stream>` that creates the filter), and the sample `BlobDigestFilter.Create`
+  throws a `503` from the delegate when `TryReserveBuffer` returns `null`. Through v7.3.0 only a rejection from a read
+  was recognized; one from the delegate was treated as any other exception, so the client got `500` `InternalError`
+  instead of the rejection's response. The delegate's exceptions are now sorted exactly like those from a read:
+  - A rejection gives the client its status, headers, and body (`x-sb-request-id` and CORS added). On a body in
+    memory no origin is contacted; on a streamed body the upstream request is aborted before any body byte is sent,
+    and it is not retried or failed over.
+  - Telemetry and history record a rejection: `switchboard_hook_invocations_total{hook="request_body",outcome="reject"}`,
+    `switchboard_gateway_rejections_total{policy="request_body_rejected"}`, `ErrorCategory` `request_body_rejected`,
+    `ResponseSource` `Hook`, and the history error message `Request body rejected by filter`. Before, these were
+    `outcome="error"`, `reason="exception"`, and policy `hook_error`.
+  - A rejection whose response breaks the `Respond` rules is still a filter error (`500`, reason `invalid_response`),
+    and any other exception is still a `500` with reason `exception`.
+  - An `OperationCanceledException` from the delegate after the request was cancelled ends the filter as
+    `cancelled`, as from a read, instead of as an error.
+- Tests: `V73Unit_RequestBodyFilter.FilterException` covers a rejection from the delegate (streamed and in memory, a
+  valid and an invalid response, reservations released); `V73Int_RequestBodyFilter` adds `DelegateRejectionHttp11`,
+  `DelegateRejectionHttp2` (bodies in memory and streamed, with telemetry, completion summaries, and history), and
+  `DelegateRejectionOverBudget` (the sample's `BlobDigestFilter.Create` with a hook buffer budget below its buffer,
+  answered the same as a `503` from the first read).
 
 ### Changes in v7.3.0
 

@@ -237,7 +237,7 @@ namespace Test.Shared
                     Check.False(content.Completed, "not completed");
                 }),
 
-                PolicyTestKit.AsyncCase(s, "FilterException", "Any other exception, from the delegate or a read, is a filter error with reason exception", async () =>
+                PolicyTestKit.AsyncCase(s, "FilterException", "Any other exception, from the delegate or a read, is a filter error with reason exception; a rejection thrown from the delegate is a rejection (7.3.1)", async () =>
                 {
                     byte[] body = Pattern(1000);
                     (_, Exception? error, RequestBodyFilterRun run, _) = await SerializeAsync(body, GatewayRequestBodyFilterModeEnum.Inspect, (c, inner) => new ThrowFilter(inner)).ConfigureAwait(false);
@@ -253,6 +253,61 @@ namespace Test.Shared
                     (_, Exception? error3, RequestBodyFilterRun run3, _) = await SerializeAsync(body, GatewayRequestBodyFilterModeEnum.Inspect, (c, inner) => null!).ConfigureAwait(false);
                     Check.True(error3 != null, "failed");
                     Check.Equal(RequestBodyFilterOutcomeEnum.Error, run3.Outcome, "a null stream is an error");
+
+                    // 7.3.1: a rejection thrown from the delegate is a rejection, as from a read: outcome reject, the
+                    // rejection kept, nothing sent, and nothing the filter said in the exception chain.
+                    (byte[] sent4, Exception? error4, RequestBodyFilterRun run4, ClientBodyContent content4) = await SerializeAsync(body, GatewayRequestBodyFilterModeEnum.Inspect, (c, inner) => throw new GatewayRequestBodyRejectedException(503, "application/json", "{\"error\":\"secret\"}", PolicyTestKit.Nvc("Retry-After", "1"))).ConfigureAwait(false);
+                    Check.True(error4 != null, "failed");
+                    Check.True(Chain(error4!).Any(e => e is RequestBodyFilterException), "stopped as a filter failure");
+                    Check.False(AllMessages(error4!).Contains("secret"), "no filter text in the exception chain");
+                    Check.Equal(RequestBodyFilterOutcomeEnum.Reject, run4.Outcome, "a rejection from the delegate is a reject");
+                    Check.True(run4.ErrorReason == null, "no error reason");
+                    Check.True(run4.ExceptionType == null, "no exception type");
+                    Check.Equal(503, run4.Rejection!.StatusCode, "rejection kept");
+                    Check.True(run4.Failed, "Failed");
+                    Check.Equal(0, sent4.Length, "nothing sent");
+                    Check.Equal(0L, run4.BytesOut, "no output");
+                    Check.False(content4.Completed, "not completed");
+
+                    // The same rejection, filtering a body in memory.
+                    RequestBodyFilterRun run5 = NewRun(GatewayRequestBodyFilterModeEnum.Transform, (c, inner) => throw new GatewayRequestBodyRejectedException(403, "text/plain", "no"));
+                    run5.InMemory = true;
+                    MemoryStream kept = new MemoryStream();
+                    Exception? error5 = null;
+                    try
+                    {
+                        await run5.RunAsync(new RequestBodyFilterInput(body), (data, t) => { kept.Write(data.Span); return ValueTask.CompletedTask; }, true, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception e)
+                    {
+                        error5 = e;
+                    }
+                    Check.True(error5 is RequestBodyFilterException, "stopped as a filter failure (in memory)");
+                    Check.Equal(RequestBodyFilterOutcomeEnum.Reject, run5.Outcome, "reject (in memory)");
+                    Check.Equal(403, run5.Rejection!.StatusCode, "rejection kept (in memory)");
+                    Check.Equal(0L, kept.Length, "nothing kept (in memory)");
+
+                    // A rejection from the delegate whose response breaks the Respond rules is a filter error.
+                    (_, Exception? error6, RequestBodyFilterRun run6, _) = await SerializeAsync(body, GatewayRequestBodyFilterModeEnum.Inspect, (c, inner) => throw new GatewayRequestBodyRejectedException(200, "text/plain", "ok")).ConfigureAwait(false);
+                    Check.True(error6 != null, "failed");
+                    Check.Equal(RequestBodyFilterOutcomeEnum.Error, run6.Outcome, "an invalid rejection is an error");
+                    Check.Equal(HookTelemetry.Reason.InvalidResponse, run6.ErrorReason, "invalid_response");
+                    Check.Equal(200, run6.Rejection!.StatusCode, "the invalid rejection kept for the log");
+
+                    // A rejection from the delegate after it reserved a buffer: the reservation is released.
+                    HookBufferBudget budget = new HookBufferBudget(64 * KiB);
+                    RequestBodyFilterRun run7 = NewRun(GatewayRequestBodyFilterModeEnum.Inspect, (c, inner) =>
+                    {
+                        c.TryReserveBuffer(16 * KiB);
+                        if (c.TryReserveBuffer(64 * KiB) == null) throw new GatewayRequestBodyRejectedException(503, "application/json", "{\"error\":\"busy, retry\"}");
+                        return new PassFilter(inner);
+                    }, budget);
+                    ClientBodyContent content7 = new ClientBodyContent(ChunkReader(body, 1000)) { Filter = run7 };
+                    Exception? error7 = await CopyAsync(content7, new MemoryStream()).ConfigureAwait(false);
+                    Check.True(error7 != null, "failed");
+                    Check.Equal(RequestBodyFilterOutcomeEnum.Reject, run7.Outcome, "a refused reservation rejected from the delegate");
+                    Check.Equal(503, run7.Rejection!.StatusCode, "503 kept");
+                    Check.Equal(0L, budget.ReservedBytes, "reservations released");
                 }),
 
                 PolicyTestKit.AsyncCase(s, "InnerExceptionPassesThrough", "An exception from the client's body passes through untouched even when the filter wraps it: outcome cancelled, not a filter error", async () =>
@@ -769,8 +824,159 @@ namespace Test.Shared
                     }
                     await Task.Delay(300).ConfigureAwait(false);
                     Check.Equal(0, rig.O1.CompletedUploads, "the origin never got a complete body");
-                })
+                }),
+
+                Rig(s, "DelegateRejectionHttp11", "7.3.1: over HTTP/1.1, a rejection thrown from the filter delegate, on a body in memory and on a streamed body (Content-Length and chunked), gives the client the rejection's status, headers, and body; telemetry and history record a rejection, not a filter error",
+                    (settings, ep) => { settings.RequestHistory.Enable = true; ep.CaptureRequestBody = true; },
+                    async rig =>
+                    {
+                        using MetricSink metrics = new MetricSink();
+                        using SpanSink spans = new SpanSink();
+                        ConcurrentQueue<GatewayRequestSummary> summaries = new ConcurrentQueue<GatewayRequestSummary>();
+                        rig.Callbacks.RequestCompleted = summaries.Enqueue;
+                        rig.Filter = (c, inner) => throw DelegateRejection();
+
+                        RawResult small = await RawUploadAsync(rig.Harness.ProxyPort, "/upload/d-small", 4096, false).ConfigureAwait(false);
+                        CheckDelegateRejection(small, "in memory");
+                        Check.Equal(0, rig.O1.RequestCount, "a body in memory: the origin received nothing");
+
+                        RawResult streamed = await RawUploadAsync(rig.Harness.ProxyPort, "/upload/d-streamed", 4 * MiB, false).ConfigureAwait(false);
+                        CheckDelegateRejection(streamed, "streamed");
+                        RawResult chunked = await RawUploadAsync(rig.Harness.ProxyPort, "/upload/d-chunked", 4 * MiB, true).ConfigureAwait(false);
+                        CheckDelegateRejection(chunked, "streamed, chunked");
+                        await Task.Delay(300).ConfigureAwait(false);
+                        Check.Equal(0, rig.O1.CompletedUploads, "the origin never got a complete body");
+                        Check.Equal(0L, rig.O1.UploadBytesReceived, "the origin got no body bytes");
+
+                        await WaitForAsync(() => summaries.Count >= 3, "three summaries").ConfigureAwait(false);
+                        CheckDelegateTelemetry(metrics, spans, summaries.ToArray(), 3);
+
+                        Check.True(await HistoryService(rig.Harness).FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                        List<RequestHistory> rows = (await rig.Daemon.Client.RequestHistory.EnumerateAsync(new RequestHistoryEnumerationQuery { EndpointIdentifier = "rbf" }).ConfigureAwait(false)).Objects;
+                        foreach (string path in new[] { "/upload/d-small", "/upload/d-streamed", "/upload/d-chunked" })
+                        {
+                            RequestHistory row = rows.Single(x => x.RequestPath == path);
+                            Check.Equal(429, row.StatusCode, "history status, " + path);
+                            Check.Equal("Request body rejected by filter", row.ErrorMessage, "history error message, " + path);
+                        }
+                        await rig.WaitZeroAsync("after the rejections").ConfigureAwait(false);
+                    }),
+
+                Rig(s, "DelegateRejectionHttp2", "7.3.1: over HTTP/2, a rejection thrown from the filter delegate, on a body in memory and on a streamed body, gives the client the rejection's response; the connection serves another request afterwards; telemetry and history record rejections",
+                    (settings, ep) =>
+                    {
+                        settings.Listeners.Http[0].Protocols.EnableHttp2 = true;
+                        settings.Listeners.Http[0].Protocols.EnableHttp2Cleartext = true;
+                        settings.RequestHistory.Enable = true;
+                    },
+                    async rig =>
+                    {
+                        using MetricSink metrics = new MetricSink();
+                        using SpanSink spans = new SpanSink();
+                        ConcurrentQueue<GatewayRequestSummary> summaries = new ConcurrentQueue<GatewayRequestSummary>();
+                        rig.Callbacks.RequestCompleted = summaries.Enqueue;
+                        rig.Filter = (c, inner) => c.Path.Contains("ok") ? new PassFilter(inner) : throw DelegateRejection();
+                        using SocketsHttpHandler handler = new SocketsHttpHandler { MaxConnectionsPerServer = 1 };
+                        using HttpClient h2 = new HttpClient(handler) { DefaultRequestVersion = HttpVersion.Version20, DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact, Timeout = TimeSpan.FromSeconds(60) };
+                        foreach ((string path, long size) in new[] { ("/upload/h2d-small", 4096L), ("/upload/h2d-streamed", 8 * MiB) })
+                        {
+                            using HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Put, rig.Harness.Url(path)) { Content = new PatternContent(size, false), Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionExact };
+                            using HttpResponseMessage resp = await h2.SendAsync(req).ConfigureAwait(false);
+                            Check.Equal(2, resp.Version.Major, "HTTP/2, " + path);
+                            Check.Equal(429, (int)resp.StatusCode, "the rejection's status, " + path);
+                            Check.Equal("{\"error\":\"slow down\"}", await resp.Content.ReadAsStringAsync().ConfigureAwait(false), "the rejection's body, " + path);
+                            Check.Equal("application/json", resp.Content.Headers.ContentType?.MediaType, "the rejection's content type, " + path);
+                            Check.Equal("7", Header(resp, "Retry-After"), "the rejection's header, " + path);
+                            Check.Equal("delegate", Header(resp, "x-reject-reason"), "the rejection's own header, " + path);
+                            Check.True(Header(resp, "x-sb-request-id") != null, "decorated with x-sb-request-id, " + path);
+                        }
+                        using (HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Put, rig.Harness.Url("/upload/h2d-ok")) { Content = new PatternContent(2 * MiB, false), Version = HttpVersion.Version20, VersionPolicy = HttpVersionPolicy.RequestVersionExact })
+                        {
+                            using HttpResponseMessage resp = await h2.SendAsync(req).ConfigureAwait(false);
+                            Check.Equal(200, (int)resp.StatusCode, "the next request on the connection");
+                            Check.Equal("received " + 2 * MiB + " ok", await resp.Content.ReadAsStringAsync().ConfigureAwait(false), "body");
+                        }
+                        await Task.Delay(300).ConfigureAwait(false);
+                        Check.Equal(1, rig.O1.CompletedUploads, "only the passed body reached the origin whole");
+
+                        await WaitForAsync(() => summaries.Count >= 3, "three summaries").ConfigureAwait(false);
+                        CheckDelegateTelemetry(metrics, spans, summaries.Where(x => !x.Path!.Contains("ok")).ToArray(), 2);
+
+                        Check.True(await HistoryService(rig.Harness).FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                        List<RequestHistory> rows = (await rig.Daemon.Client.RequestHistory.EnumerateAsync(new RequestHistoryEnumerationQuery { EndpointIdentifier = "rbf" }).ConfigureAwait(false)).Objects;
+                        foreach (string path in new[] { "/upload/h2d-small", "/upload/h2d-streamed" })
+                        {
+                            RequestHistory row = rows.Single(x => x.RequestPath == path);
+                            Check.Equal(429, row.StatusCode, "history status, " + path);
+                            Check.Equal("Request body rejected by filter", row.ErrorMessage, "history error message, " + path);
+                        }
+                    }),
+
+                Rig(s, "DelegateRejectionOverBudget", "7.3.1: the sample BlobDigestFilter.Create, with a hook buffer budget too small for its buffer, answers its own 503 from the delegate on a body in memory and on a streamed body, the same as a 503 thrown from the first read",
+                    (settings, ep) => settings.HookBuffers.MaxTotalBytes = 64 * KiB,   // below the sample's 80 KiB buffer
+                    async rig =>
+                    {
+                        using MetricSink metrics = new MetricSink();
+                        foreach (long size in new[] { 4096L, 4 * MiB })
+                        {
+                            rig.Filter = SampleGateway.BlobDigestFilter.Create;
+                            (int status, string text) = await DigestUploadAsync(rig, "/upload/digest-" + size, size).ConfigureAwait(false);
+                            Check.Equal(503, status, "the sample's 503 from the delegate, " + size + " bytes");
+                            Check.Equal("{\"error\":\"busy, retry\"}", text, "the sample's body, " + size + " bytes");
+
+                            rig.Filter = (c, inner) => new RejectOnFirstReadFilter(inner);
+                            (int readStatus, string readText) = await DigestUploadAsync(rig, "/upload/digest-read-" + size, size).ConfigureAwait(false);
+                            Check.Equal(readStatus, status, "same status as from the first read, " + size + " bytes");
+                            Check.Equal(readText, text, "same body as from the first read, " + size + " bytes");
+                        }
+                        Check.Equal(4L, metrics.Sum("switchboard_hook_invocations_total", "outcome", "reject", "hook", "request_body"), "four rejects");
+                        Check.Equal(0L, metrics.Sum("switchboard_hook_errors_total", "hook", "request_body"), "no filter error");
+                        Check.Equal(0, rig.O1.CompletedUploads, "no complete body at the origin");
+                        await rig.WaitZeroAsync("after the refusals").ConfigureAwait(false);
+                    })
             });
+        }
+
+        // 7.3.1: the rejection the delegate tests throw from the delegate itself.
+        private static GatewayRequestBodyRejectedException DelegateRejection()
+        {
+            return new GatewayRequestBodyRejectedException(429, "application/json", "{\"error\":\"slow down\"}", PolicyTestKit.Nvc("Retry-After", "7", "x-reject-reason", "delegate"));
+        }
+
+        private static void CheckDelegateRejection(RawResult r, string what)
+        {
+            Check.Equal(429, r.Status, "the rejection's status, " + what + " (" + r.Note + ")");
+            Check.Equal("{\"error\":\"slow down\"}", r.Body, "the rejection's body, " + what);
+            Check.Equal("application/json", r.Header("Content-Type"), "the rejection's content type, " + what);
+            Check.Equal("7", r.Header("Retry-After"), "the rejection's header, " + what);
+            Check.Equal("delegate", r.Header("x-reject-reason"), "the rejection's own header, " + what);
+            Check.True(r.Header("x-sb-request-id") != null, "decorated with x-sb-request-id, " + what);
+        }
+
+        private static void CheckDelegateTelemetry(MetricSink metrics, SpanSink spans, GatewayRequestSummary[] rejected, int count)
+        {
+            Check.Equal((long)count, metrics.Sum("switchboard_hook_invocations_total", "outcome", "reject", "hook", "request_body"), "rejects");
+            Check.Equal(0L, metrics.Sum("switchboard_hook_invocations_total", "outcome", "error", "hook", "request_body"), "no filter errors");
+            Check.Equal(0L, metrics.Sum("switchboard_hook_errors_total", "hook", "request_body"), "no error reasons");
+            Check.Equal((long)count, metrics.Sum("switchboard_gateway_rejections_total", "policy", "request_body_rejected"), "rejections counted with policy request_body_rejected");
+            Check.Equal(0L, metrics.Sum("switchboard_gateway_rejections_total", "policy", "hook_error"), "no hook_error rejections");
+            Check.True(spans.Count("hook request_body") >= count, "one span per body");
+            Check.Equal(count, rejected.Length, "one summary per rejected body");
+            foreach (GatewayRequestSummary x in rejected)
+            {
+                Check.Equal(429, x.StatusCode, "summary status, " + x.Path);
+                Check.Equal("request_body_rejected", x.ErrorCategory, "summary category, " + x.Path);
+                Check.Equal(ResponseSourceEnum.Hook, x.ResponseSource, "response source Hook, " + x.Path);
+                Check.Equal((long?)0, x.RequestBodyBytesForwarded, "nothing forwarded, " + x.Path);
+            }
+        }
+
+        private static async Task<(int, string)> DigestUploadAsync(FilterRig rig, string path, long size)
+        {
+            using HttpRequestMessage req = new HttpRequestMessage(HttpMethod.Put, rig.Harness.Url(path)) { Content = new PatternContent(size, false) };
+            req.Headers.TryAddWithoutValidation(SampleGateway.BlobDigestFilter.DigestHeader, new string('0', 64));
+            using HttpResponseMessage resp = await _Http.SendAsync(req).ConfigureAwait(false);
+            return ((int)resp.StatusCode, await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
         }
 
         #endregion
@@ -1281,6 +1487,19 @@ namespace Test.Shared
             public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
             {
                 throw new InvalidOperationException("secret");
+            }
+        }
+
+        // 7.3.1: the sample BlobDigestFilter's 503, thrown from the first read instead of from the delegate.
+        private sealed class RejectOnFirstReadFilter : GatewayRequestBodyFilterStream
+        {
+            public RejectOnFirstReadFilter(Stream inner) : base(inner)
+            {
+            }
+
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                throw new GatewayRequestBodyRejectedException(503, "application/json", "{\"error\":\"busy, retry\"}");
             }
         }
 

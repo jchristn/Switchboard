@@ -1045,8 +1045,11 @@ Rules for the stream:
 - Read the given stream only, and return `0` once, at the end. A read waits for the client under the endpoint's
   idle timeout; there is no other time limit on a streamed body, so do not block on anything else for long.
 - To hold bytes back, do not return them yet. To refuse the body, throw
-  `GatewayRequestBodyRejectedException(status, contentType, body, headers)` from a read (or from the delegate). The
-  status is 400 to 599; the headers follow the decision's rules (no `Content-Type`, framing, or hop-by-hop headers).
+  `GatewayRequestBodyRejectedException(status, contentType, body, headers)` from a read, or from the delegate before
+  it returns a stream (as the sample does when `TryReserveBuffer` returns `null`). Either way the client gets that
+  response and the upstream request is not started (a body in memory) or is aborted (a streamed body); 7.3.0 answered
+  a rejection thrown from the delegate with `500`, so use 7.3.1 or later. The status is 400 to 599; the headers follow
+  the decision's rules (no `Content-Type`, framing, or hop-by-hop headers).
 - Any other exception is a filter failure: the upstream request is aborted and the client gets `500`. The message
   is never logged or sent; the log has the exception's type only.
 - An exception from the given stream (the client went away, the idle timeout, `MaxRequestBodySize`, a body that

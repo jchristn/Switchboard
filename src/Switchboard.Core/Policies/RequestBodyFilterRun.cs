@@ -263,10 +263,10 @@ namespace Switchboard.Core.Policies
                 }
                 catch (Exception e)
                 {
-                    if (input.Failure != null) Finish(RequestBodyFilterOutcomeEnum.Cancelled, null, null);
-                    else Finish(RequestBodyFilterOutcomeEnum.Error, HookTelemetry.Reason.Exception, e.GetType().Name);
-                    input.Failure?.Throw();
-                    throw new RequestBodyFilterException();
+                    // Sorted like an exception from a read: a rejection thrown from the delegate (for example when
+                    // TryReserveBuffer refuses) is answered with its own response, not as a filter error.
+                    Classify(e, input, token);
+                    throw;
                 }
                 if (filtered == null)
                 {
@@ -413,9 +413,9 @@ namespace Switchboard.Core.Policies
 
         #region Private-Methods
 
-        // Sort an exception from a read of the filter: the client's body (recorded by the input), a cancellation, a
-        // rejection, or a filter error. Throws RequestBodyFilterException for the filter's own failures; returns (so the
-        // caller rethrows) otherwise.
+        // Sort an exception from the filter delegate or a read of the filter: the client's body (recorded by the input), a
+        // cancellation, a rejection, or a filter error. Throws RequestBodyFilterException for the filter's own failures;
+        // returns (so the caller rethrows) otherwise.
         private void Classify(Exception e, RequestBodyFilterInput input, CancellationToken token)
         {
             if (input.Failure != null)
