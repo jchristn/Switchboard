@@ -11,8 +11,10 @@ namespace Test.Shared.Harness
     /// system's ephemeral range (Linux 32768-60999, Windows 49152-65535). Asking the OS for port 0
     /// returns an ephemeral port, which an outbound client connection can claim in the gap between
     /// releasing the probe listener and the server binding it ("Address already in use"); ports
-    /// below the ephemeral range are never used for outbound connections. A port is never handed out
-    /// twice in one process. Thread-safe.
+    /// below the ephemeral range are never used for outbound connections. A port is not handed out
+    /// twice in one process until most of the range has been handed out; then the record starts over
+    /// (a host that runs every suite twice in one process, as the NUnit and xUnit fact-plus-rows runs
+    /// do, would otherwise run out), and the free-port probe still applies. Thread-safe.
     /// </summary>
     public static class TestPorts
     {
@@ -32,7 +34,7 @@ namespace Test.Shared.Harness
 
         /// <summary>
         /// Return a port in the test range that is currently free on 127.0.0.1 and has not been
-        /// returned before in this process.
+        /// returned recently in this process.
         /// </summary>
         /// <returns>A free loopback port.</returns>
         /// <exception cref="InvalidOperationException">Thrown when no free port is found after many attempts.</exception>
@@ -40,6 +42,9 @@ namespace Test.Shared.Harness
         {
             lock (_Lock)
             {
+                // Long-released ports are reused once three quarters of the range has been handed out.
+                if (_Issued.Count >= (RangeEnd - RangeStart) * 3 / 4) _Issued.Clear();
+
                 for (int attempt = 0; attempt < 1000; attempt++)
                 {
                     int port = _Random.Next(RangeStart, RangeEnd);
