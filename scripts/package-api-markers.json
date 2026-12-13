@@ -9,5 +9,11 @@
     "T:Switchboard.Core.Models.OriginDrainOptions",
     "F:Switchboard.Core.GatewayResponseModeEnum.ByContentType",
     "P:Switchboard.Core.SwitchboardHostOptions.SharedStateStore"
+  ],
+  "7.3.0": [
+    "T:Switchboard.Core.GatewayRequestBodyRejectedException",
+    "T:Switchboard.Core.GatewayRequestBodyFilterStream",
+    "P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters",
+    "P:Switchboard.Core.GatewayDecision.RequestBodyFilterMode"
   ]
 }

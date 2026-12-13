@@ -1,6 +1,13 @@
 # Switchboard improvement: a streaming request body filter
 
-Status: **Draft for maintainer review** (2026-12-12). Nothing here is implemented.
+Status: **Done** (2026-12-12), released as **v7.3.0**. Implemented as proposed, with these answers and deviations:
+Q1 both modes ship. Q2 answered by experiment (`V73Int_RequestBodyFilter`): Watson 8.0.1 already does both, but over
+HTTP/1.1 it closes the connection as soon as the response is written when the body was not read to its end, and a
+client that writes its whole body first then sees a reset; so the gateway drains up to 64 MiB or 5 seconds of the
+rest of a refused body before answering (no Watson change). HTTP/2 resets only the stream with `NO_ERROR`. Q3 the
+name stays. A `Transform` body in memory is sent with the output's `Content-Length` (not chunked). An early origin
+response that completes before the refusal is relayed. No built-in filters; the helper base class
+`GatewayRequestBodyFilterStream` was added instead.
 
 **Origin.** PepperX Warden embeds Switchboard as its data plane and needs to verify AWS chunk signatures on S3 uploads
 while they are forwarded (PepperX `S3_IMPROVEMENTS_PLAN.md`, item S19.3 and open question Q5). The need is general:
@@ -395,7 +402,7 @@ and `docs/CONTRIBUTING.md`, Releasing, as for 7.2.2.
   Recommended: ship both. Alternative: ship `Inspect`, reserve the enum value.
 - **Q2. Watson behavior after an early response.** Can a Watson handler send a complete response while the client is
   still uploading, then close the HTTP/1.1 connection or reset the HTTP/2 stream with `NO_ERROR`? If not, a small
-  Watson change comes first.
+  Watson change comes first. **Answered:** yes for both; see the status note at the top.
 - **Q3. Naming.** "Request body filter" matches what it does and avoids "transform", which on the response side
   means rewriting records. Alternatives: "request body hook", "upload filter".
 
