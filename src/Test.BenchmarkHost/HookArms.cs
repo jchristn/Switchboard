@@ -39,6 +39,14 @@ namespace Test.BenchmarkHost
         public const string BodyTransform = "body-transform";
 
         /// <summary>
+        /// <see cref="SwitchboardCallbacks.DecideRequest"/> returns <see cref="GatewayDecision.Continue"/> with
+        /// <see cref="GatewayRequestBodyFilterModeEnum.Inspect"/>, and <see cref="SwitchboardCallbacks.FilterRequestBody"/>
+        /// returns a stream that passes every read through (7.3.0). A body in memory is filtered before the origin is
+        /// contacted; a larger one as it streams.
+        /// </summary>
+        public const string BodyFilter = "body-filter";
+
+        /// <summary>
         /// A WebSocket interceptor that forwards every message unchanged.
         /// </summary>
         public const string WebSocket = "websocket";
@@ -57,7 +65,7 @@ namespace Test.BenchmarkHost
         /// <summary>
         /// Every arm name. Never null.
         /// </summary>
-        public static IReadOnlyList<string> All { get; } = new string[] { None, Decision, BodyTransform, WebSocket, TcpHandler, Completion };
+        public static IReadOnlyList<string> All { get; } = new string[] { None, Decision, BodyTransform, BodyFilter, WebSocket, TcpHandler, Completion };
 
         #endregion
 
@@ -83,6 +91,10 @@ namespace Test.BenchmarkHost
                 case BodyTransform:
                     callbacks.DecideRequest = DecideBufferedAsync;
                     callbacks.TransformResponse = TransformNothingAsync;
+                    return true;
+                case BodyFilter:
+                    callbacks.DecideRequest = DecideFilterAsync;
+                    callbacks.FilterRequestBody = (context, inner) => new PassThroughFilter(inner);
                     return true;
                 case WebSocket:
                     callbacks.WebSocketInterceptors[Key] = new ForwardingInterceptorFactory();
@@ -115,6 +127,13 @@ namespace Test.BenchmarkHost
             return Task.FromResult(decision);
         }
 
+        private static Task<GatewayDecision> DecideFilterAsync(GatewayDecisionContext context, CancellationToken token)
+        {
+            GatewayDecision decision = GatewayDecision.Continue();
+            decision.RequestBodyFilterMode = GatewayRequestBodyFilterModeEnum.Inspect;
+            return Task.FromResult(decision);
+        }
+
         private static Task TransformNothingAsync(GatewayResponseContext context, CancellationToken token)
         {
             return Task.CompletedTask;
@@ -126,6 +145,22 @@ namespace Test.BenchmarkHost
 
         private static void IgnoreSession(TcpSessionSummary summary)
         {
+        }
+
+        #endregion
+
+        #region Private-Classes
+
+        private sealed class PassThroughFilter : GatewayRequestBodyFilterStream
+        {
+            public PassThroughFilter(System.IO.Stream inner) : base(inner)
+            {
+            }
+
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+            {
+                return Inner.ReadAsync(buffer, cancellationToken);
+            }
         }
 
         #endregion

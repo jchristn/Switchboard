@@ -167,6 +167,8 @@ namespace Test.Benchmark.Client
                     return new ServerHooksSection { DecisionHandler = HandlerKey };
                 case "body-transform":
                     return new ServerHooksSection { DecisionHandler = HandlerKey, DecisionBodyLimitBytes = BodyTransformLimitBytes };
+                case "body-filter":
+                    return new ServerHooksSection { DecisionHandler = HandlerKey, RequestBodyFilter = true };
                 case "websocket":
                     return new ServerHooksSection { WebSocketInterceptor = HandlerKey };
                 default:

@@ -132,7 +132,7 @@ namespace Test.Benchmark.Sut
         /// <c>Test.BenchmarkHost.HookArms.All</c> (the harness does not reference that project, so the names are repeated
         /// here and must match).
         /// </summary>
-        public static readonly string[] HookArms = new string[] { HooksOff, "none", "decision", "body-transform", "websocket", "tcp-handler", "completion" };
+        public static readonly string[] HookArms = new string[] { HooksOff, "none", "decision", "body-transform", "body-filter", "websocket", "tcp-handler", "completion" };
 
         #endregion
 

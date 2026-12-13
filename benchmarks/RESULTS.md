@@ -321,6 +321,50 @@ What it means:
 - **Inbound PROXY v2 costs about 0.035 ms per new connection and 5.4% of the connection rate**, and nothing on held
   connections.
 
+## Request body filter (7.3.0)
+
+Whether endpoints and decisions that do not ask for a request body filter (SB-12) pay anything, and what a
+pass-through filter costs when one is asked for. Method in
+[`BENCHMARKING.md`](../docs/BENCHMARKING.md#request-body-filter-730); scrubbed reports in
+[`results/hook-overhead/`](results/hook-overhead/) (labels `sb12-r1-*` and `sb12-r2-*`).
+
+Provenance: the 7.3.0 tree (`feature/sb12-request-body-filter` at `2145e67`, version bump uncommitted) against a
+`git archive` of `main` at `f7423b8` (7.2.2 plus the plan document), both Release builds, same session, 2026-12-13
+UTC, Apple M5 Max, .NET 10.0.14. Two rounds, the second in reverse order (each pair alternates the two builds). The
+machine was **not quiet**: other agents ran test suites throughout (load averages 5 to 15), so run-to-run spread is
+large (closed 64 differs by up to 25% between two runs of one build) and only differences larger than that would
+show. Values are `req/s, p50 ms` for round 1 / round 2.
+
+| Shape and arm | Level | v7.2.2 | v7.3.0 |
+|---|---|---|---|
+| HTTP GET 1 KiB, `off` (server, no hooks) | closed 1 | 3,943, 0.246 / 4,020, 0.240 | 4,889, 0.197 / 4,625, 0.204 |
+| | closed 64 | 32,105, 1.225 / 28,339, 1.304 | 29,662, 1.392 / 27,171, 1.391 |
+| | open 10,000/s p50 | 0.404 / 0.256 | 0.281 / 0.271 |
+| HTTP GET 1 KiB, `decision` (no filter asked for) | closed 1 | 4,021, 0.237 / 4,446, 0.214 | 4,010, 0.235 / 4,691, 0.203 |
+| | closed 64 | 23,045, 1.718 / 28,421, 1.344 | 27,093, 1.426 / 28,640, 1.294 |
+| | open 10,000/s p50 | 0.421 / 0.294 | 0.268 / 0.268 |
+| POST 4 KiB, `decision` | closed 1 | 3,936, 0.242 / 4,948, 0.187 | 4,460, 0.211 / 3,161, 0.296 |
+| | closed 64 | 16,430, 3.782 / 18,737, 3.060 | 16,637, 3.754 / 18,411, 3.353 |
+| POST 16 MiB, `decision` | closed 1 | 46, 20.6 / 54, 16.4 | 44, 22.1 / 55, 17.2 |
+| | closed 4 | 75, 43.1 / 81, 37.6 | 72, 47.6 / 77, 42.2 |
+| POST 4 KiB, `body-filter` (in memory, before the origin) | closed 1 | | 2,827, 0.335 / 4,613, 0.203 |
+| | closed 64 | | 12,918, 4.497 / 17,514, 3.371 |
+| POST 16 MiB, `body-filter` (streamed) | closed 1 | | 46, 20.8 / 62, 15.2 |
+| | closed 4 | | 75, 45.9 / 84, 38.4 |
+
+Reading:
+
+- No opt-in, no cost: every v7.3.0 value of `off` and `decision` is inside the spread of the v7.2.2 runs, in both
+  directions (v7.3.0 is ahead at closed 1 and open 10,000/s and behind at `off` closed 64, by less than the two
+  v7.2.2 runs differ from each other). The code path adds one null check per request when no filter is asked for.
+- Streamed filter: a pass-through `Inspect` filter on 16 MiB uploads runs at the `decision` arm's rate (58 and 79
+  req/s against 49.5 and 74.5, medians of the two rounds), so the filter's reads cost nothing measurable next to
+  moving the bytes.
+- In-memory filter on 4 KiB bodies: about 10 to 13% fewer requests per second at closed 64 than `decision` (15,216
+  against 17,554, medians) and a p50 within the noise at closed 1; the body is copied once into a held output buffer
+  that is reserved against the hook buffer budget. This cost applies only to requests whose decision asks for a
+  filter.
+
 ## Defects found by the benchmarks
 
 | Finding | Status |

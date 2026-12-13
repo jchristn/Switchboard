@@ -21,6 +21,12 @@ namespace Test.Benchmark.Client.ServerSettings
         public long? DecisionBodyLimitBytes { get; set; } = null;
 
         /// <summary>
+        /// Whether a decision may ask for a request body filter (7.3.0). Null keeps the default (false).
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? RequestBodyFilter { get; set; } = null;
+
+        /// <summary>
         /// WebSocket interceptor key. Null for none.
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

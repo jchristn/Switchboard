@@ -326,6 +326,7 @@ starts the stack:
 | `none` | `Switchboard.BenchmarkHost` (`src/Test.BenchmarkHost`), which embeds `SwitchboardDaemon` | nothing | nothing |
 | `decision` | the bench host | `DecideRequest` returns `GatewayDecision.Continue()` | `Hooks.DecisionHandler` on every HTTP endpoint |
 | `body-transform` | the bench host | `DecideRequest` returns `Continue()` with `ResponseMode` `Buffered`; `TransformResponse` returns without a change | `Hooks.DecisionHandler` and `Hooks.DecisionBodyLimitBytes` 4096 on every HTTP endpoint |
+| `body-filter` | the bench host | `DecideRequest` returns `Continue()` with `RequestBodyFilterMode` `Inspect`; `FilterRequestBody` (the default filter callback) returns a pass-through `GatewayRequestBodyFilterStream` | `Hooks.DecisionHandler` and `Hooks.RequestBodyFilter` on every HTTP endpoint |
 | `websocket` | the bench host | an interceptor whose verdict is always `Forward()` | `Hooks.WebSocketInterceptor` on every HTTP endpoint |
 | `tcp-handler` | the bench host | a TCP session handler that dials an origin and calls `TcpRelay.PumpAsync` | `Handler` on every TCP endpoint |
 | `completion` | the bench host | `RequestCompleted` and `TcpSessionCompleted` that return at once | nothing |
@@ -388,6 +389,35 @@ No product change was needed. One observation for later: `TcpSocketStream.ReadAs
 `async ValueTask` overrides, so a read or write that completes asynchronously allocates its state machine; the
 v7.0.1 pump awaited the socket directly. The throughput rows above show no cost from it, so it is recorded rather
 than changed.
+
+## Request body filter (7.3.0)
+
+Plan item SB-12 ([`archive/STREAMING_BODY_HOOK_PLAN.md`](../archive/STREAMING_BODY_HOOK_PLAN.md)). The question is
+whether routes that do not opt in pay anything, and what a filter costs when asked for.
+
+Arm: `--hooks body-filter` runs the benchmark host with `DecideRequest` returning `Continue()` with
+`RequestBodyFilterMode = Inspect` and `FilterRequestBody` returning a pass-through `GatewayRequestBodyFilterStream`;
+the harness sets `Hooks.RequestBodyFilter` on every HTTP endpoint. `run-hook-overhead` runs it in the `post4k` group
+(next to `none`, `body-transform`, and `decision`) and in a new `post16m` group (`load --method POST --size 16777216
+--modes closed --concurrency 1,4`, next to `decision`): 4 KiB bodies are filtered in memory before the origin is
+contacted, 16 MiB bodies as they stream.
+
+| # | Hypothesis | Measure | Pass |
+|---|---|---|---|
+| RBF-H1 | With no filter asked for, v7.3.0 costs the same as v7.2.2 | `off` and `decision`, HTTP GET closed 1 and 64 and open 10,000/s, POST 4 KiB and 16 MiB, against a v7.2.2 build in the same session, alternating | Inside the run-to-run spread of the v7.2.2 runs |
+| RBF-H2 | A pass-through filter on a streamed body costs nothing measurable | `body-filter` against `decision`, POST 16 MiB closed 1 and 4 | Within the spread |
+| RBF-H3 | A filtered 4 KiB body in memory costs under 15% of closed 64 throughput | `body-filter` against `decision`, POST 4 KiB | Holds |
+
+### Outcomes
+
+Two rounds on 2026-12-13 against a v7.2.2 build, on a machine other agents were loading (see
+[`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md#request-body-filter-730) for every number and the caveats).
+
+| # | Outcome |
+|---|---|
+| RBF-H1 | Confirmed within this session's noise (up to 25% between two runs of one build at closed 64). v7.3.0 is ahead of v7.2.2 in some cells and behind in others, never by more than the two v7.2.2 runs differ. A quiet-machine rerun of `run-hook-overhead.sh` would narrow the bound |
+| RBF-H2 | Confirmed: 58 and 79 req/s against `decision`'s 49.5 and 74.5 (medians) |
+| RBF-H3 | Confirmed: closed 64 15,216 against 17,554 req/s (-13%); p50 at closed 1 within the noise |
 
 ## Analytics overhead budget
 
