@@ -97,7 +97,7 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 4 | [IpFilter](#ipfilter) | `403` `Forbidden` |
 | 5 | [Maintenance](#maintenance) | `503` (or the configured status) |
 | 6 | `BlockHttp10` | `505` `UnsupportedHttpVersion` |
-| 7 | [Authentication](#authentication), on routes in the endpoint's `Authenticated` group only | `401` `AuthenticationFailed` or `TokenExpired`; `403` `Forbidden` with `LegacyDenialStatus` `DistinguishForbidden` |
+| 7 | [Authentication](#authentication), on routes in the endpoint's `Authenticated` group only: API key, JWT, Basic, then forward authentication | `401` `AuthenticationFailed` or `TokenExpired`; `403` `Forbidden` with `LegacyDenialStatus` `DistinguishForbidden`; with `ForwardAuth`, the service's own answer, `503` `ServiceUnavailable`, or `504` `GatewayTimeout` |
 | 7a | [Decision hook](#hooks), on every route of an endpoint whose `Hooks.DecisionHandler` names a key (v7.1.0). With `Hooks.DecisionBodyLimitBytes`, the request body is read first, and decoded when `Compression.DecompressRequests` applies ([Request bodies in the hook](#request-bodies-in-the-hook)) | The hook's own answer (`Respond`), `500` `InternalError`, `503` `ServiceUnavailable`, or `504` `GatewayTimeout`; for a body read for the hook, `400` `BadRequest` or `413` `TooLarge` from decoding |
 | 8 | [RateLimit](#ratelimit) | `429` `SlowDown` |
 | 9 | `MaxRequestBodySize` | `413` `TooLarge` |
@@ -107,7 +107,7 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17. Skipped, along with the store after step 15, when the decision asks for a [response transform](#response-transforms) | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
 | 12 | Origin selection: [PinningRules](#pinningrules), [learned affinity](#learned-affinity), canary, availability (draining origins keep their pins until `Affinity.DrainTimeoutMs`), priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
 | 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
-| 14 | Build the forwarded request: the path and query (`RewriteUrls`, then the decision's `RewritePath` and `RewriteQuery`), forwarding headers, API key stripping, JWT claim headers, request-phase [HeaderRules](#headerrules), the decision's `RemoveHeaders` and `SetHeaders` (blocked headers still win), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
+| 14 | Build the forwarded request: the path and query (`RewriteUrls`, then the decision's `RewritePath` and `RewriteQuery`), forwarding headers, API key stripping, `Authorization` stripping after Basic, JWT claim headers, forward authentication headers (client copies removed, the service's values set), request-phase [HeaderRules](#headerrules), the decision's `RemoveHeaders` and `SetHeaders` (blocked headers still win), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
 | 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop; when the origin's response headers arrive, the value of `Affinity.LearnFromResponseHeader` is recorded for that origin. A streamed body passes through the [request body filter](#request-body-filters) as it is sent (v7.3.0) | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered); the filter's rejection or `500` `InternalError`, with the upstream request aborted and not retried |
 | 15a | [Response transform](#response-transforms), when the decision set `ResponseMode` (v7.1.0): hop-by-hop headers are stripped, then `TransformResponse` sees the final origin response (never one that is retried); `EventStream` hands each server-sent event to `TransformEvent` while the body is relayed | `500` `InternalError` or `504` `GatewayTimeout` when the transform fails, `502` `BadGateway` for a response it cannot buffer under `Fail502` or an event over the limit; once bytes were sent, a failing event stream is closed |
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
@@ -142,19 +142,20 @@ Consequences worth knowing:
 | Status | `Error` code | Produced by |
 |---|---|---|
 | 400 | `BadRequest` | No endpoint matched the request; WebSocket upgrade over HTTP/2 or HTTP/3 |
-| 401 | `AuthenticationFailed` | Built-in API key or JWT authentication failed, or the auth callback rejected the request |
+| 401 | `AuthenticationFailed` | Built-in API key, JWT, or Basic authentication failed, or the auth callback rejected the request |
 | 401 | `TokenExpired` | The JWT was well formed and correctly signed but expired |
 | 403 | `Forbidden` | The endpoint's IP filter rejected the client; the auth callback authenticated the caller but denied authorization, with `Callbacks.LegacyDenialStatus` set to `DistinguishForbidden` |
 | 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize` (a 64-bit value; `0` for no limit): a declared `Content-Length` is checked up front; a body with none (HTTP/1.1 chunked, gRPC) is counted as it streams and stopped when it passes the limit, before the excess reaches the origin |
 | 429 | `SlowDown` | Endpoint rate limit exhausted, or the selected origin's concurrency threshold reached |
 | 500 | `InternalError` | The [decision hook](#hooks) threw, returned nothing, or returned a decision that failed validation (including one that asks for a response transform the application has not assigned); a [response transform](#response-transforms) threw or left an invalid response or event before the response started |
 | 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout; a response a transform needed in memory had no length or was over its limit under `OnUnbufferableResponse` `Fail502`, or a server-sent event was over the limit before the response started |
-| 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), a `Reject` pinning rule's origin is unavailable, or the endpoint names a decision handler the process has not registered |
-| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers; a `Cache-Control: only-if-cached` request whose response is not cached; the decision hook, or a response transform before the response started, passed its timeout |
+| 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), a `Reject` pinning rule's origin is unavailable, the endpoint names a decision handler the process has not registered, or the forward authentication service cannot be reached |
+| 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers; a `Cache-Control: only-if-cached` request whose response is not cached; the decision hook, or a response transform before the response started, passed its timeout; the forward authentication service did not answer within `TimeoutMs` |
 | 505 | `UnsupportedHttpVersion` | HTTP/1.0 request on an endpoint with `BlockHttp10` |
 
-A decision hook can also answer with any status from 200 to 599 and a body of its own. Those answers are not
-error responses, so `ErrorResponses` templates do not replace them.
+A decision hook can also answer with any status from 200 to 599 and a body of its own, and a forward
+authentication denial is relayed with the service's status and body. Those answers are not error responses, so
+`ErrorResponses` templates do not replace them.
 
 The default body is the standard error JSON:
 
@@ -819,14 +820,32 @@ are never authenticated.
 |---|---|---|---|
 | `ApiKey` | object | disabled | API key authentication |
 | `Jwt` | object | disabled | JWT bearer authentication |
+| `Basic` | object | disabled | HTTP Basic authentication with hashed passwords (v7.4.0) |
+| `ForwardAuth` | object | disabled | Forward authentication through an external service (v7.4.0) |
 | `InvokeCallback` | bool | `false` | After built-in authentication succeeds, also call the `AuthenticateAndAuthorize` callback, which must succeed too (for example to apply authorization rules) |
 
-When neither `ApiKey` nor `Jwt` is enabled, the `AuthenticateAndAuthorize` callback alone decides, exactly
-as in v5. When either is enabled, a request must satisfy at least one enabled method; API key is tried first,
-then JWT. Failure returns `401 AuthenticationFailed` (`TokenExpired` for an expired JWT), with a
-`WWW-Authenticate: Bearer ...` challenge when JWT is enabled. The authenticated identity becomes
-`AuthContext.Identity` and is available to `{identity}`, `AuthIdentity` key sources, and the
-`x-sb-auth-context` header.
+When no built-in method is enabled, the `AuthenticateAndAuthorize` callback alone decides, exactly as in v5.
+When any is enabled, a request must satisfy at least one enabled method. They are tried in this order, and the
+first success authenticates the request:
+
+1. `ApiKey`
+2. `Jwt`
+3. `Basic`
+4. `ForwardAuth` (a network call, so it is made only when the methods before it did not succeed)
+
+When every enabled method fails:
+
+- Without `ForwardAuth`: `401 AuthenticationFailed` (`TokenExpired` for an expired JWT), with a
+  `WWW-Authenticate: Bearer ...` challenge when JWT is enabled and `WWW-Authenticate: Basic realm="..."` when
+  Basic is enabled (both when both are).
+- With `ForwardAuth`: the service was asked last, so its answer is the response. A denial (any status other than
+  `2xx`) is relayed as the service sent it; an unreachable service is `503 ServiceUnavailable` and a timeout
+  `504 GatewayTimeout` (fail closed).
+
+`InvokeCallback` then applies after whichever method succeeded. Endpoints that enable neither `Basic` nor
+`ForwardAuth` behave exactly as before v7.4.0. The authenticated identity becomes `AuthContext.Identity` and is
+available to `{identity}`, `AuthIdentity` key sources, request history, and the `x-sb-auth-context` header;
+`AuthContext.Method` is `ApiKey`, `Credential`, `Jwt`, `Basic`, or `ForwardAuth`.
 
 #### Authentication.ApiKey
 
@@ -894,6 +913,123 @@ through another Switchboard instance. Generate a hash with `printf '%s' 'the-key
     "AllowedAlgorithms": [ "RS256" ]
   },
   "InvokeCallback": false
+}
+```
+
+#### Authentication.Basic
+
+HTTP Basic authentication (RFC 7617; v7.4.0). The `Authorization: Basic` header is decoded as UTF-8 and checked
+against `Users`. Passwords are stored only as PBKDF2-HMAC-SHA256 hashes; there is no plaintext password field.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Enabled` | bool | `false` | Accept HTTP Basic credentials |
+| `Realm` | string | `Switchboard` | Realm in the `WWW-Authenticate: Basic realm="...", charset="UTF-8"` challenge sent with every `401`. At most 128 characters, no double quotes, backslashes, or control characters |
+| `Users` | `BasicAuthUser[]` | `[]` | Accepted users, at most 256, unique names |
+| `StripFromRequest` | bool | `true` | Remove the `Authorization` header before forwarding when Basic authenticated the request (a request authenticated by another method keeps its header) |
+
+`BasicAuthUser`:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Username` | string | | Compared exactly (case-sensitive); becomes the identity. No colon or control characters |
+| `PasswordHash` | string | | `pbkdf2-sha256$<iterations>$<salt base64>$<hash base64>` |
+| `Active` | bool | `true` | Accept the user |
+
+Make a hash with `POST /_sb/v1.0/auth/basic/hash` (see [REST_API.md](REST_API.md)), the dashboard's
+**Hash and add** control in the endpoint's Authentication tab, or `BasicAuthenticator.HashPassword` when
+embedding. The format is the one management user passwords use (210,000 iterations, a 16-byte random salt), so
+an existing hash can be pasted in. The derived bytes are compared in constant time, and an unknown user costs one
+verification against a dummy hash, so timing does not reveal which users exist. Because the hash is deliberately
+slow, results are cached in memory (successes and failures, up to 10,000 entries per instance, emptied when full)
+under an HMAC of the user name, the password, and the stored hash, keyed with a random per-process key: the same
+credential is hashed once, a new password or a changed hash is verified again, and no password is kept. A user
+that is inactive is rejected with the right password too. The hash is returned by `GET /endpoints` like the rest
+of the policy; treat it as sensitive (it allows offline guessing), as management history does (it masks it).
+
+```json
+"Basic": {
+  "Enabled": true,
+  "Realm": "Staging",
+  "Users": [
+    { "Username": "alice", "PasswordHash": "pbkdf2-sha256$210000$3q2+7w0Aq8Yb1mJr5v0zQA==$1lV0...", "Active": true }
+  ],
+  "StripFromRequest": true
+}
+```
+
+#### Authentication.ForwardAuth
+
+Forward authentication (v7.4.0): before a request to an authenticated route is proxied, Switchboard sends a
+subrequest to an external authentication service (Authelia, oauth2-proxy, Authentik, or your own) and lets its
+answer decide. It gives single sign-on, OIDC, and SAML through an existing identity proxy without Switchboard
+issuing tokens.
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Enabled` | bool | `false` | | Ask the service |
+| `Url` | string | `null` | absolute http(s) URL | The service's verify URL, for example `http://authelia:9091/api/verify`. Required when enabled |
+| `Method` | string | `GET` | `GET`, `HEAD`, `POST` | Subrequest method; no body is sent |
+| `RequestHeaders` | string[] | `["Authorization", "Cookie"]` | at most 64 | Client headers sent to the service (allow-list). Hop-by-hop headers, `Host`, and `Content-*` are never sent |
+| `ResponseHeaders` | string[] | `[]` | at most 64 | Headers copied from a `2xx` answer onto the origin request, for example `Remote-User`, `Remote-Groups`, `X-Auth-Request-Email`. Hop-by-hop, framing, and `Host` are refused |
+| `IdentityHeader` | string | `null` | | Header of a `2xx` answer whose value becomes the identity |
+| `TimeoutMs` | int | `5000` | 100-60,000 | Time for the whole subrequest, connect included |
+| `CacheTtlSeconds` | int | `0` | 0-3,600 | Reuse a `2xx` answer for this long for requests carrying the same credential. `0` asks the service every time |
+| `CacheKeyHeader` | string | `null` | | Request header whose value keys the cache, for example `Authorization` |
+| `CacheKeyCookie` | string | `null` | | Request cookie whose value keys the cache, for example `authelia_session` (used when the header is absent) |
+| `CacheMaxEntries` | int | `10000` | 1-1,000,000 | Most cached answers per instance; the cache is emptied when full |
+| `Tls` | object | defaults | | TLS for an https `Url`, the same fields as an origin's [`Connection.Tls`](#connectiontls): `ValidateCertificate`, `TrustedCaCertificateFile`, `ServerName`, `ClientCertificateFile`, `ClientKeyFile` |
+
+The subrequest carries the allow-listed client headers plus, set by Switchboard and replacing any client copy:
+
+| Header | Value |
+|---|---|
+| `X-Forwarded-Method` | The client's method |
+| `X-Forwarded-Proto` | `http` or `https`, as resolved through [Forwarding](#forwarding-trusted-proxies) |
+| `X-Forwarded-Host` | The client's host, with the port when it is not the scheme's default |
+| `X-Forwarded-Uri` | The path and query as the client sent them |
+| `X-Forwarded-For` | The trusted forwarding chain plus the peer address, as sent to origins |
+| `x-sb-request-id` | The request ID, for correlating the service's logs |
+
+The answer decides:
+
+- **`2xx`**: the request is authenticated. The `ResponseHeaders` the service sent are set on the origin request.
+  Client-supplied copies of every `ResponseHeaders` name and of `IdentityHeader` are removed from every request
+  to the endpoint (unauthenticated routes included, and whichever method authenticated it), so a client cannot
+  forge `Remote-User`. The client's own headers (its `Authorization` and `Cookie`) still reach the origin; strip
+  them with a request [HeaderRule](#headerrules) when the origin must not see them.
+- **Any other status** (typically `401`, `403`, or a `302` to a login page): returned to the client as the service
+  sent it: the status, the body (up to 64 KiB), and the `Content-Type`, `Location`, `WWW-Authenticate`,
+  `Set-Cookie` (every value), and `Retry-After` headers, plus `x-sb-request-id`, the endpoint's CORS headers, and
+  its response-phase header rules. Redirects are never followed. A gRPC request gets a Trailers-Only error with
+  the matching `grpc-status` instead.
+- **No answer**: a refused connection, a DNS or TLS failure, or a broken response is `503 ServiceUnavailable`; no
+  answer within `TimeoutMs` is `504 GatewayTimeout`. There is no fail-open setting: a request is never let through
+  without an answer.
+
+The success cache keeps only `2xx` answers (the copied headers and the identity), per instance, per endpoint, and
+per service URL, keyed by a SHA-256 digest of the credential. A request with neither the cache header nor the
+cookie always asks the service. A session revoked at the service stays accepted on this instance until its entry
+expires, so keep `CacheTtlSeconds` short (a few seconds to a minute). `CacheKeyHeader`'s value is redacted in logs
+and request history like `Authorization`.
+
+Subrequests go through pooled connections (one pool per service scheme, host, port, TLS settings, and timeout),
+with no cookies kept and no redirects followed. Telemetry: `switchboard_forward_auth_total{endpoint,outcome}`
+(`allowed`, `cached`, `denied`, `timeout`, `unavailable`), `switchboard_forward_auth_duration_seconds` (subrequests
+only), and `switchboard_auth_failures_total` with `scheme` containing `ForwardAuth` and `reason` `denied`,
+`timeout`, or `unavailable`. Analytics counters `AuthFailuresForwardAuth` and `ForwardAuthSubrequests`. Request
+history records the denial's status and a message naming the outcome.
+
+```json
+"ForwardAuth": {
+  "Enabled": true,
+  "Url": "http://authelia:9091/api/verify",
+  "RequestHeaders": [ "Authorization", "Cookie" ],
+  "ResponseHeaders": [ "Remote-User", "Remote-Groups", "Remote-Email" ],
+  "IdentityHeader": "Remote-User",
+  "TimeoutMs": 3000,
+  "CacheTtlSeconds": 15,
+  "CacheKeyCookie": "authelia_session"
 }
 ```
 
@@ -1913,6 +2049,13 @@ Checks performed:
   key or the credential store.
 - JWT: `JwksUrl` or `SigningKey`; `JwksUrl` absolute http(s); `SigningKey` valid and at least 32 bytes;
   `none` not allowed; `ForwardClaims` header names valid and not protected.
+- Basic (v7.4.0, when enabled): at least one user, at most 256; user names unique, non-empty, without colons or
+  control characters; each `PasswordHash` in the `pbkdf2-sha256$<iterations>$<salt>$<hash>` format; `Realm` at most
+  128 characters without quotes, backslashes, or control characters.
+- Forward authentication (v7.4.0, when enabled): `Url` absolute http(s) without user information; `Method` `GET`,
+  `HEAD`, or `POST`; header names valid; `ResponseHeaders` not hop-by-hop, framing, or `Host`; `CacheTtlSeconds`
+  needs `CacheKeyHeader` or `CacheKeyCookie`; `Tls` as for an origin (certificate files readable for an https
+  `Url`). The header lists hold at most 64 entries each, enabled or not.
 - IP filter and trusted proxies: valid addresses or CIDRs.
 - Maintenance body and error templates: known template variables; one template per status code.
 - Retry: status codes 100-599; `BackoffMaxMs` at least `BackoffBaseMs`.
@@ -1946,7 +2089,9 @@ New OpenTelemetry instruments in v6.0.0 (all counters unless noted):
 |---|---|---|
 | `switchboard_rate_limited_total` | endpoint | Requests rejected by the endpoint rate limit |
 | `switchboard_retry_budget_exhausted_total` | endpoint | Retries skipped because the retry budget was exhausted |
-| `switchboard_auth_failures_total` | endpoint, method (`ApiKey`, `Jwt`, `ApiKey+Jwt`) | Requests rejected by built-in authentication |
+| `switchboard_auth_failures_total` | endpoint, method and scheme (`ApiKey`, `Jwt`, `Basic`, `ForwardAuth`, or the enabled methods joined with `+`, for example `ApiKey+Jwt`), reason | Requests rejected by built-in authentication |
+| `switchboard_forward_auth_total` | endpoint, outcome (`allowed`, `cached`, `denied`, `timeout`, `unavailable`) | Forward authentication checks (v7.4.0) |
+| `switchboard_forward_auth_duration_seconds` | endpoint, outcome | Forward authentication subrequest time; cached answers are not sampled (v7.4.0) |
 | `switchboard_timeouts_total` | endpoint, phase (`connect`, `response_headers`, `idle`) | Proxy attempts that timed out |
 | `switchboard_pinned_requests_total` | endpoint, origin | Requests routed by a pinning rule |
 | `switchboard_websocket_connections_total` | endpoint, origin | WebSocket connections tunneled |

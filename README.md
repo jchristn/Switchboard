@@ -1846,7 +1846,7 @@ without a restart. All of them are off by default. This section shows one exampl
 evaluation order, and status code).
 
 The order of evaluation for a request is: endpoint match (listener, host, conditions, path) → IP filter (`403`) →
-maintenance (`503`) → authentication (`401`) → rate limit (`429`) → body size (`413`) → WebSocket upgrade →
+maintenance (`503`) → authentication (API key, JWT, Basic, forward auth: `401`, or the forward auth service's answer) → rate limit (`429`) → body size (`413`) → WebSocket upgrade →
 origin selection (pinning, canary, health, priority, affinity cookie, sticky hash, mode) → proxy with
 retries and timeouts (`502`/`504`) → response decoration (CORS, rate-limit headers, cookies, header rules).
 
@@ -2009,6 +2009,57 @@ one succeeds), and `InvokeCallback` also runs your `AuthenticateAndAuthorize` ca
   "InvokeCallback": false
 }
 ```
+
+### HTTP Basic Authentication
+
+Protect staging sites and internal tools with user names and passwords. Only PBKDF2-SHA256 hashes are stored;
+make one with `POST /_sb/v1.0/auth/basic/hash` or the dashboard's Authentication tab, so a plaintext password
+never enters `sb.json`. Verified credentials are cached in memory so the slow hash runs once per credential, and a
+failure answers `401` with `WWW-Authenticate: Basic realm="..."`. The `Authorization` header is removed before
+the request is forwarded (`StripFromRequest`).
+
+```bash
+curl -X POST http://localhost:9000/_sb/v1.0/auth/basic/hash -H "Authorization: Bearer sbadmin" \
+  -H "Content-Type: application/json" -d '{ "Password": "correct horse battery staple" }'
+```
+
+```json
+"Authentication": {
+  "Basic": {
+    "Enabled": true,
+    "Realm": "Staging",
+    "Users": [ { "Username": "alice", "PasswordHash": "pbkdf2-sha256$210000$<salt>$<hash>" } ]
+  }
+}
+```
+
+### Forward Authentication
+
+Put an identity proxy (Authelia, oauth2-proxy, Authentik, or your own service) in front of any endpoint for single
+sign-on, OIDC, or SAML, without Switchboard issuing tokens. Before proxying, Switchboard asks the service with the
+client's `Authorization` and `Cookie` headers and `X-Forwarded-Method`/`Proto`/`Host`/`Uri`/`For`. A `2xx` lets the
+request through and copies the headers you list (`Remote-User`, `Remote-Groups`) onto the origin request; client
+copies of those headers are always removed, so they cannot be forged. Any other answer (a `401`, a `302` to the
+login page) goes back to the client as the service sent it. An unreachable service is `503` and a slow one `504`
+(fail closed). An optional short cache, keyed by a session cookie or header, saves a subrequest per request.
+
+```json
+"Authentication": {
+  "ForwardAuth": {
+    "Enabled": true,
+    "Url": "http://authelia:9091/api/verify",
+    "ResponseHeaders": [ "Remote-User", "Remote-Groups", "Remote-Email" ],
+    "IdentityHeader": "Remote-User",
+    "TimeoutMs": 3000,
+    "CacheTtlSeconds": 15,
+    "CacheKeyCookie": "authelia_session"
+  }
+}
+```
+
+Built-in methods are tried in the order API key, JWT, Basic, forward authentication, and the first success
+authenticates the request; the identity drives `AuthIdentity` rate limits, affinity, history, and the auth context
+header.
 
 ### IP Allow and Deny Lists
 
@@ -2756,7 +2807,9 @@ Every metric label takes values from a fixed list; raw client data (keys, IPs, p
 `host_mismatch`, `predicate_mismatch`, `ip_filter`, `maintenance`, `http10_blocked`, `auth`, `rate_limit`,
 `body_too_large`, `bad_content_encoding`, `pinned_unavailable`, `affinity_store_unavailable`, `origin_capacity`, `timeout`, `no_origin`, `relay_failed`,
 `upgrade_unsupported`, `cors_preflight_rejected`, or `exception`. `switchboard_auth_failures_total{endpoint,scheme,reason}`
-covers built-in API key and JWT auth (use `scheme`; `method` is a compatibility alias), and
+covers built-in API key, JWT, Basic, and forward auth (use `scheme`; `method` is a compatibility alias),
+`switchboard_forward_auth_total{endpoint,outcome}` and `switchboard_forward_auth_duration_seconds` cover forward
+authentication subrequests, and
 `switchboard_rate_limited_total` carries the policy's `key_source`. Health checks report a failure `reason`
 (`status_mismatch`, `redirect`, `body_mismatch`, `timeout`, `dns_error`, `tls_error`, `connection_error`,
 `error`). Other counters cover maintenance responses, CORS preflights and rejections, affinity cookies,

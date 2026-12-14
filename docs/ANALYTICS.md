@@ -436,7 +436,8 @@ case-insensitively in the query and come back as written here.
 | `CacheKeysPurged` | listener, endpoint | Cache keys deleted: by `POST /cache/purge` (no listener; no endpoint for a purge of every endpoint) and by unsafe requests that invalidate the URL |
 | `CorsPreflights` | listener, endpoint | Preflights answered by Switchboard |
 | `TimeoutsConnect`, `TimeoutsFirstByte`, `TimeoutsIdle`, `TimeoutsTotal` | listener, endpoint, origin | Timeouts by kind (`Timeouts.ConnectTimeoutMs`, `ResponseHeadersTimeoutMs`, `IdleTimeoutMs`, endpoint `TimeoutMs`). A wait for response headers that ran out is `TimeoutsTotal` when the endpoint's `TimeoutMs` was the limit in force (set, and no larger than `ResponseHeadersTimeoutMs` or with that unset), else `TimeoutsFirstByte` |
-| `AuthFailuresApiKey`, `AuthFailuresJwt`, `AuthFailuresCallback` | listener, endpoint | Authentication failures by scheme |
+| `AuthFailuresApiKey`, `AuthFailuresJwt`, `AuthFailuresCallback`, `AuthFailuresBasic`, `AuthFailuresForwardAuth` | listener, endpoint | Authentication failures by scheme (`Basic` and `ForwardAuth` since v7.4.0; a forward authentication failure is a denial relayed from the service, or the service unreachable or timed out) |
+| `ForwardAuthSubrequests` | listener, endpoint | Forward authentication subrequests sent; answers reused from the success cache are not counted (v7.4.0) |
 | `ManagementLogins`, `ManagementLoginFailures` | | `POST /login` results |
 | `Ejections`, `EarlyReturns`, `BackoffDoublings` | origin | Passive ejection events, HTTP and TCP (`BackoffDoublings`: ejections lengthened by backoff) |
 | `HealthChecks`, `HealthCheckFailures` | origin | Active health checks |

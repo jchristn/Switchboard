@@ -658,6 +658,70 @@
                         },
                         "description": "Endpoints defined in the settings file (Source SettingsFile) cannot be deleted through the API (addressed by GUID or URL-encoded identifier; 404 when no endpoint matches): 409 with Error SettingsFileEndpoint and the message \"The specified endpoint is hard-coded in the system's configuration file and cannot be edited via the API.\" Edit the settings file and restart instead."
                     }
+                },
+                {
+                    "name": "Create endpoint with Basic and forward authentication",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Identifier\": \"staging-tools\",\n  \"Name\": \"Staging tools\",\n  \"LoadBalancingMode\": \"RoundRobin\",\n  \"Authentication\": {\n    \"Basic\": {\n      \"Enabled\": true,\n      \"Realm\": \"Staging\",\n      \"Users\": [\n        {\n          \"Username\": \"alice\",\n          \"PasswordHash\": \"pbkdf2-sha256$210000$<salt>$<hash> (from POST /auth/basic/hash)\",\n          \"Active\": true\n        }\n      ],\n      \"StripFromRequest\": true\n    },\n    \"ForwardAuth\": {\n      \"Enabled\": true,\n      \"Url\": \"http://authelia:9091/api/verify\",\n      \"Method\": \"GET\",\n      \"RequestHeaders\": [\n        \"Authorization\",\n        \"Cookie\"\n      ],\n      \"ResponseHeaders\": [\n        \"Remote-User\",\n        \"Remote-Groups\",\n        \"Remote-Email\"\n      ],\n      \"IdentityHeader\": \"Remote-User\",\n      \"TimeoutMs\": 3000,\n      \"CacheTtlSeconds\": 15,\n      \"CacheKeyCookie\": \"authelia_session\"\n    },\n    \"InvokeCallback\": false\n  }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "v7.4.0: HTTP Basic users (password hashes only; make one with Hash a Basic auth password) and forward authentication through an external service such as Authelia. Methods are tried ApiKey, Jwt, Basic, then ForwardAuth, and the first success authenticates. A forward authentication denial (401, 403, a 302 to a login page) is relayed to the client; an unreachable service is 503 and a timeout 504. Replace PasswordHash with a real hash before sending, or validation answers 400. See POLICIES.md, Authentication."
+                    }
+                },
+                {
+                    "name": "Hash a Basic auth password",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/auth/basic/hash",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "auth",
+                                "basic",
+                                "hash"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Password\": \"correct horse battery staple\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "v7.4.0: hash a password (8 to 256 characters) for Authentication.Basic.Users[].PasswordHash. Returns { PasswordHash, Algorithm, Iterations } with Cache-Control: no-store; nothing is stored, and a new random salt is used each time. Requires write access. Management history masks the password."
+                    }
                 }
             ],
             "description": "HTTP endpoints: routing, load balancing, and every endpoint policy (see POLICIES.md). Endpoints defined in the settings file are read-only through the API (409 SettingsFileEndpoint). Listeners names the HTTP listeners an endpoint serves; empty serves every HTTP listener. List routes return an EnumerationResult."

@@ -377,6 +377,8 @@ naming the field (see [Policy Validation Errors](#policy-validation-errors)).
 | Endpoint | `PinningRules[n].Values` | 256 |
 | Endpoint | `Authentication.ApiKey.Keys` | 256 |
 | Endpoint | `Authentication.Jwt.ValidIssuers`, `ValidAudiences`, `AllowedAlgorithms`, `ForwardClaims` | 64 each |
+| Endpoint | `Authentication.Basic.Users` | 256 |
+| Endpoint | `Authentication.ForwardAuth.RequestHeaders`, `ResponseHeaders` | 64 each |
 | Endpoint | `RetryPolicy.RetryOnStatusCodes` | 64 |
 | Endpoint | `IpFilter.Cidrs` | 256 |
 | Endpoint, global settings | `Cors.AllowedOrigins`, `AllowedMethods`, `AllowedHeaders`, `ExposedHeaders` | 128 each |
@@ -1008,6 +1010,42 @@ Content-Type: application/json
 ```
 
 ---
+
+#### Hash a Password for HTTP Basic Authentication
+
+```
+POST /_sb/v1.0/auth/basic/hash
+```
+
+Hashes a password for an endpoint's [HTTP Basic users](POLICIES.md#authenticationbasic)
+(`Authentication.Basic.Users[].PasswordHash`; v7.4.0). Nothing is stored: put the returned hash on the endpoint
+with `PUT /endpoints/{guid}` or in `sb.json`, so a plaintext password never enters the configuration. Requires
+write access (any user or credential that may change endpoints). Body ([BasicPasswordHashRequest](#schema-index)):
+
+```json
+{ "Password": "correct horse battery staple" }
+```
+
+Response `200` ([BasicPasswordHashResponse](#schema-index)), sent with `Cache-Control: no-store`. A new random
+salt is used each time, so the same password gives a different hash:
+
+```json
+{
+  "PasswordHash": "pbkdf2-sha256$210000$Zm9vYmFyYmF6cXV4MTIzNA==$k1Zb0x3Yd2t8n4oQyK8Jt5zU0e8hV3qXq2c9yW1fP6E=",
+  "Algorithm": "pbkdf2-sha256",
+  "Iterations": 210000
+}
+```
+
+| Status | When |
+|--------|------|
+| `400` | No body, or the password is not 8 to 256 characters |
+| `401` | Unauthenticated |
+| `403` | A read-only credential, or a session that must change its password first |
+
+The password is never logged, and management history masks it (and any `PasswordHash` in endpoint bodies).
+When embedding, `BasicAuthenticator.HashPassword(password)` (namespace `Switchboard.Core.Policies`) does the same
+without the API.
 
 ### Endpoint Routes
 
@@ -2180,6 +2218,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `ChangePasswordRequest` | [Change Your Password](#change-your-password) |
 | `SetPasswordRequest`, `PasswordResetResponse` | [User Passwords](#user-passwords) |
 | `CredentialRevealResponse` | [Reveal a Credential Token](#reveal-a-credential-token) |
+| `BasicPasswordHashRequest`, `BasicPasswordHashResponse` | [Hash a Password for HTTP Basic Authentication](#hash-a-password-for-http-basic-authentication) |
 | `HistoryStats` | [Statistics](#statistics) |
 | `HistoryTimeSeries` | [Activity Time Series](#activity-time-series) |
 | `SettingsResponse` | [Get Settings](#get-settings) and [Update Settings](#update-settings) |
@@ -2204,7 +2243,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `RateLimitPolicy` | [POLICIES.md, RateLimit](POLICIES.md#ratelimit) |
 | `CorsPolicy` | [POLICIES.md, Cors](POLICIES.md#cors) |
 | `AffinityPolicy`, `AffinityCookieSettings` | [POLICIES.md, Affinity](POLICIES.md#affinity) |
-| `EndpointAuthenticationPolicy`, `ApiKeyAuthSettings`, `StaticApiKey`, `JwtAuthSettings` | [POLICIES.md, Authentication](POLICIES.md#authentication) |
+| `EndpointAuthenticationPolicy`, `ApiKeyAuthSettings`, `StaticApiKey`, `JwtAuthSettings`, `BasicAuthSettings`, `BasicAuthUser`, `ForwardAuthSettings` | [POLICIES.md, Authentication](POLICIES.md#authentication) |
 | `IpFilterPolicy` | [POLICIES.md, IpFilter](POLICIES.md#ipfilter) |
 | `MaintenancePolicy` | [POLICIES.md, Maintenance](POLICIES.md#maintenance) |
 | `RetryPolicy` | [POLICIES.md, RetryPolicy](POLICIES.md#retrypolicy) |
@@ -2463,7 +2502,7 @@ A single health check result within the rolling history window.
 | `RateLimit` | object | No | disabled | Per-client rate limit: a token bucket per instance, or a sliding window shared across instances (`Scope`) |
 | `Cors` | object | No | null | CORS policy; null inherits the global `Cors` setting |
 | `Affinity` | object | No | legacy key, cookie disabled | Sticky key source, signed affinity cookie, and affinity learned from a response header |
-| `Authentication` | object | No | disabled | Built-in API key and JWT authentication. At most 256 `ApiKey.Keys`; at most 64 entries in each JWT list |
+| `Authentication` | object | No | disabled | Built-in API key, JWT, HTTP Basic, and forward authentication. At most 256 `ApiKey.Keys` and 256 `Basic.Users`; at most 64 entries in each JWT list and each `ForwardAuth` header list |
 | `IpFilter` | object | No | disabled | IP allow or deny list. At most 256 `Cidrs` |
 | `Maintenance` | object | No | disabled | Maintenance mode |
 | `RetryPolicy` | object | No | v5 behavior | Retry status list (at most 64 `RetryOnStatusCodes`), backoff, budget, `Retry-After` |

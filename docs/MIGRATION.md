@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.3.x to v7.4.0](#upgrading-from-v73x-to-v740)
 - [Upgrading from v7.3.0 to v7.3.1](#upgrading-from-v730-to-v731)
 - [Upgrading from v7.2.x to v7.3.0](#upgrading-from-v72x-to-v730)
 - [Upgrading from v7.1.x to v7.2.0](#upgrading-from-v71x-to-v720)
@@ -27,6 +28,34 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.3.x to v7.4.0
+
+No action is required: every new setting is off by default, and a 7.3 configuration behaves as before. There are no
+database changes.
+
+### HTTP Basic and forward authentication
+
+Endpoint `Authentication` gains two modes, `Basic` and `ForwardAuth` ([POLICIES.md](POLICIES.md#authentication)).
+Both are disabled in existing configurations, and endpoints that enable neither keep the 7.3 behavior exactly. When
+you enable them:
+
+- Built-in methods are tried in the order `ApiKey`, `Jwt`, `Basic`, `ForwardAuth`; the first success
+  authenticates. `ForwardAuth` is asked only when the others failed, and when it is asked its answer is the
+  response (a relayed denial, `503` when the service is unreachable, `504` on a timeout) instead of Switchboard's own
+  `401`.
+- `AnyBuiltInEnabled` is true when `Basic` or `ForwardAuth` is enabled, so the `AuthenticateAndAuthorize` callback
+  then runs only with `InvokeCallback`, as for API keys and JWT.
+- `Basic` users carry `PasswordHash` values only: hash passwords with `POST /_sb/v1.0/auth/basic/hash` or the
+  dashboard. The format is the one management user passwords use, so an existing hash can be reused.
+- `switchboard_auth_failures_total` can carry the schemes `Basic` and `ForwardAuth` (joined with `+` with the others,
+  for example `ApiKey+Jwt+ForwardAuth`) and the reasons `denied`, `timeout`, and `unavailable`. New metrics:
+  `switchboard_forward_auth_total` and `switchboard_forward_auth_duration_seconds`. New analytics counters:
+  `AuthFailuresBasic`, `AuthFailuresForwardAuth`, and `ForwardAuthSubrequests`.
+- Endpoint JSON from `GET /endpoints` now includes `Authentication.Basic` and `Authentication.ForwardAuth` (with
+  their defaults). Clients that round-trip the object need no change.
 
 ---
 
