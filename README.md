@@ -953,6 +953,48 @@ Loading from settings file ./sb.json
 curl http://localhost:8000/health
 ```
 
+#### Command line
+
+With no arguments the server runs from `./sb.json` (created on first start); `--settings=<path>` names
+another file. Since v7.4.0 it also has these commands (`switchboard` stands for `dotnet Switchboard.Server.dll`):
+
+```bash
+# Quick reverse proxy, no settings file: listen on :8080 (every interface) and forward every path and method
+switchboard proxy --from :8080 --to http://localhost:3000
+
+# Two origins, least connections, and the management API on port 9000 (for the dashboard)
+switchboard proxy --from localhost:8080 --to http://10.0.0.5:3000 --to http://10.0.0.6:3000 --lb LeastConnections --management
+
+# Check a settings file without starting (no port is bound or probed, no database is opened)
+switchboard validate sb.json
+switchboard validate conf/prod.json --json
+
+switchboard help            # usage; 'switchboard help proxy' and 'switchboard help validate' for options
+switchboard --version
+```
+
+`proxy` builds its configuration in memory: one plain-HTTP listener from `--from` (`:8080` or `8080` for every
+interface, `host:port`, or `[::1]:8080`), one endpoint that forwards `/{*path}` for every method to the `--to`
+origins (`http` or `https`, host and port, no path), health checks every 5 seconds at `/` (any answer below 500
+counts as up), an in-memory SQLite database, no log file, and no settings file. The management API is off unless
+`--management` (port 9000) or `--management=<port>` is given; it then uses the default admin token, and nothing
+saved through it outlives the process. `--lb` takes any load balancing mode (default `RoundRobin`).
+
+`validate` loads the file (default `sb.json`) and runs the checks startup and `POST /config/validate` run:
+listener and management port rules, identifiers, routes, origins, endpoint and origin policies, TCP endpoints,
+global policies, and deprecated sections. It prints each error and warning with its code, or one JSON document
+with `--json` (`file`, `valid`, `errorCount`, `warningCount`, `errors`, `warnings`, each issue with `code`,
+`message`, and `endpoint`, `origin`, or `listener` where they apply; `readError` when the file cannot be used).
+Hooks are reported as `HookHandlerNotRegistered` warnings, since the standalone server registers none.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Valid (warnings allowed) |
+| 1 | At least one error |
+| 2 | The file cannot be read or parsed (or an argument cannot be used) |
+
+Embedding applications get the same check from `SwitchboardSettingsValidator.Validate(settings)`.
+
 ### Docker
 
 Switchboard provides Docker images and compose files for running both the server and web dashboard.
@@ -1870,7 +1912,28 @@ tried before endpoints without them.
 ```
 
 Operators: `Equals`, `NotEquals`, `Present`, `Absent`, `Prefix`, `Suffix`, `Contains`, `Regex`, `In`
-(comma-separated list), each optionally `IgnoreCase`.
+(comma-separated list), and `Cidr` (v7.4.0: the value is an address inside one of the listed ranges), each
+optionally `IgnoreCase`. Conditions read a header, query parameter, or cookie, and since v7.4.0 also the
+`Method`, `Path`, `Host`, or `ClientIp`. Regular expressions run on .NET's non-backtracking engine where the
+pattern allows it.
+
+`MatchConditions` must all hold. For OR and NOT, an endpoint's `Match` (v7.4.0) holds a composable expression of
+`All`, `Any`, and `Not` groups over the same conditions (at most 8 levels and 128 nodes), combined with
+`MatchConditions` by AND:
+
+```json
+"Match": {
+  "Any": [
+    { "Condition": { "Source": "Header", "Name": "x-beta", "Operator": "Equals", "Value": "1" } },
+    { "All": [
+      { "Condition": { "Source": "ClientIp", "Operator": "Cidr", "Value": "10.0.0.0/8" } },
+      { "Not": { "Condition": { "Source": "Cookie", "Name": "legacy", "Operator": "Present" } } }
+    ] }
+  ]
+}
+```
+
+See [POLICIES.md, Match](docs/POLICIES.md#match).
 
 ### Header Rules
 

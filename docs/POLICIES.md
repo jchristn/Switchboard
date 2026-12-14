@@ -25,6 +25,7 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
 - [Endpoint policies](#endpoint-policies)
   - [Hosts](#hosts)
   - [MatchConditions](#matchconditions)
+  - [Match](#match)
   - [HeaderRules](#headerrules)
   - [RateLimit](#ratelimit)
   - [Cors](#cors)
@@ -60,7 +61,7 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
 | Scope | Object | Fields |
 |---|---|---|
 | Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `SharedState` |
-| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` |
+| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `Match`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` |
 | Origin | `OriginServer` in `sb.json`, `OriginServerConfig` in the management API | `HealthCheckRules`, `Connection` |
 | Credential | `Credential` in the management API | `ApiKeyEndpoints` |
 
@@ -93,7 +94,7 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 |---|---|---|
 | 1 | Resolve the client IP, scheme, host, and port ([Forwarding](#forwarding-trusted-proxies)) | |
 | 2 | `OPTIONS` handling: CORS preflight from the effective [Cors](#cors) policy | `204` |
-| 3 | Endpoint match, among endpoints bound to the listener that received the request (an endpoint with no `Listeners` serves every HTTP listener): [Hosts](#hosts) tier, then [MatchConditions](#matchconditions), then path and method. With `Callbacks.DecideUnmatchedRequests`, a request that matches nothing goes to the [decision hook](#hooks) first | `400` `BadRequest` when nothing matches, or the hook's answer |
+| 3 | Endpoint match, among endpoints bound to the listener that received the request (an endpoint with no `Listeners` serves every HTTP listener): [Hosts](#hosts) tier, then [MatchConditions](#matchconditions) and [Match](#match), then path and method. With `Callbacks.DecideUnmatchedRequests`, a request that matches nothing goes to the [decision hook](#hooks) first | `400` `BadRequest` when nothing matches, or the hook's answer |
 | 4 | [IpFilter](#ipfilter) | `403` `Forbidden` |
 | 5 | [Maintenance](#maintenance) | `503` (or the configured status) |
 | 6 | `BlockHttp10` | `505` `UnsupportedHttpVersion` |
@@ -448,15 +449,25 @@ most specific catch-all. An endpoint whose host does not match is never consider
 
 `MatchCondition[]`, default `[]`. Extra conditions every route of the endpoint requires. All conditions must
 hold. Within a host tier, endpoints with conditions are tried before endpoints without them, so a
-conditional endpoint can share paths with a general one.
+conditional endpoint can share paths with a general one. For OR and NOT, use [Match](#match) (v7.4.0); both
+can be set, and then both must hold.
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `Source` | `Header` \| `Query` \| `Cookie` | `Header` | Request attribute to inspect |
-| `Name` | string | required | Header (case-insensitive), query parameter, or cookie name |
+| `Source` | `Header` \| `Query` \| `Cookie` \| `Method` \| `Path` \| `Host` \| `ClientIp` | `Header` | Request attribute to inspect |
+| `Name` | string | `x-switchboard` | Header (case-insensitive), query parameter, or cookie name. Not used for `Method`, `Path`, `Host`, and `ClientIp` |
 | `Operator` | see below | `Equals` | Comparison |
 | `Value` | string | `null` | Comparison value. Required except for `Present` and `Absent` |
-| `IgnoreCase` | bool | `false` | Case-insensitive comparison |
+| `IgnoreCase` | bool | `false` | Case-insensitive comparison (not for `Cidr`) |
+
+Sources added in v7.4.0, which take no name:
+
+| Source | Value inspected |
+|---|---|
+| `Method` | The request method, upper case (`GET`) |
+| `Path` | The request path without the query string, as received (before any rewrite) |
+| `Host` | The client-facing host, lower case, without the port (from `Host`, or a trusted forwarded host); absent when the request names none |
+| `ClientIp` | The resolved client address ([trusted forwarding headers](#forwarding-trusted-proxies) applied) |
 
 | Operator | True when |
 |---|---|
@@ -465,15 +476,77 @@ conditional endpoint can share paths with a general one.
 | `Present` | The attribute is present (any value, including empty) |
 | `Absent` | The attribute is not present |
 | `Prefix` / `Suffix` / `Contains` | The value starts with, ends with, or contains `Value` |
-| `Regex` | The value matches the .NET regular expression in `Value` (100 ms timeout; a timeout is no match) |
+| `Regex` | The value matches the .NET regular expression in `Value` (see below) |
 | `In` | The value equals one of the comma-separated entries in `Value` |
+| `Cidr` | The value is an IP address inside one of the comma-separated addresses or CIDR ranges in `Value` (v7.4.0); a value that is not an address never matches |
+
+Regular expressions are compiled once per distinct pattern and cached. Since v7.4.0 they run on .NET's
+non-backtracking engine (`RegexOptions.NonBacktracking`, culture-invariant), whose time is linear in the input,
+so a pattern cannot backtrack catastrophically. In `MatchConditions`, a pattern that engine does not support
+(backreferences, lookarounds, atomic groups, conditionals) is still accepted, as before, and runs on the
+backtracking engine with a 100 ms timeout (a timeout is no match). Inside a [Match](#match) expression such a
+pattern is a validation error.
 
 ```json
 "MatchConditions": [
   { "Source": "Header", "Name": "x-api-version", "Operator": "In", "Value": "2,2.1" },
   { "Source": "Query", "Name": "beta", "Operator": "Present" },
-  { "Source": "Cookie", "Name": "plan", "Operator": "Regex", "Value": "^(pro|enterprise)$", "IgnoreCase": true }
+  { "Source": "Cookie", "Name": "plan", "Operator": "Regex", "Value": "^(pro|enterprise)$", "IgnoreCase": true },
+  { "Source": "ClientIp", "Operator": "Cidr", "Value": "10.0.0.0/8, 192.168.0.0/16" }
 ]
+```
+
+### Match
+
+`MatchExpression`, default `null` (v7.4.0). A composable match expression: conditions grouped with AND, OR,
+and NOT, without a scripting language. Each node sets exactly one of:
+
+| Field | Type | True when |
+|---|---|---|
+| `All` | `MatchExpression[]` | Every entry holds (AND). At least one entry |
+| `Any` | `MatchExpression[]` | At least one entry holds (OR). At least one entry |
+| `Not` | `MatchExpression` | The entry does not hold (NOT) |
+| `Condition` | `MatchCondition` | The condition holds; same fields, sources, and operators as [MatchConditions](#matchconditions) |
+
+Rules:
+
+- `Match` and `MatchConditions` combine with AND: an endpoint with both matches only when every flat condition
+  and the expression hold. A configuration without `Match` behaves exactly as before.
+- An endpoint with `Match` counts as an endpoint with conditions for the [host tiers](#hosts), so it is tried
+  before endpoints without conditions in its tier.
+- Groups short-circuit: `All` stops at the first entry that fails, `Any` at the first that holds.
+- Limits: at most 8 levels (the root is level 1) and 128 nodes, groups and conditions counted.
+- Regular expressions must be supported by the non-backtracking engine (see above).
+- Validation reports every problem with the node's path, for example
+  `Match.Any[1].Not.Condition (Header 'x-beta'): requires a value for operator Equals.`; `/config/validate`
+  reports these with the code `InvalidMatchExpression`. A node that is not valid never holds.
+- Scope: `Match` selects endpoints. Pinning rules, header rules, and response mode rules have no conditions of
+  their own. Embedding applications can evaluate an expression themselves with
+  `MatchExpressionEvaluator.Evaluate(expression, facts)` (for example in a decision hook).
+
+Beta users by header or cookie, but never from the legacy client:
+
+```json
+"Match": {
+  "All": [
+    { "Any": [
+      { "Condition": { "Source": "Header", "Name": "x-beta", "Operator": "Equals", "Value": "1" } },
+      { "Condition": { "Source": "Cookie", "Name": "beta", "Operator": "Present" } }
+    ] },
+    { "Not": { "Condition": { "Source": "Header", "Name": "user-agent", "Operator": "Prefix", "Value": "LegacyClient/" } } }
+  ]
+}
+```
+
+Internal callers only, for writes:
+
+```json
+"Match": {
+  "Any": [
+    { "Condition": { "Source": "Method", "Operator": "In", "Value": "GET,HEAD" } },
+    { "Condition": { "Source": "ClientIp", "Operator": "Cidr", "Value": "10.0.0.0/8, fd00::/8" } }
+  ]
+}
 ```
 
 ### HeaderRules
@@ -1894,14 +1967,17 @@ client may use HTTP/1.1 or HTTP/2, in any combination.
 |---|---|
 | `POST`/`PUT /endpoints`, `POST`/`PUT /origins` | `400 BadRequest`, description `Invalid endpoint policies: ...` / `Invalid origin policies: ...` (problems joined with `; `) |
 | `PUT /settings` | `400 BadRequest`, description `Invalid settings: ...` (forwarding, global CORS, error templates) |
-| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy` and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store; warning `HookHandlerNotRegistered` for an endpoint whose `Hooks.DecisionHandler` or `Hooks.WebSocketInterceptor` this process cannot resolve; warning `HealthCheckTimeoutExceedsInterval` for an origin whose `HealthCheckRules.TimeoutMs` is greater than its `HealthCheckIntervalMs` (v7.2.0); warning `PreservePathDotSegmentsWithPrefixPolicy` for an endpoint with `PreservePathDotSegments`, a prefix route, and routes in both authentication groups (v7.2.0) |
+| `POST /config/validate` | Errors with codes `InvalidEndpointPolicy`, `InvalidMatchExpression` (v7.4.0), and `InvalidOriginPolicy`; warning `SharedStateNotShared` for a `Shared` rate limit or learned affinity with the `Memory` shared state store; warning `HookHandlerNotRegistered` for an endpoint whose `Hooks.DecisionHandler` or `Hooks.WebSocketInterceptor` this process cannot resolve; warning `HealthCheckTimeoutExceedsInterval` for an origin whose `HealthCheckRules.TimeoutMs` is greater than its `HealthCheckIntervalMs` (v7.2.0); warning `PreservePathDotSegmentsWithPrefixPolicy` for an endpoint with `PreservePathDotSegments`, a prefix route, and routes in both authentication groups (v7.2.0) |
 | Startup and configuration reload | Logged as warnings. `HookHandlerNotRegistered` is also logged when the daemon starts (`StartAsync`, or the constructor with `AutoStart`), for decision handlers, WebSocket interceptors, and TCP session handlers, and each time `SwitchboardDaemon.Callbacks` is assigned after that; `ApplyConfigurationAsync` returns it like `POST /config/validate` |
 
 Checks performed:
 
 - Hosts: an exact name, `*`, or `*.name`.
-- Match conditions: a value unless the operator is `Present`/`Absent`; regexes compile; header names are
-  valid tokens.
+- Match conditions: a value unless the operator is `Present`/`Absent`; regexes compile; `Cidr` values are
+  addresses or CIDR ranges; header names are valid tokens.
+- Match expressions (v7.4.0): every node sets exactly one of `All`, `Any`, `Not`, `Condition`; groups are not
+  empty; at most 8 levels and 128 nodes; conditions as above, with regexes the non-backtracking engine
+  supports. Code `InvalidMatchExpression` in `/config/validate`.
 - Header rules: valid header names, not a protected hop-by-hop or framing header, known template
   variables, no line breaks.
 - Key sources: `KeyName` present (and a valid header or cookie name) for `Header`, `Cookie`, `Query`, and

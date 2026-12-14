@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.3.x to v7.4.0](#upgrading-from-v73x-to-v740)
 - [Upgrading from v7.3.0 to v7.3.1](#upgrading-from-v730-to-v731)
 - [Upgrading from v7.2.x to v7.3.0](#upgrading-from-v72x-to-v730)
 - [Upgrading from v7.1.x to v7.2.0](#upgrading-from-v71x-to-v720)
@@ -27,6 +28,39 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.3.x to v7.4.0
+
+No action is required. Settings files, the management API, the dashboard, and embedding code from v7.3.x keep
+working, and a configuration that uses none of the new settings behaves as before. There are no database changes.
+
+Composable match expressions:
+
+- Endpoints have a new optional `Match` (default `null`): `All`, `Any`, and `Not` groups over conditions. It is
+  combined with `MatchConditions` by AND, and an endpoint with only `Match` counts as having conditions for route
+  precedence. See [POLICIES.md, Match](POLICIES.md#match).
+- Conditions (in `MatchConditions` and in `Match`) gain the sources `Method`, `Path`, `Host`, and `ClientIp` and the
+  operator `Cidr`. These are new enum values: a client that switches over `MatchConditionSourceEnum` or
+  `MatchConditionOperatorEnum` should handle them.
+- Regular expressions in match conditions now run on .NET's non-backtracking engine when the pattern allows it
+  (same matches, time linear in the input). Patterns it does not support (backreferences, lookarounds, atomic
+  groups, conditionals) keep working in `MatchConditions` on the backtracking engine with the 100 ms timeout; inside
+  `Match` they are rejected.
+- `IEndpointPolicies` has a new member, `Match`. A class outside Switchboard that implements the interface must add
+  it (Switchboard's own `ApiEndpoint`, `ApiEndpointConfig`, and `EndpointPolicySet` do).
+- `POST /config/validate` reports expression problems with the new code `InvalidMatchExpression`.
+
+Standalone server command line:
+
+- `Switchboard.Server` keeps its behavior with no arguments and with `--settings=<path>`. New: `proxy` (a quick
+  proxy with no settings file), `validate` (check a settings file and exit 0, 1, or 2), `help`, and `--version`.
+  `--settings <path>` (with a space) is now accepted too. Other unknown arguments are still ignored, now with a
+  note on standard error. A settings file that cannot be parsed now stops startup with a one-line message and exit
+  code 1 instead of an unhandled exception. See [README.md, Command line](../README.md#command-line).
+- The Docker image's entry point is unchanged.
+- Embedding applications can run the same checks as `validate` with `SwitchboardSettingsValidator.Validate(settings)`.
 
 ---
 
