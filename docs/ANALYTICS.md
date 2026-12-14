@@ -450,10 +450,11 @@ case-insensitively in the query and come back as written here.
 | `ProxyV2HeaderBytes` | listener, tcpEndpoint, origin | Bytes of PROXY v2 headers sent (origin: the parent of an expanded instance). Connections sent with PROXY v2 are the requests with protocol `TcpProxyV2` |
 | `TcpFailovers` | listener, tcpEndpoint, origin | TCP connections that moved to another origin after a dial failure (origin is the one that failed) |
 | `TlsHandshakes`, `TlsHandshakeFailures`, `MutualTlsFailures` | listener | Client TLS handshakes. Not recorded yet: the web server exposes no handshake hook (as with `clientTls`), so they read 0 |
-| `DnsAddressesAdded`, `DnsAddressesRemoved`, `DnsResolutionFailures` | origin | DNS expansion changes |
+| `DnsAddressesAdded`, `DnsAddressesRemoved`, `DnsResolutionFailures` | origin | DNS expansion and (7.4.0) SRV discovery changes: instances added and removed, failed or empty lookups |
 | `LargeRequestBodies`, `LargeResponseBodies` | listener, endpoint | Bodies of at least `Analytics.LargeBodyThresholdBytes` |
 | `SseEventsRelayed` | listener, endpoint | SSE events relayed (counted on blank-line event terminators; the bytes are never changed) |
 | `AcmeRenewals`, `AcmeRenewalFailures` | | Certificate orders (counted by the instance that ran them) |
+| `OriginWaits`, `OriginWaitTimeouts` | listener, endpoint | 7.4.0. Requests held because no origin was available (`RetryPolicy.WaitForOriginMs`), and those for which none became available in time |
 
 ---
 

@@ -39,9 +39,11 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
   - [PinningRules](#pinningrules)
   - [History](#history)
   - [Hooks](#hooks)
+  - [LoadBalancingKey](#loadbalancingkey)
 - [Origin policies](#origin-policies)
   - [HealthCheckRules](#healthcheckrules)
   - [Connection](#connection)
+    - [Connection.Srv](#connectionsrv)
 - [Credential API key scoping](#credential-api-key-scoping)
 - [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)
 - [Dot segments in paths: PreservePathDotSegments](#dot-segments-in-paths-preservepathdotsegments)
@@ -214,8 +216,8 @@ example `"` becomes `\"`), so place variables inside JSON string quotes: `"reque
 
 ## Request key sources
 
-Rate limiting, affinity, and pinning rules read a per-request key from a `KeySource` (`RequestKeySourceEnum`)
-and, for named sources, a `KeyName`.
+Rate limiting, affinity, pinning rules, and hash load balancing ([LoadBalancingKey](#loadbalancingkey)) read a
+per-request key from a `KeySource` (`RequestKeySourceEnum`) and, for named sources, a `KeyName`.
 
 | `KeySource` | Key | `KeyName` |
 |---|---|---|
@@ -226,9 +228,11 @@ and, for named sources, a `KeyName`.
 | `RouteParameter` | Value of the route parameter | parameter name (required) |
 | `AuthIdentity` | `AuthContext.Identity` set by built-in authentication or the callback | ignored |
 | `Global` | One shared key for every request | ignored; rate limiting only |
+| `Path` (7.4.0) | The request path without the query string, as the client sent it (before `RewriteUrls` and hook rewrites) | ignored |
 
 For rate limiting and affinity, a source that yields no value (missing header, unauthenticated request)
-falls back to the client IP. A pinning rule whose source yields no value simply does not match.
+falls back to the client IP. A pinning rule whose source yields no value simply does not match. A `Hash`
+endpoint whose key source yields no value uses its `LoadBalancingKey.Fallback` mode instead.
 
 ---
 
@@ -958,6 +962,8 @@ the origin (for example, the connection dropped while waiting for the response) 
 | `BudgetWindowSeconds` | int | `10` | 1-3,600 | Sliding window for the budget |
 | `RespectRetryAfter` | bool | `true` | | Honor an upstream `Retry-After` (seconds or HTTP date) on a retryable response |
 | `MaxRetryAfterMs` | int | `2000` | 0-60,000 | Longest `Retry-After` honored. A longer one skips the retry and the response is forwarded to the client |
+| `WaitForOriginMs` | int | `0` | 0-300,000 | 7.4.0. When no origin is available, hold the request up to this long (capped by the endpoint's `TimeoutMs`), selecting again every `WaitForOriginPollMs`, before the usual `502`/`503`. `0` turns it off |
+| `WaitForOriginPollMs` | int | `250` | 10-10,000 | 7.4.0. How often a held request runs origin selection again |
 
 Details:
 
@@ -967,6 +973,14 @@ Details:
   client as is, and a transport failure becomes `502` (or `504`). Each skip increments
   `switchboard_retry_budget_exhausted_total`.
 - Streaming responses (SSE, chunked) are never deferred for a retry.
+- Hold-until-available (7.4.0): with `WaitForOriginMs` above 0, a request whose first origin selection finds
+  nothing available (every origin unhealthy, ejected, draining, or drained, or a `Reject` pinning rule's origin
+  unavailable) waits instead of failing at once. Only that first selection waits, before anything was sent to an
+  origin, so a request whose body already streamed to an origin is never held; retries do not wait. WebSocket
+  upgrades wait too; stale-while-revalidate refreshes do not. A client that goes away ends the wait (`499` in
+  analytics). Counted in `switchboard_origin_waits_total` and `switchboard_origin_wait_duration_seconds`, and in
+  the analytics counters `OriginWaits` and `OriginWaitTimeouts`. See
+  [Waiting for an origin](LOAD_BALANCING.md#waiting-for-an-origin).
 
 ```json
 "MaxRetries": 2,
@@ -1513,6 +1527,29 @@ close frames are handled by Switchboard and never reach it.
 
 ---
 
+### LoadBalancingKey
+
+`LoadBalancingKeyPolicy` (7.4.0), never null. The key for the `Hash` load-balancing mode (`LoadBalancingMode`
+`Hash`): requests are mapped onto the active tier by weighted rendezvous hashing of this key, so a key keeps
+reaching the same origin while it is available, and only the keys of an origin that leaves move (to the origin that
+ranked next for them). Ignored for every other mode. See
+[Hash load balancing](LOAD_BALANCING.md#hash-load-balancing).
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `KeySource` | [key source](#request-key-sources) | `ClientIp` | Where the key comes from. `Global` is not allowed |
+| `KeyName` | string | `null` | Name for `Header`, `Cookie`, `Query`, `RouteParameter` (required for them) |
+| `Fallback` | `LoadBalancingMode` | `RoundRobin` | Mode for requests whose key is missing or empty. Any mode but `Hash` |
+
+Unlike [Affinity](#affinity) (sticky sessions), which runs before the mode and falls back to the client IP, the
+hash is the mode itself: it runs after pinning rules, learned affinity, canary headers, priority tiers, the
+affinity cookie, and sticky sessions, and a request without the key never falls back to the client IP.
+
+```json
+"LoadBalancing": "Hash",
+"LoadBalancingKey": { "KeySource": "Cookie", "KeyName": "tenant", "Fallback": "LeastConnections" }
+```
+
 ## Origin policies
 
 ### HealthCheckRules
@@ -1561,7 +1598,8 @@ Each origin gets a pooled, keep-alive connection set (`SocketsHttpHandler`).
 | `IdleConnectionSeconds` | int | `90` | 1-3,600 | Idle time before a pooled connection is closed |
 | `MaxConnections` | int | `0` | 0-100,000 | Maximum concurrent connections; `0` is unlimited (bounded in practice by `MaxParallelRequests`) |
 | `ExpandAddresses` | bool | `false` | | Resolve the hostname every `DnsRefreshSeconds` and balance over one instance per A/AAAA address (`origin@address`), each with its own health, ejection, drain, and pool connected to its address (`Host` and TLS keep the hostname). Not with `Http3`. See [Origins expanded from DNS](LOAD_BALANCING.md#origins-expanded-from-dns) |
-| `MaxAddresses` | int | `64` | 1-1,024 | Most instances kept when `ExpandAddresses` is on; the lowest addresses in ordinal order win |
+| `MaxAddresses` | int | `64` | 1-1,024 | Most instances kept when `ExpandAddresses` or `Srv` is on; the lowest addresses in ordinal order win (for `Srv`, the lowest SRV priority first) |
+| `Srv` | object | `null` | | 7.4.0. Discover instances from DNS SRV records; see [Connection.Srv](#connectionsrv). Not with `ExpandAddresses` or `Http3` |
 
 The proxy's HTTP client does not follow redirects (a 3xx from the origin is returned to the client) and does
 not store cookies (`Set-Cookie` from the origin goes to the client; nothing is replayed on later requests).
@@ -1582,6 +1620,26 @@ includes; on Windows 11 and Windows Server 2022 it is built in, and on macOS it 
 
 ```json
 "Connection": { "DnsRefreshSeconds": 60, "IdleConnectionSeconds": 90, "MaxConnections": 200, "Protocol": "Http2", "ProtocolFallback": true }
+```
+
+#### Connection.Srv
+
+`OriginSrvSettings` (7.4.0), default `null` (off). The origin's instances come from the SRV records of `Name`: one
+instance per target address and port (`origin@address:port`), each with its own health checks, ejection, drain,
+and pool, connected to the SRV port (`Host` and TLS keep the origin's `Hostname`). SRV priority picks the active
+group within the mapping's priority; SRV weight scales the instances' weights. See
+[Origins discovered from DNS SRV](LOAD_BALANCING.md#origins-discovered-from-dns-srv).
+
+| Field | Type | Default | Range | Description |
+|---|---|---|---|---|
+| `Name` | string | required | DNS name | SRV owner name, for example `_https._tcp.api.example.com` (trimmed; a trailing dot is removed) |
+| `Resolvers` | string[] | `[]` | at most 8 | DNS servers to ask, in order: `address`, `address:port`, or `[IPv6]:port`. Empty uses the host's resolvers |
+| `MinRefreshSeconds` | int | `5` | 1-3,600 | Shortest time between lookups, even when the record TTL is shorter |
+| `MaxRefreshSeconds` | int | `300` | 1-86,400 | Longest time between lookups, even when the TTL is longer. Not less than `MinRefreshSeconds` |
+| `TimeoutMs` | int | `2000` | 100-30,000 | Time each resolver has to answer one query |
+
+```json
+"Connection": { "Protocol": "Http2", "Srv": { "Name": "_https._tcp.api.internal.example.com", "Resolvers": [ "10.0.0.53" ] } }
 ```
 
 #### Connection.Tls
@@ -1905,7 +1963,11 @@ Checks performed:
 - Header rules: valid header names, not a protected hop-by-hop or framing header, known template
   variables, no line breaks.
 - Key sources: `KeyName` present (and a valid header or cookie name) for `Header`, `Cookie`, `Query`, and
-  `RouteParameter`; `Global` rejected for affinity and pinning.
+  `RouteParameter`; `Global` rejected for affinity, pinning, and `LoadBalancingKey`.
+- `LoadBalancingKey`: `Fallback` is not `Hash`.
+- `Connection.Srv`: `Name` present and a valid DNS name (labels of 1-63 letters, digits, `-`, `_`; at most 253
+  characters); not with `ExpandAddresses` or `Protocol` `Http3`; `MaxRefreshSeconds` at least `MinRefreshSeconds`;
+  at most 8 `Resolvers`, each an IP address, `address:port`, or `[IPv6]:port`.
 - CORS: origins include a scheme; at most one leading-label wildcard; no empty entries; `*` not combined with
   `AllowCredentials`.
 - Affinity cookie: a valid cookie name. `LearnFromResponseHeader`: a valid header name.
@@ -2003,6 +2065,16 @@ learned key that were answered `503` because the store failed and the endpoint's
 outcome `local_fallback`. The [buffer budget](#hooks) adds `switchboard_hook_buffer_bytes` (bytes held now for
 hooks and transforms) and `switchboard_hook_buffer_rejections_total` (label `kind`), and an intercepted WebSocket
 message refused by the budget counts with verdict `over_budget`.
+
+Added in v7.4.0:
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `switchboard_origin_waits_total` | endpoint, outcome (`available`, `timeout`, `client_disconnected`) | Requests held because no origin was available ([`WaitForOriginMs`](#retrypolicy)) |
+| `switchboard_origin_wait_duration_seconds` (histogram) | endpoint, outcome | Time those requests were held |
+
+SRV lookups count in `switchboard_dns_resolutions_total` and `switchboard_dns_resolution_duration_seconds` like
+A/AAAA expansion (the span carries `dns.question.type` `SRV`).
 
 Rejections also continue to count in `switchboard_gateway_rejections_total` by status code.
 

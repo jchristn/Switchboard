@@ -414,7 +414,7 @@ field by field in **[POLICIES.md](docs/POLICIES.md)**. v6.0.1 fixed large reques
 
 ## Key Features
 
-- ✅ **Intelligent Load Balancing**: Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA), with priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](docs/LOAD_BALANCING.md))
+- ✅ **Intelligent Load Balancing**: Round-robin, random, least-connections, power-of-two-choices, weighted, latency-based (EWMA), hash by any request key (weighted rendezvous), and first-available, with origins discovered from DNS SRV records, holding requests briefly until an origin is available, priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](docs/LOAD_BALANCING.md))
 - ✅ **Observability**: OpenTelemetry metrics + traces over OTLP, with a bundled Prometheus/Tempo/Loki/Grafana stack ([details](#observability))
 - ✅ **Automatic Health Checks**: Continuous monitoring with configurable thresholds, expected status codes, body match, custom headers, `Host`, and port
 - ✅ **Response Caching**: RFC 9111 caching per endpoint with revalidation, `Vary`, stale serving, miss coalescing, and a purge API, in memory, Redis, or PepperX ([details](docs/CACHING.md))
@@ -1388,8 +1388,9 @@ v7 relays raw TCP (Redis/RESP, databases, MQTT, any protocol) from a `Listeners.
 ]
 ```
 
-- **Origin choice**: once per connection, with `RoundRobin` (default), `Random`, or `LeastConnections` (fewest
-  open TCP connections). Other load-balancing modes are rejected for TCP endpoints. Unhealthy, ejected, and
+- **Origin choice**: once per connection, with `RoundRobin` (default), `Random`, `LeastConnections` (fewest
+  open TCP connections), `FirstAvailable` (list order), or `Hash` (rendezvous hash of the client address, so a
+  client keeps its origin). Other load-balancing modes are rejected for TCP endpoints. Unhealthy, ejected, and
   draining origins are skipped; origins expanded from DNS stand for their instances.
 - **Connect and failover**: each origin gets `ConnectTimeoutMs` (default 5000); a refused or timed-out connect
   fails over to the next origin and counts toward the origin's passive ejection (`MaxFailures`). When no origin
@@ -2037,6 +2038,12 @@ it. Pinning rules send specific tenants or users to a specific origin before any
 ]
 ```
 
+To spread keys rather than keep clients on their origin, use the `Hash` mode (7.4.0): `"LoadBalancing": "Hash"`
+with `"LoadBalancingKey": { "KeySource": "Header", "KeyName": "x-tenant-id", "Fallback": "RoundRobin" }` sends each
+tenant to the same origin on every instance, moves only an unavailable origin's tenants, and balances requests
+without the header by the fallback mode. `FirstAvailable` sends everything to the first available origin in list
+order. See [Hash load balancing](docs/LOAD_BALANCING.md#hash-load-balancing).
+
 `Affinity.KeySource` applies only with `StickySessionEnabled`; the cookie works with or without it and is
 marked `Secure` on HTTPS requests. Set the global `AffinityCookieSecret` to the same value on every instance
 so they all honor the same cookies. See [LOAD_BALANCING.md](docs/LOAD_BALANCING.md) for how these layers fit the selection pipeline.
@@ -2070,6 +2077,11 @@ retries at a percentage of recent requests so a struggling pool is not flooded. 
 timeout on the last attempt returns `504 Gateway Timeout`; an idle timeout aborts a stalled stream or upload.
 `TimeoutMs` does not limit how long a large body takes to transfer (see
 [Large Request and Response Bodies](#large-request-and-response-bodies)).
+
+`RetryPolicy.WaitForOriginMs` (7.4.0, default 0) holds a request that finds no available origin, checking again
+every `WaitForOriginPollMs`, for up to that long (and no longer than `TimeoutMs`), so a rolling restart of a single
+backend is a short delay instead of `502`s. Held requests count in `switchboard_origin_waits_total`. See
+[Waiting for an origin](docs/LOAD_BALANCING.md#waiting-for-an-origin).
 
 ### Response Compression
 
@@ -2132,6 +2144,12 @@ With `"Connection": { "ExpandAddresses": true }`, a host name with several A/AAA
 Kubernetes service, for example) becomes one instance per address, named `origin@address`, each with its own
 health check, ejection, drain, and connections; `Host` and TLS keep the host name. Addresses that leave DNS
 drain before they are removed. See [Origins expanded from DNS](docs/LOAD_BALANCING.md#origins-expanded-from-dns).
+
+With `"Connection": { "Srv": { "Name": "_https._tcp.api.internal" } }` (7.4.0), the instances come from DNS SRV
+records instead: one per target address and port (`origin@address:port`), the SRV priority as a failover tier and
+the SRV weight as the instance's share, refreshed from the record's TTL. Switchboard queries the DNS servers itself
+(the host's, or `Srv.Resolvers`), over UDP with TCP for truncated answers. See
+[Origins discovered from DNS SRV](docs/LOAD_BALANCING.md#origins-discovered-from-dns-srv).
 
 To take an origin out of rotation for maintenance without cutting requests in flight, drain it
 (`POST /_sb/v1.0/origins/{id}/drain`, admin only), poll `GET .../drain` until `Idle` is true, and undrain it
@@ -2772,7 +2790,11 @@ so a backend that is down shows up even though it never returned a status.
 labels, `switchboard_origin_instances` counts its instances, `switchboard_dns_resolutions_total{origin,outcome}`
 and `switchboard_dns_resolution_duration_seconds` cover its lookups (span `dns resolve`), and
 `switchboard_origin_instance_changes_total{origin,change}` counts instances `added`, `draining`, `restored`, and
-`removed`. Each address is a series per origin metric, so `MaxAddresses` (default 64) bounds the cardinality.
+`removed`. Each address is a series per origin metric, so `MaxAddresses` (default 64) bounds the cardinality. Origins
+discovered from DNS SRV (`Connection.Srv`) report the same way, with instances named `origin@address:port`.
+
+Requests held by `RetryPolicy.WaitForOriginMs` count in `switchboard_origin_waits_total{endpoint,outcome}`
+(`available`, `timeout`, `client_disconnected`) and are timed in `switchboard_origin_wait_duration_seconds`.
 
 **Origin labels.** An origin's `Labels` (at most 4; keys `^[a-z][a-z0-9_]{0,31}$` that are not a built-in
 attribute name such as `origin` or `endpoint`; values up to 64 characters) are added as attributes to the
