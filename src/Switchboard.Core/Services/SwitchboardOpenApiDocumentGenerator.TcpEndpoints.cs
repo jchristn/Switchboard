@@ -27,8 +27,8 @@ namespace Switchboard.Core.Services
                 ["LoadBalancing"] = new Dictionary<string, object>
                 {
                     ["type"] = "string",
-                    ["enum"] = new List<string> { "RoundRobin", "Random", "LeastConnections" },
-                    ["description"] = "How the origin of a new connection is chosen (once per connection). LeastConnections counts open TCP connections. Default RoundRobin."
+                    ["enum"] = new List<string> { "RoundRobin", "Random", "LeastConnections", "FirstAvailable", "Hash" },
+                    ["description"] = "How the origin of a new connection is chosen (once per connection). LeastConnections counts open TCP connections. FirstAvailable takes the first available origin in list order; Hash hashes the client address (weighted rendezvous), so a client keeps its origin while it is available (both 7.4.0). Default RoundRobin."
                 },
                 ["ConnectTimeoutMs"] = Prop("integer", "Time to connect to one origin before failing over to the next, in milliseconds. Default 5000, minimum 100, maximum 300000.", format: "int32"),
                 ["IdleTimeoutMs"] = Prop("integer", "Close a connection with no bytes in either direction for this long, in milliseconds. 0 (default) disables. Maximum 86400000.", format: "int32"),

@@ -56,8 +56,17 @@ namespace Switchboard.Core.Policies
         public bool ExpandAddresses { get; set; } = false;
 
         /// <summary>
-        /// The most addresses turned into instances when <see cref="ExpandAddresses"/> is true; the lowest addresses
-        /// in ordinal order are kept. Default is 64. Minimum is 1. Maximum is 1,024.
+        /// DNS SRV discovery (7.4.0): when set, the origin's instances come from the SRV records of <c>Srv.Name</c>, one per
+        /// target address and port (<c>origin@address:port</c>), refreshed from the records' time to live, instead of from
+        /// the hostname's A and AAAA records. The hostname is still sent as <c>Host</c> and used for TLS. Cannot be combined
+        /// with <see cref="ExpandAddresses"/> or <c>Protocol</c> <c>Http3</c>. Null (the default) turns discovery off.
+        /// </summary>
+        public OriginSrvSettings? Srv { get; set; } = null;
+
+        /// <summary>
+        /// The most addresses turned into instances when <see cref="ExpandAddresses"/> is true (or, with <see cref="Srv"/>,
+        /// the most target address and port pairs); the lowest addresses in ordinal order are kept (with SRV, the lowest
+        /// priorities first). Default is 64. Minimum is 1. Maximum is 1,024.
         /// </summary>
         public int MaxAddresses
         {
@@ -85,6 +94,14 @@ namespace Switchboard.Core.Policies
         {
             get => _Tls;
             set => _Tls = value ?? new OriginTlsSettings();
+        }
+
+        /// <summary>
+        /// True when the origin is expanded into instances, from A and AAAA records or from SRV records.
+        /// </summary>
+        internal bool Expands
+        {
+            get => ExpandAddresses || Srv != null;
         }
 
         #endregion

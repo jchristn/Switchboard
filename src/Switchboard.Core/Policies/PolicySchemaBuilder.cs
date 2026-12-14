@@ -47,10 +47,12 @@ namespace Switchboard.Core.Policies
             typeof(HistoryRedactionPolicy),
             typeof(RedactionRule),
             typeof(EndpointHooksPolicy),
+            typeof(LoadBalancingKeyPolicy),
             typeof(ErrorResponseTemplate),
             typeof(ForwardingSettings),
             typeof(HealthCheckRules),
             typeof(OriginConnectionSettings),
+            typeof(OriginSrvSettings),
             typeof(OriginTlsSettings)
         };
 

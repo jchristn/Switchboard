@@ -105,6 +105,7 @@ namespace Switchboard.Core.Policies
             to.PinningRules = Clone(from.PinningRules) ?? new List<PinningRule>();
             to.History = Clone(from.History);
             to.Hooks = Clone(from.Hooks) ?? new EndpointHooksPolicy();
+            to.LoadBalancingKey = Clone(from.LoadBalancingKey) ?? new LoadBalancingKeyPolicy();
         }
 
         /// <summary>
@@ -148,7 +149,8 @@ namespace Switchboard.Core.Policies
                 Serialize(policies.PinningRules),
                 Serialize(policies.History) ?? "inherit",
                 Serialize(policies.Hooks),
-                Serialize(policies.Match) ?? "none");
+                Serialize(policies.Match) ?? "none",
+                Serialize(policies.LoadBalancingKey));
         }
 
         /// <summary>

@@ -228,7 +228,7 @@ namespace Switchboard.Core.Models
             status.Followers = followers.Take(MaxFollowers).ToList();
 
             IReadOnlyList<OriginServer> instances = origin.Instances;
-            if (origin.Parent == null && (instances.Count > 0 || origin.Connection.ExpandAddresses))
+            if (origin.Parent == null && (instances.Count > 0 || origin.Connection.Expands))
             {
                 status.Instances = new List<OriginDrainStatus>();
                 status.InstanceCount = instances.Count;

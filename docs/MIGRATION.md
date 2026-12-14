@@ -127,6 +127,30 @@ headers are stored as before and no new default rule is added. Things to know wh
 - A host application that builds `SwitchboardSettings` in code sets `RequestHistory.Redaction.Rules` and
   `HistoryPolicy.Redaction` the same way. Completion summaries and hook contexts still carry the original values.
 
+### Hash and first-available load balancing, DNS SRV discovery, waiting for an origin
+
+- **New load-balancing modes** `Hash` and `FirstAvailable`, for endpoints and TCP endpoints. `Hash` reads its key from
+  the new endpoint field `LoadBalancingKey` (`KeySource`, `KeyName`, `Fallback`; default `ClientIp` with a
+  `RoundRobin` fallback). The key sources gain `Path`. See
+  [Hash load balancing](LOAD_BALANCING.md#hash-load-balancing).
+- **DNS SRV discovery**: origin `Connection.Srv` (default `null`) builds the origin's instances from SRV records. See
+  [Origins discovered from DNS SRV](LOAD_BALANCING.md#origins-discovered-from-dns-srv).
+- **Waiting for an origin**: `RetryPolicy.WaitForOriginMs` (default 0, off) and `WaitForOriginPollMs` (default 250)
+  hold a request while no origin is available. See [Waiting for an origin](LOAD_BALANCING.md#waiting-for-an-origin).
+
+Things to know:
+
+- Responses of `GET /endpoints` and the endpoint routes have a new `LoadBalancingKey` object, and `RetryPolicy` has two
+  new fields; the origin `Connection` object has `Srv` (null). The health status of an SRV instance adds `SrvTarget`,
+  `SrvPriority`, and `SrvWeight` (absent for every other origin). Clients that reject unknown fields need updating.
+- A client that writes endpoints or origins and was built before 7.4.0 leaves the new fields out; they take their
+  defaults (off).
+- A 7.3.x instance does not know the modes `Hash` and `FirstAvailable` and ignores `LoadBalancingKey`,
+  `Connection.Srv`, and the wait fields. When several instances share a database, upgrade them all before using the
+  new settings.
+- New metrics: `switchboard_origin_waits_total` and `switchboard_origin_wait_duration_seconds`. New analytics counters:
+  `OriginWaits` and `OriginWaitTimeouts`. SRV lookups count in the existing `switchboard_dns_resolutions_total`.
+
 ---
 
 ## Upgrading from v7.3.0 to v7.3.1

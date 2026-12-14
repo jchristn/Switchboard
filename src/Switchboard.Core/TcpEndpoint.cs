@@ -62,7 +62,8 @@ namespace Switchboard.Core
 
         /// <summary>
         /// How an origin is chosen for each new connection: <c>RoundRobin</c> (default), <c>Random</c>, or
-        /// <c>LeastConnections</c> (fewest open TCP connections). Other modes are rejected by validation.
+        /// <c>LeastConnections</c> (fewest open TCP connections), and since 7.4.0 <c>FirstAvailable</c> (the first available origin in list
+        /// order) or <c>Hash</c> (weighted rendezvous hashing of the client address). Other modes are rejected by validation.
         /// </summary>
         [JsonConverter(typeof(JsonStringEnumConverter))]
         public LoadBalancingMode LoadBalancing { get; set; } = LoadBalancingMode.RoundRobin;

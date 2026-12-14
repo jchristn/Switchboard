@@ -46,7 +46,7 @@ namespace Switchboard.Core.Policies
         /// <summary>A named origin is not of type <c>Tcp</c> (same code as <see cref="OriginValidator.TcpEndpointRequiresTcpOriginCode"/>).</summary>
         public const string CodeRequiresTcpOrigin = OriginValidator.TcpEndpointRequiresTcpOriginCode;
 
-        /// <summary>The load-balancing mode does not apply to connections (only RoundRobin, Random, and LeastConnections do).</summary>
+        /// <summary>The load-balancing mode does not apply to connections (only RoundRobin, Random, LeastConnections, FirstAvailable, and Hash do).</summary>
         public const string CodeLoadBalancingUnsupported = "TcpEndpointLoadBalancingUnsupported";
 
         /// <summary>The IP filter has an invalid entry or more than <see cref="PolicyValidator.MaxCidrs"/> entries.</summary>
@@ -61,13 +61,16 @@ namespace Switchboard.Core.Policies
         public const string CodeHandlerInvalid = "TcpEndpointHandlerInvalid";
 
         /// <summary>
-        /// The load-balancing modes a TCP endpoint accepts.
+        /// The load-balancing modes a TCP endpoint accepts. <c>FirstAvailable</c> and <c>Hash</c> (always on the client
+        /// address) were added in 7.4.0.
         /// </summary>
         public static readonly IReadOnlyList<LoadBalancingMode> SupportedModes = new List<LoadBalancingMode>
         {
             LoadBalancingMode.RoundRobin,
             LoadBalancingMode.Random,
-            LoadBalancingMode.LeastConnections
+            LoadBalancingMode.LeastConnections,
+            LoadBalancingMode.FirstAvailable,
+            LoadBalancingMode.Hash
         };
 
         #endregion
@@ -167,7 +170,7 @@ namespace Switchboard.Core.Policies
             if (!SupportedModes.Contains(endpoint.LoadBalancing))
             {
                 issues.Add(Issue(CodeLoadBalancingUnsupported, label + " uses LoadBalancing " + endpoint.LoadBalancing
-                    + ", which does not apply to connections; use RoundRobin, Random, or LeastConnections.", null, "LoadBalancing", id));
+                    + ", which does not apply to connections; use RoundRobin, Random, LeastConnections, FirstAvailable, or Hash.", null, "LoadBalancing", id));
             }
 
             if (endpoint.IpFilter.Cidrs.Count > PolicyValidator.MaxCidrs)

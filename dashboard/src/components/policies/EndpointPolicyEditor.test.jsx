@@ -303,7 +303,7 @@ describe('rate limit', () => {
     setup();
     openSection('Rate limit');
     const options = within(within(panel()).getByLabelText('Key source')).getAllByRole('option').map((o) => o.value);
-    expect(options).toEqual(['ClientIp', 'Header', 'Cookie', 'Query', 'RouteParameter', 'AuthIdentity', 'Global']);
+    expect(options).toEqual(['ClientIp', 'Header', 'Cookie', 'Query', 'RouteParameter', 'AuthIdentity', 'Global', 'Path']);
   });
 });
 
@@ -347,7 +347,7 @@ describe('affinity', () => {
     openSection('Affinity');
     const p = panel();
     const opts = within(within(p).getByLabelText('Key source')).getAllByRole('option').map((o) => o.value);
-    expect(opts).toEqual(['', 'ClientIp', 'Header', 'Cookie', 'Query', 'RouteParameter', 'AuthIdentity']);
+    expect(opts).toEqual(['', 'ClientIp', 'Header', 'Cookie', 'Query', 'RouteParameter', 'AuthIdentity', 'Path']);
     fireEvent.change(within(p).getByLabelText('Key source'), { target: { value: 'Cookie' } });
     type(within(p).getByLabelText('Key name'), 'session');
     fireEvent.click(within(p).getByLabelText('Issue and honor the affinity cookie'));
@@ -672,6 +672,8 @@ describe('retry and timeouts', () => {
     type(screen.getByLabelText('Max Retry-After wait (ms)'), '500');
     fireEvent.click(screen.getByLabelText('Jitter'));
     fireEvent.click(screen.getByLabelText('Respect upstream Retry-After'));
+    type(screen.getByLabelText('Wait for an origin (ms)'), '5000');
+    type(screen.getByLabelText('Wait poll interval (ms)'), '100');
     expect(state.current.retryPolicy).toEqual({
       retryOnStatusCodes: [502, 503],
       backoffBaseMs: 100,
@@ -682,6 +684,8 @@ describe('retry and timeouts', () => {
       budgetWindowSeconds: 30,
       respectRetryAfter: false,
       maxRetryAfterMs: 500,
+      waitForOriginMs: 5000,
+      waitForOriginPollMs: 100,
     });
   });
 

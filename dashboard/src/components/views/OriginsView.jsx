@@ -535,7 +535,8 @@ export default function OriginsView() {
   // One line per DNS instance for the instances tooltip.
   const instanceLine = (i) => {
     const state = i.draining ? t('origins.draining') : i.isHealthy ? t('status.healthy') : t('status.unhealthy');
-    return `${i.identifier}: ${state}`;
+    const srv = i.srvTarget ? ` (${t('origins.instanceSrv', { target: i.srvTarget, priority: i.srvPriority ?? 0, weight: i.srvWeight ?? 0 })})` : '';
+    return `${i.identifier}: ${state}${srv}`;
   };
 
   const renderHealth = (r, width) => {

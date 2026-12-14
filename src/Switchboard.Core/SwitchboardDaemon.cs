@@ -1274,11 +1274,11 @@
             _GatewayService.Completion = _Completion;
             _GatewayService.ListenerAliases = _ListenerAliases;
 
-            // Origins expanded from DNS (Connection.ExpandAddresses): one instance per address, refreshed in the background.
+            // Origins expanded from DNS (Connection.ExpandAddresses, or Connection.Srv since 7.4.0): instances refreshed in the background.
             _OriginExpansion.HealthCheckService = _HealthCheckService;
             GatewayService gatewayForExpansion = _GatewayService;
             _OriginExpansion.InstanceRemoved = id => gatewayForExpansion.HttpClients.Remove(id);
-            if (_Settings.Origins.Exists(o => o != null && o.Connection.ExpandAddresses))
+            if (_Settings.Origins.Exists(o => o != null && o.Connection.Expands))
             {
                 using (CancellationTokenSource firstResolve = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {

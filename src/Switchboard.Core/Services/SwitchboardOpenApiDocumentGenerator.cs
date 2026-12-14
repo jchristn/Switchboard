@@ -842,7 +842,7 @@ namespace Switchboard.Core.Services
                         ["GUID"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" },
                         ["Identifier"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["Name"] = new Dictionary<string, object> { ["type"] = "string" },
-                        ["LoadBalancingMode"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "RoundRobin", "Random", "LeastConnections", "PowerOfTwoChoices", "Weighted", "LatencyBased" } },
+                        ["LoadBalancingMode"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "RoundRobin", "Random", "LeastConnections", "PowerOfTwoChoices", "Weighted", "LatencyBased", "Hash", "FirstAvailable" }, ["description"] = "Load-balancing mode. Hash (7.4.0) hashes the key named by LoadBalancingKey (weighted rendezvous); FirstAvailable (7.4.0) takes the first available origin in list order." },
                         ["TimeoutMs"] = new Dictionary<string, object> { ["type"] = "integer" },
                         ["BlockHttp10"] = new Dictionary<string, object> { ["type"] = "boolean" },
                         ["PreserveHost"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Send the client's Host (or :authority) to the origin unchanged. A request HeaderRules rule that sets Host wins. TLS origins keep their own server name for SNI and certificate validation." },

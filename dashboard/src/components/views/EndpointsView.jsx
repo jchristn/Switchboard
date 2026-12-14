@@ -28,6 +28,9 @@ import {
   activePolicyBadges,
   endpointMatchSummary,
   deepEqual,
+  LB_KEY_SOURCES,
+  LB_FALLBACK_MODES,
+  KEY_SOURCES_NEEDING_NAME,
 } from '../../utils/policies';
 import EndpointPolicyEditor from '../policies/EndpointPolicyEditor';
 import { TextField, NumberField, CheckField, withItemTips, checkIntField, ConfigFilePill } from './ResourceFormFields';
@@ -82,7 +85,7 @@ CatchAllBadge.propTypes = {
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
-const LB_MODES = ['RoundRobin', 'Random', 'LeastConnections', 'PowerOfTwoChoices', 'Weighted', 'LatencyBased'];
+const LB_MODES = ['RoundRobin', 'Random', 'LeastConnections', 'PowerOfTwoChoices', 'Weighted', 'LatencyBased', 'Hash', 'FirstAvailable'];
 
 // Short i18n key suffix per load-balancing mode; used for both the select options and the table badge.
 const LB_MODE_KEY = {
@@ -92,6 +95,8 @@ const LB_MODE_KEY = {
   PowerOfTwoChoices: 'powerOfTwoChoices',
   Weighted: 'weighted',
   LatencyBased: 'latencyBased',
+  Hash: 'hash',
+  FirstAvailable: 'firstAvailable',
 };
 
 const INT_MAX = 2147483647;
@@ -1080,6 +1085,74 @@ function EndpointsView() {
 }
 
 // ---------------------------------------------------------------------------
+// Hash load balancing key (LoadBalancingKey, 7.4.0): where the key comes from and the mode for requests without it.
+function HashKeyFields({ form, set, id, readOnly, t }) {
+  const key = { keySource: 'ClientIp', keyName: null, fallback: 'RoundRobin', ...(form.loadBalancingKey || {}) };
+  const setKey = (patch) => set({ loadBalancingKey: { ...key, ...patch } });
+  const needsName = KEY_SOURCES_NEEDING_NAME.includes(key.keySource);
+  return (
+    <div className="form-row">
+      <div className="form-group">
+        <label className="form-label" htmlFor={id('lb-key-source')} title={t('endpoints.lbKeySourceTip')}>
+          {t('endpoints.lbKeySource')}
+        </label>
+        <select
+          id={id('lb-key-source')}
+          className="form-input"
+          value={key.keySource}
+          onChange={(e) => setKey({ keySource: e.target.value })}
+          disabled={readOnly}
+          title={t('endpoints.lbKeySourceTip')}
+        >
+          {LB_KEY_SOURCES.map((s) => (
+            <option key={s} value={s} title={t(`policies.keySourceTips.${s}`)}>
+              {t(`policies.keySources.${s}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <TextField
+        id={id('lb-key-name')}
+        label={t('endpoints.lbKeyName')}
+        tip={t('endpoints.lbKeyNameTip')}
+        value={needsName ? key.keyName ?? '' : ''}
+        onChange={(v) => setKey({ keyName: v })}
+        disabled={readOnly || !needsName}
+        placeholder={needsName ? 'x-tenant-id' : ''}
+        mono
+      />
+      <div className="form-group">
+        <label className="form-label" htmlFor={id('lb-fallback')} title={t('endpoints.lbFallbackTip')}>
+          {t('endpoints.lbFallback')}
+        </label>
+        <select
+          id={id('lb-fallback')}
+          className="form-input"
+          value={key.fallback}
+          onChange={(e) => setKey({ fallback: e.target.value })}
+          disabled={readOnly}
+          title={t('endpoints.lbFallbackTip')}
+        >
+          {LB_FALLBACK_MODES.map((mode) => (
+            <option key={mode} value={mode} title={t(`endpoints.lbTip.${LB_MODE_KEY[mode]}`)}>
+              {t(`endpoints.${LB_MODE_KEY[mode]}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
+
+HashKeyFields.propTypes = {
+  form: PropTypes.object.isRequired,
+  set: PropTypes.func.isRequired,
+  id: PropTypes.func.isRequired,
+  readOnly: PropTypes.bool,
+  t: PropTypes.func.isRequired,
+};
+
+// ---------------------------------------------------------------------------
 // Shared endpoint field set (create modal + settings tab).
 function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly = false, t, idPrefix = 'ep', listeners = null }) {
   const set = (patch) => setForm((prev) => ({ ...prev, ...patch }));
@@ -1150,6 +1223,7 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
           {...bind('timeoutMs')}
         />
       </div>
+      {form.loadBalancingMode === 'Hash' && <HashKeyFields form={form} set={set} id={id} readOnly={readOnly} t={t} />}
 
       <div className="form-row">
         <NumberField

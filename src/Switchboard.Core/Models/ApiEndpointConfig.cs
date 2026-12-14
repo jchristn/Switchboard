@@ -393,6 +393,17 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
+        /// The request key hashed by the <see cref="LoadBalancingMode.Hash"/> mode (client IP by default), and the mode
+        /// used for a request without it (RoundRobin by default); see <see cref="LoadBalancingKeyPolicy"/>. Added in
+        /// 7.4.0. Ignored by the other modes. Null sets the default. Never null.
+        /// </summary>
+        public LoadBalancingKeyPolicy LoadBalancingKey
+        {
+            get => _LoadBalancingKey;
+            set => _LoadBalancingKey = value ?? new LoadBalancingKeyPolicy();
+        }
+
+        /// <summary>
         /// Identifiers of the HTTP listeners (<c>Listeners.Http[].Id</c>) this endpoint serves. Empty (the default) serves
         /// every HTTP listener. A listener this instance does not have is not an error: the endpoint is inactive on such an
         /// instance. Stored in the <c>listeners</c> column. At most 64 entries
@@ -434,6 +445,7 @@ namespace Switchboard.Core.Models
         private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
         private EndpointHooksPolicy _Hooks = new EndpointHooksPolicy();
+        private LoadBalancingKeyPolicy _LoadBalancingKey = new LoadBalancingKeyPolicy();
         private List<string> _Listeners = new List<string>();
 #nullable restore
 

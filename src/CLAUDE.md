@@ -279,7 +279,9 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
   `Hosts`, `MatchConditions`, `Match` (7.4.0), `HeaderRules`, `RateLimit`, `Cors` (null inherits `SwitchboardSettings.Cors`),
   `Affinity`, `Authentication` (`ApiKey`, `Jwt`, `Basic`, `ForwardAuth`, `InvokeCallback`), `IpFilter`, `Maintenance`, `RetryPolicy`,
   `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` (null inherits; resolved by
-  `HistoryPolicyResolver.Resolve(endpoint, listenerDefault)`). Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`).
+  `HistoryPolicyResolver.Resolve(endpoint, listenerDefault)`), `LoadBalancingKey` (7.4.0, `LoadBalancingKeyPolicy`, the
+  key of the `Hash` mode). Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`; `Connection.Srv` is
+  `OriginSrvSettings`, 7.4.0).
 - Copying between runtime and config objects goes through `PolicyCloner`; persistence serializes the whole
   set through `EndpointPolicySet` / `OriginPolicySet` into one `policies_json` column. `Credential.ApiKeyEndpoints`
   is stored in `api_key_endpoints`. A new policy field therefore needs no new DB column, only the model,
@@ -554,7 +556,16 @@ Origin selection is a layered pipeline in `OriginSelector.SelectOrigin` (pinning
 availability/ejection → priority tier → affinity cookie → sticky affinity via weighted rendezvous hashing
 (`RendezvousHasher`) → mode), invoked by `GatewayService.FindOriginServer`. It returns an `OriginSelection`
 (origin, `SelectionReasonEnum`, matched pinning rule, `Rejected` for a `Reject` pinning fallback). The `LoadBalancingMode` enum has
-`RoundRobin`, `Random`, `LeastConnections`, `PowerOfTwoChoices`, `Weighted`, and `LatencyBased`. Weight and
+`RoundRobin`, `Random`, `LeastConnections`, `PowerOfTwoChoices`, `Weighted`, `LatencyBased`, and (7.4.0) `Hash` and
+`FirstAvailable`. Both run in `SelectByMode`, the last step: `Hash` ranks the tier with `RendezvousHasher.Rank` on the
+key from `LoadBalancingKey` (`RequestKeyResolver`; `RequestKeySourceEnum.Path` added in 7.4.0) and uses
+`LoadBalancingKey.Fallback` when the key is missing; `FirstAvailable` takes the first candidate in binding order. The
+tier key is `OriginBinding.TierKey` (`Priority << 32 | SubPriority`, the SRV priority rank), and `EffectiveWeight`
+multiplies by `WeightScale` (the SRV weight share). Hold-until-available: `GatewayService.WaitForOriginAsync` runs when
+the first selection (attempt 0, also in `ProxyWebSocketAsync`) finds no origin or is `Rejected` and
+`RetryPolicy.WaitForOriginMs` > 0 (not for cache refreshes); it re-runs `FindOriginServer` every `WaitForOriginPollMs`
+on the client token, bounded by `TimeoutMs`, and records `SwitchboardTelemetry.RecordOriginWait` and the
+`OriginWaits`/`OriginWaitTimeouts` counters. Tests: `V74HashLoadBalancingSuites.cs`, `V74HoldUntilAvailableSuites.cs`. Weight and
 priority are per endpoint-origin mapping; sticky/affinity/pinning/retry/timeouts are per endpoint; slow-start/ejection/connection settings are per origin.
 Passive ejection and EWMA latency are recorded in `GatewayService.RecordProxyOutcome` (TCP:
 `TcpOriginSelector.RecordConnectResult`); the ejection state changes live in `PassiveEjection` (called under the
@@ -617,15 +628,27 @@ writes `LivenessUrl` of the management listener (or the first gateway listener w
   `HealthFrom` instances by address; `OriginHttpClientCache` pins each instance's pool to its address
   (`ConnectCallback`), and `UpgradeTunnel` uses `TunnelOptions.ConnectAddress`. Telemetry gauges iterate
   instances in place of expanded parents. Instances are never stored.
-- Tests: `V7DrainSuites.cs` (`V7Unit_Drain`, `V7Int_Drain`) and `V7DnsExpansionSuites.cs`
-  (`V7Unit_DnsExpansion`, `V7Int_DnsExpansion`, which serves one host name on 127.0.0.1 and ::1).
+- DNS SRV discovery (7.4.0): `Connection.Srv` (`OriginSrvSettings`; `Connection.Expands` is true for it or
+  `ExpandAddresses`). `OriginAddressExpansionService.RefreshSrvOriginAsync` asks `SrvResolver`
+  (`IOriginSrvResolver`, default `DnsOriginSrvResolver`) for a `SrvLookupResult` and keeps one instance per
+  address:port (`origin@address:port`, `OriginServer.SrvTarget`/`SrvPriority`/`SrvWeight`, with `SrvPriorityRank` and
+  `SrvWeightScale` computed per priority group); the next refresh follows the lowest TTL clamped to
+  `MinRefreshSeconds`/`MaxRefreshSeconds`. `Switchboard.Core.Dns` is the in-house client: `DnsMessageCodec` (encode,
+  decode with name compression), `DnsClient` (UDP, TCP on truncation, resolvers tried in order), `DnsServerDiscovery`
+  (`NetworkInterface` DNS servers, then `/etc/resolv.conf`; `Srv.Resolvers` overrides). TCP orders failover by
+  `SrvPriorityRank` (`TcpOriginSelector.Candidates`).
+- Tests: `V7DrainSuites.cs` (`V7Unit_Drain`, `V7Int_Drain`), `V7DnsExpansionSuites.cs`
+  (`V7Unit_DnsExpansion`, `V7Int_DnsExpansion`, which serves one host name on 127.0.0.1 and ::1), and
+  `V74SrvDiscoverySuites.cs` (`V74Unit_SrvDiscovery`, `V74Int_SrvDiscovery` against `Harness/TestDnsServer`, an
+  in-process UDP and TCP DNS server on loopback).
 
 ### TCP proxy (`Switchboard.Core/Tcp`, v7)
 
 Layer 4 relay from `Listeners.Tcp` to origins of `Type` `Tcp`, one `TcpEndpoint` per TCP listener.
 
 - `TcpEndpoint` (runtime, `SwitchboardSettings.TcpEndpoints`) and `Models/TcpEndpointConfig` (API and storage):
-  `Listener`, `OriginServers` (identifiers), `LoadBalancing` (`RoundRobin`, `Random`, `LeastConnections` only),
+  `Listener`, `OriginServers` (identifiers), `LoadBalancing` (`RoundRobin`, `Random`, `LeastConnections`, and since
+  7.4.0 `FirstAvailable` and `Hash` on the client address, after PROXY v2; others rejected),
   `ConnectTimeoutMs`, `IdleTimeoutMs`, `MaxConnectionLifetimeMs`, `DrainTimeoutMs`, `IpFilter`, `ProxyProtocol`
   (`TcpProxyProtocolEnum`: `None`, `V2`). Stored in `tcp_endpoints` with typed child tables
   `tcp_endpoint_origins` and `tcp_endpoint_cidrs` (no JSON, no FK to `origin_servers`;
@@ -958,7 +981,8 @@ gateway-only (the management API rejects them); credential/user changes through 
       and when a `Continue` decision rewrites the request (`GatewayDecision.RewritesRequest`: path, query, set or
       removed headers, replacement body) without `CacheVaryKey`; with `CacheVaryKey` the base key gets
       `vary={key}|` (`HttpCacheRules.BaseKey` five-argument overload), so purges by URL still cover it
-12. **Origin Selection and retry loop**: `FindOriginServer()` → `OriginSelector`; a `Reject` pinning rule with
+12. **Origin Selection and retry loop**: `FindOriginServer()` → `OriginSelector`; with `RetryPolicy.WaitForOriginMs`
+    the first selection waits for an origin (`WaitForOriginAsync`); a `Reject` pinning rule with
     an unavailable origin → 503. Per-origin concurrency check → 429. Idempotent methods retry up to
     `MaxRetries` with backoff, `Retry-After`, and the retry budget; other methods (POST, PATCH) retry only when
     the failed attempt never reached the origin (`ProxyAttemptState.RequestNotSent`: connect, DNS, or TLS failure)
@@ -1150,7 +1174,7 @@ Configuration files follow this structure:
     {
       "Identifier": "unique-id",
       "Name": "Display Name",
-      "LoadBalancing": "RoundRobin",  // RoundRobin, Random, LeastConnections, PowerOfTwoChoices, Weighted, LatencyBased
+      "LoadBalancing": "RoundRobin",  // RoundRobin, Random, LeastConnections, PowerOfTwoChoices, Weighted, LatencyBased, Hash, FirstAvailable
       "TimeoutMs": 60000,
       "BlockHttp10": false,
       "MaxRequestBodySize": 536870912,

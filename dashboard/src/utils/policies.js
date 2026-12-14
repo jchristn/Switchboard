@@ -7,7 +7,11 @@
 
 // ---- Enums -----------------------------------------------------------------------------------------
 
-export const KEY_SOURCES = ['ClientIp', 'Header', 'Cookie', 'Query', 'RouteParameter', 'AuthIdentity', 'Global'];
+export const KEY_SOURCES = ['ClientIp', 'Header', 'Cookie', 'Query', 'RouteParameter', 'AuthIdentity', 'Global', 'Path'];
+// Hash load balancing (7.4.0) reads every key source except Global, which would put every request on one origin.
+export const LB_KEY_SOURCES = KEY_SOURCES.filter((s) => s !== 'Global');
+// Modes a request without the hash key can fall back to (LoadBalancingKey.Fallback; never Hash).
+export const LB_FALLBACK_MODES = ['RoundRobin', 'Random', 'LeastConnections', 'PowerOfTwoChoices', 'Weighted', 'LatencyBased', 'FirstAvailable'];
 export const KEY_SOURCES_NEEDING_NAME = ['Header', 'Cookie', 'Query', 'RouteParameter'];
 // Match condition sources. Method, Path, Host, and ClientIp (7.4.0) take no name; the server ignores it.
 export const MATCH_SOURCES = ['Header', 'Query', 'Cookie', 'Method', 'Path', 'Host', 'ClientIp'];
@@ -339,7 +343,16 @@ export const defaultRetryPolicy = () => ({
   budgetWindowSeconds: 10,
   respectRetryAfter: true,
   maxRetryAfterMs: 2000,
+  waitForOriginMs: 0,
+  waitForOriginPollMs: 250,
 });
+
+// Hash load balancing key (ApiEndpointConfig.LoadBalancingKey, 7.4.0); used when the mode is Hash.
+export const defaultLoadBalancingKey = () => ({ keySource: 'ClientIp', keyName: null, fallback: 'RoundRobin' });
+
+// DNS SRV discovery for an origin (Connection.Srv, 7.4.0); the connection holds null when it is off.
+export const defaultOriginSrv = () => ({ name: '', resolvers: [], minRefreshSeconds: 5, maxRefreshSeconds: 300, timeoutMs: 2000 });
+export const MAX_SRV_RESOLVERS = 8;
 
 export const defaultTimeouts = () => ({ connectTimeoutMs: 0, responseHeadersTimeoutMs: 0, idleTimeoutMs: 0 });
 
@@ -525,6 +538,8 @@ export const RANGES = {
   'retryPolicy.budgetMinRetries': [0, 10000],
   'retryPolicy.budgetWindowSeconds': [1, 3600],
   'retryPolicy.maxRetryAfterMs': [0, 60000],
+  'retryPolicy.waitForOriginMs': [0, 300000],
+  'retryPolicy.waitForOriginPollMs': [10, 10000],
   'timeouts.connectTimeoutMs': [0, 600000],
   'timeouts.responseHeadersTimeoutMs': [0, 3600000],
   'timeouts.idleTimeoutMs': [0, 3600000],
@@ -540,6 +555,9 @@ export const RANGES = {
   'connection.dnsRefreshSeconds': [0, 86400],
   'connection.idleConnectionSeconds': [1, 3600],
   'connection.maxConnections': [0, 100000],
+  'connection.srv.minRefreshSeconds': [1, 3600],
+  'connection.srv.maxRefreshSeconds': [1, 86400],
+  'connection.srv.timeoutMs': [100, 30000],
   'errorTemplate.statusCode': [400, 599],
 };
 
@@ -566,6 +584,8 @@ const NUMBER_DEFAULTS = {
   'retryPolicy.budgetMinRetries': 3,
   'retryPolicy.budgetWindowSeconds': 10,
   'retryPolicy.maxRetryAfterMs': 2000,
+  'retryPolicy.waitForOriginMs': 0,
+  'retryPolicy.waitForOriginPollMs': 250,
   'timeouts.connectTimeoutMs': 0,
   'timeouts.responseHeadersTimeoutMs': 0,
   'timeouts.idleTimeoutMs': 0,
@@ -1002,6 +1022,7 @@ export function normalizeEndpointPolicies(endpoint) {
     ipFilter: withDefaults(defaultIpFilter(), e.ipFilter),
     maintenance: withDefaults(defaultMaintenance(), e.maintenance),
     retryPolicy: withDefaults(defaultRetryPolicy(), e.retryPolicy),
+    loadBalancingKey: withDefaults(defaultLoadBalancingKey(), e.loadBalancingKey),
     timeouts: withDefaults(defaultTimeouts(), e.timeouts),
     compression: normalizeCompression(e.compression),
     cache: normalizeCache(e.cache),
@@ -1153,6 +1174,9 @@ export function buildEndpointPayload(form) {
   if (p.compression.encodings.length === 0) p.compression.encodings = defaultCompression().encodings;
   p.cache.varyHeaders = p.cache.varyHeaders.map((h) => String(h).trim()).filter(Boolean);
   p.retryPolicy.retryOnStatusCodes = p.retryPolicy.retryOnStatusCodes.map((c) => Number(c)).filter((c) => Number.isFinite(c));
+  if (!LB_KEY_SOURCES.includes(p.loadBalancingKey.keySource)) p.loadBalancingKey.keySource = 'ClientIp';
+  p.loadBalancingKey.keyName = KEY_SOURCES_NEEDING_NAME.includes(p.loadBalancingKey.keySource) ? blankToNull(p.loadBalancingKey.keyName) : null;
+  if (!LB_FALLBACK_MODES.includes(p.loadBalancingKey.fallback)) p.loadBalancingKey.fallback = 'RoundRobin';
 
   p.pinningRules = p.pinningRules.map((r) => ({
     ...r,
@@ -1186,8 +1210,20 @@ export function normalizeOriginPolicies(origin) {
   return {
     ...clone(o),
     healthCheckRules: rules,
-    connection: withDefaults(defaultConnection(), o.connection),
+    connection: normalizeConnection(o.connection),
   };
+}
+
+function normalizeConnection(value) {
+  const c = withDefaults(defaultConnection(), value);
+  // Absent (or null) means SRV discovery is off; the key is left out so a 7.3 origin round-trips unchanged.
+  if (isPlainObject(c.srv)) {
+    c.srv = withDefaults(defaultOriginSrv(), c.srv);
+    c.srv.resolvers = arr(c.srv.resolvers).slice();
+  } else {
+    delete c.srv;
+  }
+  return c;
 }
 
 export function buildOriginPayload(form) {
@@ -1204,6 +1240,13 @@ export function buildOriginPayload(form) {
   c.maxConnections = coerceNumber(c.maxConnections, NUMBER_DEFAULTS['connection.maxConnections']);
   if (!ORIGIN_PROTOCOLS.includes(c.protocol)) c.protocol = 'Http11';
   c.protocolFallback = c.protocolFallback !== false;
+  if (c.srv) {
+    c.srv.name = String(c.srv.name ?? '').trim().replace(/\.$/, '');
+    c.srv.resolvers = c.srv.resolvers.map((r) => String(r).trim()).filter(Boolean);
+    c.srv.minRefreshSeconds = coerceNumber(c.srv.minRefreshSeconds, 5);
+    c.srv.maxRefreshSeconds = coerceNumber(c.srv.maxRefreshSeconds, 300);
+    c.srv.timeoutMs = coerceNumber(c.srv.timeoutMs, 2000);
+  }
   const tls = c.tls;
   tls.validateCertificate = tls.validateCertificate !== false;
   tls.trustedCaCertificateFile = blankToNull(tls.trustedCaCertificateFile);
@@ -1505,6 +1548,9 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
 
   const rl = p.rateLimit;
   checkKeySource(errors, t, t('policies.sections.rateLimit'), rl.keySource, rl.keyName);
+  if (p.loadBalancingMode === 'Hash') checkKeySource(errors, t, t('endpoints.lbKeySource'), p.loadBalancingKey.keySource, p.loadBalancingKey.keyName);
+  checkRange(errors, t, t('policies.retry.waitForOriginMs'), p.retryPolicy.waitForOriginMs, 'retryPolicy.waitForOriginMs');
+  checkRange(errors, t, t('policies.retry.waitForOriginPollMs'), p.retryPolicy.waitForOriginPollMs, 'retryPolicy.waitForOriginPollMs');
   checkRange(errors, t, t('policies.rateLimit.permitLimit'), rl.permitLimit, 'rateLimit.permitLimit');
   checkRange(errors, t, t('policies.rateLimit.windowSeconds'), rl.windowSeconds, 'rateLimit.windowSeconds');
   checkRange(errors, t, t('policies.rateLimit.burst'), rl.burst, 'rateLimit.burst');
@@ -1728,11 +1774,53 @@ export function validateOriginPolicies(form, t) {
   checkRange(errors, t, t('policies.origin.idleConnectionSeconds'), c.idleConnectionSeconds, 'connection.idleConnectionSeconds');
   checkRange(errors, t, t('policies.origin.maxConnections'), c.maxConnections, 'connection.maxConnections');
   if (c.protocol === 'Http3' && !p.ssl) errors.push(t('policies.v.http3NeedsSsl'));
+  if (c.srv) errors.push(...validateOriginSrv(c, t));
   const tls = c.tls;
   const serverName = blankToNull(tls.serverName);
   if (serverName != null && /[\s/:]/.test(serverName)) errors.push(t('policies.v.tlsServerName'));
   if (blankToNull(tls.clientKeyFile) != null && blankToNull(tls.clientCertificateFile) == null)
     errors.push(t('policies.v.tlsKeyWithoutCert'));
+  return errors;
+}
+
+// A DNS name of 1-63 character labels (letters, digits, hyphen, underscore), at most 253 characters; as the server's
+// PolicyValidator checks Connection.Srv.Name.
+export function isDnsName(value) {
+  const name = String(value ?? '').trim().replace(/\.$/, '');
+  if (name === '' || name.length > 253) return false;
+  return name.split('.').every((label) => /^[A-Za-z0-9_-]{1,63}$/.test(label));
+}
+
+// A DNS resolver entry: an IP address, address:port, or [IPv6]:port (port 1-65535).
+export function isResolverEntry(value) {
+  const s = String(value ?? '').trim();
+  const port = (p) => /^\d+$/.test(p) && Number(p) >= 1 && Number(p) <= 65535;
+  const v4 = (a) => /^(\d{1,3})(\.\d{1,3}){3}$/.test(a) && a.split('.').every((o) => Number(o) <= 255);
+  const v6 = (a) => a.split(':').length >= 3 && /^[0-9A-Fa-f:.]+$/.test(a);
+  const bracket = /^\[([^\]]+)\](?::(\d+))?$/.exec(s);
+  if (bracket) return v6(bracket[1]) && (bracket[2] === undefined || port(bracket[2]));
+  if (v4(s) || v6(s)) return true;
+  const i = s.lastIndexOf(':');
+  return i > 0 && v4(s.slice(0, i)) && port(s.slice(i + 1));
+}
+
+function validateOriginSrv(c, t) {
+  const errors = [];
+  const srv = c.srv;
+  const name = String(srv.name ?? '').trim();
+  if (name === '') errors.push(t('policies.v.srvName'));
+  else if (!isDnsName(name)) errors.push(t('policies.v.srvNameInvalid', { value: name }));
+  if (c.expandAddresses === true) errors.push(t('policies.v.srvWithExpand'));
+  if (c.protocol === 'Http3') errors.push(t('policies.v.srvWithHttp3'));
+  checkRange(errors, t, t('policies.origin.srvMinRefreshSeconds'), srv.minRefreshSeconds, 'connection.srv.minRefreshSeconds');
+  checkRange(errors, t, t('policies.origin.srvMaxRefreshSeconds'), srv.maxRefreshSeconds, 'connection.srv.maxRefreshSeconds');
+  checkRange(errors, t, t('policies.origin.srvTimeoutMs'), srv.timeoutMs, 'connection.srv.timeoutMs');
+  if (Number(srv.maxRefreshSeconds) < Number(srv.minRefreshSeconds)) errors.push(t('policies.v.srvRefreshOrder'));
+  const resolvers = srv.resolvers.map((r) => String(r).trim()).filter(Boolean);
+  if (resolvers.length > MAX_SRV_RESOLVERS) errors.push(t('policies.v.srvResolverCount', { max: MAX_SRV_RESOLVERS }));
+  resolvers.forEach((r) => {
+    if (!isResolverEntry(r)) errors.push(t('policies.v.srvResolver', { value: r }));
+  });
   return errors;
 }
 

@@ -534,7 +534,7 @@ TCP endpoints (see [TCP Endpoints](#tcp-endpoints)) are checked against the list
 | `TcpEndpointOriginsInvalid` | 400 | `OriginServers` has more than 64 entries or names an origin twice |
 | `TcpEndpointOriginNotFound` | 400 | An entry of `OriginServers` names no origin |
 | `TcpEndpointRequiresTcpOrigin` | 400 | An entry of `OriginServers` names an origin whose `Type` is `Http`, or an origin a TCP endpoint uses is changed to `Http` |
-| `TcpEndpointLoadBalancingUnsupported` | 400 | `LoadBalancing` is not `RoundRobin`, `Random`, or `LeastConnections` |
+| `TcpEndpointLoadBalancingUnsupported` | 400 | `LoadBalancing` is not `RoundRobin`, `Random`, `LeastConnections`, `FirstAvailable`, or `Hash` |
 | `TcpEndpointIpFilterInvalid` | 400 | An `IpFilter.Cidrs` entry is not an address or CIDR range |
 | `TcpEndpointHandlerInvalid` | 400 | `Handler` is not 1 to 64 letters, digits, `_`, `-`, `.`, or `:` (the hook key rule shared with `Hooks.DecisionHandler` and `Hooks.WebSocketInterceptor`) |
 | `OriginInUseByTcpEndpoint` | 409 | Deleting an origin that a TCP endpoint lists |
@@ -874,8 +874,9 @@ GET /_sb/v1.0/origins/{guid}/health
 Returns the live health status of a single origin server, addressed by the same deterministic `GUID`
 used for its configuration or by its identifier (URL-encoded), as on the [drain routes](#drain-an-origin-server).
 An identifier that names no origin is `404`. For an origin with a `HealthFrom`, `HealthFrom` names the source and every health
-field is the source's, read live. For an origin with `Connection.ExpandAddresses`, `Instances` lists each
-instance (`origin@address`), at most 100 by identifier, and `InstanceCount` is the full count; the GUID of an
+field is the source's, read live. For an origin with `Connection.ExpandAddresses` or `Connection.Srv` (7.4.0),
+`Instances` lists each instance (`origin@address`, or `origin@address:port` for SRV, with `SrvTarget`,
+`SrvPriority`, and `SrvWeight`), at most 100 by identifier, and `InstanceCount` is the full count; the GUID of an
 instance's name returns that instance. Such an origin runs no check of its own, so its health fields summarize
 its instances: `IsHealthy` while any instance still in DNS is healthy, `HealthyInstanceCount` healthy instances
 out of `InstanceCount`, the earliest `FirstCheckUtc`, the latest `LastCheckUtc` and transition times, uptime and
@@ -2319,6 +2320,8 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `CompressionPolicy` | [POLICIES.md, Compression](POLICIES.md#compression) |
 | `CachePolicy` | [POLICIES.md, Cache](POLICIES.md#cache) and [CACHING.md](CACHING.md) |
 | `PinningRule` | [POLICIES.md, PinningRules](POLICIES.md#pinningrules) |
+| `LoadBalancingKeyPolicy` | [POLICIES.md, LoadBalancingKey](POLICIES.md#loadbalancingkey) (7.4.0) |
+| `OriginSrvSettings` | [POLICIES.md, Connection.Srv](POLICIES.md#connectionsrv) (7.4.0) |
 | `HistoryPolicy` | [POLICIES.md, History](POLICIES.md#history) |
 | `EndpointHooksPolicy` | [POLICIES.md, Hooks](POLICIES.md#hooks) |
 | `HealthCheckRules` | [POLICIES.md, HealthCheckRules](POLICIES.md#healthcheckrules) |
@@ -2391,7 +2394,8 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `Protocol` | string | `Http11` | `Http11`, `Http2`, `Http3`, or `MatchClient` |
 | `ProtocolFallback` | boolean | true | Use a lower HTTP version when the origin does not negotiate the chosen one |
 | `ExpandAddresses` | boolean | false | Resolve the host name every `DnsRefreshSeconds` and keep one instance per A/AAAA address (`origin@address`), each with its own health, ejection, drain, and connection pool; `Host` and TLS keep the host name. Not with `Protocol` `Http3`. See [Origins expanded from DNS](LOAD_BALANCING.md#origins-expanded-from-dns) |
-| `MaxAddresses` | integer | 64 | Most instances kept when `ExpandAddresses` is on; the lowest addresses win (1-1024) |
+| `MaxAddresses` | integer | 64 | Most instances kept when `ExpandAddresses` or `Srv` is on; the lowest addresses win (1-1024) |
+| `Srv` | object | null | 7.4.0. Discover instances from DNS SRV records: `Name` (required), `Resolvers` (at most 8), `MinRefreshSeconds` (5, 1-3600), `MaxRefreshSeconds` (300, 1-86400), `TimeoutMs` (2000, 100-30000). One instance per target address and port (`origin@address:port`). Not with `ExpandAddresses` or `Protocol` `Http3`. See [Connection.Srv](POLICIES.md#connectionsrv) |
 | `Tls` | object | defaults | TLS to an https origin, below |
 
 `Connection.Tls` (see [Connection.Tls](POLICIES.md#connectiontls) in POLICIES.md):
@@ -2458,6 +2462,9 @@ as input. All timestamps are UTC. Uptime and downtime include the current in-pro
 | `DrainStartedUtc` | datetime | When that drain started (null when not draining) |
 | `Parent` | string | For an instance expanded from DNS, the origin it belongs to (null otherwise) |
 | `Address` | string | For an instance expanded from DNS, the address it connects to (null otherwise) |
+| `SrvTarget` | string | 7.4.0. For an instance discovered from DNS SRV, the SRV target host it came from; absent otherwise |
+| `SrvPriority` | integer | 7.4.0. For an SRV instance, the record's priority (lower is preferred); absent otherwise |
+| `SrvWeight` | integer | 7.4.0. For an SRV instance, the record's weight; absent otherwise |
 | `Instances` | array | For an origin with `Connection.ExpandAddresses`, an `OriginServerHealthStatus` per instance, ordered by identifier, at most 100 (empty until the host name resolves); null for any other origin |
 | `InstanceCount` | integer | For an origin with `Connection.ExpandAddresses`, the number of instances, including any left out of `Instances`; 0 for any other origin |
 | `HealthyInstanceCount` | integer | For an origin with `Connection.ExpandAddresses`, the number of instances that are healthy and still in DNS (an instance whose address left DNS counts in `InstanceCount` while it drains, never here); 0 for any other origin |
@@ -2541,7 +2548,8 @@ A single health check result within the rolling history window.
 | `Identifier` | string | Yes | - | Unique identifier for referencing |
 | `Name` | string | No | null | Display name |
 | `TimeoutMs` | integer | No | 60000 | Request timeout in milliseconds |
-| `LoadBalancingMode` | string | No | `"RoundRobin"` | One of `"RoundRobin"`, `"Random"`, `"LeastConnections"`, `"PowerOfTwoChoices"`, `"Weighted"`, `"LatencyBased"`. See [LOAD_BALANCING.md](LOAD_BALANCING.md) |
+| `LoadBalancingMode` | string | No | `"RoundRobin"` | One of `"RoundRobin"`, `"Random"`, `"LeastConnections"`, `"PowerOfTwoChoices"`, `"Weighted"`, `"LatencyBased"`, `"Hash"` (7.4.0), `"FirstAvailable"` (7.4.0). See [LOAD_BALANCING.md](LOAD_BALANCING.md) |
+| `LoadBalancingKey` | object | No | `ClientIp`, `RoundRobin` fallback | 7.4.0. The key for `Hash`: `KeySource` (any key source but `Global`, including `Path`), `KeyName`, and `Fallback` (the mode for requests without the key; not `Hash`). See [POLICIES.md, LoadBalancingKey](POLICIES.md#loadbalancingkey) |
 | `StickySessionEnabled` | boolean | No | false | Pin clients to an origin via consistent hashing |
 | `StickySessionHeader` | string | No | null | Header whose value is the affinity key; null uses client IP. Ignored when `Affinity.KeySource` is set |
 | `MaxRetries` | integer | No | 0 | Additional origins to try on failure, idempotent methods only (0 disables; max 10) |
@@ -2574,7 +2582,7 @@ A single health check result within the rolling history window.
 | `Authentication` | object | No | disabled | Built-in API key, JWT, HTTP Basic, and forward authentication. At most 256 `ApiKey.Keys` and 256 `Basic.Users`; at most 64 entries in each JWT list and each `ForwardAuth` header list |
 | `IpFilter` | object | No | disabled | IP allow or deny list. At most 256 `Cidrs` |
 | `Maintenance` | object | No | disabled | Maintenance mode |
-| `RetryPolicy` | object | No | v5 behavior | Retry status list (at most 64 `RetryOnStatusCodes`), backoff, budget, `Retry-After` |
+| `RetryPolicy` | object | No | v5 behavior | Retry status list (at most 64 `RetryOnStatusCodes`), backoff, budget, `Retry-After`, and (7.4.0) `WaitForOriginMs`/`WaitForOriginPollMs` to hold a request until an origin is available |
 | `Timeouts` | object | No | all 0 | Connect, response-headers, and idle timeouts |
 | `Compression` | object | No | disabled | Response compression (Brotli, gzip, deflate). At most 64 `ContentTypes` |
 | `PinningRules` | array | No | `[]` | Key-to-origin pinning rules. At most 64, each with at most 256 values |
@@ -2604,6 +2612,7 @@ The policy objects are summarized below with their defaults. Every field, range,
   "RateLimit": { "Enabled": false, "PermitLimit": 100, "WindowSeconds": 60, "Burst": 0, "KeySource": "ClientIp", "KeyName": null, "IncludeHeaders": true,
                  "Scope": "Instance", "OnStoreFailure": "LocalFallback" },
   "Cors": null,
+  "LoadBalancingKey": { "KeySource": "ClientIp", "KeyName": null, "Fallback": "RoundRobin" },
   "Affinity": {
     "KeySource": null,
     "KeyName": null,
@@ -2624,7 +2633,8 @@ The policy objects are summarized below with their defaults. Every field, range,
   "IpFilter": { "Enabled": false, "Mode": "Allow", "Cidrs": [] },
   "Maintenance": { "Enabled": false, "StatusCode": 503, "ContentType": "application/json", "Body": null, "RetryAfterSeconds": 0 },
   "RetryPolicy": { "RetryOnStatusCodes": [], "BackoffBaseMs": 0, "BackoffMaxMs": 2000, "Jitter": true, "BudgetPercent": 0,
-                   "BudgetMinRetries": 3, "BudgetWindowSeconds": 10, "RespectRetryAfter": true, "MaxRetryAfterMs": 2000 },
+                   "BudgetMinRetries": 3, "BudgetWindowSeconds": 10, "RespectRetryAfter": true, "MaxRetryAfterMs": 2000,
+                   "WaitForOriginMs": 0, "WaitForOriginPollMs": 250 },
   "Timeouts": { "ConnectTimeoutMs": 0, "ResponseHeadersTimeoutMs": 0, "IdleTimeoutMs": 0 },
   "Compression": { "Enabled": false, "Encodings": [ "Brotli", "Gzip" ], "Level": "Fastest", "MinSizeBytes": 1024,
                    "ContentTypes": [ "text/*", "application/json", "application/*+json", "..." ], "CompressStreaming": true,
@@ -2933,7 +2943,7 @@ The password hash is never returned and is ignored in request bodies.
 | `Name` | string | No | null | Display name |
 | `Listener` | string | Yes | | `Id` of a `Listeners.Tcp` entry; at most one TCP endpoint per listener |
 | `OriginServers` | string[] | Yes | | 1 to 64 identifiers of origins with `Type` `Tcp`, in order; an origin expanded from DNS stands for its instances |
-| `LoadBalancing` | string | No | `"RoundRobin"` | `RoundRobin`, `Random`, or `LeastConnections` (fewest open TCP connections) |
+| `LoadBalancing` | string | No | `"RoundRobin"` | `RoundRobin`, `Random`, `LeastConnections` (fewest open TCP connections), `FirstAvailable` (list order; 7.4.0), or `Hash` (rendezvous hash of the client address; 7.4.0) |
 | `ConnectTimeoutMs` | integer | No | 5000 | Time to connect to one origin before failing over to the next (100 to 300000) |
 | `IdleTimeoutMs` | integer | No | 0 | Close a connection after this long with no bytes either way; 0 disables (up to 86400000) |
 | `MaxConnectionLifetimeMs` | integer (int64) | No | 0 | Close a connection this long after it opened; 0 disables (up to 604800000) |

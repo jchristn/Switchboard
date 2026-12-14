@@ -16,6 +16,10 @@ import {
   validateEndpointPolicies,
   validateOriginPolicies,
   validateGlobalPolicies,
+  isDnsName,
+  isResolverEntry,
+  LB_KEY_SOURCES,
+  LB_FALLBACK_MODES,
   validateCors,
   activePolicyBadges,
   sectionSummary,
@@ -1159,5 +1163,70 @@ describe('request history redaction (7.4.0)', () => {
   it('reads the marks of a history record', () => {
     expect(historyRedactionMarks({})).toEqual([]);
     expect(historyRedactionMarks({ redactions: [{ target: 'Path', action: 'Hash' }, null] })).toEqual([{ target: 'Path', action: 'Hash' }]);
+  });
+});
+
+describe('hash load balancing key (7.4.0)', () => {
+  const t = (k, o) => (o ? `${k} ${JSON.stringify(o)}` : k);
+
+  it('defaults, normalizes, and builds the payload', () => {
+    expect(normalizeEndpointPolicies({}).loadBalancingKey).toEqual({ keySource: 'ClientIp', keyName: null, fallback: 'RoundRobin' });
+    expect(LB_KEY_SOURCES).not.toContain('Global');
+    expect(LB_KEY_SOURCES).toContain('Path');
+    expect(LB_FALLBACK_MODES).not.toContain('Hash');
+    const p = buildEndpointPayload({ loadBalancingMode: 'Hash', loadBalancingKey: { keySource: 'Header', keyName: ' x-tenant ', fallback: 'Random' } });
+    expect(p.loadBalancingKey).toEqual({ keySource: 'Header', keyName: 'x-tenant', fallback: 'Random' });
+    expect(buildEndpointPayload({ loadBalancingKey: { keySource: 'Path', keyName: 'stale' } }).loadBalancingKey.keyName).toBeNull();
+    expect(buildEndpointPayload({ loadBalancingKey: { keySource: 'Global', fallback: 'Hash' } }).loadBalancingKey).toMatchObject({ keySource: 'ClientIp', fallback: 'RoundRobin' });
+  });
+
+  it('requires a key name for named sources only when the mode is Hash', () => {
+    const form = { loadBalancingMode: 'Hash', loadBalancingKey: { keySource: 'Cookie', keyName: '' } };
+    expect(validateEndpointPolicies(form, t).some((e) => e.startsWith('policies.v.keyNameRequired'))).toBe(true);
+    expect(validateEndpointPolicies({ ...form, loadBalancingMode: 'RoundRobin' }, t).some((e) => e.startsWith('policies.v.keyNameRequired'))).toBe(false);
+    expect(validateEndpointPolicies({ ...form, loadBalancingKey: { keySource: 'Cookie', keyName: 'sid' } }, t)).toEqual([]);
+  });
+
+  it('keeps the wait for an origin in range', () => {
+    expect(normalizeEndpointPolicies({}).retryPolicy).toMatchObject({ waitForOriginMs: 0, waitForOriginPollMs: 250 });
+    expect(buildEndpointPayload({ retryPolicy: { waitForOriginMs: '', waitForOriginPollMs: '' } }).retryPolicy).toMatchObject({ waitForOriginMs: 0, waitForOriginPollMs: 250 });
+    expect(validateEndpointPolicies({ retryPolicy: { waitForOriginMs: 400000 } }, t).some((e) => e.includes('policies.retry.waitForOriginMs'))).toBe(true);
+    expect(validateEndpointPolicies({ retryPolicy: { waitForOriginPollMs: 5 } }, t).some((e) => e.includes('policies.retry.waitForOriginPollMs'))).toBe(true);
+  });
+});
+
+describe('origin SRV discovery (7.4.0)', () => {
+  const t = (k, o) => (o ? `${k} ${JSON.stringify(o)}` : k);
+
+  it('leaves srv out unless it is an object', () => {
+    expect('srv' in normalizeOriginPolicies({}).connection).toBe(false);
+    expect('srv' in normalizeOriginPolicies({ connection: { srv: null } }).connection).toBe(false);
+    expect(normalizeOriginPolicies({ connection: { srv: { name: 'x' } } }).connection.srv).toEqual({
+      name: 'x',
+      resolvers: [],
+      minRefreshSeconds: 5,
+      maxRefreshSeconds: 300,
+      timeoutMs: 2000,
+    });
+  });
+
+  it('validates the name, resolvers, bounds, and conflicts', () => {
+    const errs = (srv, extra = {}) => validateOriginPolicies({ connection: { srv, ...extra } }, t);
+    expect(errs({ name: '_http._tcp.api.example.com', resolvers: ['10.0.0.53', '[fd00::53]:53'] })).toEqual([]);
+    expect(errs({ name: '' })).toContain('policies.v.srvName');
+    expect(errs({ name: 'bad name' }).some((e) => e.startsWith('policies.v.srvNameInvalid'))).toBe(true);
+    expect(errs({ name: 'a.test' }, { expandAddresses: true })).toContain('policies.v.srvWithExpand');
+    expect(errs({ name: 'a.test' }, { protocol: 'Http3' })).toContain('policies.v.srvWithHttp3');
+    expect(errs({ name: 'a.test', minRefreshSeconds: 60, maxRefreshSeconds: 30 })).toContain('policies.v.srvRefreshOrder');
+    expect(errs({ name: 'a.test', resolvers: ['dns.google'] }).some((e) => e.startsWith('policies.v.srvResolver '))).toBe(true);
+    expect(errs({ name: 'a.test', resolvers: Array.from({ length: 9 }, (_, i) => `10.0.0.${i + 1}`) }).some((e) => e.startsWith('policies.v.srvResolverCount'))).toBe(true);
+  });
+
+  it('recognizes DNS names and resolver entries', () => {
+    expect(isDnsName('_http._tcp.api.example.com.')).toBe(true);
+    expect(isDnsName('a..b')).toBe(false);
+    expect(isDnsName(`${'a'.repeat(64)}.test`)).toBe(false);
+    for (const ok of ['10.0.0.1', '10.0.0.1:5353', 'fd00::1', '[fd00::1]', '[fd00::1]:53']) expect(isResolverEntry(ok)).toBe(true);
+    for (const bad of ['', 'dns.google', '10.0.0.1:0', '10.0.0.1:70000', '300.0.0.1', '[fd00::1', '10.0.0.1:x']) expect(isResolverEntry(bad)).toBe(false);
   });
 });

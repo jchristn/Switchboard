@@ -235,6 +235,14 @@ namespace Switchboard.Core.Policies
             if (policies.Affinity.LearnFromResponseHeader != null && !IsToken(policies.Affinity.LearnFromResponseHeader))
                 errors.Add("Affinity LearnFromResponseHeader '" + policies.Affinity.LearnFromResponseHeader + "' is not a valid header name.");
 
+            LoadBalancingKeyPolicy lbKey = policies.LoadBalancingKey;
+            if (lbKey.KeySource == RequestKeySourceEnum.Global)
+                errors.Add("LoadBalancingKey key source 'Global' is not supported; it would send every request to one origin.");
+            else
+                ValidateKeySource(errors, "LoadBalancingKey", lbKey.KeySource, lbKey.KeyName);
+            if (lbKey.Fallback == LoadBalancingMode.Hash)
+                errors.Add("LoadBalancingKey Fallback cannot be Hash; it is the mode used when the request has no key.");
+
             ApiKeyAuthSettings apiKey = policies.Authentication.ApiKey;
             if (apiKey.Enabled)
             {
@@ -429,6 +437,27 @@ namespace Switchboard.Core.Policies
                 errors.Add("Connection Protocol Http3 requires an https origin (Ssl true); HTTP/3 runs over QUIC with TLS.");
             if (checkTls && policies.Connection.ExpandAddresses && policies.Connection.Protocol == OriginProtocolEnum.Http3)
                 errors.Add("Connection ExpandAddresses cannot be used with Protocol Http3: QUIC connections resolve the hostname themselves, so they cannot be pinned to one instance's address.");
+
+            OriginSrvSettings? srv = policies.Connection.Srv;
+            if (srv != null)
+            {
+                if (srv.Name == null)
+                    errors.Add("Connection Srv requires Name, the SRV owner name to look up (for example _http._tcp.api.example.com).");
+                else if (!IsDnsName(srv.Name))
+                    errors.Add("Connection Srv Name '" + srv.Name + "' is not a valid DNS name.");
+                if (policies.Connection.ExpandAddresses)
+                    errors.Add("Connection Srv and ExpandAddresses cannot both be set: SRV discovery already expands the origin, from its SRV records.");
+                if (checkTls && policies.Connection.Protocol == OriginProtocolEnum.Http3)
+                    errors.Add("Connection Srv cannot be used with Protocol Http3: QUIC connections resolve the hostname themselves, so they cannot be pinned to one instance's address.");
+                if (srv.MaxRefreshSeconds < srv.MinRefreshSeconds)
+                    errors.Add("Connection Srv MaxRefreshSeconds (" + srv.MaxRefreshSeconds + ") must not be less than MinRefreshSeconds (" + srv.MinRefreshSeconds + ").");
+                CheckCount(errors, "Connection.Srv.Resolvers", srv.Resolvers.Count, OriginSrvSettings.MaxResolvers);
+                foreach (string resolver in srv.Resolvers)
+                {
+                    if (!Switchboard.Core.Dns.DnsServerDiscovery.TryParseServer(resolver, out _))
+                        errors.Add("Connection Srv resolver '" + resolver + "' is not an IP address or address:port.");
+                }
+            }
 
             if (!checkTls) return errors;
 
@@ -783,6 +812,23 @@ namespace Switchboard.Core.Policies
         private static void CheckCount(List<string> errors, string field, int count, int max)
         {
             if (count > max) errors.Add(field + " has " + count + " entries; the maximum is " + max + ".");
+        }
+
+        // A DNS name: labels of 1 to 63 letters, digits, '-' and '_' (SRV owner names use '_service._proto'), at most 253
+        // characters in all.
+        private static bool IsDnsName(string name)
+        {
+            if (name.Length == 0 || name.Length > 253) return false;
+            foreach (string label in name.Split('.'))
+            {
+                if (label.Length == 0 || label.Length > 63) return false;
+                foreach (char c in label)
+                {
+                    bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+                    if (!ok) return false;
+                }
+            }
+            return true;
         }
 
         private static void CheckCorsCounts(List<string> errors, string label, CorsPolicy? cors)

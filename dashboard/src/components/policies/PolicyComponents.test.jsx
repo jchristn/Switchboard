@@ -249,6 +249,32 @@ describe('OriginPolicyEditor', () => {
     expect(tipOf(screen.getByLabelText('DNS refresh (seconds)'))).toMatch(/^With Expand DNS addresses on, seconds between lookups/);
   });
 
+  it('turns on DNS SRV discovery, edits it, and turns it off again (7.4.0)', () => {
+    const { state } = controlled({ identifier: 'o', hostname: 'api.example.com', ssl: false }, (v, set) => <OriginPolicyEditor form={v} setForm={set} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Connection settings' }));
+    expect(screen.queryByLabelText('SRV name')).toBeNull();
+    expect(buildOriginPayload(state.current).connection.srv).toBeUndefined();
+    fireEvent.click(screen.getByLabelText('Discover instances from DNS SRV'));
+    type(screen.getByLabelText('SRV name'), '_http._tcp.api.example.com.');
+    type(screen.getByLabelText('DNS resolvers'), '10.0.0.53:5353');
+    fireEvent.keyDown(screen.getByLabelText('DNS resolvers'), { key: 'Enter' });
+    type(screen.getByLabelText('Minimum refresh (seconds)'), '10');
+    type(screen.getByLabelText('Maximum refresh (seconds)'), '');
+    expect(buildOriginPayload(state.current).connection.srv).toEqual({
+      name: '_http._tcp.api.example.com',
+      resolvers: ['10.0.0.53:5353'],
+      minRefreshSeconds: 10,
+      maxRefreshSeconds: 300,
+      timeoutMs: 2000,
+    });
+    fireEvent.click(screen.getByLabelText('Expand DNS addresses'));
+    expect(screen.getByText('SRV discovery and Expand DNS addresses cannot both be on.')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Expand DNS addresses'));
+    fireEvent.click(screen.getByLabelText('Discover instances from DNS SRV'));
+    expect(screen.queryByLabelText('SRV name')).toBeNull();
+    expect(buildOriginPayload(state.current).connection.srv).toBeUndefined();
+  });
+
   it('edits origin TLS settings and notes they apply to https origins only', () => {
     const { state } = controlled({ identifier: 'o', hostname: 'h', ssl: false }, (v, set) => <OriginPolicyEditor form={v} setForm={set} />);
     fireEvent.click(screen.getByRole('button', { name: 'Origin TLS' }));

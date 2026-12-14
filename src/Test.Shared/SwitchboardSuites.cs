@@ -186,6 +186,12 @@ namespace Test.Shared
                 suites.AddRange(V74RedactionSuites.Integration);
                 suites.AddRange(V74PrometheusSuites.Unit);
                 suites.AddRange(V74PrometheusSuites.Integration);
+                suites.AddRange(V74HashLoadBalancingSuites.Unit);
+                suites.AddRange(V74HashLoadBalancingSuites.Integration);
+                suites.AddRange(V74SrvDiscoverySuites.Unit);
+                suites.AddRange(V74SrvDiscoverySuites.Integration);
+                suites.AddRange(V74HoldUntilAvailableSuites.Unit);
+                suites.AddRange(V74HoldUntilAvailableSuites.Integration);
                 return suites;
             }
         }
@@ -276,6 +282,9 @@ namespace Test.Shared
                     .Concat(V74AuthenticationSuites.Unit)
                     .Concat(V74RedactionSuites.Unit)
                     .Concat(V74PrometheusSuites.Unit)
+                    .Concat(V74HashLoadBalancingSuites.Unit)
+                    .Concat(V74SrvDiscoverySuites.Unit)
+                    .Concat(V74HoldUntilAvailableSuites.Unit)
                     .ToList();
             }
         }

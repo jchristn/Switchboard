@@ -81,13 +81,16 @@ namespace Switchboard.Core.Services
                 hprops["DrainStartedUtc"] = Prop("string", "When the drain that applies started (UTC).", format: "date-time", nullable: true);
                 hprops["Parent"] = Prop("string", "For an instance expanded from DNS, the configured origin it belongs to.", nullable: true);
                 hprops["Address"] = Prop("string", "For an instance expanded from DNS, the address it connects to.", nullable: true);
+                hprops["SrvTarget"] = Prop("string", "For an instance discovered from a DNS SRV record (Connection.Srv, 7.4.0), the record's target host name; Port is the record's port.", nullable: true);
+                hprops["SrvPriority"] = Prop("integer", "For an instance discovered from a DNS SRV record (7.4.0), the record's priority (lower is preferred).", nullable: true);
+                hprops["SrvWeight"] = Prop("integer", "For an instance discovered from a DNS SRV record (7.4.0), the record's weight.", nullable: true);
                 hprops["Instances"] = new Dictionary<string, object>
                 {
                     ["type"] = "array",
                     ["nullable"] = true,
                     ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/OriginServerHealthStatus" },
                     ["maxItems"] = Switchboard.Core.Models.OriginServerHealthStatus.MaxInstances,
-                    ["description"] = "For an origin expanded from DNS (Connection.ExpandAddresses), the health of each instance (origin@address), ordered by identifier, at most 100; InstanceCount is the full count. Null for other origins."
+                    ["description"] = "For an origin expanded from DNS (Connection.ExpandAddresses, or Connection.Srv with instances named origin@address:port), the health of each instance (origin@address), ordered by identifier, at most 100; InstanceCount is the full count. Null for other origins."
                 };
                 hprops["InstanceCount"] = Prop("integer", "For an origin expanded from DNS, the number of instances, including any left out of Instances; 0 for other origins.");
                 hprops["HealthyInstanceCount"] = Prop("integer", "For an origin expanded from DNS, the number of instances that are healthy and still in DNS; 0 for other origins. "

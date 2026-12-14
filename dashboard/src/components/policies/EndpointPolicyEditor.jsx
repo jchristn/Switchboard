@@ -1282,6 +1282,8 @@ function RetrySection({ p, set, readOnly, t }) {
         {num('budgetMinRetries')}
         {num('budgetWindowSeconds')}
         {num('maxRetryAfterMs')}
+        {num('waitForOriginMs', { hint: t('policies.retry.waitForOriginMsHint') })}
+        {num('waitForOriginPollMs')}
       </div>
       <CheckboxField label={t('policies.retry.jitter')} tip={t('policies.retry.jitterTip')} checked={r.jitter} readOnly={readOnly} onChange={(v) => set('retryPolicy.jitter', v)} />
       <CheckboxField label={t('policies.retry.respectRetryAfter')} tip={t('policies.retry.respectRetryAfterTip')} checked={r.respectRetryAfter} readOnly={readOnly} onChange={(v) => set('retryPolicy.respectRetryAfter', v)} />

@@ -1498,6 +1498,17 @@
             Certificate orders. Dimensions: none.
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Analytics.AnalyticsCounterNames.OriginWaits">
+            <summary>
+            Requests held because no origin was available (<c>RetryPolicy.WaitForOriginMs</c>, 7.4.0). Dimensions: listener,
+            endpoint.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Analytics.AnalyticsCounterNames.OriginWaitTimeouts">
+            <summary>
+            Held requests for which no origin became available in time (7.4.0). Dimensions: listener, endpoint.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Analytics.AnalyticsCounterNames.All">
             <summary>
             Every counter name, in catalog order.
@@ -5344,6 +5355,13 @@
             <summary>
             Hook settings (<see cref="T:Switchboard.Core.Policies.EndpointHooksPolicy"/>): the key of the decision handler and of the WebSocket interceptor
             registered by the embedding application, and their limits. Default has no hooks. Null sets the default. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.ApiEndpoint.LoadBalancingKey">
+            <summary>
+            The request key hashed by the <see cref="F:Switchboard.Core.LoadBalancingMode.Hash"/> mode (client IP by default), and the mode
+            used for a request without it (RoundRobin by default); see <see cref="T:Switchboard.Core.Policies.LoadBalancingKeyPolicy"/>. Added in
+            7.4.0. Ignored by the other modes. Null sets the default. Never null.
             </summary>
         </member>
         <member name="P:Switchboard.Core.ApiEndpoint.Listeners">
@@ -10520,6 +10538,336 @@
             <param name="value">Identifier.</param>
             <returns>Deterministic GUID.</returns>
         </member>
+        <member name="T:Switchboard.Core.Dns.DnsClient">
+            <summary>
+            A minimal DNS stub resolver: sends one question to the configured servers in order, over UDP, and asks again over
+            TCP when the UDP answer is truncated (TC bit). A server that times out, cannot be reached, answers with a different
+            ID or question, or answers with an error other than "no such name" is skipped for the next one. No caching, no
+            EDNS, no DNSSEC. Thread-safe: each query uses its own sockets.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsClient.Servers">
+            <summary>
+            The servers asked, in order. Never null or empty.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsClient.TimeoutMs">
+            <summary>
+            Time allowed for each server (UDP and, when needed, TCP together), in milliseconds. Default is 2000. Minimum is
+            100. Maximum is 30,000. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsClient.UdpBufferBytes">
+            <summary>
+            Largest UDP answer accepted, in bytes. Default is 4096 (a server without EDNS sends at most 512 and sets the TC
+            bit beyond that). Minimum is 512. Maximum is 65,535. Values are clamped.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsClient.#ctor(System.Collections.Generic.IEnumerable{System.Net.IPEndPoint})">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="servers">Servers to ask, in order. Cannot be null or empty.</param>
+            <exception cref="T:System.ArgumentNullException">Thrown when servers is null.</exception>
+            <exception cref="T:System.ArgumentException">Thrown when servers is empty or holds a null entry.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsClient.QueryAsync(System.String,Switchboard.Core.Dns.DnsRecordTypeEnum,System.Threading.CancellationToken)">
+            <summary>
+            Ask the servers one question and return the first usable answer. An answer with "no such name" (NXDOMAIN) is
+            usable: it is returned with no records.
+            </summary>
+            <param name="name">Name. Cannot be null or empty.</param>
+            <param name="type">Record type.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The response. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when name is null or empty.</exception>
+            <exception cref="T:Switchboard.Core.Dns.DnsFormatException">Thrown when the name cannot be encoded.</exception>
+            <exception cref="T:Switchboard.Core.Dns.DnsQueryException">Thrown when no server gave a usable answer.</exception>
+            <exception cref="T:System.OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
+        </member>
+        <member name="T:Switchboard.Core.Dns.DnsFormatException">
+            <summary>
+            Thrown when a DNS message cannot be built (an invalid name) or parsed (truncated, malformed, or a compression loop).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsFormatException.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsFormatException.#ctor(System.String)">
+            <summary>
+            Instantiate with a message.
+            </summary>
+            <param name="message">Message.</param>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsFormatException.#ctor(System.String,System.Exception)">
+            <summary>
+            Instantiate with a message and the exception that caused it.
+            </summary>
+            <param name="message">Message.</param>
+            <param name="inner">Inner exception.</param>
+        </member>
+        <member name="T:Switchboard.Core.Dns.DnsMessageCodec">
+            <summary>
+            Builds DNS queries and parses DNS messages (RFC 1035 section 4, with SRV from RFC 2782 and AAAA from RFC 3596):
+            the header, the question, and the answer, authority, and additional sections, following name compression pointers
+            (with a bound on jumps, so a pointer loop fails instead of hanging). Also encodes responses, with or without name
+            compression, for tests and test servers. Stateless and thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Dns.DnsMessageCodec.MaxNameLength">
+            <summary>
+            Longest name in wire form: 255 bytes.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Dns.DnsMessageCodec.MaxLabelLength">
+            <summary>
+            Longest label: 63 bytes.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsMessageCodec.BuildQuery(System.UInt16,System.String,Switchboard.Core.Dns.DnsRecordTypeEnum)">
+            <summary>
+            Build a standard query (one question, class IN, recursion desired).
+            </summary>
+            <param name="id">Message ID.</param>
+            <param name="name">Name to ask about; a trailing dot is optional. Cannot be null or empty.</param>
+            <param name="type">Record type.</param>
+            <returns>The query in wire form.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when name is null or empty.</exception>
+            <exception cref="T:Switchboard.Core.Dns.DnsFormatException">Thrown when a label is empty or longer than 63 bytes, or the name is longer than 255 bytes.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsMessageCodec.Parse(System.Byte[])">
+            <summary>
+            Parse a DNS message.
+            </summary>
+            <param name="message">The message in wire form. Cannot be null.</param>
+            <returns>The parsed message. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when message is null.</exception>
+            <exception cref="T:Switchboard.Core.Dns.DnsFormatException">Thrown when the message is truncated or malformed.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsMessageCodec.Parse(System.Byte[],System.Int32)">
+            <summary>
+            Parse the first <paramref name="length"/> bytes of a buffer as a DNS message.
+            </summary>
+            <param name="buffer">Buffer. Cannot be null.</param>
+            <param name="length">Message length.</param>
+            <returns>The parsed message. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when buffer is null.</exception>
+            <exception cref="T:System.ArgumentOutOfRangeException">Thrown when length is negative or past the buffer.</exception>
+            <exception cref="T:Switchboard.Core.Dns.DnsFormatException">Thrown when the message is truncated or malformed.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsMessageCodec.EncodeResponse(Switchboard.Core.Dns.DnsResponse,System.Boolean)">
+            <summary>
+            Encode a response, for tests and test servers. The question is written when <see cref="P:Switchboard.Core.Dns.DnsResponse.QuestionName"/>
+            is set. With <paramref name="compress"/>, names repeat as compression pointers to earlier names and suffixes.
+            A and AAAA records write <see cref="P:Switchboard.Core.Dns.DnsResourceRecord.Address"/>, SRV records priority, weight, port, and target,
+            CNAME records the target; other types have empty data.
+            </summary>
+            <param name="response">Response. Cannot be null.</param>
+            <param name="compress">True to compress names.</param>
+            <returns>The message in wire form.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when response is null.</exception>
+            <exception cref="T:Switchboard.Core.Dns.DnsFormatException">Thrown when a name is invalid or an address does not match its record type.</exception>
+        </member>
+        <member name="T:Switchboard.Core.Dns.DnsQueryException">
+            <summary>
+            Thrown by <see cref="T:Switchboard.Core.Dns.DnsClient"/> when no DNS server gave a usable answer: every server timed out, failed, refused
+            the query, or answered with an error other than "no such name".
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsQueryException.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsQueryException.#ctor(System.String)">
+            <summary>
+            Instantiate with a message.
+            </summary>
+            <param name="message">Message.</param>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsQueryException.#ctor(System.String,System.Exception)">
+            <summary>
+            Instantiate with a message and the exception that caused it.
+            </summary>
+            <param name="message">Message.</param>
+            <param name="inner">Inner exception.</param>
+        </member>
+        <member name="T:Switchboard.Core.Dns.DnsRecordTypeEnum">
+            <summary>
+            DNS resource record types understood by <see cref="T:Switchboard.Core.Dns.DnsMessageCodec"/> (RFC 1035, RFC 2782, RFC 3596). Other types
+            are parsed as records with their raw type number and no decoded data.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Dns.DnsRecordTypeEnum.A">
+            <summary>
+            IPv4 address (1).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Dns.DnsRecordTypeEnum.CNAME">
+            <summary>
+            Canonical name alias (5).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Dns.DnsRecordTypeEnum.AAAA">
+            <summary>
+            IPv6 address (28).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Dns.DnsRecordTypeEnum.SRV">
+            <summary>
+            Service locator (33): priority, weight, port, and target host.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Dns.DnsResourceRecord">
+            <summary>
+            One resource record of a DNS message. The data members that apply to the record's type are set; the others keep
+            their defaults.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResourceRecord.Name">
+            <summary>
+            Owner name, without the trailing dot. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResourceRecord.Type">
+            <summary>
+            Record type number (see <see cref="T:Switchboard.Core.Dns.DnsRecordTypeEnum"/> for the decoded ones).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResourceRecord.Class">
+            <summary>
+            Record class (1 is IN).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResourceRecord.Ttl">
+            <summary>
+            Time to live in seconds.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResourceRecord.Address">
+            <summary>
+            For A and AAAA records, the address; otherwise null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResourceRecord.Priority">
+            <summary>
+            For SRV records, the priority (lower is preferred).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResourceRecord.Weight">
+            <summary>
+            For SRV records, the relative weight among records of the same priority.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResourceRecord.Port">
+            <summary>
+            For SRV records, the port.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResourceRecord.Target">
+            <summary>
+            For SRV records the target host, for CNAME records the canonical name, without the trailing dot (an SRV target
+            of "." is the empty string); otherwise null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsResourceRecord.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Dns.DnsResponse">
+            <summary>
+            A parsed DNS response (RFC 1035 section 4).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResponse.Id">
+            <summary>
+            Message ID, matching the query's.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResponse.IsResponse">
+            <summary>
+            True when the QR bit marks the message as a response.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResponse.Truncated">
+            <summary>
+            True when the TC bit is set: the answer did not fit the UDP datagram and must be asked again over TCP.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResponse.ResponseCode">
+            <summary>
+            Response code: 0 no error, 2 server failure, 3 no such name (NXDOMAIN), 5 refused, and so on.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResponse.QuestionName">
+            <summary>
+            The question's name, without the trailing dot; null when the message has no question.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResponse.QuestionType">
+            <summary>
+            The question's type; 0 when the message has no question.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResponse.Answers">
+            <summary>
+            Answer section. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResponse.Authorities">
+            <summary>
+            Authority section. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Dns.DnsResponse.Additionals">
+            <summary>
+            Additional section (for SRV answers, often the targets' A and AAAA records). Never null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsResponse.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Dns.DnsServerDiscovery">
+            <summary>
+            Finds the DNS servers to ask (the system's, or configured ones) and parses configured server entries. Stateless and
+            thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Dns.DnsServerDiscovery.DefaultPort">
+            <summary>
+            The DNS port, 53.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsServerDiscovery.SystemServers">
+            <summary>
+            The system's DNS servers: the DNS addresses of every network interface that is up
+            (<see cref="M:System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces"/>), in order and without duplicates, on port 53. When the
+            interfaces report none, the <c>nameserver</c> lines of <c>/etc/resolv.conf</c> when that file exists.
+            </summary>
+            <returns>Server endpoints; empty when none is found. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsServerDiscovery.TryParseServer(System.String,System.Net.IPEndPoint@)">
+            <summary>
+            Parse a configured DNS server entry: an IPv4 address, an IPv6 address, either with a port (<c>10.0.0.2:5353</c>,
+            <c>[fd00::53]:5353</c>), or without one (port 53).
+            </summary>
+            <param name="entry">Entry; null or blank fails.</param>
+            <param name="endPoint">The endpoint, when the entry is valid.</param>
+            <returns>True when the entry is valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Dns.DnsServerDiscovery.Resolve(System.Collections.Generic.IEnumerable{System.String})">
+            <summary>
+            The servers for a configured list: the parsed entries when any is given (invalid entries are skipped), else the
+            system's (<see cref="M:Switchboard.Core.Dns.DnsServerDiscovery.SystemServers"/>).
+            </summary>
+            <param name="configured">Configured entries; null or empty uses the system's.</param>
+            <returns>Server endpoints; empty when none is found. Never null.</returns>
+        </member>
         <member name="T:Switchboard.Core.EnumerationOrderEnum">
             <summary>
             Result ordering for an enumeration. Every ordering breaks ties on the record's primary key, so paging
@@ -12548,6 +12896,23 @@
             <summary>
             Select the healthy origin with the lowest exponentially-weighted moving average (EWMA)
             response latency. Origins with no latency samples yet are preferred so they gather data.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.LoadBalancingMode.Hash">
+            <summary>
+            Select the origin by weighted rendezvous (highest random weight) hashing of a request key read as the
+            endpoint's <c>LoadBalancingKey</c> says (client IP, a header, cookie, query parameter, route parameter, the
+            authenticated identity, or the request path). The same key goes to the same origin on every instance with no
+            shared state; when an origin leaves (unhealthy, ejected, draining, or removed) only its keys move, each to its
+            next-ranked origin. A request without the key is balanced by <c>LoadBalancingKey.Fallback</c>
+            (<see cref="F:Switchboard.Core.LoadBalancingMode.RoundRobin"/> by default). Added in 7.4.0. On TCP endpoints the key is always the client IP.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.LoadBalancingMode.FirstAvailable">
+            <summary>
+            Select the first available origin in the order the endpoint lists them (instances of an origin expanded from
+            DNS in their own order), for active/passive failover without priority tiers. Weight is ignored, except that a
+            weight of 0 still takes the origin out of rotation. Added in 7.4.0.
             </summary>
         </member>
         <member name="T:Switchboard.Core.MatchingApiEndpoint">
@@ -16607,6 +16972,13 @@
             registered by the embedding application, and their limits. Default has no hooks. Null sets the default. Never null.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Models.ApiEndpointConfig.LoadBalancingKey">
+            <summary>
+            The request key hashed by the <see cref="F:Switchboard.Core.LoadBalancingMode.Hash"/> mode (client IP by default), and the mode
+            used for a request without it (RoundRobin by default); see <see cref="T:Switchboard.Core.Policies.LoadBalancingKeyPolicy"/>. Added in
+            7.4.0. Ignored by the other modes. Null sets the default. Never null.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Models.ApiEndpointConfig.Listeners">
             <summary>
             Identifiers of the HTTP listeners (<c>Listeners.Http[].Id</c>) this endpoint serves. Empty (the default) serves
@@ -18544,9 +18916,26 @@
             For an instance expanded from DNS, the address it connects to; null otherwise.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Models.OriginServerHealthStatus.SrvTarget">
+            <summary>
+            For an instance discovered from a DNS SRV record (<c>Connection.Srv</c>, 7.4.0), the record's target host name;
+            null otherwise. The instance's <c>Port</c> is the record's port.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.OriginServerHealthStatus.SrvPriority">
+            <summary>
+            For an instance discovered from a DNS SRV record (7.4.0), the record's priority (lower is preferred); null
+            otherwise.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.OriginServerHealthStatus.SrvWeight">
+            <summary>
+            For an instance discovered from a DNS SRV record (7.4.0), the record's weight; null otherwise.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Models.OriginServerHealthStatus.Instances">
             <summary>
-            For an origin expanded from DNS (<c>Connection.ExpandAddresses</c>), the health of each instance, ordered by
+            For an origin expanded from DNS (<c>Connection.ExpandAddresses</c> or <c>Connection.Srv</c>), the health of each instance, ordered by
             identifier, capped at <see cref="F:Switchboard.Core.Models.OriginServerHealthStatus.MaxInstances"/> (100); <see cref="P:Switchboard.Core.Models.OriginServerHealthStatus.InstanceCount"/> is the full count (up to
             <c>Connection.MaxAddresses</c> plus instances still draining). The origin itself runs no health check, so its
             health fields then summarize its instances (see <see cref="P:Switchboard.Core.Models.OriginServerHealthStatus.HealthyInstanceCount"/>). Null for any other origin.
@@ -20028,6 +20417,25 @@
             ordered by address. Empty for any other origin, and until the first successful refresh; while empty the
             origin is used as an ordinary origin. Instances are runtime-only: they are never stored. Never null; the
             list is a snapshot replaced as a whole on each refresh. Thread-safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.OriginServer.SrvTarget">
+            <summary>
+            For a virtual instance discovered from a DNS SRV record (<see cref="P:Switchboard.Core.Policies.OriginConnectionSettings.Srv"/>, 7.4.0), the
+            SRV target host name it was resolved from (without the trailing dot); null for any other origin. The instance
+            connects to <see cref="P:Switchboard.Core.OriginServer.Address"/> on <see cref="P:Switchboard.Core.OriginServer.Port"/> (the record's port); <c>Host</c> and TLS still use the
+            origin's <see cref="P:Switchboard.Core.OriginServer.Hostname"/>. Thread-safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.OriginServer.SrvPriority">
+            <summary>
+            For a virtual instance discovered from a DNS SRV record (7.4.0), the record's priority (lower is preferred); null
+            for any other origin.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.OriginServer.SrvWeight">
+            <summary>
+            For a virtual instance discovered from a DNS SRV record (7.4.0), the record's weight; null for any other origin.
             </summary>
         </member>
         <member name="F:Switchboard.Core.OriginServer.MinHealthCheckIntervalMs">
@@ -21592,6 +22000,9 @@
         <member name="P:Switchboard.Core.Policies.EndpointPolicySet.Hooks">
             <inheritdoc />
         </member>
+        <member name="P:Switchboard.Core.Policies.EndpointPolicySet.LoadBalancingKey">
+            <inheritdoc />
+        </member>
         <member name="M:Switchboard.Core.Policies.EndpointPolicySet.#ctor">
             <summary>
             Instantiate.
@@ -23040,6 +23451,12 @@
             Never null.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Policies.IEndpointPolicies.LoadBalancingKey">
+            <summary>
+            The request key hashed by the <see cref="F:Switchboard.Core.LoadBalancingMode.Hash"/> mode, and the mode used for a request without
+            it (<see cref="T:Switchboard.Core.Policies.LoadBalancingKeyPolicy"/>; 7.4.0). Ignored by the other modes. Never null.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Policies.IOriginPolicies">
             <summary>
             The policy surface shared by the runtime origin (<see cref="T:Switchboard.Core.OriginServer"/>) and its persisted
@@ -23420,6 +23837,41 @@
             Select normally for this request but keep the entry, so the session returns to its origin once this instance
             sees it available again. The entry still ends at its time-to-live. Health views differ briefly between
             instances, so this keeps one instance's transient failed check from removing the entry for all of them.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.LoadBalancingKeyPolicy">
+            <summary>
+            The request key hashed by the <see cref="F:Switchboard.Core.LoadBalancingMode.Hash"/> load-balancing mode (7.4.0). The key is mapped
+            to an origin with weighted rendezvous hashing over the available origins of the active priority tier, so every
+            instance of Switchboard sends a key to the same origin without shared state, and when an origin leaves only the
+            keys it owned move (each to its next-ranked origin). Unlike sticky affinity (<c>StickySessionEnabled</c> with
+            <c>Affinity</c>), which runs before the mode and falls back to the client IP, the hash is the mode itself: a
+            request whose key is missing is balanced by <see cref="P:Switchboard.Core.Policies.LoadBalancingKeyPolicy.Fallback"/>. Ignored unless the endpoint's
+            <c>LoadBalancing</c> is <see cref="F:Switchboard.Core.LoadBalancingMode.Hash"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.LoadBalancingKeyPolicy.KeySource">
+            <summary>
+            Where the hash key is read from. Default is <see cref="F:Switchboard.Core.Policies.RequestKeySourceEnum.ClientIp"/>.
+            <see cref="F:Switchboard.Core.Policies.RequestKeySourceEnum.Global"/> is rejected by validation (every request would go to one origin).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.LoadBalancingKeyPolicy.KeyName">
+            <summary>
+            Name of the header, cookie, query parameter, or route parameter read by <see cref="P:Switchboard.Core.Policies.LoadBalancingKeyPolicy.KeySource"/>; ignored for
+            the other sources. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.LoadBalancingKeyPolicy.Fallback">
+            <summary>
+            The load-balancing mode used for a request that carries no key (the header, cookie, or parameter is absent or
+            empty). Default is <see cref="F:Switchboard.Core.LoadBalancingMode.RoundRobin"/>. <see cref="F:Switchboard.Core.LoadBalancingMode.Hash"/> is rejected by
+            validation; a running endpoint with it uses <see cref="F:Switchboard.Core.LoadBalancingMode.RoundRobin"/>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.LoadBalancingKeyPolicy.#ctor">
+            <summary>
+            Instantiate.
             </summary>
         </member>
         <member name="T:Switchboard.Core.Policies.MaintenancePolicy">
@@ -23822,10 +24274,19 @@
             <c>Http3</c> (QUIC resolves the hostname itself).
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Policies.OriginConnectionSettings.Srv">
+            <summary>
+            DNS SRV discovery (7.4.0): when set, the origin's instances come from the SRV records of <c>Srv.Name</c>, one per
+            target address and port (<c>origin@address:port</c>), refreshed from the records' time to live, instead of from
+            the hostname's A and AAAA records. The hostname is still sent as <c>Host</c> and used for TLS. Cannot be combined
+            with <see cref="P:Switchboard.Core.Policies.OriginConnectionSettings.ExpandAddresses"/> or <c>Protocol</c> <c>Http3</c>. Null (the default) turns discovery off.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Policies.OriginConnectionSettings.MaxAddresses">
             <summary>
-            The most addresses turned into instances when <see cref="P:Switchboard.Core.Policies.OriginConnectionSettings.ExpandAddresses"/> is true; the lowest addresses
-            in ordinal order are kept. Default is 64. Minimum is 1. Maximum is 1,024.
+            The most addresses turned into instances when <see cref="P:Switchboard.Core.Policies.OriginConnectionSettings.ExpandAddresses"/> is true (or, with <see cref="P:Switchboard.Core.Policies.OriginConnectionSettings.Srv"/>,
+            the most target address and port pairs); the lowest addresses in ordinal order are kept (with SRV, the lowest
+            priorities first). Default is 64. Minimum is 1. Maximum is 1,024.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Policies.OriginConnectionSettings.Protocol">
@@ -23844,6 +24305,11 @@
             <summary>
             TLS to an https origin: certificate validation, extra trusted CAs, the server name, and a client
             certificate. Ignored for http origins. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.OriginConnectionSettings.Expands">
+            <summary>
+            True when the origin is expanded into instances, from A and AAAA records or from SRV records.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.OriginConnectionSettings.#ctor">
@@ -24141,6 +24607,60 @@
             </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.OriginSelection.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.OriginSrvSettings">
+            <summary>
+            DNS SRV discovery for an origin (<see cref="P:Switchboard.Core.Policies.OriginConnectionSettings.Srv"/>, 7.4.0). Switchboard asks for the SRV
+            records of <see cref="P:Switchboard.Core.Policies.OriginSrvSettings.Name"/> and turns each target and port into virtual instances, one per address of the
+            target, named <c>origin@address:port</c>, like <see cref="P:Switchboard.Core.Policies.OriginConnectionSettings.ExpandAddresses"/> does for A
+            and AAAA records: each instance has its own health checks, passive ejection, drain state, and connection pool, and
+            connects to its address and port while <c>Host</c> and TLS still use the origin's hostname. The records are asked
+            for again when their time to live runs out, kept between <see cref="P:Switchboard.Core.Policies.OriginSrvSettings.MinRefreshSeconds"/> and
+            <see cref="P:Switchboard.Core.Policies.OriginSrvSettings.MaxRefreshSeconds"/>. The record's priority orders instances into tiers below the endpoint mapping's own
+            priority (lower first), and its weight scales the mapping's weight in weight-aware modes.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.OriginSrvSettings.Name">
+            <summary>
+            The SRV owner name to ask for, for example <c>_http._tcp.api.example.com</c>. Required.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.OriginSrvSettings.Resolvers">
+            <summary>
+            DNS servers to ask, as <c>address</c> or <c>address:port</c> (IPv6 in brackets with a port, for example
+            <c>[fd00::53]:5353</c>). Empty (the default) asks the system's DNS servers (the network interfaces' DNS
+            addresses, else <c>/etc/resolv.conf</c>). The targets' addresses are asked of the same servers when the SRV
+            answer does not carry them; a target they do not know is resolved by the system resolver. At most 8 entries.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.OriginSrvSettings.MinRefreshSeconds">
+            <summary>
+            Shortest time, in seconds, between two lookups, however short the records' time to live. Also the retry
+            interval after a failed lookup when that is longer than the expansion service's retry interval. Default is 5.
+            Minimum is 1. Maximum is 3,600. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.OriginSrvSettings.MaxRefreshSeconds">
+            <summary>
+            Longest time, in seconds, between two lookups, however long the records' time to live. Must not be less than
+            <see cref="P:Switchboard.Core.Policies.OriginSrvSettings.MinRefreshSeconds"/>. Default is 300. Minimum is 1. Maximum is 86,400. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.OriginSrvSettings.TimeoutMs">
+            <summary>
+            Time allowed for each DNS server to answer one question, in milliseconds. Default is 2,000. Minimum is 100.
+            Maximum is 30,000. Values are clamped.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.OriginSrvSettings.MaxResolvers">
+            <summary>
+            Most entries in <see cref="P:Switchboard.Core.Policies.OriginSrvSettings.Resolvers"/>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.OriginSrvSettings.#ctor">
             <summary>
             Instantiate.
             </summary>
@@ -25275,6 +25795,19 @@
             <exception cref="T:System.ArgumentNullException">Thrown when identifiers is null.</exception>
             <exception cref="T:System.ArgumentException">Thrown when weights has a different length.</exception>
         </member>
+        <member name="M:Switchboard.Core.Policies.RendezvousHasher.Rank(System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyList{System.Double})">
+            <summary>
+            Rank every candidate for a key, best first: the order in which the candidates would be picked as each better one
+            is removed (7.4.0). The first index is the one <see cref="M:Switchboard.Core.Policies.RendezvousHasher.Pick(System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyList{System.Double})"/> returns. Candidates with a non-positive weight
+            come last unless every weight is non-positive, in which case all weigh equally.
+            </summary>
+            <param name="key">Key; may be null (treated as empty).</param>
+            <param name="identifiers">Candidate identifiers.</param>
+            <param name="weights">Candidate weights (same length), or null for equal weights.</param>
+            <returns>Candidate indexes, best first. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when identifiers is null.</exception>
+            <exception cref="T:System.ArgumentException">Thrown when weights has a different length.</exception>
+        </member>
         <member name="M:Switchboard.Core.Policies.RendezvousHasher.Score(System.String,System.String,System.Double)">
             <summary>
             Compute the weighted rendezvous score of a key for one candidate.
@@ -25812,7 +26345,7 @@
         </member>
         <member name="T:Switchboard.Core.Policies.RequestKeyResolver">
             <summary>
-            Reads a per-request key (rate-limit partition, affinity key, pinning key) from a request.
+            Reads a per-request key (rate-limit partition, affinity key, pinning key, load-balancing hash key) from a request.
             Stateless and thread-safe.
             </summary>
         </member>
@@ -25841,7 +26374,7 @@
         </member>
         <member name="T:Switchboard.Core.Policies.RequestKeySourceEnum">
             <summary>
-            Where a per-request key (rate-limit partition, affinity key, or pinning key) is read from.
+            Where a per-request key (rate-limit partition, affinity key, pinning key, or load-balancing hash key) is read from.
             </summary>
         </member>
         <member name="F:Switchboard.Core.Policies.RequestKeySourceEnum.ClientIp">
@@ -25877,6 +26410,12 @@
         <member name="F:Switchboard.Core.Policies.RequestKeySourceEnum.Global">
             <summary>
             A single shared key, so every request shares one partition. Only meaningful for rate limiting.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestKeySourceEnum.Path">
+            <summary>
+            The request path as the client sent it, without the query string (before any URL rewrite), for example to
+            hash requests for one resource to one origin. Added in 7.4.0.
             </summary>
         </member>
         <member name="T:Switchboard.Core.Policies.ResolvedClient">
@@ -26095,6 +26634,23 @@
             <summary>
             Longest upstream <c>Retry-After</c> wait honored, in milliseconds. Default is 2,000.
             Minimum is 0. Maximum is 60,000.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RetryPolicy.WaitForOriginMs">
+            <summary>
+            Hold-until-available (7.4.0): how long, in milliseconds, a request waits when no origin is available for it (every
+            origin unhealthy, ejected, draining, or with weight 0, or a <c>Reject</c> pinning rule's origin unavailable)
+            before the usual 502 or 503. While it waits, origin selection runs again every <see cref="P:Switchboard.Core.Policies.RetryPolicy.WaitForOriginPollMs"/>,
+            and the request goes on as soon as an origin is available. Only the first selection waits: a request that already
+            reached an origin is retried as usual, never held, so a body already streaming to an origin is never held. Bounded
+            by the endpoint's <c>TimeoutMs</c>; the client going away ends the wait. 0 (the default) never waits. Minimum is
+            0. Maximum is 300,000. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RetryPolicy.WaitForOriginPollMs">
+            <summary>
+            How often, in milliseconds, a request held by <see cref="P:Switchboard.Core.Policies.RetryPolicy.WaitForOriginMs"/> looks for an available origin again.
+            Default is 250. Minimum is 10. Maximum is 10,000. Values are clamped.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.RetryPolicy.#ctor">
@@ -26393,7 +26949,7 @@
             <summary>A named origin is not of type <c>Tcp</c> (same code as <see cref="F:Switchboard.Core.Policies.OriginValidator.TcpEndpointRequiresTcpOriginCode"/>).</summary>
         </member>
         <member name="F:Switchboard.Core.Policies.TcpEndpointValidator.CodeLoadBalancingUnsupported">
-            <summary>The load-balancing mode does not apply to connections (only RoundRobin, Random, and LeastConnections do).</summary>
+            <summary>The load-balancing mode does not apply to connections (only RoundRobin, Random, LeastConnections, FirstAvailable, and Hash do).</summary>
         </member>
         <member name="F:Switchboard.Core.Policies.TcpEndpointValidator.CodeIpFilterInvalid">
             <summary>The IP filter has an invalid entry or more than <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxCidrs"/> entries.</summary>
@@ -26408,7 +26964,8 @@
         </member>
         <member name="F:Switchboard.Core.Policies.TcpEndpointValidator.SupportedModes">
             <summary>
-            The load-balancing modes a TCP endpoint accepts.
+            The load-balancing modes a TCP endpoint accepts. <c>FirstAvailable</c> and <c>Hash</c> (always on the client
+            address) were added in 7.4.0.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.TcpEndpointValidator.Validate(Switchboard.Core.TcpEndpoint,Switchboard.Core.Settings.ListenersSettings,System.Collections.Generic.IReadOnlyDictionary{System.String,Switchboard.Core.OriginTypeEnum},System.Collections.Generic.IEnumerable{Switchboard.Core.TcpEndpoint},System.Boolean)">
@@ -27806,6 +28363,23 @@
             instances; null uses <paramref name="storeIsShared"/>.</param>
             <returns>Errors and warnings. Never null.</returns>
         </member>
+        <member name="T:Switchboard.Core.Services.DnsOriginSrvResolver">
+            <summary>
+            Looks up SRV records with the built-in DNS client (<see cref="T:Switchboard.Core.Dns.DnsClient"/>, 7.4.0): the configured servers
+            (<see cref="P:Switchboard.Core.Policies.OriginSrvSettings.Resolvers"/>) or the system's, UDP with a TCP retry for a truncated answer. A target's
+            addresses come from the answer's additional section, else from A and AAAA lookups of the target on the same servers;
+            an IP address target is used as is. A target none of these answer is returned without addresses. Stateless and
+            thread-safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.DnsOriginSrvResolver.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.DnsOriginSrvResolver.ResolveAsync(Switchboard.Core.Policies.OriginSrvSettings,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
         <member name="T:Switchboard.Core.Services.DrainableRegistry">
             <summary>
             The things the daemon drains at shutdown besides its own HTTP listeners (<see cref="T:Switchboard.Core.Services.IDrainable"/>), for example
@@ -29172,6 +29746,24 @@
             <exception cref="T:System.Net.Sockets.SocketException">Thrown when the name cannot be resolved.</exception>
             <exception cref="T:System.OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
         </member>
+        <member name="T:Switchboard.Core.Services.IOriginSrvResolver">
+            <summary>
+            Looks up the SRV records of an origin with <see cref="P:Switchboard.Core.Policies.OriginConnectionSettings.Srv"/> (7.4.0) and the addresses of
+            their targets. The default is <see cref="T:Switchboard.Core.Services.DnsOriginSrvResolver"/>; tests supply their own. Implementations must be
+            thread-safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.IOriginSrvResolver.ResolveAsync(Switchboard.Core.Policies.OriginSrvSettings,System.Threading.CancellationToken)">
+            <summary>
+            Look up the SRV records of <see cref="P:Switchboard.Core.Policies.OriginSrvSettings.Name"/>.
+            </summary>
+            <param name="settings">SRV settings: the name, the DNS servers, the timeout. Never null.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The records with the addresses found for their targets (a target whose addresses are not known has none,
+            and the caller resolves it). Empty when the name has no SRV records. Never null.</returns>
+            <exception cref="T:Switchboard.Core.Dns.DnsQueryException">Thrown when no DNS server answered.</exception>
+            <exception cref="T:System.OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
+        </member>
         <member name="T:Switchboard.Core.Services.ManagementHistoryBreakdownAggregator">
             <summary>
             Groups management history rows by route group, route template, or principal one row at a time, so the management
@@ -29898,6 +30490,10 @@
             ejection, drain state, and connection pool. An address that leaves DNS drains and is removed once idle; a
             new address joins and ramps up with the origin's slow start. Instances copy the origin's settings on every
             pass, so a configuration change reaches them within <see cref="P:Switchboard.Core.Services.OriginAddressExpansionService.PassIntervalMs"/>. Instances are runtime-only.
+            Since 7.4.0 an origin with <see cref="P:Switchboard.Core.Policies.OriginConnectionSettings.Srv"/> is expanded from the
+            SRV records of its name instead (<see cref="P:Switchboard.Core.Services.OriginAddressExpansionService.SrvResolver"/>): one instance per target address and port, named
+            <c>origin@address:port</c>, carrying the record's priority and weight, and refreshed when the records' time to live
+            runs out (within the origin's <c>Srv.MinRefreshSeconds</c> and <c>Srv.MaxRefreshSeconds</c>).
             Thread-safe: passes are serialized.
             </summary>
         </member>
@@ -29905,6 +30501,13 @@
             <summary>
             Resolver used for each refresh. Default is <see cref="T:Switchboard.Core.Services.SystemOriginAddressResolver"/>. Never null; tests
             assign their own and call <see cref="M:Switchboard.Core.Services.OriginAddressExpansionService.RefreshAsync(System.Threading.CancellationToken)"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.OriginAddressExpansionService.SrvResolver">
+            <summary>
+            Resolver for the SRV records of origins with <c>Connection.Srv</c> (7.4.0). Default is
+            <see cref="T:Switchboard.Core.Services.DnsOriginSrvResolver"/>. Never null; tests assign their own. A target the SRV resolver returns without
+            addresses is resolved with <see cref="P:Switchboard.Core.Services.OriginAddressExpansionService.Resolver"/>.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Services.OriginAddressExpansionService.HealthCheckService">
@@ -30009,6 +30612,62 @@
             True when the last resolution failed (logged once until it succeeds again).
             </summary>
         </member>
+        <member name="T:Switchboard.Core.Services.OriginInstanceSpec">
+            <summary>
+            One instance an expanded origin should have after a refresh, built by <see cref="T:Switchboard.Core.Services.OriginAddressExpansionService"/>:
+            an address for A and AAAA expansion, or an address, port, and SRV record details for SRV discovery (7.4.0). Not
+            thread-safe; used under the service's lock.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.OriginInstanceSpec.Address">
+            <summary>
+            Address to connect to.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.OriginInstanceSpec.Port">
+            <summary>
+            For an SRV instance, the record's port; null for A and AAAA expansion (the origin's port).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.OriginInstanceSpec.Target">
+            <summary>
+            For an SRV instance, the record's target; null otherwise.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.OriginInstanceSpec.Priority">
+            <summary>
+            For an SRV instance, the record's priority.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.OriginInstanceSpec.Weight">
+            <summary>
+            For an SRV instance, the record's weight.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.OriginInstanceSpec.Rank">
+            <summary>
+            For an SRV instance, the rank of its priority among the lookup's priorities (0 = lowest value).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.OriginInstanceSpec.Scale">
+            <summary>
+            For an SRV instance, the factor its weight applies to the endpoint mapping's weight.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.OriginInstanceSpec.Key">
+            <summary>
+            The key that matches the spec to an existing instance: the address, or for SRV the address and port.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.OriginInstanceSpec.KeyOf(System.Net.IPAddress,System.Nullable{System.Int32})">
+            <summary>
+            The instance key for an address and an optional port: <c>address</c>, <c>address:port</c>, or
+            <c>[ipv6]:port</c>. Also the part of the instance identifier after <c>@</c>.
+            </summary>
+            <param name="address">Address.</param>
+            <param name="port">Port, or null.</param>
+            <returns>Key.</returns>
+        </member>
         <member name="T:Switchboard.Core.Services.OriginResponseView">
             <summary>
             An origin response as the response transform step sees and changes it (plan item E5): <see cref="T:Switchboard.Core.Services.GatewayService"/>
@@ -30084,7 +30743,10 @@
             request; an origin expanded from DNS contributes one candidate per instance), (2b) a cookie naming a draining
             origin within <c>Affinity.DrainTimeoutMs</c> of its drain's start, (3) priority tiering (lowest priority number wins; higher tiers are backups), (4) cookie
             affinity (a signed cookie naming an origin in the active tier), (5) sticky-session affinity via
-            weighted rendezvous hashing when enabled, and finally (6) the base load-balancing mode.
+            weighted rendezvous hashing when enabled, and finally (6) the base load-balancing mode (since 7.4.0 including
+            <c>Hash</c>, weighted rendezvous hashing of the endpoint's <c>LoadBalancingKey</c>, and <c>FirstAvailable</c>).
+            Instances discovered from DNS SRV records order tiers by their record's priority after the binding's priority,
+            and scale the binding's weight by their record's weight.
             The class is pure and side-effect free apart from advancing the endpoint's round-robin cursor;
             callers hold <c>endpoint.Lock</c> around a call so that cursor advance is serialized.
             </summary>
@@ -30151,6 +30813,17 @@
             <param name="endpoint">Endpoint. Cannot be null.</param>
             <param name="facts">Request facts. May be null.</param>
             <returns>The key, or null when none is available.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when endpoint is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Services.OriginSelector.ResolveHashKey(Switchboard.Core.ApiEndpoint,Switchboard.Core.Policies.RequestFacts)">
+            <summary>
+            Resolve the key the <see cref="F:Switchboard.Core.LoadBalancingMode.Hash"/> mode hashes for a request (7.4.0): the value read from the
+            endpoint's <c>LoadBalancingKey.KeySource</c> and <c>KeyName</c>. Unlike the sticky key, there is no client IP
+            fallback; a request without the key is balanced by <c>LoadBalancingKey.Fallback</c>.
+            </summary>
+            <param name="endpoint">Endpoint. Cannot be null.</param>
+            <param name="facts">Request facts. May be null (returns null).</param>
+            <returns>The key, or null when the request has none.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when endpoint is null.</exception>
         </member>
         <member name="M:Switchboard.Core.Services.OriginSelector.FindPinningRule(Switchboard.Core.ApiEndpoint,Switchboard.Core.Policies.RequestFacts)">
@@ -30848,6 +31521,64 @@
             </summary>
             <param name="token">Cancellation token.</param>
             <returns>Import result with counts of imported, updated, and unchanged items.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Services.SrvLookupResult">
+            <summary>
+            The result of an SRV lookup (<see cref="T:Switchboard.Core.Services.IOriginSrvResolver"/>, 7.4.0).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.SrvLookupResult.Records">
+            <summary>
+            The SRV records, in the order received. A record whose target is "." (the service is not offered) is left out.
+            Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.SrvLookupResult.TtlSeconds">
+            <summary>
+            The smallest time to live, in seconds, of the records used (the SRV records and the address records of their
+            targets); null when unknown, for example with no records.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.SrvLookupResult.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Services.SrvTargetRecord">
+            <summary>
+            One SRV record and the addresses of its target (<see cref="T:Switchboard.Core.Services.SrvLookupResult"/>, 7.4.0).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.SrvTargetRecord.Target">
+            <summary>
+            Target host name, without the trailing dot. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.SrvTargetRecord.Port">
+            <summary>
+            Port.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.SrvTargetRecord.Priority">
+            <summary>
+            Priority: lower values are preferred.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.SrvTargetRecord.Weight">
+            <summary>
+            Relative weight among records of the same priority; 0 asks for a very small share.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.SrvTargetRecord.Addresses">
+            <summary>
+            The target's addresses, when known (from the answer's additional section or a lookup of the target); empty when
+            the caller must resolve the target. Never null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.SrvTargetRecord.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
         </member>
         <member name="T:Switchboard.Core.Services.SwaggerUiHandler">
             <summary>
@@ -36533,12 +37264,31 @@
             of type <c>Tcp</c>, or not available (<see cref="M:Switchboard.Core.Tcp.TcpOriginSelector.IsAvailableForNewConnections(Switchboard.Core.OriginServer,System.DateTime)"/>) are left out. An origin
             expanded from DNS stands for its instances. Order by mode: <c>RoundRobin</c> rotates the list one step per
             connection; <c>Random</c> shuffles it; <c>LeastConnections</c> sorts by open TCP connections, rotating among
-            ties. Any other mode is treated as <c>RoundRobin</c> (validation rejects it).
+            ties; <c>FirstAvailable</c> (7.4.0) keeps the endpoint's order. <c>Hash</c> needs a key and is treated as
+            <c>RoundRobin</c> here; see <see cref="M:Switchboard.Core.Tcp.TcpOriginSelector.Candidates(Switchboard.Core.TcpEndpoint,System.Collections.Generic.IReadOnlyList{Switchboard.Core.OriginServer},System.DateTime,System.Random,System.String)"/>.
+            Any other mode is treated as <c>RoundRobin</c> (validation rejects it).
             </summary>
             <param name="endpoint">Endpoint. Cannot be null.</param>
             <param name="origins">Live origins; null is treated as none.</param>
             <param name="nowUtc">Current time (UTC).</param>
             <param name="random">Random source for <c>Random</c>; null uses <see cref="P:System.Random.Shared"/>.</param>
+            <returns>Ordered candidates; empty when none is available. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="endpoint"/> is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Tcp.TcpOriginSelector.Candidates(Switchboard.Core.TcpEndpoint,System.Collections.Generic.IReadOnlyList{Switchboard.Core.OriginServer},System.DateTime,System.Random,System.String)">
+            <summary>
+            The origins a new connection on an endpoint may try, in the order to try them, as
+            <see cref="M:Switchboard.Core.Tcp.TcpOriginSelector.Candidates(Switchboard.Core.TcpEndpoint,System.Collections.Generic.IReadOnlyList{Switchboard.Core.OriginServer},System.DateTime,System.Random)"/>, with a hash key for the
+            <c>Hash</c> mode (7.4.0): the candidates are ordered by weighted rendezvous score for the key (the TCP proxy passes
+            the client address), so a client goes to the same origin while it is available and fails over to its next-ranked
+            origin. Instances discovered from DNS SRV records are grouped by their record's priority (lowest first) and the
+            mode orders each group; an origin that is not an SRV instance is in the first group.
+            </summary>
+            <param name="endpoint">Endpoint. Cannot be null.</param>
+            <param name="origins">Live origins; null is treated as none.</param>
+            <param name="nowUtc">Current time (UTC).</param>
+            <param name="random">Random source for <c>Random</c>; null uses <see cref="P:System.Random.Shared"/>.</param>
+            <param name="hashKey">Key for the <c>Hash</c> mode; null or empty orders a <c>Hash</c> endpoint as <c>RoundRobin</c>.</param>
             <returns>Ordered candidates; empty when none is available. Never null.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="endpoint"/> is null.</exception>
         </member>
@@ -37445,7 +38195,8 @@
         <member name="P:Switchboard.Core.TcpEndpoint.LoadBalancing">
             <summary>
             How an origin is chosen for each new connection: <c>RoundRobin</c> (default), <c>Random</c>, or
-            <c>LeastConnections</c> (fewest open TCP connections). Other modes are rejected by validation.
+            <c>LeastConnections</c> (fewest open TCP connections), and since 7.4.0 <c>FirstAvailable</c> (the first available origin in list
+            order) or <c>Hash</c> (weighted rendezvous hashing of the client address). Other modes are rejected by validation.
             </summary>
         </member>
         <member name="P:Switchboard.Core.TcpEndpoint.ConnectTimeoutMs">
@@ -38782,6 +39533,14 @@
             <param name="endpoint">Endpoint identifier.</param>
             <param name="seconds">Delay in seconds (zero when the retry was immediate).</param>
         </member>
+        <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordOriginWait(System.String,System.String,System.Double)">
+            <summary>
+            Record a request held because no origin was available (hold-until-available, 7.4.0).
+            </summary>
+            <param name="endpoint">Endpoint identifier.</param>
+            <param name="outcome">Outcome; see <see cref="T:Switchboard.Core.Telemetry.TelemetryLabels.OriginWaitOutcome"/>.</param>
+            <param name="seconds">Time held, in seconds.</param>
+        </member>
         <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordHistoryRecord(System.String)">
             <summary>
             Record the outcome of one request history record.
@@ -39413,6 +40172,21 @@
         </member>
         <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.LoginResult.BadRequest">
             <summary>The request body was missing or incomplete.</summary>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.TelemetryLabels.OriginWaitOutcome">
+            <summary>
+            Values of the <c>outcome</c> label on <c>switchboard_origin_waits_total</c> and
+            <c>switchboard_origin_wait_duration_seconds</c> (hold-until-available, <c>RetryPolicy.WaitForOriginMs</c>, 7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.OriginWaitOutcome.Available">
+            <summary>An origin became available within the wait; the request went on to it.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.OriginWaitOutcome.Timeout">
+            <summary>No origin became available within the wait; the request was answered with the usual 502 or 503.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.OriginWaitOutcome.ClientDisconnected">
+            <summary>The client went away while the request waited.</summary>
         </member>
         <member name="T:Switchboard.Core.Telemetry.TelemetryLabels.HistoryOutcome">
             <summary>

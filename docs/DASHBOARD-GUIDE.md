@@ -363,7 +363,7 @@ The table pages through the configured origin servers (see [Tables, Search, and 
    - **Ejection Duration (ms)** - How long an ejected origin stays out of rotation
 5. Optionally expand the origin policy sections:
    - **Health check rules** - Expected status codes (for example `200-299,301`; setting a value disables redirect following), body contains, Host header, probe port (0 uses the origin port), probe timeout, and probe headers
-   - **Connection settings** - DNS refresh, idle connection lifetime, and max connections (0 is unlimited). DNS refresh is the maximum pooled connection lifetime, so a moved hostname is re-resolved (0 keeps connections). With **Expand DNS addresses** on, the help text switches: it is how often the hostname is resolved again to add and remove instances (0 resolves once at start); 5 to 10 seconds suits Docker Compose service names
+   - **Connection settings** - DNS refresh, idle connection lifetime, and max connections (0 is unlimited). DNS refresh is the maximum pooled connection lifetime, so a moved hostname is re-resolved (0 keeps connections). With **Expand DNS addresses** on, the help text switches: it is how often the hostname is resolved again to add and remove instances (0 resolves once at start); 5 to 10 seconds suits Docker Compose service names. **Discover instances from DNS SRV** (7.4.0) builds the instances from SRV records instead: **SRV name** (for example `_https._tcp.api.example.com`), **DNS resolvers** (up to 8, `address`, `address:port`, or `[IPv6]:port`; empty uses the host's resolvers), **Minimum refresh (seconds)** and **Maximum refresh (seconds)** around the record TTL, and **Lookup timeout (ms)**. It cannot be combined with **Expand DNS addresses** or HTTP/3, and the form says so. In the origin's health details each SRV instance shows its target, priority, and weight. See [Origins discovered from DNS SRV](LOAD_BALANCING.md#origins-discovered-from-dns-srv)
 6. Click **Create** or **Update**
 
 With Type **TCP**, the form shows only what a TCP origin uses. A TCP origin relays raw connections and is checked by opening a TCP connection to its hostname and port, so it has no SSL/TLS setting, health check URL, method, or rules, rate limit, slow start, logging, capture, or HTTP connection, protocol, and TLS settings. It shows:
@@ -372,7 +372,7 @@ With Type **TCP**, the form shows only what a TCP origin uses. A TCP origin rela
 - **Health from**, **Health Check Interval (ms)**, **Unhealthy Threshold**, **Healthy Threshold**, and **Connect timeout (ms)**, how long each check waits for the connection to open (`HealthCheckRules.TimeoutMs`)
 - **Passive ejection** - Ejection threshold (consecutive failed connection attempts), duration, maximum duration, and backoff window
 - **Labels**
-- **DNS settings** - **Expand DNS addresses** and **DNS refresh (seconds)**, how often an expanded hostname is resolved again
+- **DNS settings** - **Expand DNS addresses** and **DNS refresh (seconds)**, how often an expanded hostname is resolved again, or **Discover instances from DNS SRV** with its fields (7.4.0)
 
 Values of the hidden HTTP fields are kept, since the server ignores them on a TCP origin. Switching an origin to TCP turns **Use SSL/TLS** off and sets an HTTP/3 protocol back to HTTP/1.1, because the server still validates those, and the form says so. The origin's view and the list leave the HTTP-only values out for TCP origins.
 
@@ -432,7 +432,7 @@ Policy badges:
 2. On the **General** tab, fill in:
    - **Identifier** - Unique name (cannot be changed later)
    - **Name** - Display name
-   - **Load Balancing** - Round Robin, Random, Least Connections, Power of Two Choices, Weighted, or Latency (EWMA)
+   - **Load Balancing** - Round Robin, Random, Least Connections, Power of Two Choices, Weighted, Latency (EWMA), **Hash (by key)**, or **First available** (7.4.0). **First available** sends everything to the first available origin in list order. **Hash (by key)** shows three more fields: **Hash key source** (client IP, header, cookie, query, route parameter, authenticated identity, or path), **Hash key name** (for the sources that need one), and **Fallback mode** for requests without the key. See [Hash load balancing](LOAD_BALANCING.md#hash-load-balancing)
    - **Timeout (ms)** - Overall request timeout
    - **Max Request Body Size (bytes)**
    - **Max Retries** and **Retry on 5xx** - Retry failed idempotent requests against other origins
@@ -555,7 +555,7 @@ Secrets are masked in the editor; use **Show** to reveal them.
 
 #### Retry Policy
 
-Refines retries of idempotent requests (**Max Retries** is on the General or Settings tab): **Retry on status codes** (empty keeps the default, 5xx when Retry on 5xx is on), **Backoff base (ms)**, **Backoff max (ms)**, **Jitter**, **Retry budget (%)** (0 disables the budget), **Budget minimum retries**, **Budget window (seconds)**, **Respect upstream Retry-After**, and **Max Retry-After wait (ms)**.
+Refines retries of idempotent requests (**Max Retries** is on the General or Settings tab): **Retry on status codes** (empty keeps the default, 5xx when Retry on 5xx is on), **Backoff base (ms)**, **Backoff max (ms)**, **Jitter**, **Retry budget (%)** (0 disables the budget), **Budget minimum retries**, **Budget window (seconds)**, **Respect upstream Retry-After**, **Max Retry-After wait (ms)**, and (7.4.0) **Wait for an origin (ms)** and **Wait poll interval (ms)**: when no origin is available, hold the request up to that long, checking again at that interval, instead of answering `502` at once (0, the default, turns it off; see [Waiting for an origin](LOAD_BALANCING.md#waiting-for-an-origin)).
 
 #### Timeouts
 
@@ -590,7 +590,7 @@ The table shows the identifier, name, listener, origins, load balancing, PROXY p
 To add one, click **Add TCP Endpoint** and fill in:
 
 - **Identifier** and **Name**
-- **Routing** - The **Listener**, picked from the TCP listeners this server runs (if the listeners cannot be read, type the ID; a saved listener this server does not run is shown as "not run by this server"), the **Origins** (1 to 64, only origins of type TCP are offered), **Load balancing** (Round Robin, Random, or Least Connections), and **PROXY protocol** (**None**, or **Version 2** to send the client address to origins that expect it). Next to it, **Handler** shows the endpoint's TCP session handler key, read-only, with the hint "Set by the embedding application": the key is set in `sb.json` or through the API, and the handler itself is registered in code by an application that embeds Switchboard (see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)). Saving the form keeps the key. The view shows it too
+- **Routing** - The **Listener**, picked from the TCP listeners this server runs (if the listeners cannot be read, type the ID; a saved listener this server does not run is shown as "not run by this server"), the **Origins** (1 to 64, only origins of type TCP are offered), **Load balancing** (Round Robin, Random, Least Connections, and since 7.4.0 First available and Hash, which hashes the client address), and **PROXY protocol** (**None**, or **Version 2** to send the client address to origins that expect it). Next to it, **Handler** shows the endpoint's TCP session handler key, read-only, with the hint "Set by the embedding application": the key is set in `sb.json` or through the API, and the handler itself is registered in code by an application that embeds Switchboard (see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)). Saving the form keeps the key. The view shows it too
 - **Connection** - **Connect timeout (ms)** (100 to 300000), **Idle timeout (ms)**, **Max connection lifetime (ms)**, and **Drain timeout (ms)**, how long open connections may continue after the endpoint changes or is deleted. 0 means no limit for the idle timeout and lifetime
 - **IP filter** - **Filter client addresses** in **Allow listed ranges** or **Deny listed ranges** mode, with a list of CIDR ranges
 

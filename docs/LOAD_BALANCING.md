@@ -51,7 +51,8 @@ in this order. The first step that picks an origin wins.
 4. **Priority tier.** Among the available origins, only the lowest `Priority` number present is kept.
    Priority 0 is the primary tier; higher numbers are backups that see no traffic until the entire tier
    below them is gone. This gives you cold-standby and active/passive topologies without a separate feature.
-   If one origin is left, it is chosen.
+   Instances discovered from DNS SRV records add their SRV priority below the mapping's priority (see
+   [Origins discovered from DNS SRV](#origins-discovered-from-dns-srv)). If one origin is left, it is chosen.
 5. **Affinity cookie.** If the endpoint enables `Affinity.Cookie` and the request carries a valid, signed
    affinity cookie naming an origin in the active tier, that origin is chosen.
 6. **Sticky-session affinity.** If the endpoint enables sticky sessions, the gateway derives an affinity key
@@ -59,7 +60,9 @@ in this order. The first step that picks an origin wins.
    each origin's effective weight. The same key lands on the same origin as long as that origin stays
    available, and the choice overrides the base mode.
 7. **Load-balancing mode.** Finally, the endpoint's mode chooses among what's left, using each origin's
-   *effective weight*: its configured weight scaled by its slow-start ramp.
+   *effective weight*: its configured weight scaled by its slow-start ramp (and, for SRV instances, by the
+   SRV weight). `Hash` and `FirstAvailable` (7.4.0) are modes too, so they run here, last, after every layer
+   above.
 
 Reading the pipeline top to bottom also tells you how features interact. Slow start doesn't fight with
 weighted routing; it feeds it a smaller effective weight. Ejection doesn't fight with priority tiers; it
@@ -73,7 +76,8 @@ the request has passed the IP filter, maintenance check, authentication, and per
 
 ## Load-balancing modes
 
-Six modes are available per endpoint. The first two ignore weight; the rest are weight-aware.
+Eight modes are available per endpoint. `RoundRobin`, `Random`, and `FirstAvailable` ignore weight; the rest
+are weight-aware.
 
 | Mode | Behavior | Reach for it when |
 |------|----------|-------------------|
@@ -83,10 +87,49 @@ Six modes are available per endpoint. The first two ignore weight; the rest are 
 | `PowerOfTwoChoices` | Samples two origins at random and takes the less-busy one (load ÷ effective weight). | You want most of least-connections' benefit without its herd effect or full scan. This is Envoy's default for good reason. |
 | `Weighted` | Random pick with probability proportional to effective weight. | Backends have different capacity, or you're splitting traffic for a canary. |
 | `LatencyBased` | Picks the lowest exponentially-weighted moving average of response latency; origins with no samples yet are tried first so they gather data. | Latency matters more than connection count and your backends differ in speed. |
+| `Hash` (7.4.0) | Weighted rendezvous hash of a request key (`LoadBalancingKey`); requests without the key use `LoadBalancingKey.Fallback`. | The same tenant, user, or object should keep reaching the same backend (caches, shards, per-tenant state) without cookies or shared state. See [Hash load balancing](#hash-load-balancing). |
+| `FirstAvailable` (7.4.0) | The first available origin in the endpoint's list order, within the active priority tier. | Active-passive: one primary takes everything and the next one in the list takes over only while it is down. |
 
 Least-connections and power-of-two-choices read the same live counters the rate limiter uses, so they cost
 almost nothing. Latency-based maintains one number per origin, updated on every successful response with a
 smoothing factor you can tune (`EwmaSmoothingFactor`, default 0.3).
+
+### Hash load balancing
+
+`Hash` (7.4.0) maps a key taken from each request onto the active tier with the same weighted rendezvous hashing
+sticky sessions use (see [Rendezvous hashing](#rendezvous-hashing)). The key comes from the endpoint's
+`LoadBalancingKey`:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `KeySource` | `ClientIp` | `ClientIp`, `Header`, `Cookie`, `Query`, `RouteParameter`, `AuthIdentity`, or `Path` (the request path without the query, before rewrites). `Global` is rejected: one key would send everything to one origin. |
+| `KeyName` | `null` | The header, cookie, query parameter, or route parameter name, for those sources. |
+| `Fallback` | `RoundRobin` | The mode for requests whose key is missing or empty. Any mode but `Hash`. |
+
+```json
+"LoadBalancing": "Hash",
+"LoadBalancingKey": { "KeySource": "Header", "KeyName": "x-tenant-id", "Fallback": "RoundRobin" }
+```
+
+Properties:
+
+- **Stable.** The same key picks the same origin on every request and on every Switchboard instance, with no
+  shared state.
+- **Minimal movement.** When an origin becomes unhealthy, is ejected, drains, or is removed, only its keys move,
+  each to the origin that ranked next for it; they come back when it returns. Adding an origin moves only the
+  keys it now wins.
+- **Weighted.** The mapping's `Weight` (with slow start, and the SRV weight for SRV instances) sets each origin's
+  share of keys; weight 0 takes an origin out.
+- **Last in the pipeline.** Pinning rules, learned affinity, canary headers, the availability filter, priority
+  tiers, the affinity cookie, and sticky sessions all run first. A pinned or sticky request is not hashed.
+
+How it differs from sticky sessions (`StickySessionEnabled` with `Affinity`): sticky sessions are an affinity
+layer on top of any mode, and a request without a key falls back to the client IP. `Hash` is the mode itself:
+it has its own key, and a request without the key is balanced by `Fallback`, never by the client IP. Use sticky
+sessions to keep a client on its backend; use `Hash` to partition work by a key (a tenant, a cache key, a path).
+
+On TCP endpoints `Hash` uses the client address (the PROXY v2 source when the listener accepts PROXY headers) and
+orders the whole failover list by rendezvous rank, so a failed connect moves to the origin that ranked next.
 
 ## Weight, priority, and drain
 
@@ -458,9 +501,13 @@ affinity, priority tiers, weights, or slow start.
 | `RoundRobin` (default) | Rotates the candidate list one step per connection. |
 | `Random` | Shuffles the candidates. |
 | `LeastConnections` | Sorts by open TCP connections (this instance's count), rotating among ties. |
+| `FirstAvailable` (7.4.0) | Keeps the list order, so the first available origin takes every connection and the next ones are the failover order. |
+| `Hash` (7.4.0) | Orders by the weighted rendezvous rank of the client address (the PROXY v2 source address when the listener accepts PROXY headers), so a client keeps reaching the same origin and fails over to the one that ranked next. |
 
 `PowerOfTwoChoices`, `Weighted`, and `LatencyBased` are rejected for TCP endpoints
-(`TcpEndpointLoadBalancingUnsupported`).
+(`TcpEndpointLoadBalancingUnsupported`). Instances discovered from DNS SRV are grouped by SRV priority: the lowest
+priority's instances come first, ordered by the mode, then the next priority's, so the SRV priority is the failover
+order.
 3. **Connect** to each candidate in order with `ConnectTimeoutMs` (default 5000). A refused, timed-out, or
    failed connect is a passive health failure on the origin (counting toward `MaxFailures` and ejection) and
    fails over to the next candidate. A success resets the failure count. When none connects, the client is
@@ -533,6 +580,31 @@ that case the request fails rather than double-delivering. Likewise, a request w
 upload, or a `Content-Length` over 1 MiB) is not retried once any of its body was sent to an origin, since
 the gateway no longer has those bytes. WebSocket upgrades retry only the connection to
 the origin, before the handshake completes.
+
+### Waiting for an origin
+
+By default a request that finds no available origin (every one unhealthy, ejected, draining, or drained) is
+answered at once with `502` (or `503` for a `Reject` pinning rule). `RetryPolicy.WaitForOriginMs` (7.4.0, default
+0, off; up to 300000) holds such a request instead: selection runs again every `WaitForOriginPollMs` (default 250,
+10 to 10000) until an origin is available, and the request then proceeds as usual. When the wait runs out the
+request gets the same `502` or `503` it would have had.
+
+```json
+"RetryPolicy": { "WaitForOriginMs": 10000, "WaitForOriginPollMs": 250 }
+```
+
+- Only the first selection waits, before anything was sent to an origin, so a request whose body already
+  streamed to an origin is never held; retries and failover after a failed attempt do not wait.
+- The wait is capped by the endpoint's `TimeoutMs`, and ends when the client goes away (`499` in analytics, no
+  response).
+- WebSocket upgrades wait the same way; a stale-while-revalidate cache refresh does not.
+- It suits rolling restarts and cold starts of a single backend, where the gap is seconds. Each held request
+  keeps its client connection open, so keep the window short for endpoints with heavy traffic.
+- Counted in `switchboard_origin_waits_total` (`endpoint`, `outcome`: `available`, `timeout`,
+  `client_disconnected`) and timed in `switchboard_origin_wait_duration_seconds`; analytics counts `OriginWaits`
+  and `OriginWaitTimeouts`.
+
+TCP connections do not wait: a TCP endpoint with no available origin closes the client connection at once.
 
 ## Timeouts
 
@@ -609,6 +681,60 @@ A/AAAA address, named `<origin>@<address>` (for example `api@10.0.0.7` or `api@f
 In tests and embedding applications, `SwitchboardDaemon.OriginExpansion.Resolver` accepts any
 `IOriginAddressResolver`.
 
+## Origins discovered from DNS SRV
+
+`Connection.Srv` (7.4.0) builds an origin's instances from DNS SRV records instead of the A/AAAA addresses of its
+host name. Each SRV record names a target host and port; Switchboard resolves each target to its addresses and
+keeps one instance per address and port, named `<origin>@<address>:<port>` (for example `api@10.0.0.7:8443`,
+`api@[fd00::7]:8443`). Everything in [Origins expanded from DNS](#origins-expanded-from-dns) applies to these
+instances (own health checks and ejection, drain on removal, `MaxAddresses`, the health API, metrics), with these
+differences:
+
+```json
+"Hostname": "api.internal.example.com",
+"Connection": {
+  "Srv": {
+    "Name": "_https._tcp.api.internal.example.com",
+    "Resolvers": [ "10.0.0.53", "10.0.0.54:5353" ],
+    "MinRefreshSeconds": 5,
+    "MaxRefreshSeconds": 300,
+    "TimeoutMs": 2000
+  }
+}
+```
+
+- **Port.** An instance connects to its address on the SRV record's port; the origin's `Port` is not used for
+  them. Health checks go to the same address and port (or `HealthCheckRules.Port` when set). `Host` and the TLS
+  server name stay the origin's `Hostname`.
+- **Priority.** SRV priority becomes a sub-tier below the mapping's `Priority`: within the mapping's tier, only the
+  lowest SRV priority with an available instance takes traffic, and the next SRV priority takes over while it has
+  none. A lower mapping `Priority` on another origin still comes first. On TCP endpoints the SRV priority orders
+  the failover list.
+- **Weight.** SRV weight scales each instance's share in the weight-aware modes (`Weighted`, `LeastConnections`,
+  `PowerOfTwoChoices`, `Hash`, and sticky hashing): within one SRV priority, an instance's effective weight is the
+  mapping weight times its SRV weight's share of the priority group, normalized so the group's total equals the
+  mapping weight times its instance count. A target with several addresses splits its record's weight among them.
+  Weight 0 records get a small share (1/100 of the smallest positive weight), as RFC 2782 asks, and when every
+  weight in a priority is 0 they share equally. `RoundRobin`, `Random`, `FirstAvailable`, and `LatencyBased`
+  ignore it.
+- **Refresh.** The record is looked up again when its TTL (the lowest TTL among the SRV records and the address
+  records used) runs out, but never sooner than `MinRefreshSeconds` (default 5, 1 to 3600) nor later than
+  `MaxRefreshSeconds` (default 300, 1 to 86400); `DnsRefreshSeconds` is not used for the lookup. A failed lookup,
+  an empty answer, or an answer whose targets do not resolve keeps the current instances, logged once, and is
+  retried after 10 seconds (`MinRefreshSeconds` when that is longer, `MaxRefreshSeconds` when that is shorter). Changing `Name` drains every old instance.
+- **Resolvers.** Switchboard asks the DNS servers itself (UDP, then TCP when an answer is truncated), so it can read
+  SRV records. `Resolvers` (at most 8; `address`, `address:port`, or `[IPv6]:port`) are tried in order, each with
+  `TimeoutMs` (default 2000, 100 to 30000); empty uses the host's resolvers (the network interfaces' DNS servers,
+  else `/etc/resolv.conf`). Targets come from the answer's additional section when present, else from A and AAAA
+  queries to the same resolvers, else from the system resolver.
+- `Srv` cannot be combined with `ExpandAddresses` or `Protocol` `Http3`. A target of `.` (service not available)
+  is ignored.
+- The health API lists each instance with `SrvTarget`, `SrvPriority`, and `SrvWeight`, and the dashboard shows them
+  in the instance list.
+
+`SwitchboardDaemon.OriginExpansion.SrvResolver` accepts any `IOriginSrvResolver` in tests and embedding
+applications.
+
 ## Configuration reference
 
 Every field is exposed through the management API, `sb.json`, and the OpenAPI document, and all of them
@@ -619,22 +745,25 @@ accepts camelCase for endpoints, origins, and mappings). The homes:
 than clamped), `UnhealthyThreshold` and `HealthyThreshold`, `SlowStartMs` (default 0), `MaxFailures` (default 5, 0 disables),
 `EjectionDurationMs` (default 30000), `MaxEjectionDurationMs` (`max_ejection_duration_ms` column, default 300000),
 `EjectionBackoffWindowMs` (`ejection_backoff_window_ms` column, default 60000, 0 disables backoff), `Connection` (`DnsRefreshSeconds` 300, `IdleConnectionSeconds` 90,
-`MaxConnections` 0, `Protocol` `Http11`, `ProtocolFallback` true, `ExpandAddresses` false, `MaxAddresses` 64),
+`MaxConnections` 0, `Protocol` `Http11`, `ProtocolFallback` true, `ExpandAddresses` false, `MaxAddresses` 64,
+`Srv` null),
 `HealthCheckRules` for the active probe, `Type` (`type` column, default `Http`), `HealthFrom` (`health_from`
 column, default null), `Labels` (`origin_labels` table, telemetry only), and the drain state (`draining` and
 `drain_started_utc` columns, changed only through the drain routes).
 
 **Endpoint** (`api_endpoints`): `LoadBalancingMode` (`LoadBalancing` in `sb.json`, default `RoundRobin`),
+`LoadBalancingKey` (for `Hash`: `KeySource` `ClientIp`, `KeyName` null, `Fallback` `RoundRobin`),
 `StickySessionEnabled` (default false), `StickySessionHeader` (default null, which means the client IP),
 `Affinity` (key source, cookie, `LearnFromResponseHeader`, `LearnedTtlSeconds` default 300, and
 `DrainTimeoutMs` default 30000), `PinningRules`, `MaxRetries` (default 0), `RetryOn5xx` (default true),
-`RetryPolicy`, `TimeoutMs` (default 60000), and `Timeouts`.
+`RetryPolicy` (including `WaitForOriginMs` and `WaitForOriginPollMs`), `TimeoutMs` (default 60000), and `Timeouts`.
 
 **Endpoint-origin mapping** (`endpoint_origin_mappings`): `Weight` (default 100, 0 drains),
 `Priority` (default 0), `CanaryHeader` and `CanaryValue` (default null). In `sb.json`, set them with object
 entries in the endpoint's `OriginServers` list.
 
-**TCP endpoint** (`tcp_endpoints`): `LoadBalancing` (`RoundRobin`, `Random`, or `LeastConnections`),
+**TCP endpoint** (`tcp_endpoints`): `LoadBalancing` (`RoundRobin`, `Random`, `LeastConnections`, `FirstAvailable`,
+or `Hash`),
 `ConnectTimeoutMs`, `IdleTimeoutMs`, `MaxConnectionLifetimeMs`, and `DrainTimeoutMs`; see
 [TCP selection](#tcp-selection).
 
