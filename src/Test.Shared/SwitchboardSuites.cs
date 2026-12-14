@@ -176,6 +176,12 @@ namespace Test.Shared
                 suites.AddRange(V72TcpStreamAllocationSuites.Integration);
                 suites.AddRange(V73RequestBodyFilterSuites.Unit);
                 suites.AddRange(V73RequestBodyFilterSuites.Integration);
+                suites.AddRange(V74HashLoadBalancingSuites.Unit);
+                suites.AddRange(V74HashLoadBalancingSuites.Integration);
+                suites.AddRange(V74SrvDiscoverySuites.Unit);
+                suites.AddRange(V74SrvDiscoverySuites.Integration);
+                suites.AddRange(V74HoldUntilAvailableSuites.Unit);
+                suites.AddRange(V74HoldUntilAvailableSuites.Integration);
                 return suites;
             }
         }
@@ -261,6 +267,9 @@ namespace Test.Shared
                     .Concat(V72HookBuffersSuites.Unit)
                     .Concat(V72DrainDeadlineSuites.Unit)
                     .Concat(V73RequestBodyFilterSuites.Unit)
+                    .Concat(V74HashLoadBalancingSuites.Unit)
+                    .Concat(V74SrvDiscoverySuites.Unit)
+                    .Concat(V74HoldUntilAvailableSuites.Unit)
                     .ToList();
             }
         }
