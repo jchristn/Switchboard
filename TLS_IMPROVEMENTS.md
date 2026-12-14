@@ -1,0 +1,363 @@
+# TLS and Gateway Improvements Plan
+
+Candidate capabilities for Switchboard, centered on automatic TLS and rounded out by gateway features that close
+items on the README's "What It Doesn't Do" list or partial cells in the comparison table. Nothing here is
+committed work; each item needs its own design pass before implementation.
+
+Scoring:
+
+- **Value** (1-10): how much the item matters to users, closes a documented gap, or opens a new use case.
+- **Simplicity** (1-10): how easy it is to build and integrate. 10 is a small, self-contained change; 1 is a
+  large change across subsystems.
+- **Total**: Value + Simplicity. Ties are ordered by Value.
+
+## Summary
+
+| # | Item | Description | Value | Simplicity | Total |
+|---|---|---|---|---|---|
+| 1 | [Forward authentication](#1-forward-authentication) | Before proxying, send a subrequest to an external auth service; allow, deny, or redirect from its answer, and copy chosen headers onto the origin request | 8 | 7 | 15 |
+| 2 | [On-demand TLS](#2-on-demand-tls) | Obtain a certificate during the first TLS handshake for a host name not configured in advance, gated by an "ask" check | 9 | 5 | 14 |
+| 3 | [DNS-01 challenges and wildcard certificates](#3-dns-01-challenges-and-wildcard-certificates) | Prove domain control with DNS TXT records, enabling `*.example.com` certificates and hosts not reachable on port 80 | 9 | 5 | 14 |
+| 4 | [Access log and history redaction](#4-access-log-and-history-redaction) | Configurable rules to delete, hash, mask, or regex-replace headers, query values, and client IPs before they are logged or stored | 7 | 7 | 14 |
+| 5 | [Hash-based load balancing](#5-hash-based-load-balancing) | Stateless consistent-hash policies on client IP, URI, query value, header, or cookie, plus a "first available" policy | 6 | 8 | 14 |
+| 6 | [Static response and redirect endpoints](#6-static-response-and-redirect-endpoints) | Endpoints that answer with a fixed status, headers, and body, or a redirect, without an origin | 6 | 8 | 14 |
+| 7 | [Native Prometheus scrape endpoint](#7-native-prometheus-scrape-endpoint) | Serve `/metrics` in Prometheus text format directly, with no OTLP collector in between | 5 | 8 | 13 |
+| 8 | [HTTP Basic authentication](#8-http-basic-authentication) | Endpoint authentication with user names and hashed passwords | 4 | 9 | 13 |
+| 9 | [OCSP stapling and certificate lifecycle hardening](#9-ocsp-stapling-and-certificate-lifecycle-hardening) | Staple cached OCSP responses, honor ACME Renewal Information (ARI), and replace revoked certificates | 7 | 5 | 12 |
+| 10 | [DNS SRV discovery and hold-until-available](#10-dns-srv-discovery-and-hold-until-available) | Expand an origin from SRV records, and optionally hold a request briefly until an origin becomes available instead of failing at once | 6 | 6 | 12 |
+| 11 | [Command-line quick proxy and config validation](#11-command-line-quick-proxy-and-config-validation) | One-line `--from`/`--to` proxy mode and a `validate` command that checks `sb.json` without starting | 4 | 8 | 12 |
+| 12 | [Origin response interception](#12-origin-response-interception) | Match an origin's response by status or header and replace it with a template, a static response, or a call to another origin | 6 | 5 | 11 |
+| 13 | [Composable match expressions](#13-composable-match-expressions) | AND/OR/NOT groups and regular expressions over existing match conditions, without a scripting language | 6 | 5 | 11 |
+| 14 | [Internal certificate authority](#14-internal-certificate-authority) | A built-in CA that issues certificates for `localhost`, private names, and internal hosts, optionally exposed as an ACME directory | 5 | 4 | 9 |
+
+---
+
+## 1. Forward authentication
+
+**Value 8 · Simplicity 7 · Total 15**
+
+**What.** A new endpoint authentication mode. For each request, Switchboard sends a subrequest (method, path,
+selected headers, client IP) to a configured auth URL. A `2xx` answer lets the request through, and configured
+headers from that answer (for example `X-User`, `X-Groups`, `Remote-Email`) are copied onto the origin request. Any
+other status (typically `401`, `403`, or a `302` to a login page) is returned to the client as is.
+
+**Why.** It gives OIDC, SAML, and single sign-on through existing identity proxies without Switchboard issuing
+tokens, which addresses the "OAuth flows or token issuance" gap. It is a common deployment pattern and a frequent
+first question from teams evaluating a gateway.
+
+**Design sketch.**
+
+- `EndpointAuthenticationPolicy` gains a `ForwardAuth` mode: `Url`, `Method`, `RequestHeaders` (allow-list to
+  send), `ResponseHeaders` (allow-list to copy upstream), `TimeoutMs`, `TrustForwardedHeaders`, and an optional
+  short-lived cache keyed by a credential header or cookie.
+- Send `X-Forwarded-Method`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `X-Forwarded-Uri`, and `X-Forwarded-For`.
+- Strip any client-supplied copies of the copied response headers so a client cannot forge `X-User`.
+- Reuse the origin HTTP client stack (TLS settings, timeouts) for the subrequest.
+- Record the auth outcome and latency in request history and analytics.
+
+**Open questions.** Whether the auth service can be an existing origin (gaining health checks and balancing) or
+only a URL; whether a failing auth service fails closed (default) or can be configured to fail open.
+
+---
+
+## 2. On-demand TLS
+
+**Value 9 · Simplicity 5 · Total 14**
+
+**What.** When a TLS handshake arrives for a host name that has no certificate, Switchboard asks a configured
+check whether the name is allowed, obtains a certificate for it through ACME during the handshake, stores it, and
+serves it. Later handshakes use the stored certificate, and it renews like any other.
+
+**Why.** It is the standard way for SaaS products to serve customers' own domains: the customer points a CNAME at
+the service and HTTPS works with no operator action. Today Switchboard issues one certificate covering at most 100
+configured names, which does not scale to customer domains.
+
+**Design sketch.**
+
+- Move from one SAN certificate to per-name (or per-group) certificates in `AcmeStore`, keyed by host name, so
+  issuing a new name does not reissue the shared certificate.
+- Select the certificate per SNI at handshake time. Watson exposes `ServerCertificateProvider`; this likely needs a
+  Watson change to accept an SNI-based selection callback (`SslServerAuthenticationOptions.ServerCertificateSelectionCallback`
+  or an async `ServerOptionsSelectionCallback`, which is required to await issuance).
+- `AcmeSettings.OnDemand`: `Enable`, `AskUrl` (a `GET ?domain=` that must return `200`), and for embedders a
+  `Func<string, Task<bool>>` hook. Never issue without an ask check: without it, anyone can make Switchboard
+  request certificates for arbitrary names and exhaust ACME rate limits.
+- Rate limits on issuance (per minute and concurrent), a negative cache for refused and failed names, and
+  coalescing so concurrent handshakes for the same new name wait on one order.
+- Works with HTTP-01 (the name already points at Switchboard) and later DNS-01 (item 3).
+
+**Open questions.** Whether to cap the number of stored certificates and evict unused ones; how the dashboard lists
+thousands of certificates.
+
+---
+
+## 3. DNS-01 challenges and wildcard certificates
+
+**Value 9 · Simplicity 5 · Total 14**
+
+**What.** Answer ACME challenges by publishing a `_acme-challenge` TXT record through a DNS provider's API. This
+allows wildcard names (`*.example.com`) and certificates for hosts that are not reachable from the internet on
+port 80.
+
+**Why.** It is listed in "What It Doesn't Do", and `AcmeSettings.HostNames` currently drops wildcard names with a
+warning. Wildcards matter for multi-tenant subdomains and for keeping the certificate count low.
+
+**Design sketch.**
+
+- `IAcmeChallengeProvider` already anticipates this: add a `Dns01ChallengeProvider` that computes the TXT value
+  (base64url SHA-256 of the key authorization) and delegates record changes to an `IDnsProvider`
+  (`CreateTxtAsync`, `DeleteTxtAsync`).
+- Built-in providers: Cloudflare, AWS Route 53, Azure DNS, and RFC 2136 (dynamic DNS update with TSIG), which
+  covers BIND, PowerDNS, and Windows DNS. Embedders register their own `IDnsProvider`.
+- Wait for propagation before asking the ACME service to validate: poll the zone's authoritative name servers for
+  the TXT value, with a configurable timeout, and support CNAME delegation of `_acme-challenge`.
+- `AcmeSettings` gains `ChallengeType` (`Http01`, `Dns01`, or `Auto` per name, with wildcards forcing DNS-01) and a
+  `Dns` section for the provider and its credentials. Credentials are secrets: encrypted at rest and masked in the
+  management API.
+
+**Open questions.** Which providers to ship first; whether provider packages live in Core or in separate NuGet
+packages to keep Core's dependencies small.
+
+---
+
+## 4. Access log and history redaction
+
+**Value 7 · Simplicity 7 · Total 14**
+
+**What.** Rules applied before request data is written to request history, logs, and OpenTelemetry: delete a
+field, replace it with a hash, mask an IP address to a prefix (for example `/24` or `/64`), or replace a regex
+match.
+
+**Why.** Request history captures headers. Compliance reviews (GDPR, HIPAA, PCI) often require that credentials and
+personal data never reach storage, and that client IPs are truncated.
+
+**Design sketch.**
+
+- `HistoryPolicy` (and a global default in `RequestHistorySettings`) gains `Redaction`: a list of rules with a
+  target (`RequestHeader`, `ResponseHeader`, `QueryParameter`, `ClientIp`, `Path`), a name or pattern, and an action
+  (`Delete`, `Hash` with a configured salt, `Mask` with prefix lengths, `Replace` with regex and replacement).
+- Sensible defaults: `Authorization`, `Cookie`, `Set-Cookie`, and `Proxy-Authorization` are already candidates for
+  redaction by default.
+- Apply once when the history record is built, so every sink sees the same redacted values.
+- Mark redacted fields in the dashboard so operators know a value was removed rather than absent.
+
+---
+
+## 5. Hash-based load balancing
+
+**Value 6 · Simplicity 8 · Total 14**
+
+**What.** New load-balancing modes that pick an origin by hashing a request attribute: client IP, URI, a query
+parameter, a header, or a cookie. Also a "first available" mode that always prefers the first healthy origin in
+order.
+
+**Why.** Affinity and pinning use learned state or explicit tables. A consistent hash needs no state, is the same on
+every instance without shared storage, and keeps cache locality for origins that cache by key. "First available"
+gives simple active/passive failover without priority tiers.
+
+**Design sketch.**
+
+- Use rendezvous (highest random weight) hashing, so when an origin leaves or joins only its share of keys move,
+  and origin weights fit in naturally.
+- Reuse `RequestKeySourceEnum` and the key name from `AffinityPolicy` for the hash input, so configuration looks
+  the same.
+- Unhealthy or drained origins are skipped by moving to the next-ranked origin for that key.
+- Add the modes to `LOAD_BALANCING.md`, the dashboard selector, and the benchmark arms.
+
+---
+
+## 6. Static response and redirect endpoints
+
+**Value 6 · Simplicity 8 · Total 14**
+
+**What.** An endpoint type that needs no origin: it answers with a configured status, headers, and body (templated
+like error templates), or with a redirect (`301`, `302`, `307`, `308`) to a templated URL.
+
+**Why.** It covers `/robots.txt`, `/.well-known/security.txt`, retired API versions (`410 Gone`), vanity URLs, and
+apex-to-`www` redirects without running an origin for them.
+
+**Design sketch.**
+
+- Endpoint gains `Action`: `Proxy` (default), `Respond`, or `Redirect`, with `Respond { StatusCode, Headers, Body,
+  ContentType }` and `Redirect { StatusCode, Location, PreserveQuery }`.
+- Reuse the maintenance and error template rendering, including the placeholders it already supports, and route
+  captures such as `{*rest}`.
+- Policies (auth, rate limits, IP filters, CORS) still apply, so a static endpoint can be protected.
+- Validation: `Respond` and `Redirect` endpoints must not list origins.
+
+---
+
+## 7. Native Prometheus scrape endpoint
+
+**Value 5 · Simplicity 8 · Total 13**
+
+**What.** An optional `/metrics` endpoint on the management listener (or a separate port) that serves the existing
+OpenTelemetry metrics in Prometheus text format.
+
+**Why.** Many teams run Prometheus without an OpenTelemetry collector. Today they need the collector from the
+Docker Compose stack to get metrics.
+
+**Design sketch.**
+
+- Add the OpenTelemetry Prometheus exporter alongside the OTLP exporter, so instruments are defined once.
+- Serve it from the existing Watson management server rather than the exporter's own HTTP listener, to avoid
+  another port and to apply management authentication when configured.
+- `TelemetryMetricsSettings.Prometheus`: `Enable`, `Path`, `RequireAuthentication`.
+
+**Open questions.** The ASP.NET Core and HttpListener exporter packages do not plug into Watson directly; a small
+adapter that formats a collected metrics snapshot may be simpler.
+
+---
+
+## 8. HTTP Basic authentication
+
+**Value 4 · Simplicity 9 · Total 13**
+
+**What.** An endpoint authentication mode that accepts `Authorization: Basic` with user names and passwords hashed
+with a modern algorithm (bcrypt, scrypt, or PBKDF2).
+
+**Why.** It is common for internal tools, staging sites, and quick protection of a dashboard. It completes the set of
+built-in authentication modes.
+
+**Design sketch.**
+
+- `EndpointAuthenticationPolicy` gains `Basic`: `Realm` and a list of users with password hashes, or a reference to
+  existing Switchboard credentials.
+- Constant-time comparison, a cache of verified hashes (hash verification is deliberately slow), and the
+  `WWW-Authenticate` challenge on `401`.
+- A management API helper (and dashboard field) to hash a password so plaintext never enters `sb.json`.
+
+---
+
+## 9. OCSP stapling and certificate lifecycle hardening
+
+**Value 7 · Simplicity 5 · Total 12**
+
+**What.** Staple OCSP responses to TLS handshakes, cache them (in the database, shared by instances), keep serving a
+valid cached response through responder outages, renew using ACME Renewal Information (ARI) when the CA offers it,
+and replace a certificate as soon as it is found revoked.
+
+**Why.** It gives faster handshakes and better privacy for clients, and recovery from mass revocations without an
+operator. Certificates are already stored encrypted in the database and shared by instances; this extends that
+shared lifecycle.
+
+**Design sketch.**
+
+- .NET can staple when the certificate context is built with `SslStreamCertificateContext.Create(..., offline: false)`
+  on Linux; confirm behavior per platform and whether Watson's `ServerCertificateProvider` exposes the context.
+- Store the latest OCSP response with the certificate record in `AcmeStore`; refresh at half its validity.
+- ARI: query the CA's `renewalInfo` endpoint for each certificate and renew within the suggested window, falling
+  back to `RenewBeforeDays`.
+- On a `revoked` status, trigger renewal immediately.
+- Note: some public CAs are winding down OCSP in favor of short-lived certificates and CRLs. Prioritize ARI and
+  short-lifetime support, and make stapling best-effort.
+
+---
+
+## 10. DNS SRV discovery and hold-until-available
+
+**Value 6 · Simplicity 6 · Total 12**
+
+**What.** (a) An origin can name a DNS SRV record; Switchboard expands it into one origin instance per target and
+port, honoring priority and weight, and refreshes it on the record's TTL. (b) An endpoint option to hold a request
+for up to a configured time while no origin is available, retrying selection, instead of failing at once.
+
+**Why.** SRV discovery is listed in "What It Doesn't Do", and `Connection.ExpandAddresses` already expands A and AAAA
+records, so the expansion path exists. Holding requests smooths rolling deploys and brief outages for clients that
+do not retry.
+
+**Design sketch.**
+
+- `OriginConnectionSettings` gains `Discovery`: `Mode` (`None`, `ARecords`, `Srv`), `SrvName`, `RefreshSeconds`
+  (default: the TTL), and `MinRefreshSeconds`.
+- SRV priority maps to the existing priority tiers, and SRV weight to origin weights.
+- .NET has no built-in SRV lookup; use a small DNS client library or a minimal SRV query implementation.
+- Hold-until-available: `RetryPolicy.WaitForOriginMs` with a poll interval, bounded by the request timeout, counted
+  in analytics.
+
+---
+
+## 11. Command-line quick proxy and config validation
+
+**Value 4 · Simplicity 8 · Total 12**
+
+**What.** `switchboard proxy --from :8080 --to http://localhost:3000` starts a gateway with one endpoint and one
+origin and no settings file. `switchboard validate sb.json` loads and validates a settings file, prints errors and
+warnings, and exits with a status code.
+
+**Why.** It lowers the effort of a first try, and `validate` lets CI check configuration changes before deploy.
+
+**Design sketch.**
+
+- Argument parsing in `Switchboard.Server`; the quick proxy builds a `SwitchboardSettings` in memory with an
+  in-memory or temporary SQLite database and the management API off unless `--management` is given.
+- `validate` reuses `PolicyValidator` and the startup checks (port conflicts excluded), with an optional `--json`
+  output.
+
+---
+
+## 12. Origin response interception
+
+**Value 6 · Simplicity 5 · Total 11**
+
+**What.** Rules that match an origin's response (status code or range, header presence or value) and replace it:
+with an error template, a static response, a redirect, or a request to another origin or endpoint.
+
+**Why.** Error templates cover errors Switchboard generates. Interception lets operators hide origin error pages,
+turn an origin's `404` into a fallback page, or send an `X-Accel-Redirect`-style header to a file origin.
+
+**Design sketch.**
+
+- Endpoint gains `ResponseRules`: `Match { StatusCodes, Header, HeaderValue }` and `Action` (`Template`, `Respond`,
+  `Redirect`, `Forward { OriginId | EndpointId, Path }`).
+- Evaluate after response headers arrive and before any body bytes are sent to the client; drain or abort the
+  origin body when replaced.
+- Interaction with the response cache (cache the replaced or original response) and retries needs an explicit rule.
+
+---
+
+## 13. Composable match expressions
+
+**Value 6 · Simplicity 5 · Total 11**
+
+**What.** Group existing match conditions (host, path, method, header, query, cookie, client IP) with AND, OR, and
+NOT, and allow regular expression values.
+
+**Why.** Conditions today combine with AND only. Composition covers most routing logic that would otherwise need a
+scripting language, which Switchboard deliberately does not ship.
+
+**Design sketch.**
+
+- A recursive `MatchExpression` model: `All`, `Any`, `Not`, and leaf conditions. The current flat condition list
+  remains valid and is treated as `All`.
+- Regular expressions use `RegexOptions.NonBacktracking` with a match timeout, so a configured pattern cannot cause
+  catastrophic backtracking.
+- Compile expressions once per configuration change; validate depth and size limits in `PolicyValidator`.
+- A dashboard editor for nested groups is the largest part of the work.
+
+---
+
+## 14. Internal certificate authority
+
+**Value 5 · Simplicity 4 · Total 9**
+
+**What.** Switchboard creates and keeps a private root and intermediate CA, issues certificates for `localhost`,
+private IPs, and internal names without any external service, and optionally serves an ACME directory so internal
+clients and other servers can obtain certificates from it.
+
+**Why.** It gives HTTPS in local development and in internal-only deployments without manual certificate work, and
+an internal ACME directory gives other internal services the same automation.
+
+**Design sketch.**
+
+- Use `CertificateRequest` in .NET to create the root (long-lived, kept offline from listeners) and an
+  intermediate (shorter-lived, rotated automatically); store both encrypted in the database like ACME
+  certificates.
+- An `Issuer` setting alongside ACME: `Acme` (default), `Internal`, or both with per-name rules (for example,
+  internal for names under `.internal` and `.local`).
+- A management API route and dashboard action to download the root certificate for installation in trust stores.
+- The ACME server half (directory, accounts, orders, challenges) is a substantial project of its own and could be
+  a later phase.
+
+**Open questions.** Whether installing the root into the local trust store from the server is in scope, or left to
+documentation.
