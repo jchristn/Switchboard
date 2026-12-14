@@ -353,6 +353,7 @@ describe('SettingsView with v6 settings', () => {
     };
   }
   const SECRET = '********';
+  const ACME_SECTION = 'Automatic TLS (ACME)';
 
   function client() {
     return {
@@ -375,6 +376,39 @@ describe('SettingsView with v6 settings', () => {
     }
     expect(screen.getByLabelText('Management port')).toHaveValue(9000);
   });
+
+  it('shows the DNS-01 provider fields only for DNS-01 and the chosen provider, and keeps masked secrets on save', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({
+      ...settings(),
+      acme: {
+        enable: false,
+        challengeType: 'Http01',
+        dns: { provider: 'Cloudflare', cloudflare: { apiToken: SECRET }, route53: {}, rfc2136: {}, webhook: {}, resolvers: [] },
+      },
+    }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const acme = within(await screen.findByRole('region', { name: ACME_SECTION }));
+    const challenge = acme.getByLabelText('Challenge type');
+    expect(acme.queryByLabelText('DNS provider')).not.toBeInTheDocument();
+    expect(acme.queryByLabelText('Cloudflare API token')).not.toBeInTheDocument();
+    fireEvent.change(challenge, { target: { value: 'Dns01' } });
+    expect(acme.getByLabelText('DNS provider')).toHaveValue('Cloudflare');
+    expect(acme.getByLabelText('Cloudflare API token')).toHaveAttribute('placeholder', 'Set; leave blank to keep');
+    expect(acme.queryByLabelText('TSIG secret')).not.toBeInTheDocument();
+    fireEvent.change(acme.getByLabelText('DNS provider'), { target: { value: 'Rfc2136' } });
+    expect(acme.getByLabelText('TSIG secret')).toBeInTheDocument();
+    expect(acme.queryByLabelText('Cloudflare API token')).not.toBeInTheDocument();
+    type(acme.getByLabelText('Name server'), 'ns1.example.com:53');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const body = c.updateSettings.mock.calls[0][0];
+    expect(body.acme.challengeType).toBe('Dns01');
+    expect(body.acme.dns.provider).toBe('Rfc2136');
+    expect(body.acme.dns.rfc2136.server).toBe('ns1.example.com:53');
+    expect(body.acme.dns.cloudflare.apiToken).toBe(SECRET);
+  }, 20000);
 
   it('edits the HTTP and TCP listeners in a form and saves them as restart-required', async () => {
     const c = client();

@@ -1187,9 +1187,17 @@ export const ACME_MAX_HOST_NAMES = 100;
 export const LETS_ENCRYPT_PRODUCTION = 'https://acme-v02.api.letsencrypt.org/directory';
 export const LETS_ENCRYPT_STAGING = 'https://acme-staging-v02.api.letsencrypt.org/directory';
 
+export const ACME_CHALLENGE_TYPES = ['Http01', 'Dns01'];
+export const ACME_DNS_PROVIDERS = ['None', 'Cloudflare', 'Route53', 'Rfc2136', 'Webhook'];
+export const ACME_TSIG_ALGORITHMS = ['hmac-sha256', 'hmac-sha512'];
+// The most propagation-check resolvers (AcmeDnsSettings.MaxResolvers).
+export const ACME_MAX_RESOLVERS = 10;
+
 // A DNS name HTTP-01 can validate: no wildcard, no IP address, at least two dot-separated labels of letters, digits, and hyphens.
-export function isCertifiableHostName(value) {
-  const name = String(value ?? '').trim().replace(/\.$/, '').toLowerCase();
+// With `allowWildcard` (DNS-01, 7.4.0) a leading "*." in front of such a name is accepted too.
+export function isCertifiableHostName(value, allowWildcard = false) {
+  let name = String(value ?? '').trim().replace(/\.$/, '').toLowerCase();
+  if (allowWildcard && name.startsWith('*.')) name = name.slice(2);
   if (name === '' || name.length > 253 || name.includes('*')) return false;
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(name) || name.includes(':')) return false;
   // No ACME service issues for a single label (localhost, intranet).
@@ -1217,9 +1225,14 @@ export function validateAcmeSettings(value, t) {
       t('policies.v.acmeHostNamesMax', { count: hostNames.length, max: ACME_MAX_HOST_NAMES, over: hostNames.length - ACME_MAX_HOST_NAMES })
     );
   }
+  const dns01 = value.challengeType === 'Dns01';
   hostNames.forEach((h) => {
-    if (!isCertifiableHostName(h)) errors.push(t('policies.v.acmeHostName', { value: h }));
+    if (!isCertifiableHostName(h, dns01)) errors.push(t('policies.v.acmeHostName', { value: h }));
   });
+  if (value.challengeType != null && !ACME_CHALLENGE_TYPES.includes(value.challengeType)) {
+    errors.push(t('policies.v.acmeChallengeType', { value: value.challengeType }));
+  }
+  errors.push(...validateAcmeDnsSettings(value.dns, value.enable && dns01, t));
   const hasKeyId = String(value.externalAccountKeyId ?? '').trim() !== '';
   const hasHmac = String(value.externalAccountHmacKey ?? '').trim() !== '';
   if (hasKeyId !== hasHmac) errors.push(t('policies.v.acmeEab'));
@@ -1235,6 +1248,73 @@ export function validateAcmeSettings(value, t) {
     const n = Number(raw);
     if (!Number.isInteger(n) || n < min || n > max) errors.push(t('policies.v.range', { field: t(label), min, max }));
   });
+  return errors;
+}
+
+// DNS-01 settings (AcmeDnsSettings, 7.4.0), mirroring PolicyValidator.ValidateAcmeDns: formats always, and the selected
+// provider's required fields when `required` (ACME on with DNS-01). A masked secret counts as set.
+export function validateAcmeDnsSettings(dns, required, t) {
+  const errors = [];
+  if (!isPlainObject(dns)) {
+    if (required) errors.push(t('policies.v.acmeDnsProvider'));
+    return errors;
+  }
+  const filled = (v) => String(v ?? '').trim() !== '';
+  const resolvers = arr(dns.resolvers);
+  if (resolvers.length > ACME_MAX_RESOLVERS) errors.push(t('policies.v.acmeDnsResolversMax', { max: ACME_MAX_RESOLVERS }));
+  resolvers.forEach((r) => {
+    if (!/^(\[[0-9a-fA-F:.]+\](:\d{1,5})?|[0-9a-fA-F:]*:[0-9a-fA-F:]+|[A-Za-z0-9.-]+(:\d{1,5})?)$/.test(String(r ?? '').trim())) {
+      errors.push(t('policies.v.acmeDnsResolver', { value: r }));
+    }
+  });
+  const webhook = isPlainObject(dns.webhook) ? dns.webhook : {};
+  if (filled(webhook.url)) {
+    let ok = false;
+    try {
+      ok = ['http:', 'https:'].includes(new URL(String(webhook.url).trim()).protocol);
+    } catch {
+      ok = false;
+    }
+    if (!ok) errors.push(t('policies.v.acmeDnsWebhookUrl'));
+  }
+  const rfc = isPlainObject(dns.rfc2136) ? dns.rfc2136 : {};
+  if (rfc.tsigAlgorithm != null && rfc.tsigAlgorithm !== '' && !ACME_TSIG_ALGORITHMS.includes(String(rfc.tsigAlgorithm).toLowerCase())) {
+    errors.push(t('policies.v.acmeDnsTsigAlgorithm', { value: rfc.tsigAlgorithm }));
+  }
+  if (filled(rfc.tsigKeyName) !== filled(rfc.tsigSecret)) errors.push(t('policies.v.acmeDnsTsigPair'));
+  if (dns.provider != null && !ACME_DNS_PROVIDERS.includes(dns.provider)) errors.push(t('policies.v.acmeDnsProvider'));
+  const ranges = [
+    ['propagationTimeoutSeconds', 'policies.settings.acmeDnsPropagationTimeout', 0, 3600],
+    ['propagationPollSeconds', 'policies.settings.acmeDnsPropagationPoll', 1, 300],
+    ['recordTtlSeconds', 'policies.settings.acmeDnsRecordTtl', 1, 86400],
+  ];
+  ranges.forEach(([key, label, min, max]) => {
+    const raw = dns[key];
+    if (raw == null || raw === '') return;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < min || n > max) errors.push(t('policies.v.range', { field: t(label), min, max }));
+  });
+  if (!required) return errors;
+  const need = (ok, label) => {
+    if (!ok) errors.push(t('policies.v.acmeDnsRequired', { field: t(label) }));
+  };
+  switch (dns.provider) {
+    case 'Cloudflare':
+      need(filled(dns.cloudflare?.apiToken), 'policies.settings.acmeCloudflareApiToken');
+      break;
+    case 'Route53':
+      // Empty credentials fall back to the server's AWS_* environment variables, which the dashboard cannot see.
+      if (filled(dns.route53?.accessKeyId)) need(filled(dns.route53?.secretAccessKey), 'policies.settings.acmeRoute53SecretAccessKey');
+      break;
+    case 'Rfc2136':
+      need(filled(rfc.server), 'policies.settings.acmeRfc2136Server');
+      break;
+    case 'Webhook':
+      need(filled(webhook.url), 'policies.settings.acmeWebhookUrl');
+      break;
+    default:
+      errors.push(t('policies.v.acmeDnsProvider'));
+  }
   return errors;
 }
 
