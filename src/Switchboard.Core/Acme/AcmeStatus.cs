@@ -4,6 +4,7 @@ namespace Switchboard.Core.Acme
 {
     using System;
     using System.Collections.Generic;
+    using Switchboard.Core.Settings;
 
     /// <summary>
     /// Automatic TLS status, as the management API reports it.
@@ -33,7 +34,8 @@ namespace Switchboard.Core.Acme
         public int HostNameCount { get; set; } = 0;
 
         /// <summary>
-        /// Configured names that cannot be certified with HTTP-01 (wildcards, IP addresses, malformed names), sorted,
+        /// Configured names that cannot be certified (with HTTP-01: wildcards; always: IP addresses, single labels, malformed
+        /// names), sorted,
         /// capped at <see cref="MaxListedNames"/> (100); <see cref="SkippedHostNameCount"/> is the full count. Never null.
         /// </summary>
         public List<string> SkippedHostNames { get; set; } = new List<string>();
@@ -66,7 +68,8 @@ namespace Switchboard.Core.Acme
         public AcmeCertificateInfo? Certificate { get; set; } = null;
 
         /// <summary>
-        /// When the served certificate is due for renewal (UTC), or null for a placeholder.
+        /// When the served certificate is due for renewal (UTC), or null for a placeholder: the time chosen in the ARI window
+        /// when renewal information is in use and known, else <see cref="RenewBeforeDays"/> before expiry.
         /// </summary>
         public DateTime? RenewalDueUtc { get; set; } = null;
 
@@ -109,6 +112,33 @@ namespace Switchboard.Core.Acme
         /// Failed attempts by this instance since startup.
         /// </summary>
         public long Failures { get; set; } = 0;
+
+        /// <summary>
+        /// How control of the names is proven (7.4.0): <c>Acme.ChallengeType</c>.
+        /// </summary>
+        public AcmeChallengeTypeEnum ChallengeType { get; set; } = AcmeChallengeTypeEnum.Http01;
+
+        /// <summary>
+        /// The DNS provider for DNS-01 (7.4.0): <c>Cloudflare</c>, <c>Route53</c>, <c>Rfc2136</c>, <c>Webhook</c>, or
+        /// <c>host:{Name}</c> for one supplied in code; null with HTTP-01 or when none is configured.
+        /// </summary>
+        public string? DnsProvider { get; set; } = null;
+
+        /// <summary>
+        /// True when <c>Acme.UseRenewalInfo</c> is set (7.4.0).
+        /// </summary>
+        public bool UseRenewalInfo { get; set; } = false;
+
+        /// <summary>
+        /// ACME Renewal Information for the served certificate (7.4.0), or null when <see cref="UseRenewalInfo"/> is off
+        /// or no certificate has been issued.
+        /// </summary>
+        public AcmeRenewalInfoStatus? RenewalInfo { get; set; } = null;
+
+        /// <summary>
+        /// Why the certificate will next be obtained (7.4.0); <see cref="RenewalDueUtc"/> says when.
+        /// </summary>
+        public AcmeRenewalReasonEnum? NextRenewalReason { get; set; } = null;
 
         /// <summary>
         /// The most names listed in <see cref="HostNames"/>, <see cref="SkippedHostNames"/>, <see cref="ExcludedHostNames"/>,

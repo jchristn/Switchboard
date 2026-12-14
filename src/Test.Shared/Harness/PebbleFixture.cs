@@ -15,7 +15,9 @@ namespace Test.Shared.Harness
     /// <summary>
     /// Pebble (Let's Encrypt's test ACME server) and its DNS stub (pebble-challtestsrv) in Docker, for the ACME tests.
     /// The DNS stub answers every name with the Docker host's address, so Pebble validates HTTP-01 challenges against
-    /// a listener on this machine at <see cref="ChallengePort"/>. Dispose removes the containers and their network.
+    /// a listener on this machine at <see cref="ChallengePort"/>. For DNS-01 (7.4.0), the stub's TXT records are set
+    /// through its management API (<see cref="SetTxtAsync"/>), and its DNS port is published at <see cref="DnsPort"/> so
+    /// the propagation check can ask it. Dispose removes the containers and their network.
     /// Needs Docker; <see cref="SkipReason"/> says why the tests cannot run when it is missing.
     /// </summary>
     public sealed class PebbleFixture : IDisposable
@@ -69,6 +71,21 @@ namespace Test.Shared.Harness
         public int ChallengePort { get; }
 
         /// <summary>
+        /// Port on 127.0.0.1 where the DNS stub answers (UDP and TCP), for <c>Acme.Dns.Resolvers</c>.
+        /// </summary>
+        public int DnsPort { get; }
+
+        /// <summary>
+        /// The DNS stub's management API (<c>/set-txt</c>, <c>/clear-txt</c>, ...).
+        /// </summary>
+        public string ChallTestSrvUrl { get; }
+
+        /// <summary>
+        /// Pebble's management API (<c>/roots/0</c>, <c>/set-renewal-info/</c>, ...).
+        /// </summary>
+        public string ManagementUrl => "https://127.0.0.1:" + _ManagementPort;
+
+        /// <summary>
         /// PEM file of the CA that signed Pebble's own HTTPS certificate (for <c>Acme.TrustedCaCertificateFile</c>).
         /// </summary>
         public string CaFile { get; }
@@ -102,6 +119,9 @@ namespace Test.Shared.Harness
             ChallengePort = challengePort;
             int acmePort = TestPorts.Next();
             _ManagementPort = TestPorts.Next();
+            DnsPort = TestPorts.Next();
+            int challManagementPort = TestPorts.Next();
+            ChallTestSrvUrl = "http://127.0.0.1:" + challManagementPort;
             DirectoryUrl = "https://127.0.0.1:" + acmePort + "/dir";
             _TempDir = Path.Combine(Path.GetTempPath(), "sb_pebble_" + _Id);
             Directory.CreateDirectory(_TempDir);
@@ -127,7 +147,9 @@ namespace Test.Shared.Harness
             try
             {
                 Docker("network create " + network, 30000);
-                Docker("run -d --rm --name " + dns + " --network " + network + " " + ChallTestSrvImage
+                Docker("run -d --rm --name " + dns + " --network " + network
+                    + " -p 127.0.0.1:" + DnsPort + ":8053/udp -p 127.0.0.1:" + DnsPort + ":8053/tcp -p 127.0.0.1:" + challManagementPort + ":8055"
+                    + " " + ChallTestSrvImage
                     + " -defaultIPv4 " + HostAddress() + " -defaultIPv6 \"\" -http01 \"\" -https01 \"\" -tlsalpn01 \"\" -doh \"\"", 120000);
                 Docker("run -d --rm --name " + pebble + " --network " + network
                     + " -p 127.0.0.1:" + acmePort + ":14000 -p 127.0.0.1:" + _ManagementPort + ":15000"
@@ -135,6 +157,7 @@ namespace Test.Shared.Harness
                     + " -v " + configPath + ":/pebble-config.json:ro " + PebbleImage
                     + " -config /pebble-config.json -dnsserver " + dns + ":8053", 120000);
                 WaitForDirectory();
+                WaitForChallTestSrv();
             }
             catch
             {
@@ -156,6 +179,41 @@ namespace Test.Shared.Harness
             using HttpClient http = TrustingClient();
             string pem = http.GetStringAsync("https://127.0.0.1:" + _ManagementPort + "/roots/0").GetAwaiter().GetResult();
             return X509Certificate2.CreateFromPem(pem);
+        }
+
+        /// <summary>
+        /// Add a TXT value at a name on the DNS stub (it keeps every value added).
+        /// </summary>
+        /// <param name="name">Record name.</param>
+        /// <param name="value">Value.</param>
+        /// <returns>Task.</returns>
+        public async Task SetTxtAsync(string name, string value)
+        {
+            await PostChallTestSrvAsync("/set-txt", "{\"host\":\"" + name.TrimEnd('.') + ".\",\"value\":\"" + value + "\"}").ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Remove every TXT value at a name on the DNS stub.
+        /// </summary>
+        /// <param name="name">Record name.</param>
+        /// <returns>Task.</returns>
+        public async Task ClearTxtAsync(string name)
+        {
+            await PostChallTestSrvAsync("/clear-txt", "{\"host\":\"" + name.TrimEnd('.') + ".\"}").ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Override Pebble's renewal information (ARI) for a certificate.
+        /// </summary>
+        /// <param name="certificatePem">The certificate, PEM.</param>
+        /// <param name="ariJson">The renewalInfo JSON to answer with.</param>
+        /// <returns>Task.</returns>
+        public async Task SetRenewalInfoAsync(string certificatePem, string ariJson)
+        {
+            using HttpClient http = TrustingClient();
+            string body = System.Text.Json.JsonSerializer.Serialize(new { Certificate = certificatePem, ARIResponse = ariJson });
+            using HttpResponseMessage resp = await http.PostAsync(ManagementUrl + "/set-renewal-info/", new StringContent(body, Encoding.UTF8, "application/json")).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) throw new InvalidOperationException("set-renewal-info failed: " + (int)resp.StatusCode + " " + await resp.Content.ReadAsStringAsync().ConfigureAwait(false));
         }
 
         /// <summary>
@@ -206,6 +264,34 @@ namespace Test.Shared.Harness
                 Thread.Sleep(250);
             }
             throw new InvalidOperationException("Pebble did not start: " + last?.Message + Environment.NewLine + Logs());
+        }
+
+        private void WaitForChallTestSrv()
+        {
+            using HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
+            DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+            Exception? last = null;
+            while (DateTime.UtcNow < deadline)
+            {
+                try
+                {
+                    using HttpResponseMessage resp = http.PostAsync(ChallTestSrvUrl + "/clear-txt", new StringContent("{\"host\":\"ready.sbtest.example.\"}", Encoding.UTF8, "application/json")).GetAwaiter().GetResult();
+                    if (resp.IsSuccessStatusCode) return;
+                }
+                catch (Exception e) when (e is HttpRequestException || e is TaskCanceledException)
+                {
+                    last = e;
+                }
+                Thread.Sleep(250);
+            }
+            throw new InvalidOperationException("pebble-challtestsrv did not start: " + last?.Message);
+        }
+
+        private async Task PostChallTestSrvAsync(string path, string json)
+        {
+            using HttpClient http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            using HttpResponseMessage resp = await http.PostAsync(ChallTestSrvUrl + path, new StringContent(json, Encoding.UTF8, "application/json")).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) throw new InvalidOperationException("challtestsrv " + path + " failed: " + (int)resp.StatusCode);
         }
 
         private static HttpClient TrustingClient()

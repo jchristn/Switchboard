@@ -14,7 +14,7 @@ namespace Switchboard.Core.Acme
     using Switchboard.Core.Security;
 
     /// <summary>
-    /// Keeps the ACME account, the certificate, and pending HTTP-01 challenges in the database
+    /// Keeps the ACME account, the certificate, its renewal information, and pending HTTP-01 challenges in the database
     /// (<see cref="AcmeRecord"/>), so every instance sharing it, and a replacement container, uses the same ones. The
     /// account key and the certificate's PKCS#12 (with its private key) are encrypted with the secret encryption key.
     /// </summary>
@@ -26,6 +26,12 @@ namespace Switchboard.Core.Acme
         /// Identifier of the certificate record.
         /// </summary>
         public const string CertificateId = "certificate";
+
+        /// <summary>
+        /// Identifier of the renewal information record (7.4.0): the ARI window of the stored certificate and the renewal
+        /// time chosen in it, shared by every instance.
+        /// </summary>
+        public const string RenewalInfoId = "renewal-info";
 
         #endregion
 
@@ -136,6 +142,37 @@ namespace Switchboard.Core.Acme
                 Pfx = Encrypt(Convert.ToBase64String(certificate.Pfx), CertificateId)
             };
             await _Records.WriteAsync(new AcmeRecord(CertificateId, JsonSerializer.Serialize(json, _Json)), token).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// Read the stored renewal information (7.4.0).
+        /// </summary>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The record, or null when there is none or it cannot be read.</returns>
+        public async Task<AcmeStoredRenewalInfo?> ReadRenewalInfoAsync(CancellationToken token = default)
+        {
+            AcmeRecord? record = await _Records.GetAsync(RenewalInfoId, token).ConfigureAwait(false);
+            if (record == null) return null;
+            try
+            {
+                return JsonSerializer.Deserialize<AcmeStoredRenewalInfo>(record.Value, _Json);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Write the renewal information (7.4.0). It holds no secrets and is stored as is.
+        /// </summary>
+        /// <param name="info">Renewal information.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>Task.</returns>
+        public async Task WriteRenewalInfoAsync(AcmeStoredRenewalInfo info, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(info);
+            await _Records.WriteAsync(new AcmeRecord(RenewalInfoId, JsonSerializer.Serialize(info, _Json)), token).ConfigureAwait(false);
         }
 
         /// <summary>

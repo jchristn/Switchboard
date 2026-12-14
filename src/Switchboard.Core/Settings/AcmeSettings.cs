@@ -9,7 +9,8 @@ namespace Switchboard.Core.Settings
     /// Automatic TLS certificates from an ACME service (Let's Encrypt by default). When enabled, Switchboard obtains
     /// one certificate covering every configured host name, serves it on the TLS listener, stores it (encrypted with
     /// <c>Management.SecretEncryptionKey</c>) in the database, and renews it before it expires. Domain ownership is
-    /// proven with the HTTP-01 challenge, answered by a plain HTTP listener on <see cref="HttpChallengePort"/>.
+    /// proven with the HTTP-01 challenge, answered by a plain HTTP listener on <see cref="HttpChallengePort"/>, or with
+    /// the DNS-01 challenge through a DNS provider (<see cref="ChallengeType"/>, <see cref="Dns"/>).
     /// Changes require a restart.
     /// </summary>
     public class AcmeSettings
@@ -59,8 +60,9 @@ namespace Switchboard.Core.Settings
         public const int MaxHostNames = 100;
 
         /// <summary>
-        /// Host names to put on the certificate. Exact names only; wildcards need the DNS-01 challenge, which is not
-        /// supported, and are ignored with a warning. At most <see cref="MaxHostNames"/> (100) entries, validated by
+        /// Host names to put on the certificate. With the HTTP-01 challenge (the default), exact names only: wildcards
+        /// are ignored with a warning. With <see cref="ChallengeType"/> <see cref="AcmeChallengeTypeEnum.Dns01"/>, wildcard
+        /// names (<c>*.example.com</c>) are certified too. At most <see cref="MaxHostNames"/> (100) entries, validated by
         /// <c>PUT /settings</c> and at startup; these names come first in the order, before endpoint host names. Never null.
         /// </summary>
         public List<string> HostNames
@@ -182,9 +184,37 @@ namespace Switchboard.Core.Settings
             set => _OrderTimeoutSeconds = Math.Clamp(value, 10, 3600);
         }
 
+        /// <summary>
+        /// How control of the host names is proven (7.4.0). Default is <see cref="AcmeChallengeTypeEnum.Http01"/>.
+        /// <see cref="AcmeChallengeTypeEnum.Dns01"/> publishes TXT records through <see cref="Dns"/> and allows wildcard
+        /// names.
+        /// </summary>
+        public AcmeChallengeTypeEnum ChallengeType { get; set; } = AcmeChallengeTypeEnum.Http01;
+
+        /// <summary>
+        /// DNS-01 settings (7.4.0): the DNS provider, its credentials, and the propagation check. Used only when
+        /// <see cref="ChallengeType"/> is <see cref="AcmeChallengeTypeEnum.Dns01"/>. Never null.
+        /// </summary>
+        public AcmeDnsSettings Dns
+        {
+            get => _Dns;
+            set => _Dns = value ?? new AcmeDnsSettings();
+        }
+
+        /// <summary>
+        /// Use ACME Renewal Information (ARI, RFC 9773) when the ACME service offers it (7.4.0): ask the service when to
+        /// renew each certificate, renew at a random time inside the window it suggests (at once when the window is in
+        /// the past, which is how a service announces a revoked or soon-revoked certificate), and mark the new order as
+        /// the replacement of the old certificate. Without ARI from the service, renewal falls back to
+        /// <see cref="RenewBeforeDays"/>. Default is false.
+        /// </summary>
+        public bool UseRenewalInfo { get; set; } = false;
+
         #endregion
 
         #region Private-Members
+
+        private AcmeDnsSettings _Dns = new AcmeDnsSettings();
 
         private string _DirectoryUrl = LetsEncryptProduction;
         private List<string> _HostNames = new List<string>();

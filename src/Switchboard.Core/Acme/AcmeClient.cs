@@ -21,8 +21,8 @@ namespace Switchboard.Core.Acme
     using Switchboard.Core.Settings;
 
     /// <summary>
-    /// A minimal ACME (RFC 8555) client: directory, nonces, accounts (with external account binding), and ordering a
-    /// certificate through challenges, finalization, and download. Signed requests that the service rejects with
+    /// A minimal ACME (RFC 8555) client: directory, nonces, accounts (with external account binding), ordering a
+    /// certificate through challenges, finalization, and download, and renewal information (ARI, RFC 9773). Signed requests that the service rejects with
     /// <c>badNonce</c> are retried with a fresh nonce.
     /// </summary>
     public sealed class AcmeClient : IDisposable
@@ -147,15 +147,38 @@ namespace Switchboard.Core.Acme
         /// <param name="provider">Challenge provider.</param>
         /// <param name="token">Cancellation token.</param>
         /// <returns>The PEM certificate chain, leaf first.</returns>
-        public async Task<string> OrderCertificateAsync(AcmeAccount account, IReadOnlyList<string> hostNames, AsymmetricAlgorithm certificateKey, IAcmeChallengeProvider provider, CancellationToken token = default)
+        public Task<string> OrderCertificateAsync(AcmeAccount account, IReadOnlyList<string> hostNames, AsymmetricAlgorithm certificateKey, IAcmeChallengeProvider provider, CancellationToken token = default)
+        {
+            return OrderCertificateAsync(account, hostNames, certificateKey, provider, null, token);
+        }
+
+        /// <summary>
+        /// Order a certificate that replaces an earlier one (7.4.0): as the other overload, with the earlier
+        /// certificate's ARI identifier sent as the order's <c>replaces</c> (RFC 9773 section 5) when the service offers
+        /// renewal information. When the service refuses the order because of it (for example the certificate was already
+        /// replaced), the order is placed again without it.
+        /// </summary>
+        /// <param name="account">Account.</param>
+        /// <param name="hostNames">Host names; at least one.</param>
+        /// <param name="certificateKey">Key for the certificate.</param>
+        /// <param name="provider">Challenge provider.</param>
+        /// <param name="replaces">ARI identifier of the certificate being replaced (<see cref="AcmeRenewalInfo.CertificateIdentifier"/>),
+        /// or null.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The PEM certificate chain, leaf first.</returns>
+        public async Task<string> OrderCertificateAsync(AcmeAccount account, IReadOnlyList<string> hostNames, AsymmetricAlgorithm certificateKey, IAcmeChallengeProvider provider, string? replaces, CancellationToken token = default)
         {
             ArgumentNullException.ThrowIfNull(account);
             ArgumentNullException.ThrowIfNull(certificateKey);
             ArgumentNullException.ThrowIfNull(provider);
             if (hostNames == null || hostNames.Count < 1) throw new ArgumentException("At least one host name is required.", nameof(hostNames));
 
+            // DNS-01 waits for the records to propagate before validation; that wait comes on top of the order timeout.
+            int seconds = _Settings.OrderTimeoutSeconds;
+            if (String.Equals(provider.ChallengeType, "dns-01", StringComparison.Ordinal) && !_Settings.Dns.SkipPropagationCheck)
+                seconds += _Settings.Dns.PropagationTimeoutSeconds;
             using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-            deadline.CancelAfter(TimeSpan.FromSeconds(_Settings.OrderTimeoutSeconds));
+            deadline.CancelAfter(TimeSpan.FromSeconds(seconds));
             CancellationToken ct = deadline.Token;
 
             try
@@ -163,19 +186,32 @@ namespace Switchboard.Core.Acme
                 JsonObject directory = await GetDirectoryAsync(ct).ConfigureAwait(false);
                 JsonArray identifiers = new JsonArray();
                 foreach (string host in hostNames) identifiers.Add(new JsonObject { ["type"] = "dns", ["value"] = host });
+                string newOrderUrl = directory["newOrder"]!.GetValue<string>();
+                bool sendReplaces = !String.IsNullOrEmpty(replaces) && !String.IsNullOrEmpty(directory["renewalInfo"]?.GetValue<string>());
 
-                AcmeResponse created = await PostAsync(directory["newOrder"]!.GetValue<string>(), new JsonObject { ["identifiers"] = identifiers }, account.Key, account.Url, ct).ConfigureAwait(false);
+                AcmeResponse created;
+                if (sendReplaces)
+                {
+                    try
+                    {
+                        created = await PostAsync(newOrderUrl, new JsonObject { ["identifiers"] = identifiers.DeepClone(), ["replaces"] = replaces }, account.Key, account.Url, ct).ConfigureAwait(false);
+                    }
+                    catch (AcmeException e) when (e.StatusCode >= 400 && e.StatusCode != 429 && e.ProblemType != "urn:ietf:params:acme:error:rejectedIdentifier")
+                    {
+                        _Logging?.Info(_Header + "the ACME service refused the order as a replacement (" + e.Message + "); ordering without replaces");
+                        created = await PostAsync(newOrderUrl, new JsonObject { ["identifiers"] = identifiers }, account.Key, account.Url, ct).ConfigureAwait(false);
+                    }
+                }
+                else
+                {
+                    created = await PostAsync(newOrderUrl, new JsonObject { ["identifiers"] = identifiers }, account.Key, account.Url, ct).ConfigureAwait(false);
+                }
                 if (String.IsNullOrEmpty(created.Location)) throw new AcmeException("The ACME service created an order but did not return its URL.");
                 string orderUrl = created.Location;
                 JsonObject order = created.Json();
-                _Logging?.Info(_Header + "order created for " + String.Join(", ", hostNames));
+                _Logging?.Info(_Header + "order created for " + String.Join(", ", hostNames) + (sendReplaces ? " (replacing " + replaces + ")" : ""));
 
-                JsonArray authorizations = order["authorizations"] as JsonArray ?? new JsonArray();
-                foreach (JsonNode? authz in authorizations)
-                {
-                    string? url = authz?.GetValue<string>();
-                    if (!String.IsNullOrEmpty(url)) await AuthorizeAsync(account, url, provider, ct).ConfigureAwait(false);
-                }
+                await AuthorizeAllAsync(account, order["authorizations"] as JsonArray ?? new JsonArray(), provider, ct).ConfigureAwait(false);
 
                 order = await PollOrderAsync(account, orderUrl, new[] { "ready", "valid" }, ct).ConfigureAwait(false);
                 if (Status(order) == "ready")
@@ -193,7 +229,48 @@ namespace Switchboard.Core.Acme
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                throw new AcmeException("The ACME order did not finish within " + _Settings.OrderTimeoutSeconds + " seconds (Acme.OrderTimeoutSeconds).");
+                throw new AcmeException("The ACME order did not finish within " + seconds + " seconds (Acme.OrderTimeoutSeconds"
+                    + (seconds != _Settings.OrderTimeoutSeconds ? " plus Acme.Dns.PropagationTimeoutSeconds" : "") + ").");
+            }
+        }
+
+        /// <summary>
+        /// Ask the service when to renew a certificate (ACME Renewal Information, RFC 9773). Unauthenticated.
+        /// </summary>
+        /// <param name="certificate">Certificate the service issued.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The suggested window, or null when the service does not offer renewal information.</returns>
+        /// <exception cref="AcmeException">Thrown when the service answers with an error or something other than a
+        /// renewal window.</exception>
+        /// <exception cref="ArgumentException">Thrown when the certificate has no authority key identifier.</exception>
+        public async Task<AcmeRenewalInfo?> GetRenewalInfoAsync(X509Certificate2 certificate, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(certificate);
+            JsonObject directory = await GetDirectoryAsync(token).ConfigureAwait(false);
+            string? baseUrl = directory["renewalInfo"]?.GetValue<string>();
+            if (String.IsNullOrEmpty(baseUrl)) return null;
+            string id = AcmeRenewalInfo.CertificateIdentifier(certificate);
+            using (HttpResponseMessage response = await SendAsync(new HttpRequestMessage(HttpMethod.Get, baseUrl.TrimEnd('/') + "/" + id), token).ConfigureAwait(false))
+            {
+                string body = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode) throw Problem(response, body, "Fetching renewal information");
+                JsonObject info = ParseObject(body, "renewal information");
+                DateTime start = ParseTime(info["suggestedWindow"]?["start"], "suggestedWindow.start");
+                DateTime end = ParseTime(info["suggestedWindow"]?["end"], "suggestedWindow.end");
+                if (end <= start) throw new AcmeException("The ACME service's renewal window ends before it starts.");
+                string? explanation = null;
+                try
+                {
+                    explanation = info["explanationURL"]?.GetValue<string>();
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                TimeSpan? retryAfter = null;
+                RetryConditionHeaderValue? header = response.Headers.RetryAfter;
+                if (header?.Delta != null) retryAfter = header.Delta.Value;
+                else if (header?.Date != null) retryAfter = header.Date.Value - DateTimeOffset.UtcNow;
+                return new AcmeRenewalInfo(id, start, end, explanation, retryAfter);
             }
         }
 
@@ -209,54 +286,80 @@ namespace Switchboard.Core.Acme
 
         #region Private-Methods
 
-        private async Task AuthorizeAsync(AcmeAccount account, string authzUrl, IAcmeChallengeProvider provider, CancellationToken ct)
+        // Present every pending challenge first, let the provider wait until all can be seen (DNS-01 propagation), then
+        // ask the service to validate each and wait for the results; every presented response is cleaned up at the end.
+        private async Task AuthorizeAllAsync(AcmeAccount account, JsonArray authorizations, IAcmeChallengeProvider provider, CancellationToken ct)
         {
-            JsonObject authz = (await PostAsync(authzUrl, null, account.Key, account.Url, ct).ConfigureAwait(false)).Json();
-            string host = authz["identifier"]?["value"]?.GetValue<string>() ?? "(unknown)";
-            string status = Status(authz);
-            if (status == "valid") return;
-            if (status != "pending") throw new AcmeException("The authorization for " + host + " is " + status + ".");
-
-            JsonObject? challenge = null;
-            foreach (JsonNode? c in authz["challenges"] as JsonArray ?? new JsonArray())
-            {
-                if (c is JsonObject o && o["type"]?.GetValue<string>() == provider.ChallengeType) { challenge = o; break; }
-            }
-            if (challenge == null)
-                throw new AcmeException("The ACME service offered no " + provider.ChallengeType + " challenge for " + host + ".");
-
-            string challengeToken = challenge["token"]?.GetValue<string>() ?? throw new AcmeException("The " + provider.ChallengeType + " challenge for " + host + " has no token.");
-            string challengeUrl = challenge["url"]?.GetValue<string>() ?? throw new AcmeException("The " + provider.ChallengeType + " challenge for " + host + " has no URL.");
-            string keyAuthorization = AcmeJws.KeyAuthorization(challengeToken, account.Key);
-
-            await provider.PresentAsync(host, challengeToken, keyAuthorization, ct).ConfigureAwait(false);
+            List<PresentedChallenge> presented = new List<PresentedChallenge>();
             try
             {
-                await PostAsync(challengeUrl, new JsonObject(), account.Key, account.Url, ct).ConfigureAwait(false);
-                while (true)
+                foreach (JsonNode? node in authorizations)
                 {
-                    AcmeResponse polled = await PostAsync(authzUrl, null, account.Key, account.Url, ct).ConfigureAwait(false);
-                    authz = polled.Json();
-                    status = Status(authz);
-                    if (status == "valid")
+                    string? authzUrl = node?.GetValue<string>();
+                    if (String.IsNullOrEmpty(authzUrl)) continue;
+                    JsonObject authz = (await PostAsync(authzUrl, null, account.Key, account.Url, ct).ConfigureAwait(false)).Json();
+                    string host = authz["identifier"]?["value"]?.GetValue<string>() ?? "(unknown)";
+                    bool wildcard = authz["wildcard"]?.GetValue<bool>() ?? false;
+                    string label = wildcard ? "*." + host : host;
+                    string status = Status(authz);
+                    if (status == "valid") continue;
+                    if (status != "pending") throw new AcmeException("The authorization for " + label + " is " + status + ".");
+
+                    JsonObject? challenge = null;
+                    foreach (JsonNode? c in authz["challenges"] as JsonArray ?? new JsonArray())
                     {
-                        _Logging?.Debug(_Header + host + " validated with " + provider.ChallengeType);
-                        return;
+                        if (c is JsonObject o && o["type"]?.GetValue<string>() == provider.ChallengeType) { challenge = o; break; }
                     }
-                    if (status != "pending" && status != "processing")
-                        throw new AcmeException("Validation of " + host + " failed: " + ChallengeError(authz, provider.ChallengeType), ChallengeErrorType(authz, provider.ChallengeType));
-                    await Task.Delay(polled.RetryAfter, ct).ConfigureAwait(false);
+                    if (challenge == null)
+                    {
+                        string hint = wildcard ? " (wildcard names need the dns-01 challenge: set Acme.ChallengeType to Dns01)" : "";
+                        throw new AcmeException("The ACME service offered no " + provider.ChallengeType + " challenge for " + label + hint + ".");
+                    }
+
+                    string challengeToken = challenge["token"]?.GetValue<string>() ?? throw new AcmeException("The " + provider.ChallengeType + " challenge for " + label + " has no token.");
+                    string challengeUrl = challenge["url"]?.GetValue<string>() ?? throw new AcmeException("The " + provider.ChallengeType + " challenge for " + label + " has no URL.");
+                    string keyAuthorization = AcmeJws.KeyAuthorization(challengeToken, account.Key);
+
+                    PresentedChallenge p = new PresentedChallenge(host, label, challengeToken, challengeUrl, authzUrl);
+                    presented.Add(p);
+                    await provider.PresentAsync(host, challengeToken, keyAuthorization, ct).ConfigureAwait(false);
+                }
+                if (presented.Count == 0) return;
+
+                await provider.WaitUntilReadyAsync(ct).ConfigureAwait(false);
+                foreach (PresentedChallenge p in presented)
+                    await PostAsync(p.ChallengeUrl, new JsonObject(), account.Key, account.Url, ct).ConfigureAwait(false);
+
+                foreach (PresentedChallenge p in presented)
+                {
+                    while (true)
+                    {
+                        AcmeResponse polled = await PostAsync(p.AuthorizationUrl, null, account.Key, account.Url, ct).ConfigureAwait(false);
+                        JsonObject authz = polled.Json();
+                        string status = Status(authz);
+                        if (status == "valid")
+                        {
+                            _Logging?.Debug(_Header + p.Label + " validated with " + provider.ChallengeType);
+                            break;
+                        }
+                        if (status != "pending" && status != "processing")
+                            throw new AcmeException("Validation of " + p.Label + " failed: " + ChallengeError(authz, provider.ChallengeType), ChallengeErrorType(authz, provider.ChallengeType));
+                        await Task.Delay(polled.RetryAfter, ct).ConfigureAwait(false);
+                    }
                 }
             }
             finally
             {
-                try
+                foreach (PresentedChallenge p in presented)
                 {
-                    await provider.CleanupAsync(host, challengeToken, CancellationToken.None).ConfigureAwait(false);
-                }
-                catch (Exception e)
-                {
-                    _Logging?.Debug(_Header + "challenge cleanup for " + host + " failed: " + e.Message);
+                    try
+                    {
+                        await provider.CleanupAsync(p.Host, p.Token, CancellationToken.None).ConfigureAwait(false);
+                    }
+                    catch (Exception e)
+                    {
+                        _Logging?.Warn(_Header + "challenge cleanup for " + p.Label + " failed: " + e.Message);
+                    }
                 }
             }
         }
@@ -422,6 +525,21 @@ namespace Switchboard.Core.Acme
             return null;
         }
 
+        private static DateTime ParseTime(JsonNode? node, string what)
+        {
+            string? text = null;
+            try
+            {
+                text = node?.GetValue<string>();
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            if (text == null || !DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out DateTime value))
+                throw new AcmeException("The ACME service's renewal information has no valid " + what + ".");
+            return DateTime.SpecifyKind(value, DateTimeKind.Utc);
+        }
+
         private static JsonObject ParseObject(string body, string what)
         {
             try
@@ -474,6 +592,24 @@ namespace Switchboard.Core.Acme
         #endregion
 
         #region Private-Classes
+
+        private sealed class PresentedChallenge
+        {
+            public string Host { get; }
+            public string Label { get; }
+            public string Token { get; }
+            public string ChallengeUrl { get; }
+            public string AuthorizationUrl { get; }
+
+            public PresentedChallenge(string host, string label, string token, string challengeUrl, string authorizationUrl)
+            {
+                Host = host;
+                Label = label;
+                Token = token;
+                ChallengeUrl = challengeUrl;
+                AuthorizationUrl = authorizationUrl;
+            }
+        }
 
         private sealed class AcmeResponse
         {

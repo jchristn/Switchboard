@@ -3,6 +3,7 @@
 namespace Switchboard.Core
 {
     using System;
+    using Switchboard.Core.Acme;
     using Switchboard.Core.SharedState;
 
     /// <summary>
@@ -86,6 +87,14 @@ namespace Switchboard.Core
             get => _SharedStateStoreTimeoutMs;
             set => _SharedStateStoreTimeoutMs = Math.Clamp(value, HostSharedStateStore.MinimumTimeoutMs, HostSharedStateStore.MaximumTimeoutMs);
         }
+
+        /// <summary>
+        /// A DNS provider supplied by the host for ACME DNS-01 challenges (7.4.0), used instead of the provider named by
+        /// <c>Acme.Dns.Provider</c> when <c>Acme.ChallengeType</c> is <c>Dns01</c>. Null (the default) builds the provider
+        /// from the settings. The daemon never disposes it; it must stay usable until <c>StopAsync</c> or <c>Dispose</c>
+        /// returns. The management API reports it as <c>host:&lt;Name&gt;</c>.
+        /// </summary>
+        public IDnsProvider? DnsProvider { get; set; } = null;
 
         #endregion
 

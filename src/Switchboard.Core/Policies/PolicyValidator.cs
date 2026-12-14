@@ -457,6 +457,61 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
+        /// Validate the DNS-01 settings (7.4.0). With <c>Acme.ChallengeType</c> <c>Dns01</c> on an enabled ACME, a provider
+        /// is required (unless the host supplies one) with the settings it needs. Whatever the challenge type, the formats
+        /// that are set are checked: resolvers, the webhook URL, the RFC 2136 server, TSIG key, and algorithm.
+        /// </summary>
+        /// <param name="acme">ACME settings; may be null.</param>
+        /// <param name="hostProvider">True when the host supplies a DNS provider in code.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        public static List<string> ValidateAcmeDns(AcmeSettings? acme, bool hostProvider = false)
+        {
+            List<string> errors = new List<string>();
+            if (acme == null) return errors;
+            AcmeDnsSettings dns = acme.Dns;
+            CheckCount(errors, "Acme.Dns.Resolvers", dns.Resolvers.Count, AcmeDnsSettings.MaxResolvers);
+            foreach (string resolver in dns.Resolvers)
+            {
+                if (!Switchboard.Core.Acme.Dns.DnsServerAddress.TryParse(resolver, out _))
+                    errors.Add("Acme.Dns.Resolvers: '" + resolver + "' is not host or host:port.");
+            }
+            if (dns.Webhook.Url != null && !Switchboard.Core.Acme.Dns.WebhookDnsProvider.IsValidUrl(dns.Webhook.Url))
+                errors.Add("Acme.Dns.Webhook.Url must be an absolute http or https URL.");
+            if (dns.Rfc2136.Server != null && !Switchboard.Core.Acme.Dns.DnsServerAddress.TryParse(dns.Rfc2136.Server, out _))
+                errors.Add("Acme.Dns.Rfc2136.Server must be host or host:port.");
+            if (!Switchboard.Core.Acme.Dns.DnsTsig.IsSupported(dns.Rfc2136.TsigAlgorithm))
+                errors.Add("Acme.Dns.Rfc2136.TsigAlgorithm must be hmac-sha256 or hmac-sha512.");
+            if (!String.IsNullOrEmpty(dns.Rfc2136.TsigSecret) && !IsBase64(dns.Rfc2136.TsigSecret))
+                errors.Add("Acme.Dns.Rfc2136.TsigSecret must be base64.");
+            if ((dns.Rfc2136.TsigKeyName != null) != !String.IsNullOrEmpty(dns.Rfc2136.TsigSecret))
+                errors.Add("Acme.Dns.Rfc2136.TsigKeyName and TsigSecret go together: set both or neither.");
+
+            if (!acme.Enable || acme.ChallengeType != AcmeChallengeTypeEnum.Dns01 || hostProvider) return errors;
+            switch (dns.Provider)
+            {
+                case AcmeDnsProviderEnum.None:
+                    errors.Add("Acme.ChallengeType is Dns01, so Acme.Dns.Provider is required (Cloudflare, Route53, Rfc2136, or Webhook).");
+                    break;
+                case AcmeDnsProviderEnum.Cloudflare:
+                    if (String.IsNullOrWhiteSpace(dns.Cloudflare.ApiToken)) errors.Add("Acme.Dns.Cloudflare.ApiToken is required for the Cloudflare DNS provider.");
+                    break;
+                case AcmeDnsProviderEnum.Route53:
+                    bool settingsKey = dns.Route53.AccessKeyId != null;
+                    bool environmentKey = !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("AWS_ACCESS_KEY_ID")) && !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("AWS_SECRET_ACCESS_KEY"));
+                    if (settingsKey && String.IsNullOrEmpty(dns.Route53.SecretAccessKey)) errors.Add("Acme.Dns.Route53.SecretAccessKey is required with AccessKeyId.");
+                    if (!settingsKey && !environmentKey) errors.Add("Acme.Dns.Route53 needs AccessKeyId and SecretAccessKey (or the AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY environment variables).");
+                    break;
+                case AcmeDnsProviderEnum.Rfc2136:
+                    if (dns.Rfc2136.Server == null) errors.Add("Acme.Dns.Rfc2136.Server is required for the RFC 2136 DNS provider.");
+                    break;
+                case AcmeDnsProviderEnum.Webhook:
+                    if (dns.Webhook.Url == null) errors.Add("Acme.Dns.Webhook.Url is required for the webhook DNS provider.");
+                    break;
+            }
+            return errors;
+        }
+
+        /// <summary>
         /// Validate the embedded lists of a credential: <c>ApiKeyEndpoints</c> holds at most
         /// <see cref="MaxApiKeyEndpoints"/> entries.
         /// </summary>
@@ -575,6 +630,19 @@ namespace Switchboard.Core.Policies
                 }
             }
             CheckCount(errors, field, patterns, MaxDecisionBodyRoutes);
+        }
+
+        private static bool IsBase64(string value)
+        {
+            try
+            {
+                Convert.FromBase64String(value);
+                return true;
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
         }
 
         private static void CheckCount(List<string> errors, string field, int count, int max)
