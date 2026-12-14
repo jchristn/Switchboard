@@ -90,7 +90,8 @@ namespace Switchboard.Core.Telemetry
             "switchboard_dns_resolution_duration_seconds",
             "switchboard_tcp_connect_duration_seconds",
             "switchboard_analytics_flush_duration_seconds",
-            "switchboard_hook_duration_seconds"
+            "switchboard_hook_duration_seconds",
+            "switchboard_forward_auth_duration_seconds"
         };
 
         /// <summary>
@@ -195,7 +196,11 @@ namespace Switchboard.Core.Telemetry
         private static readonly Counter<long> _RetryBudgetExhaustedTotal = Meter.CreateCounter<long>(
             "switchboard_retry_budget_exhausted_total", "retries", "Retries skipped because the endpoint's retry budget was exhausted, by endpoint.");
         private static readonly Counter<long> _AuthFailuresTotal = Meter.CreateCounter<long>(
-            "switchboard_auth_failures_total", "requests", "Requests rejected by built-in authentication, by endpoint, scheme (ApiKey, Jwt, ApiKey+Jwt; 'method' carries the same value for compatibility), and reason.");
+            "switchboard_auth_failures_total", "requests", "Requests rejected by built-in authentication, by endpoint, scheme (ApiKey, Jwt, Basic, ForwardAuth, or the enabled schemes joined with '+', for example ApiKey+Jwt; 'method' carries the same value for compatibility), and reason.");
+        private static readonly Counter<long> _ForwardAuthTotal = Meter.CreateCounter<long>(
+            "switchboard_forward_auth_total", "requests", "Forward authentication checks, by endpoint and outcome (allowed, cached, denied, timeout, unavailable).");
+        private static readonly Histogram<double> _ForwardAuthDurationSeconds = Meter.CreateHistogram<double>(
+            "switchboard_forward_auth_duration_seconds", "s", "Time taken by forward authentication subrequests in seconds (cached results excluded), by endpoint and outcome.");
         private static readonly Counter<long> _ManagementLoginsTotal = Meter.CreateCounter<long>(
             "switchboard_management_logins_total", "attempts", "Management API sign-in attempts (POST /login), by result (success, failure, inactive, throttled, bad_request).");
         private static readonly Counter<long> _TimeoutsTotal = Meter.CreateCounter<long>(
@@ -1071,6 +1076,23 @@ namespace Switchboard.Core.Telemetry
         public static void RecordRetryAfterHonored(string endpoint)
         {
             _RetryAfterHonoredTotal.Add(1, new KeyValuePair<string, object?>("endpoint", endpoint));
+        }
+
+        /// <summary>
+        /// Record a forward authentication check (7.4.0).
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="outcome">Outcome; see <see cref="TelemetryLabels.ForwardAuthOutcome"/>.</param>
+        /// <param name="seconds">Subrequest duration in seconds; null for a cached result (no duration sample).</param>
+        public static void RecordForwardAuth(string endpoint, string outcome, double? seconds)
+        {
+            TagList tags = new TagList
+            {
+                { "endpoint", endpoint },
+                { "outcome", outcome }
+            };
+            _ForwardAuthTotal.Add(1, in tags);
+            if (seconds.HasValue) _ForwardAuthDurationSeconds.Record(seconds.Value, in tags);
         }
 
         /// <summary>

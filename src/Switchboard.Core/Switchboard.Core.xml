@@ -1291,6 +1291,22 @@
             Authentication failures by scheme. Dimensions: listener, endpoint.
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Analytics.AnalyticsCounterNames.AuthFailuresBasic">
+            <summary>
+            Authentication failures by scheme (HTTP Basic, 7.4.0). Dimensions: listener, endpoint.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Analytics.AnalyticsCounterNames.AuthFailuresForwardAuth">
+            <summary>
+            Authentication failures by scheme (forward authentication: denials relayed from the service, and the service
+            unreachable or timed out; 7.4.0). Dimensions: listener, endpoint.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Analytics.AnalyticsCounterNames.ForwardAuthSubrequests">
+            <summary>
+            Forward authentication subrequests sent (cached results excluded; 7.4.0). Dimensions: listener, endpoint.
+            </summary>
+        </member>
         <member name="F:Switchboard.Core.Analytics.AnalyticsCounterNames.ManagementLogins">
             <summary>
             Management login results. Dimensions: none.
@@ -5587,15 +5603,16 @@
         </member>
         <member name="P:Switchboard.Core.AuthContext.Identity">
             <summary>
-            Authenticated identity: the API key name, credential name, or JWT identity claim when built-in
-            authentication succeeds, or a value set by the <c>AuthenticateAndAuthorize</c> callback. Used by
+            Authenticated identity: the API key name, credential name, JWT identity claim, HTTP Basic user name, or the
+            forward authentication service's identity header (7.4.0) when built-in authentication succeeds, or a value set by the <c>AuthenticateAndAuthorize</c> callback. Used by
             rate limiting, session affinity, and pinning rules whose key source is <c>AuthIdentity</c>.
             Null when the request is not authenticated.
             </summary>
         </member>
         <member name="P:Switchboard.Core.AuthContext.Method">
             <summary>
-            Built-in method that authenticated the request: <c>ApiKey</c>, <c>Credential</c>, or <c>Jwt</c>.
+            Built-in method that authenticated the request: <c>ApiKey</c>, <c>Credential</c>, <c>Jwt</c>, <c>Basic</c>, or
+            <c>ForwardAuth</c> (the last two since 7.4.0).
             Null when authentication was performed only by the callback or not at all.
             </summary>
         </member>
@@ -16665,6 +16682,47 @@
             </summary>
             <returns>New count.</returns>
         </member>
+        <member name="T:Switchboard.Core.Models.BasicPasswordHashRequest">
+            <summary>
+            Body of <c>POST /auth/basic/hash</c> (7.4.0): a password to hash for an endpoint's HTTP Basic users.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.BasicPasswordHashRequest.Password">
+            <summary>
+            Password, 8 to 256 characters. Never logged, stored, or returned (management history masks it).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Models.BasicPasswordHashRequest.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Models.BasicPasswordHashResponse">
+            <summary>
+            Response of <c>POST /auth/basic/hash</c> (7.4.0).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.BasicPasswordHashResponse.PasswordHash">
+            <summary>
+            The hash for <c>Authentication.Basic.Users[].PasswordHash</c>:
+            <c>pbkdf2-sha256$&lt;iterations&gt;$&lt;salt base64&gt;$&lt;hash base64&gt;</c>, with a new random salt each time.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.BasicPasswordHashResponse.Algorithm">
+            <summary>
+            Algorithm: <c>pbkdf2-sha256</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.BasicPasswordHashResponse.Iterations">
+            <summary>
+            PBKDF2 iterations used.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Models.BasicPasswordHashResponse.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Models.BlockedHeader">
             <summary>
             Globally blocked header.
@@ -20470,7 +20528,8 @@
         </member>
         <member name="P:Switchboard.Core.Policies.AuthenticationOutcome.Method">
             <summary>
-            Method that succeeded: <c>ApiKey</c>, <c>Credential</c>, or <c>Jwt</c>. Null on failure.
+            Method that succeeded: <c>ApiKey</c>, <c>Credential</c>, <c>Jwt</c>, <c>Basic</c>, or <c>ForwardAuth</c>. Null on
+            failure.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Policies.AuthenticationOutcome.Claims">
@@ -20522,6 +20581,174 @@
             <param name="method">Method.</param>
             <param name="claims">Claims; may be null.</param>
             <returns>Outcome.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Policies.BasicAuthenticator">
+            <summary>
+            Validates HTTP Basic credentials (RFC 7617) against the users of <see cref="T:Switchboard.Core.Policies.BasicAuthSettings"/>. Passwords are
+            verified with <see cref="T:Switchboard.Core.Security.PasswordHasher"/> (PBKDF2-HMAC-SHA256, constant-time comparison of the derived bytes); an
+            unknown user costs one verification against a dummy hash, so timing does not reveal which users exist. Results
+            (success and failure) are cached by an HMAC, keyed with a random per-instance key, of the user name, the presented
+            password, and the stored hash, so the slow hash runs once per distinct credential and a changed hash or password
+            never matches an old entry; no password is kept in memory. The cache holds at most
+            <see cref="P:Switchboard.Core.Policies.BasicAuthenticator.CacheMaxEntries"/> entries and is emptied when full. Thread-safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BasicAuthenticator.CacheMaxEntries">
+            <summary>
+            Most cached verification results; the cache is emptied when it is full. Default is 10,000. Minimum is 1.
+            Maximum is 1,000,000. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BasicAuthenticator.CacheCount">
+            <summary>
+            Number of cached verification results.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BasicAuthenticator.HashComputations">
+            <summary>
+            Number of password hash computations performed (cache misses), for tests and diagnostics.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthenticator.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthenticator.HashPassword(System.String)">
+            <summary>
+            Hash a password for <see cref="P:Switchboard.Core.Policies.BasicAuthUser.PasswordHash"/> with <see cref="F:Switchboard.Core.Security.PasswordHasher.DefaultIterations"/>
+            iterations and a new random salt. The same code serves <c>POST /_sb/v1.0/auth/basic/hash</c>.
+            </summary>
+            <param name="password">Password; 1 to 256 characters.</param>
+            <returns>The encoded hash.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when password is null.</exception>
+            <exception cref="T:System.ArgumentException">Thrown when password is empty or longer than 256 characters.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthenticator.Challenge(System.String)">
+            <summary>
+            Build the <c>WWW-Authenticate</c> challenge for a realm: <c>Basic realm="...", charset="UTF-8"</c>.
+            </summary>
+            <param name="realm">Realm; null or whitespace uses <c>Switchboard</c>. Quotes and backslashes are removed.</param>
+            <returns>Challenge.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthenticator.TryReadCredentials(Switchboard.Core.Policies.RequestFacts,System.String@,System.String@)">
+            <summary>
+            Read Basic credentials from a request's <c>Authorization</c> header: the scheme (any case), then Base64 of
+            UTF-8 <c>user:password</c>, split at the first colon.
+            </summary>
+            <param name="facts">Request facts; may be null.</param>
+            <param name="username">User name, or null.</param>
+            <param name="password">Password, or null.</param>
+            <returns>True when the header carries well-formed Basic credentials.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthenticator.TryParseHeader(System.String,System.String@,System.String@)">
+            <summary>
+            Parse an <c>Authorization</c> header value carrying Basic credentials.
+            </summary>
+            <param name="header">Header value; may be null.</param>
+            <param name="username">User name, or null.</param>
+            <param name="password">Password, or null.</param>
+            <returns>True when well formed.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthenticator.Authenticate(Switchboard.Core.Policies.RequestFacts,Switchboard.Core.Policies.BasicAuthSettings)">
+            <summary>
+            Authenticate a request with HTTP Basic credentials. The password check is CPU work (a cache miss runs PBKDF2),
+            so this method is synchronous.
+            </summary>
+            <param name="facts">Request facts; may be null.</param>
+            <param name="settings">Basic settings.</param>
+            <returns>Outcome; never null. A failure carries the challenge for <c>WWW-Authenticate</c>.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when settings is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthenticator.Verify(System.String,System.String,Switchboard.Core.Policies.BasicAuthSettings)">
+            <summary>
+            Check a user name and password against the settings.
+            </summary>
+            <param name="username">User name.</param>
+            <param name="password">Password.</param>
+            <param name="settings">Basic settings.</param>
+            <returns>Outcome; never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when an argument is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthenticator.ClearCache">
+            <summary>
+            Empty the verification cache.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.BasicAuthSettings">
+            <summary>
+            Built-in HTTP Basic authentication (RFC 7617). The <c>Authorization: Basic</c> header is decoded as UTF-8 and the
+            user name and password are checked against <see cref="P:Switchboard.Core.Policies.BasicAuthSettings.Users"/>, whose passwords are stored only as
+            PBKDF2-HMAC-SHA256 hashes. Verified results are cached in memory so the deliberately slow hash is not recomputed
+            for every request. A failure is answered with 401 and <c>WWW-Authenticate: Basic realm="..."</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BasicAuthSettings.Enabled">
+            <summary>
+            True to accept HTTP Basic credentials. Default is false.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BasicAuthSettings.Realm">
+            <summary>
+            Realm sent in the <c>WWW-Authenticate</c> challenge. Default is <c>Switchboard</c>. At most 128 characters,
+            without double quotes, backslashes, or control characters. Null or whitespace restores the default.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BasicAuthSettings.Users">
+            <summary>
+            Accepted users. Default is empty. At most 256 entries
+            (<see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxBasicUsers"/>); user names must be unique.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BasicAuthSettings.StripFromRequest">
+            <summary>
+            True to remove the <c>Authorization</c> header before the request is forwarded to the origin when Basic
+            authentication authenticated it, as API keys are stripped. A request authenticated another way keeps its
+            header. Default is true.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthSettings.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.BasicAuthUser">
+            <summary>
+            A user accepted by HTTP Basic authentication (<see cref="T:Switchboard.Core.Policies.BasicAuthSettings"/>). Only a password hash is stored:
+            a PBKDF2-HMAC-SHA256 string in the <c>pbkdf2-sha256$&lt;iterations&gt;$&lt;salt base64&gt;$&lt;hash base64&gt;</c>
+            format, made with <c>POST /_sb/v1.0/auth/basic/hash</c>, the dashboard, or
+            <see cref="M:Switchboard.Core.Policies.BasicAuthenticator.HashPassword(System.String)"/>. There is no plaintext password field.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BasicAuthUser.Username">
+            <summary>
+            User name, compared exactly (case-sensitive). Becomes the authenticated identity
+            (<c>AuthContext.Identity</c>). Must not contain a colon or control characters. Default is empty; leading
+            and trailing whitespace is removed.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BasicAuthUser.PasswordHash">
+            <summary>
+            The password hash (see the class remarks). The hash is not a secret in the way a password is, but treat it
+            as sensitive: it allows offline guessing. Default is empty; leading and trailing whitespace is removed.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BasicAuthUser.Active">
+            <summary>
+            True if the user is accepted. Default is true.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthUser.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BasicAuthUser.#ctor(System.String,System.String)">
+            <summary>
+            Instantiate with a user name and password hash.
+            </summary>
+            <param name="username">User name.</param>
+            <param name="passwordHash">Password hash.</param>
         </member>
         <member name="T:Switchboard.Core.Policies.CachedCredentialLookup">
             <summary>
@@ -21005,10 +21232,13 @@
         </member>
         <member name="T:Switchboard.Core.Policies.EndpointAuthenticationPolicy">
             <summary>
-            Built-in authentication for an endpoint's authenticated routes. When API key or JWT authentication is
-            enabled, a request to an authenticated route must satisfy at least one enabled method; the
-            <c>AuthenticateAndAuthorize</c> callback is then invoked only when <see cref="P:Switchboard.Core.Policies.EndpointAuthenticationPolicy.InvokeCallback"/> is true.
-            When neither method is enabled, the callback alone decides, as in earlier releases.
+            Built-in authentication for an endpoint's authenticated routes. When any built-in method (API key, JWT, HTTP
+            Basic, or forward authentication) is enabled, a request to an authenticated route must satisfy at least one
+            enabled method. The methods are tried in that order (API key, JWT, Basic, forward authentication) and the first
+            success authenticates the request; the forward authentication subrequest is therefore sent only when the
+            methods before it did not succeed. The <c>AuthenticateAndAuthorize</c> callback is then invoked only when
+            <see cref="P:Switchboard.Core.Policies.EndpointAuthenticationPolicy.InvokeCallback"/> is true. When no method is enabled, the callback alone decides, as in earlier
+            releases.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Policies.EndpointAuthenticationPolicy.ApiKey">
@@ -21021,6 +21251,16 @@
             JWT bearer authentication. Never null.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Policies.EndpointAuthenticationPolicy.Basic">
+            <summary>
+            HTTP Basic authentication (7.4.0). Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.EndpointAuthenticationPolicy.ForwardAuth">
+            <summary>
+            Forward authentication through an external service (7.4.0). Never null.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Policies.EndpointAuthenticationPolicy.InvokeCallback">
             <summary>
             True to also invoke the <c>AuthenticateAndAuthorize</c> callback after built-in authentication
@@ -21029,7 +21269,7 @@
         </member>
         <member name="P:Switchboard.Core.Policies.EndpointAuthenticationPolicy.AnyBuiltInEnabled">
             <summary>
-            True when API key or JWT authentication is enabled.
+            True when API key, JWT, HTTP Basic, or forward authentication is enabled.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.EndpointAuthenticationPolicy.#ctor">
@@ -21353,6 +21593,316 @@
             <param name="statusCode">Status code.</param>
             <param name="contentType">Content type.</param>
             <param name="body">Body template.</param>
+        </member>
+        <member name="T:Switchboard.Core.Policies.ForwardAuthenticator">
+            <summary>
+            Sends forward authentication subrequests (<see cref="T:Switchboard.Core.Policies.ForwardAuthSettings"/>) and keeps the optional success cache.
+            Subrequests go through pooled <see cref="T:System.Net.Http.HttpClient"/>s, one per service scheme, authority, TLS settings, and
+            timeout, built like origin pools (<see cref="M:Switchboard.Core.Policies.OriginHttpClientCache.CreateHandler(Switchboard.Core.Policies.OriginConnectionSettings,System.Int32,System.String)"/>: no redirects followed, no
+            cookies kept, the service's <c>Tls</c> applied). Thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ForwardAuthenticator.MaxRelayedBodyBytes">
+            <summary>
+            Most body bytes of a denial relayed to the client: 65,536. A longer body is cut.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ForwardAuthenticator.RelayedResponseHeaders">
+            <summary>
+            Headers of a denial relayed to the client: <c>Content-Type</c>, <c>Location</c>, <c>WWW-Authenticate</c>,
+            <c>Set-Cookie</c>, and <c>Retry-After</c>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ForwardAuthenticator.ForwardedHeaders">
+            <summary>
+            Headers Switchboard sets on every subrequest, replacing client values of the same name:
+            <c>X-Forwarded-Method</c>, <c>X-Forwarded-Proto</c>, <c>X-Forwarded-Host</c>, <c>X-Forwarded-Uri</c>, and
+            <c>X-Forwarded-For</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthenticator.CacheCount">
+            <summary>
+            Number of entries in the success cache.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.#ctor(System.Func{System.DateTime})">
+            <summary>
+            Instantiate with a clock for the success cache.
+            </summary>
+            <param name="clock">Returns the current UTC time; null uses <see cref="P:System.DateTime.UtcNow"/>.</param>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.AuthenticateAsync(Switchboard.Core.Policies.RequestFacts,System.String,Switchboard.Core.Policies.ForwardAuthSettings,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Check a request with the forward authentication service, or reuse a cached success.
+            </summary>
+            <param name="facts">Request facts: method, scheme, host, port, headers, cookies, client addresses, request ID.</param>
+            <param name="uri">The request's path and query as the client sent them (sent as <c>X-Forwarded-Uri</c>).</param>
+            <param name="settings">Forward authentication settings.</param>
+            <param name="endpointId">Endpoint identifier, part of the cache key.</param>
+            <param name="token">Cancellation token (the client's request).</param>
+            <returns>Result; never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when facts or settings is null.</exception>
+            <exception cref="T:System.ObjectDisposedException">Thrown after disposal.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.BuildRequest(Switchboard.Core.Policies.RequestFacts,System.String,Switchboard.Core.Policies.ForwardAuthSettings,System.Uri)">
+            <summary>
+            Build the subrequest: the configured method to the URL, the allow-listed client headers (hop-by-hop, framing,
+            and <c>Host</c> are never sent), then <see cref="F:Switchboard.Core.Policies.ForwardAuthenticator.ForwardedHeaders"/> from the request facts and
+            <c>x-sb-request-id</c>. No body is sent.
+            </summary>
+            <param name="facts">Request facts.</param>
+            <param name="uri">Path and query as the client sent them; null sends the facts' path.</param>
+            <param name="settings">Settings.</param>
+            <param name="url">The service URL.</param>
+            <returns>The request. The caller owns it.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when facts, settings, or url is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.SelectCopiedHeaders(System.Net.Http.HttpResponseMessage,Switchboard.Core.Policies.ForwardAuthSettings)">
+            <summary>
+            The headers of <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.ResponseHeaders"/> in a service answer, every value kept, line
+            breaks removed.
+            </summary>
+            <param name="response">Service answer.</param>
+            <param name="settings">Settings.</param>
+            <returns>Headers to set on the origin request; never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when an argument is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.IsCopyable(System.String)">
+            <summary>
+            Whether a header name may be copied from the service onto the origin request: a valid token that is not a
+            hop-by-hop or framing header and not <c>Host</c>.
+            </summary>
+            <param name="name">Header name; may be null.</param>
+            <returns>True when copyable.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.ProtectedRequestHeaders(Switchboard.Core.Policies.ForwardAuthSettings)">
+            <summary>
+            Every header name a client must not supply for an endpoint with forward authentication: the copied
+            <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.ResponseHeaders"/> and the <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.IdentityHeader"/>.
+            </summary>
+            <param name="settings">Settings.</param>
+            <returns>Names, case-insensitive; never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when settings is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.CacheCredential(Switchboard.Core.Policies.RequestFacts,Switchboard.Core.Policies.ForwardAuthSettings)">
+            <summary>
+            The credential that keys the success cache: the value of <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.CacheKeyHeader"/>,
+            else of <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.CacheKeyCookie"/>.
+            </summary>
+            <param name="facts">Request facts.</param>
+            <param name="settings">Settings.</param>
+            <returns>The credential, or null when the request carries neither.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when an argument is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.TryParseUrl(System.String,System.Uri@)">
+            <summary>
+            Parse the service URL: absolute http or https.
+            </summary>
+            <param name="value">URL; may be null.</param>
+            <param name="url">Parsed URL, or null.</param>
+            <returns>True when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.ClearCache">
+            <summary>
+            Empty the success cache, for example after sessions were revoked.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.Dispose">
+            <summary>
+            Dispose the pooled clients.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthenticator.Dispose(System.Boolean)">
+            <summary>
+            Dispose.
+            </summary>
+            <param name="disposing">True when called from <see cref="M:Switchboard.Core.Policies.ForwardAuthenticator.Dispose"/>.</param>
+        </member>
+        <member name="T:Switchboard.Core.Policies.ForwardAuthOutcomeEnum">
+            <summary>
+            Outcome of a forward authentication check (<see cref="T:Switchboard.Core.Policies.ForwardAuthenticator"/>).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ForwardAuthOutcomeEnum.Allowed">
+            <summary>
+            The service answered 2xx (or a cached 2xx was reused): the request is authenticated.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ForwardAuthOutcomeEnum.Denied">
+            <summary>
+            The service answered with another status, which is relayed to the client.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ForwardAuthOutcomeEnum.TimedOut">
+            <summary>
+            The service did not answer within <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.TimeoutMs"/> (answered 504).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ForwardAuthOutcomeEnum.Unavailable">
+            <summary>
+            The service could not be reached (connection refused, DNS or TLS failure, broken response; answered 503).
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.ForwardAuthResult">
+            <summary>
+            Result of a forward authentication check (<see cref="T:Switchboard.Core.Policies.ForwardAuthenticator"/>).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthResult.Outcome">
+            <summary>
+            Outcome.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthResult.StatusCode">
+            <summary>
+            Status the service answered with; 0 when it did not answer.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthResult.Body">
+            <summary>
+            For <see cref="F:Switchboard.Core.Policies.ForwardAuthOutcomeEnum.Denied"/>: the service's body, at most
+            <see cref="F:Switchboard.Core.Policies.ForwardAuthenticator.MaxRelayedBodyBytes"/> bytes. Empty otherwise. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthResult.RelayHeaders">
+            <summary>
+            For <see cref="F:Switchboard.Core.Policies.ForwardAuthOutcomeEnum.Denied"/>: the service's headers relayed to the client
+            (<see cref="F:Switchboard.Core.Policies.ForwardAuthenticator.RelayedResponseHeaders"/>). Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthResult.CopyHeaders">
+            <summary>
+            For <see cref="F:Switchboard.Core.Policies.ForwardAuthOutcomeEnum.Allowed"/>: the headers of <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.ResponseHeaders"/>
+            the service answered with, to set on the origin request. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthResult.Identity">
+            <summary>
+            For <see cref="F:Switchboard.Core.Policies.ForwardAuthOutcomeEnum.Allowed"/>: the value of <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.IdentityHeader"/>,
+            or null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthResult.FromCache">
+            <summary>
+            True when the result was reused from the success cache and no subrequest was sent.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthResult.Duration">
+            <summary>
+            Time spent on the subrequest; zero for a cached result.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthResult.Error">
+            <summary>
+            For a failure to reach the service: the exception type name (never its message, which may carry the URL),
+            or <c>cancelled</c> when the client went away. Null otherwise.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthResult.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.ForwardAuthSettings">
+            <summary>
+            Forward authentication: before a request to an authenticated route is proxied, Switchboard sends a subrequest to
+            an external authentication service at <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.Url"/> with the client headers named in
+            <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.RequestHeaders"/> and <c>X-Forwarded-Method</c>, <c>X-Forwarded-Proto</c>, <c>X-Forwarded-Host</c>,
+            <c>X-Forwarded-Uri</c>, and <c>X-Forwarded-For</c>. A <c>2xx</c> answer authenticates the request and the headers
+            named in <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.ResponseHeaders"/> are copied from that answer onto the origin request (client-supplied copies
+            of those headers are always removed first, so they cannot be forged). Any other status is returned to the client
+            as the service sent it: status, body (up to 64 KiB), and the <c>Content-Type</c>, <c>Location</c>,
+            <c>WWW-Authenticate</c>, <c>Set-Cookie</c>, and <c>Retry-After</c> headers. Fails closed: an unreachable service
+            is answered with 503 and a subrequest that does not finish within <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.TimeoutMs"/> with 504.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.Enabled">
+            <summary>
+            True to authenticate requests with the forward authentication service. Default is false.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.Url">
+            <summary>
+            Absolute http or https URL of the authentication service, for example
+            <c>http://authelia:9091/api/verify</c>. Required when enabled. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.Method">
+            <summary>
+            HTTP method of the subrequest: <c>GET</c>, <c>HEAD</c>, or <c>POST</c> (sent without a body). Default is
+            <c>GET</c>. Null or whitespace restores the default; the value is upper-cased.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.RequestHeaders">
+            <summary>
+            Client request headers sent to the authentication service (allow-list, case-insensitive). Default is
+            <c>Authorization</c> and <c>Cookie</c>. At most 64 entries. The <c>X-Forwarded-*</c> headers above are always
+            set by Switchboard and replace any of the same name.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.ResponseHeaders">
+            <summary>
+            Headers copied from a <c>2xx</c> answer of the authentication service onto the origin request (allow-list,
+            case-insensitive), for example <c>Remote-User</c>, <c>Remote-Groups</c>, <c>X-Forwarded-User</c>. Client-supplied
+            copies of these headers are removed from every request to the endpoint. Hop-by-hop and framing headers and
+            <c>Host</c> are not allowed. Default is empty. At most 64 entries.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.IdentityHeader">
+            <summary>
+            Header of a <c>2xx</c> answer whose value becomes the authenticated identity (<c>AuthContext.Identity</c>), so
+            rate limit and affinity key source <c>Identity</c>, request history, and the auth context header see the user.
+            A client-supplied copy is removed before the request is forwarded. Null (the default) leaves the identity unset.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.TimeoutMs">
+            <summary>
+            Time allowed for the whole subrequest (connect, answer, and the body of a denial), in milliseconds. Default is
+            5,000. Minimum is 100. Maximum is 60,000. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.CacheTtlSeconds">
+            <summary>
+            Seconds a <c>2xx</c> answer is reused for later requests carrying the same credential (the value of
+            <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.CacheKeyHeader"/> or <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.CacheKeyCookie"/>), per instance and per endpoint. 0 (the default)
+            sends a subrequest for every request. Minimum is 0. Maximum is 3,600. Values are clamped. Denials are never
+            cached. A revoked session stays accepted until its entry expires, so keep this short.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.CacheKeyHeader">
+            <summary>
+            Request header whose value keys the success cache, for example <c>Authorization</c>. Checked before
+            <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.CacheKeyCookie"/>. A request without the header or the cookie is never served from the cache.
+            Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.CacheKeyCookie">
+            <summary>
+            Request cookie whose value keys the success cache, for example <c>authelia_session</c>. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.CacheMaxEntries">
+            <summary>
+            Most entries the success cache keeps per instance (over every endpoint); when full, the cache is emptied.
+            Default is 10,000. Minimum is 1. Maximum is 1,000,000. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ForwardAuthSettings.Tls">
+            <summary>
+            TLS settings for an https <see cref="P:Switchboard.Core.Policies.ForwardAuthSettings.Url"/>: certificate validation, a private CA, the server name, and a
+            client certificate, as for an origin's <c>Connection.Tls</c>. Never null; the defaults validate against the
+            system's roots.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ForwardAuthSettings.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
         </member>
         <member name="T:Switchboard.Core.Policies.ForwardedElement">
             <summary>
@@ -23578,6 +24128,21 @@
             <c>ForwardClaims</c>).
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxBasicUsers">
+            <summary>
+            Maximum entries in <c>Authentication.Basic.Users</c> (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxForwardAuthHeaders">
+            <summary>
+            Maximum entries in each forward authentication header list (<c>RequestHeaders</c>, <c>ResponseHeaders</c>; 7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxBasicRealmLength">
+            <summary>
+            Longest <c>Authentication.Basic.Realm</c>: 128 characters (7.4.0).
+            </summary>
+        </member>
         <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxRetryStatusCodes">
             <summary>
             Maximum entries in <c>RetryPolicy.RetryOnStatusCodes</c>.
@@ -24514,6 +25079,18 @@
             <summary>
             The request body filter the decision asked for (plan item SB-12), with its run once the body was filtered, or
             null when it asked for none. A field, so a request without a filter allocates nothing.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestFacts.ForwardAuthHeaders">
+            <summary>
+            Headers copied from a forward authentication service's 2xx answer onto the origin request (7.4.0), or null when
+            forward authentication did not authenticate the request.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestFacts.StripAuthorization">
+            <summary>
+            True when HTTP Basic authentication authenticated the request and its <c>StripFromRequest</c> is on, so the
+            <c>Authorization</c> header is not forwarded to the origin (7.4.0).
             </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.RequestFacts.#ctor">
@@ -25873,6 +26450,24 @@
             <returns>Encoded hash.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when password is null.</exception>
         </member>
+        <member name="M:Switchboard.Core.Security.PasswordHasher.Hash(System.String,System.Int32)">
+            <summary>
+            Hash a password with a given number of iterations and a new random salt (7.4.0).
+            </summary>
+            <param name="password">Password.</param>
+            <param name="iterations">Iterations. Minimum is 1. Maximum is <see cref="F:Switchboard.Core.Security.PasswordHasher.MaximumIterations"/>.</param>
+            <returns>Encoded hash.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when password is null.</exception>
+            <exception cref="T:System.ArgumentOutOfRangeException">Thrown when iterations is out of range.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Security.PasswordHasher.IsWellFormed(System.String)">
+            <summary>
+            Check that an encoded hash is in the format <see cref="M:Switchboard.Core.Security.PasswordHasher.Verify(System.String,System.String)"/> reads, without verifying a password (7.4.0):
+            the prefix, iterations from 1 to <see cref="F:Switchboard.Core.Security.PasswordHasher.MaximumIterations"/>, and a non-empty Base64 salt and hash.
+            </summary>
+            <param name="encoded">Encoded hash; may be null.</param>
+            <returns>True when well formed.</returns>
+        </member>
         <member name="M:Switchboard.Core.Security.PasswordHasher.Verify(System.String,System.String)">
             <summary>
             Verify a password against an encoded hash. The derived bytes are compared in constant time.
@@ -25948,8 +26543,8 @@
         </member>
         <member name="M:Switchboard.Core.Security.SecretRedactor.IsSensitiveHeader(System.String,Switchboard.Core.ApiEndpoint)">
             <summary>
-            Whether a header carries a credential: one of <see cref="F:Switchboard.Core.Security.SecretRedactor.AlwaysRedactedHeaders"/>, or the API-key header
-            configured on the endpoint.
+            Whether a header carries a credential: one of <see cref="F:Switchboard.Core.Security.SecretRedactor.AlwaysRedactedHeaders"/>, the API-key header
+            configured on the endpoint, or the endpoint's forward authentication <c>CacheKeyHeader</c> (7.4.0).
             </summary>
             <param name="name">Header name.</param>
             <param name="endpoint">Endpoint whose API-key header name is also treated as sensitive; may be null.</param>
@@ -26883,6 +27478,17 @@
         <member name="P:Switchboard.Core.Services.GatewayService.RateLimiter">
             <summary>
             Per-client rate limiter shared by all endpoints. Exposed for diagnostics and tests.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.GatewayService.BasicAuthenticator">
+            <summary>
+            HTTP Basic authentication (7.4.0): the verification cache. Exposed for diagnostics and tests.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.GatewayService.ForwardAuthenticator">
+            <summary>
+            Forward authentication (7.4.0): the subrequest client pool and the success cache. Exposed for diagnostics and
+            tests.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Services.GatewayService.HttpClients">
@@ -29534,7 +30140,8 @@
             OpenAPI descriptions of the analytics routes (v7, F4 and F5; ANALYTICS.md is the contract).
             </summary>
             <summary>
-            OpenAPI descriptions of the management sign-in, session, password, and credential token reveal routes.
+            OpenAPI descriptions of the management sign-in, session, password, credential token reveal, and HTTP Basic password
+            hash routes.
             </summary>
             <summary>
             OpenAPI descriptions of the response cache routes.
@@ -37049,6 +37656,14 @@
             </summary>
             <param name="endpoint">Endpoint identifier.</param>
         </member>
+        <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordForwardAuth(System.String,System.String,System.Nullable{System.Double})">
+            <summary>
+            Record a forward authentication check (7.4.0).
+            </summary>
+            <param name="endpoint">Endpoint identifier.</param>
+            <param name="outcome">Outcome; see <see cref="T:Switchboard.Core.Telemetry.TelemetryLabels.ForwardAuthOutcome"/>.</param>
+            <param name="seconds">Subrequest duration in seconds; null for a cached result (no duration sample).</param>
+        </member>
         <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordRetryDelay(System.String,System.Double)">
             <summary>
             Record the delay applied before a retry attempt.
@@ -37472,6 +38087,36 @@
         </member>
         <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.AuthReason.EndpointNotAllowed">
             <summary>The credential is valid but not scoped to this endpoint.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.AuthReason.Denied">
+            <summary>The forward authentication service answered with a status other than 2xx, which was relayed (7.4.0).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.AuthReason.Unavailable">
+            <summary>The forward authentication service could not be reached (answered 503; 7.4.0).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.AuthReason.Timeout">
+            <summary>The forward authentication service did not answer in time (answered 504; 7.4.0).</summary>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.TelemetryLabels.ForwardAuthOutcome">
+            <summary>
+            Values of the <c>outcome</c> label on <c>switchboard_forward_auth_total</c> and
+            <c>switchboard_forward_auth_duration_seconds</c> (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.ForwardAuthOutcome.Allowed">
+            <summary>The service answered 2xx.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.ForwardAuthOutcome.Cached">
+            <summary>A cached 2xx was reused; no subrequest was sent (counter only).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.ForwardAuthOutcome.Denied">
+            <summary>The service answered with another status, which was relayed to the client.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.ForwardAuthOutcome.Timeout">
+            <summary>The subrequest timed out.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.ForwardAuthOutcome.Unavailable">
+            <summary>The service could not be reached.</summary>
         </member>
         <member name="T:Switchboard.Core.Telemetry.TelemetryLabels.HealthReason">
             <summary>

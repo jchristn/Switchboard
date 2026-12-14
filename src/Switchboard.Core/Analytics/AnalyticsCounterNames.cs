@@ -126,6 +126,22 @@ namespace Switchboard.Core.Analytics
         public const string AuthFailuresCallback = "AuthFailuresCallback";
 
         /// <summary>
+        /// Authentication failures by scheme (HTTP Basic, 7.4.0). Dimensions: listener, endpoint.
+        /// </summary>
+        public const string AuthFailuresBasic = "AuthFailuresBasic";
+
+        /// <summary>
+        /// Authentication failures by scheme (forward authentication: denials relayed from the service, and the service
+        /// unreachable or timed out; 7.4.0). Dimensions: listener, endpoint.
+        /// </summary>
+        public const string AuthFailuresForwardAuth = "AuthFailuresForwardAuth";
+
+        /// <summary>
+        /// Forward authentication subrequests sent (cached results excluded; 7.4.0). Dimensions: listener, endpoint.
+        /// </summary>
+        public const string ForwardAuthSubrequests = "ForwardAuthSubrequests";
+
+        /// <summary>
         /// Management login results. Dimensions: none.
         /// </summary>
         public const string ManagementLogins = "ManagementLogins";
@@ -343,6 +359,9 @@ namespace Switchboard.Core.Analytics
             AuthFailuresApiKey,
             AuthFailuresJwt,
             AuthFailuresCallback,
+            AuthFailuresBasic,
+            AuthFailuresForwardAuth,
+            ForwardAuthSubrequests,
             ManagementLogins,
             ManagementLoginFailures,
             Ejections,
@@ -410,6 +429,9 @@ namespace Switchboard.Core.Analytics
             Define(AuthFailuresApiKey, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(AuthFailuresJwt, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(AuthFailuresCallback, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(AuthFailuresBasic, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(AuthFailuresForwardAuth, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(ForwardAuthSubrequests, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(ManagementLogins),
             Define(ManagementLoginFailures),
             Define(Ejections, AnalyticsDimensionEnum.Origin),

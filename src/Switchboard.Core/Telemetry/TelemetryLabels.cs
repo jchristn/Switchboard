@@ -107,6 +107,34 @@ namespace Switchboard.Core.Telemetry
             public const string Claim = "claim";
             /// <summary>The credential is valid but not scoped to this endpoint.</summary>
             public const string EndpointNotAllowed = "endpoint_not_allowed";
+            /// <summary>The forward authentication service answered with a status other than 2xx, which was relayed (7.4.0).</summary>
+            public const string Denied = "denied";
+            /// <summary>The forward authentication service could not be reached (answered 503; 7.4.0).</summary>
+            public const string Unavailable = "unavailable";
+            /// <summary>The forward authentication service did not answer in time (answered 504; 7.4.0).</summary>
+            public const string Timeout = "timeout";
+        }
+
+        #endregion
+
+        #region Forward-Auth-Outcomes
+
+        /// <summary>
+        /// Values of the <c>outcome</c> label on <c>switchboard_forward_auth_total</c> and
+        /// <c>switchboard_forward_auth_duration_seconds</c> (7.4.0).
+        /// </summary>
+        public static class ForwardAuthOutcome
+        {
+            /// <summary>The service answered 2xx.</summary>
+            public const string Allowed = "allowed";
+            /// <summary>A cached 2xx was reused; no subrequest was sent (counter only).</summary>
+            public const string Cached = "cached";
+            /// <summary>The service answered with another status, which was relayed to the client.</summary>
+            public const string Denied = "denied";
+            /// <summary>The subrequest timed out.</summary>
+            public const string Timeout = "timeout";
+            /// <summary>The service could not be reached.</summary>
+            public const string Unavailable = "unavailable";
         }
 
         #endregion

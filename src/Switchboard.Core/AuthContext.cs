@@ -58,15 +58,16 @@
         public string FailureMessage { get; set; } = null;
 
         /// <summary>
-        /// Authenticated identity: the API key name, credential name, or JWT identity claim when built-in
-        /// authentication succeeds, or a value set by the <c>AuthenticateAndAuthorize</c> callback. Used by
+        /// Authenticated identity: the API key name, credential name, JWT identity claim, HTTP Basic user name, or the
+        /// forward authentication service's identity header (7.4.0) when built-in authentication succeeds, or a value set by the <c>AuthenticateAndAuthorize</c> callback. Used by
         /// rate limiting, session affinity, and pinning rules whose key source is <c>AuthIdentity</c>.
         /// Null when the request is not authenticated.
         /// </summary>
         public string Identity { get; set; } = null;
 
         /// <summary>
-        /// Built-in method that authenticated the request: <c>ApiKey</c>, <c>Credential</c>, or <c>Jwt</c>.
+        /// Built-in method that authenticated the request: <c>ApiKey</c>, <c>Credential</c>, <c>Jwt</c>, <c>Basic</c>, or
+        /// <c>ForwardAuth</c> (the last two since 7.4.0).
         /// Null when authentication was performed only by the callback or not at all.
         /// </summary>
         public string Method { get; set; } = null;

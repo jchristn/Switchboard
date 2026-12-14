@@ -43,8 +43,8 @@ namespace Switchboard.Core.Security
         #region Public-Methods
 
         /// <summary>
-        /// Whether a header carries a credential: one of <see cref="AlwaysRedactedHeaders"/>, or the API-key header
-        /// configured on the endpoint.
+        /// Whether a header carries a credential: one of <see cref="AlwaysRedactedHeaders"/>, the API-key header
+        /// configured on the endpoint, or the endpoint's forward authentication <c>CacheKeyHeader</c> (7.4.0).
         /// </summary>
         /// <param name="name">Header name.</param>
         /// <param name="endpoint">Endpoint whose API-key header name is also treated as sensitive; may be null.</param>
@@ -55,7 +55,14 @@ namespace Switchboard.Core.Security
             string trimmed = name.Trim();
             if (_AlwaysRedacted.Contains(trimmed)) return true;
             string? apiKeyHeader = endpoint?.Authentication?.ApiKey?.HeaderName;
-            return !String.IsNullOrWhiteSpace(apiKeyHeader) && String.Equals(apiKeyHeader, trimmed, StringComparison.OrdinalIgnoreCase);
+            if (!String.IsNullOrWhiteSpace(apiKeyHeader) && String.Equals(apiKeyHeader, trimmed, StringComparison.OrdinalIgnoreCase)) return true;
+
+            // 7.4.0: the header that keys the forward authentication cache carries the caller's credential.
+            Switchboard.Core.Policies.ForwardAuthSettings? forwardAuth = endpoint?.Authentication?.ForwardAuth;
+            return forwardAuth != null
+                && forwardAuth.Enabled
+                && forwardAuth.CacheKeyHeader != null
+                && String.Equals(forwardAuth.CacheKeyHeader, trimmed, StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
