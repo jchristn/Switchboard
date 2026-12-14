@@ -1321,7 +1321,7 @@ namespace Test.Shared
                 {
                     Check.Equal("Request,Response", EnumOf(typeof(HeaderRule), "Phase"), "phase");
                     Check.Equal("Add,Set,Remove", EnumOf(typeof(HeaderRule), "Action"), "action");
-                    Check.Equal("ClientIp,Header,Cookie,Query,RouteParameter,AuthIdentity,Global", EnumOf(typeof(RateLimitPolicy), "KeySource"), "key source");
+                    Check.Equal("ClientIp,Header,Cookie,Query,RouteParameter,AuthIdentity,Global,Path", EnumOf(typeof(RateLimitPolicy), "KeySource"), "key source");
                     Check.Equal("Allow,Deny", EnumOf(typeof(IpFilterPolicy), "Mode"), "mode");
                     Check.Equal("Header,Query,Cookie", EnumOf(typeof(MatchCondition), "Source"), "source");
                     Check.Equal("Equals,NotEquals,Present,Absent,Prefix,Suffix,Contains,Regex,In", EnumOf(typeof(MatchCondition), "Operator"), "operator");
@@ -1456,7 +1456,7 @@ namespace Test.Shared
 
         private static readonly string[] EndpointPolicyNames = new[]
         {
-            "Hosts", "MatchConditions", "HeaderRules", "RateLimit", "Cors", "Affinity", "Authentication", "IpFilter", "Maintenance", "RetryPolicy", "Timeouts", "Compression", "Cache", "PinningRules", "History", "Hooks"
+            "Hosts", "MatchConditions", "HeaderRules", "RateLimit", "Cors", "Affinity", "Authentication", "IpFilter", "Maintenance", "RetryPolicy", "Timeouts", "Compression", "Cache", "PinningRules", "History", "Hooks", "LoadBalancingKey"
         };
 
         private static Dictionary<string, object> Props(Dictionary<string, object> schema)
