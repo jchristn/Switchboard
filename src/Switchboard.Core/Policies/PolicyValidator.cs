@@ -283,6 +283,9 @@ namespace Switchboard.Core.Policies
 
             ValidateHooks(errors, policies.Hooks);
 
+            if (policies.History?.Redaction != null)
+                errors.AddRange(HistoryRedactor.Validate(policies.History.Redaction.Rules, "History.Redaction.Rules"));
+
             return errors;
         }
 

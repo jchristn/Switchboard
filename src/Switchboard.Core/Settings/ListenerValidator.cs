@@ -144,6 +144,22 @@ namespace Switchboard.Core.Settings
         public const string CodeProxyProtocolTrustedProxyInvalid = "ProxyProtocolTrustedProxyInvalid";
 
         /// <summary>
+        /// Error: an HTTP listener's <c>History.Redaction</c> rules are invalid (v7.4.0): a rule without a name for a
+        /// header or query target, an action the target does not allow, a regular expression that does not compile with
+        /// <c>RegexOptions.NonBacktracking</c>, or more than <see cref="Policies.HistoryRedactor.MaxRules"/> rules.
+        /// Reported by <see cref="ValidateHistoryRedaction"/> (<c>PUT /settings</c>, <c>/config/validate</c>, and a
+        /// startup warning), not by <see cref="Validate"/>, so it never stops startup.
+        /// </summary>
+        public const string CodeHistoryRedactionInvalid = "ListenerHistoryRedactionInvalid";
+
+        /// <summary>
+        /// Error: the global <c>RequestHistory.Redaction</c> rules or hash key are invalid (v7.4.0); see
+        /// <see cref="Policies.HistoryRedactor.Validate(RequestHistoryRedactionSettings?)"/>. Reported by
+        /// <c>PUT /settings</c>, <c>/config/validate</c>, and a startup warning.
+        /// </summary>
+        public const string CodeRequestHistoryRedactionInvalid = "RequestHistoryRedactionInvalid";
+
+        /// <summary>
         /// The upgrade guide named in errors about the v7 listener changes.
         /// </summary>
         public const string MigrationGuide = "docs/V6_TO_V7_MIGRATION.md";
@@ -258,6 +274,35 @@ namespace Switchboard.Core.Settings
                 }
             }
 
+            return issues;
+        }
+
+        /// <summary>
+        /// Check the redaction rules of every HTTP listener's history default (<c>Listeners.Http[].History.Redaction</c>)
+        /// and of the global <c>RequestHistory.Redaction</c> settings (v7.4.0). Errors use
+        /// <see cref="CodeHistoryRedactionInvalid"/> and <see cref="CodeRequestHistoryRedactionInvalid"/>.
+        /// </summary>
+        /// <param name="listeners">Listener settings; may be null.</param>
+        /// <param name="requestHistory">Global request history settings; may be null.</param>
+        /// <returns>Issues; empty when valid.</returns>
+        public static List<ListenerValidationIssue> ValidateHistoryRedaction(ListenersSettings? listeners, RequestHistorySettings? requestHistory)
+        {
+            List<ListenerValidationIssue> issues = new List<ListenerValidationIssue>();
+            if (requestHistory != null)
+            {
+                foreach (string problem in Policies.HistoryRedactor.Validate(requestHistory.Redaction))
+                    issues.Add(new ListenerValidationIssue(CodeRequestHistoryRedactionInvalid, problem, null, "RequestHistory.Redaction"));
+            }
+
+            List<HttpListenerSettings> http = listeners?.Http ?? new List<HttpListenerSettings>();
+            for (int i = 0; i < http.Count; i++)
+            {
+                HttpListenerSettings? l = http[i];
+                if (l?.History?.Redaction == null) continue;
+                string path = "Listeners.Http[" + i + "].History.Redaction.Rules";
+                foreach (string problem in Policies.HistoryRedactor.Validate(l.History.Redaction.Rules, path))
+                    issues.Add(new ListenerValidationIssue(CodeHistoryRedactionInvalid, problem, l.Id, path));
+            }
             return issues;
         }
 

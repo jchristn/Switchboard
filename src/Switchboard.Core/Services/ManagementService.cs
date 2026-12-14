@@ -155,6 +155,7 @@ namespace Switchboard.Core.Services
             "RequestHistory.CaptureResponseBody",
             "RequestHistory.CaptureRequestHeaders",
             "RequestHistory.CaptureResponseHeaders",
+            "RequestHistory.Redaction",
             "ManagementHistory.Enable",
             "ManagementHistory.RetentionDays",
             "ManagementHistory.ExcludePaths",
@@ -2176,6 +2177,9 @@ namespace Switchboard.Core.Services
                 if (replaceListeners) listenerIssues.AddRange(RestoreListenerPasswords(incoming.Listeners, renameBody));
                 ListenersSettings effectiveListeners = replaceListeners ? incoming.Listeners : _SwitchboardSettings.Listeners;
                 listenerIssues.AddRange(ListenerValidator.Validate(effectiveListeners, effectiveManagement));
+                listenerIssues.AddRange(ListenerValidator.ValidateHistoryRedaction(
+                    replaceListeners ? incoming.Listeners : null,
+                    RequestHistoryBodyHas(ctx, "Redaction") ? incoming.RequestHistory : null));
                 if (replaceListeners)
                 {
                     ListenerValidationIssue? noListeners = ListenerValidator.CheckHttpListenersPresent(effectiveListeners, _SwitchboardSettings.Endpoints.Count);
@@ -2228,7 +2232,7 @@ namespace Switchboard.Core.Services
                 ListenersSettings previousListeners = _SwitchboardSettings.Listeners;
                 // The settings file as it was, so a failed rename can put the file's own endpoints back as they were.
                 string? fileBefore = renames.Count > 0 && HasSettingsFile() ? File.ReadAllText(_SettingsFilePath!) : null;
-                ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver);
+                ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver, RequestHistoryBodyHas(ctx, "Redaction"));
                 // Shutdown settings are read when a shutdown starts, so they apply at once; replaced only when the body
                 // includes them, so a client that omits them cannot reset them.
                 if (BodyHasProperty(ctx, "Shutdown")) _SwitchboardSettings.Shutdown = incoming.Shutdown;
@@ -2325,6 +2329,35 @@ namespace Switchboard.Core.Services
             return false;
         }
 
+        // Whether the body's RequestHistory object includes a property. RequestHistory.Redaction (v7.4.0) is replaced only
+        // when the body includes it, so a client that does not know it cannot clear the rules.
+        private static bool RequestHistoryBodyHas(HttpContextBase ctx, string name)
+        {
+            byte[]? data = ctx.Request.DataAsBytes;
+            if (data == null || data.Length < 1) return false;
+            try
+            {
+                using (JsonDocument doc = JsonDocument.Parse(data))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+                    foreach (JsonProperty p in doc.RootElement.EnumerateObject())
+                    {
+                        if (!String.Equals(p.Name, "RequestHistory", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (p.Value.ValueKind != JsonValueKind.Object) return false;
+                        foreach (JsonProperty inner in p.Value.EnumerateObject())
+                        {
+                            if (String.Equals(inner.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
+                        }
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+            return false;
+        }
+
         // Build the settings response as a strongly-typed view: an independent copy of the live
         // settings (via a serialize/deserialize round-trip so the live object is never mutated) with
         // secrets masked and the restart/runtime metadata attached.
@@ -2348,6 +2381,9 @@ namespace Switchboard.Core.Services
 
             if (!String.IsNullOrEmpty(view.AffinityCookieSecret))
                 view.AffinityCookieSecret = MaskValue;
+
+            if (view.RequestHistory != null && !String.IsNullOrEmpty(view.RequestHistory.Redaction.HashKey))
+                view.RequestHistory.Redaction.HashKey = MaskValue;
 
             if (view.ResponseCache != null && !String.IsNullOrEmpty(view.ResponseCache.Redis.Password))
                 view.ResponseCache.Redis.Password = MaskValue;
@@ -2415,7 +2451,7 @@ namespace Switchboard.Core.Services
         /// but the new values are reflected on subsequent reads and persisted). Masked secrets in the
         /// incoming payload are preserved from the existing stored values.
         /// </summary>
-        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders, bool replaceListeners, bool replaceWebserver)
+        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders, bool replaceListeners, bool replaceWebserver, bool replaceRedaction)
         {
             SwitchboardSettings live = _SwitchboardSettings!;
 
@@ -2444,6 +2480,14 @@ namespace Switchboard.Core.Services
             live.RequestHistory.RetentionDays = incoming.RequestHistory.RetentionDays;
             live.RequestHistory.MaxRecords = incoming.RequestHistory.MaxRecords;
             live.RequestHistory.CleanupIntervalSeconds = incoming.RequestHistory.CleanupIntervalSeconds;
+            if (replaceRedaction)
+            {
+                // Redaction rules hot-swap (read when each record is built). A masked hash key keeps the stored key.
+                RequestHistoryRedactionSettings redaction = incoming.RequestHistory.Redaction;
+                if (String.Equals(redaction.HashKey, MaskValue, StringComparison.Ordinal))
+                    redaction.HashKey = live.RequestHistory.Redaction.HashKey;
+                live.RequestHistory.Redaction = redaction;
+            }
 
             // ---- TcpSessionHistory (hot-swap; read per connection and per cleanup) ----
             live.TcpSessionHistory.Enable = incoming.TcpSessionHistory.Enable;

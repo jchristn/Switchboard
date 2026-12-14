@@ -101,6 +101,13 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
+        /// Returns the secret the redaction hash key is derived from when <c>RequestHistory.Redaction.HashKey</c> is not
+        /// set (v7.4.0): the daemon returns <c>Management.SecretEncryptionKey</c>. Null (the default) uses a per-process
+        /// key when no hash key is set. See <see cref="HistoryRedactor.ResolveHashKey"/>.
+        /// </summary>
+        public Func<string?>? HashSecretSource { get; set; } = null;
+
+        /// <summary>
         /// Logging module.
         /// </summary>
         public LoggingModule Logging
@@ -231,6 +238,7 @@ namespace Switchboard.Core.Services
 
             context.Complete();
             HistoryPolicy policy = HistoryPolicyResolver.Resolve(context.Endpoint?.History, listenerDefault);
+            context.Policy = policy;
             HistoryDecisionEnum decision = HistoryPolicyResolver.Decide(policy, context.StatusCode);
             if (decision == HistoryDecisionEnum.Disabled)
             {
@@ -422,17 +430,22 @@ namespace Switchboard.Core.Services
                 _Settings.MaxResponseBodySize,
                 Math.Max(endpointConfig?.MaxCaptureResponseBodySize ?? 0, originConfig?.MaxCaptureResponseBodySize ?? 0));
 
+            // Redaction (v7.4.0) runs here, once, so every reader of the record sees the same values: the built-in
+            // credential redaction, then the global rules and the policy's rules.
+            HistoryPolicy policy = context.Policy ?? HistoryPolicyResolver.Resolve(context.Endpoint?.History);
+            HistoryRedactor redactor = HistoryRedactor.Create(_Settings.Redaction, policy, HashSecretSource?.Invoke());
+
             RequestHistory history = new RequestHistory(context.RequestId)
             {
                 TimestampUtc = context.StartTimeUtc,
                 HttpMethod = context.HttpMethod ?? "GET",
-                RequestPath = context.RequestPath ?? "/",
-                QueryString = SecretRedactor.RedactQuery(context.QueryString, context.Endpoint),
+                RequestPath = redactor.RedactPath(context.RequestPath ?? "/") ?? "/",
+                QueryString = redactor.RedactQuery(context.QueryString, context.Endpoint),
                 EndpointIdentifier = context.EndpointIdentifier,
                 EndpointGUID = endpointConfig?.GUID,
                 OriginIdentifier = context.OriginIdentifier,
                 OriginGUID = originConfig?.GUID,
-                ClientIp = context.ClientIp,
+                ClientIp = redactor.HasRules ? FitClientIp(redactor.RedactClientIp(context.ClientIp)) : context.ClientIp,
                 ListenerId = context.ListenerId,
                 RequestBodySize = context.RequestBodySize,
                 StatusCode = context.StatusCode,
@@ -446,13 +459,13 @@ namespace Switchboard.Core.Services
             // Capture request headers if enabled
             if (captureRequestHeaders && context.RequestHeaders != null)
             {
-                history.RequestHeaders = JsonSerializer.Serialize(SecretRedactor.RedactHeaders(context.RequestHeaders, context.Endpoint), _JsonOptions);
+                history.RequestHeaders = JsonSerializer.Serialize(redactor.RedactHeaders(context.RequestHeaders, RedactionTargetEnum.RequestHeader, context.Endpoint), _JsonOptions);
             }
 
             // Capture response headers if enabled
             if (captureResponseHeaders && context.ResponseHeaders != null)
             {
-                history.ResponseHeaders = JsonSerializer.Serialize(SecretRedactor.RedactHeaders(context.ResponseHeaders, context.Endpoint), _JsonOptions);
+                history.ResponseHeaders = JsonSerializer.Serialize(redactor.RedactHeaders(context.ResponseHeaders, RedactionTargetEnum.ResponseHeader, context.Endpoint), _JsonOptions);
             }
 
             // Capture request body if enabled and within size limit
@@ -460,7 +473,7 @@ namespace Switchboard.Core.Services
                 context.RequestBody != null &&
                 context.RequestBodySize <= maxRequestBodySize)
             {
-                history.RequestBody = context.RequestBody;
+                history.RequestBody = redactor.RedactBody(context.RequestBody, RedactionTargetEnum.RequestBody);
             }
 
             // Capture response body if enabled and within size limit
@@ -468,13 +481,22 @@ namespace Switchboard.Core.Services
                 context.ResponseBody != null &&
                 context.ResponseBodySize <= maxResponseBodySize)
             {
-                history.ResponseBody = context.ResponseBody;
+                history.ResponseBody = redactor.RedactBody(context.ResponseBody, RedactionTargetEnum.ResponseBody);
             }
+
+            if (redactor.Marks != null) history.Redactions = new List<HistoryRedactionMark>(redactor.Marks);
 
             if (context.Tags != null && context.Tags.Count > 0)
                 history.Tags = new Dictionary<string, string>(context.Tags, StringComparer.Ordinal);
 
             return history;
+        }
+
+        // The client_ip column holds 45 characters (PostgreSQL VARCHAR(45)); a Replace rule could produce more.
+        private static string? FitClientIp(string? value)
+        {
+            if (value == null || value.Length <= 45) return value;
+            return value.Substring(0, 45);
         }
 
         private async Task WriteBatchAsync(List<RequestCaptureContext> batch, CancellationToken token)

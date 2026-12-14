@@ -171,6 +171,14 @@ namespace Switchboard.Core.Models
             set => _Tags = value ?? new Dictionary<string, string>(StringComparer.Ordinal);
         }
 
+        /// <summary>
+        /// Values that redaction rules changed or removed (v7.4.0; <c>RequestHistory.Redaction</c> and
+        /// <c>History.Redaction</c>), one entry per target, name, and action. Null when no rule changed anything,
+        /// including records stored before v7.4.0. The built-in credential redaction (values stored as
+        /// <c>[redacted]</c>) is not listed.
+        /// </summary>
+        public List<HistoryRedactionMark>? Redactions { get; set; } = null;
+
         #endregion
 
         #region Private-Members

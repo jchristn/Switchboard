@@ -103,6 +103,7 @@ namespace Switchboard.Core.Services
                     .AddSource(SwitchboardTelemetry.SourceName)
                     .AddSource(watsonSource)
                     .SetSampler(new ParentBasedSampler(new TraceIdRatioBasedSampler(_Settings.Traces.SamplingRatio)))
+                    .AddProcessor(new RedactingActivityProcessor(rootSettings, watsonSource))
                     .AddOtlpExporter(ConfigureOtlpExporter)
                     .Build();
 

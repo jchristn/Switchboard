@@ -2,6 +2,7 @@ namespace Switchboard.Core.Services
 {
     using System;
     using System.Collections.Generic;
+    using Switchboard.Core.Policies;
 
     /// <summary>
     /// OpenAPI descriptions of the request history time series, settings, and restart routes.
@@ -46,6 +47,27 @@ namespace Switchboard.Core.Services
                 ["maxItems"] = 200,
                 ["description"] = "Templated bodies for errors Switchboard generates, at most one per status code."
             };
+            settingsProps["RequestHistory"] = new Dictionary<string, object>
+            {
+                ["type"] = "object",
+                ["description"] = "The RequestHistory section of the settings file (PascalCase). Redaction (7.4.0) is replaced only when the body's RequestHistory includes it.",
+                ["properties"] = new Dictionary<string, object>
+                {
+                    ["Redaction"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/RequestHistoryRedactionSettings" }
+                },
+                ["additionalProperties"] = true
+            };
+            schemas["RequestHistoryRedactionSettings"] = Obj(new Dictionary<string, object>
+            {
+                ["Rules"] = new Dictionary<string, object>
+                {
+                    ["type"] = "array",
+                    ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/RedactionRule" },
+                    ["maxItems"] = HistoryRedactor.MaxRules,
+                    ["description"] = "Rules applied in order to every request history record, the slow request list, gateway log lines, and web server spans; an endpoint's or listener's History.Redaction adds rules after these or replaces them."
+                },
+                ["HashKey"] = Prop("string", "HMAC-SHA256 key for Hash rules, at least 16 characters; masked as ******** in responses, and a masked value keeps the stored key. Null derives a key from Management.SecretEncryptionKey.", nullable: true)
+            });
             settingsProps["AffinityCookieSecret"] = Prop("string", "Secret for signed affinity cookies; masked as ******** in responses.", nullable: true);
             settingsProps["restartRequiredSettings"] = new Dictionary<string, object>
             {

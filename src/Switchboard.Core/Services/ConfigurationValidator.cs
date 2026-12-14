@@ -435,6 +435,7 @@ namespace Switchboard.Core.Services
                 List<ListenerValidationIssue> listenerIssues = ListenerValidator.Validate(settings.Listeners, settings.Management);
                 ListenerValidationIssue? noListeners = ListenerValidator.CheckHttpListenersPresent(settings.Listeners, endpoints.Count);
                 if (noListeners != null) listenerIssues.Add(noListeners);
+                listenerIssues.AddRange(ListenerValidator.ValidateHistoryRedaction(settings.Listeners, settings.RequestHistory));
                 listenerIssues.AddRange(ListenerValidator.EndpointWarnings(
                     settings.Listeners,
                     endpoints.Select(e => new KeyValuePair<string, List<string>>(e.Identifier, e.Listeners))));

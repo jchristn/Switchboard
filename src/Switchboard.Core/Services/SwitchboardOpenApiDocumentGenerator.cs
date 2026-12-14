@@ -966,7 +966,26 @@ namespace Switchboard.Core.Services
                             ["additionalProperties"] = new Dictionary<string, object> { ["type"] = "string", ["maxLength"] = 128 },
                             ["maxProperties"] = 8,
                             ["description"] = "Tags the embedding application's decision hook attached to the request (GatewayDecision.HistoryTags); empty when none. Since 7.1.0."
+                        },
+                        ["Redactions"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "array",
+                            ["nullable"] = true,
+                            ["maxItems"] = 512,
+                            ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/HistoryRedactionMark" },
+                            ["description"] = "Values that redaction rules (RequestHistory.Redaction, History.Redaction) changed or removed, one entry per target, name, and action; null when none, and for records stored before 7.4.0. The built-in credential redaction ([redacted]) is not listed. Since 7.4.0."
                         }
+                    }
+                },
+                ["HistoryRedactionMark"] = new Dictionary<string, object>
+                {
+                    ["type"] = "object",
+                    ["description"] = "A value of a request history record that a redaction rule changed or removed (7.4.0).",
+                    ["properties"] = new Dictionary<string, object>
+                    {
+                        ["Target"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = PolicySchemaBuilder.EnumNames(typeof(RedactionTargetEnum)) },
+                        ["Name"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Header or query parameter name; null for ClientIp, Path, and bodies." },
+                        ["Action"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = PolicySchemaBuilder.EnumNames(typeof(RedactionActionEnum)) }
                     }
                 },
                 ["ApiErrorResponse"] = new Dictionary<string, object>

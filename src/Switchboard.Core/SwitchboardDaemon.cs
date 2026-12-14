@@ -772,6 +772,20 @@
 
         #region Private-Methods
 
+        // Redaction rules (v7.4.0) are checked when saved; rules from the settings file are checked here. Invalid rules
+        // never stop startup: a rule whose expression does not compile matches no name and replaces values whole.
+        private void WarnHistoryRedaction()
+        {
+            foreach (ListenerValidationIssue issue in ListenerValidator.ValidateHistoryRedaction(_Settings.Listeners, _Settings.RequestHistory))
+                _Logging.Warn(_Header + "settings: " + issue.Code + ": " + issue.Message);
+
+            bool hashes = HistoryRedactor.AnyHashRule(_Settings.RequestHistory.Redaction.Rules)
+                || _Settings.Listeners.Http.Exists(l => l?.History?.Redaction != null && HistoryRedactor.AnyHashRule(l.History.Redaction.Rules))
+                || _Settings.Endpoints.Exists(e => e?.History?.Redaction != null && HistoryRedactor.AnyHashRule(e.History.Redaction.Rules));
+            if (hashes && HistoryRedactor.UsesProcessKey(_Settings.RequestHistory.Redaction.HashKey, _Settings.Management.SecretEncryptionKey))
+                _Logging.Warn(_Header + "request history Hash redaction rules use a per-process key (neither RequestHistory.Redaction.HashKey nor Management.SecretEncryptionKey is set); hashes will differ after a restart and between instances");
+        }
+
         // Stop the health probes: detach the service from the reload and DNS expansion loops, then dispose it. Idempotent.
         private void StopHealthChecks()
         {
@@ -1282,6 +1296,8 @@
             foreach (string problem in PolicyValidator.ValidateAcme(_Settings.Acme))
                 _Logging.Warn(_Header + "settings: " + problem + " The first " + AcmeSettings.MaxHostNames + " in name order go into the certificate order.");
 
+            WarnHistoryRedaction();
+
             if (String.IsNullOrEmpty(_Settings.AffinityCookieSecret)
                 && _Settings.Endpoints.Exists(e => e != null && e.Affinity.Cookie.Enabled))
                 _Logging.Warn(_Header + "AffinityCookieSecret is not set; affinity cookies use a per-process key and will not survive a restart or be shared across instances");
@@ -1302,6 +1318,7 @@
                     _GatewayService.RequestHistoryService = _RequestHistoryService;
                     _RequestHistoryService.Analytics = _AnalyticsRecorder;
                     _RequestHistoryService.CleanupPacer = _HistoryCleanupPacer;
+                    _RequestHistoryService.HashSecretSource = () => _Settings.Management.SecretEncryptionKey;
 
                     _Logging.Info(_Header + "request history capture enabled");
                 }

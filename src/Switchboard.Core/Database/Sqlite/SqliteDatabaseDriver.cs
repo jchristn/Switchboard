@@ -435,7 +435,8 @@ namespace Switchboard.Core.Database.Sqlite
                     was_authenticated INTEGER NOT NULL DEFAULT 0,
                     error_message TEXT,
                     success INTEGER NOT NULL DEFAULT 0,
-                    listener_id TEXT
+                    listener_id TEXT,
+                    redactions TEXT
                 );
 
                 -- Request history tags (v7.1.0), at most 8 per record, set by the decision hook; deleted with the record
@@ -558,6 +559,8 @@ namespace Switchboard.Core.Database.Sqlite
             // Schema migration (v7.0.0, L4.4): the HTTP listener that received a request (NULL for older rows). The index
             // behind the history listener filter is created with the other history indexes below, after the column exists.
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('request_history') WHERE name='listener_id'", "ALTER TABLE request_history ADD COLUMN listener_id TEXT", token).ConfigureAwait(false);
+            // Schema migration (v7.4.0): the values redaction rules changed (JSON list of marks; NULL when none).
+            await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('request_history') WHERE name='redactions'", "ALTER TABLE request_history ADD COLUMN redactions TEXT", token).ConfigureAwait(false);
             // Schema migrations (v7.0.0, H2.4): the TCP endpoint's connection log policy (all NULL when it inherits).
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_enabled'", "ALTER TABLE tcp_endpoints ADD COLUMN history_enabled INTEGER", token).ConfigureAwait(false);
             await ExecuteMigrationIfNeededAsync("SELECT COUNT(*) FROM pragma_table_info('tcp_endpoints') WHERE name='history_sample_rate'", "ALTER TABLE tcp_endpoints ADD COLUMN history_sample_rate REAL", token).ConfigureAwait(false);
@@ -1626,6 +1629,7 @@ namespace Switchboard.Core.Database.Sqlite
                     values["was_authenticated"] = rh.WasAuthenticated ? 1 : 0;
                     values["error_message"] = rh.ErrorMessage;
                     values["success"] = rh.Success ? 1 : 0;
+                    values["redactions"] = SerializeRedactions(rh.Redactions);
                     break;
 
                 case ManagementHistoryRecord mh:
@@ -1929,6 +1933,7 @@ namespace Switchboard.Core.Database.Sqlite
                     rh.ResponseHeaders = reader.GetString(reader.GetOrdinal("response_headers"));
                 if (!reader.IsDBNull(reader.GetOrdinal("error_message")))
                     rh.ErrorMessage = reader.GetString(reader.GetOrdinal("error_message"));
+                rh.Redactions = DeserializeRedactions(ReadNullableString(reader, "redactions"));
                 return (rh as T)!;
             }
 
