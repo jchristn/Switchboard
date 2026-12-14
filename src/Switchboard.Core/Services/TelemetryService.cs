@@ -3,6 +3,7 @@
 namespace Switchboard.Core.Services
 {
     using System;
+    using System.Collections.Generic;
     using System.Linq;
 
     using OpenTelemetry;
@@ -18,10 +19,12 @@ namespace Switchboard.Core.Services
     using WatsonWebserver.Core.Telemetry;
 
     /// <summary>
-    /// Owns the OpenTelemetry metric and trace providers for the process. Constructed only when
-    /// <see cref="TelemetrySettings.Enable"/> is true; wires the shared
+    /// Owns the OpenTelemetry metric and trace providers for the process. Constructed when
+    /// <see cref="TelemetrySettings.Enable"/> is true or the Prometheus scrape endpoint
+    /// (<see cref="TelemetryMetricsSettings.Prometheus"/>) is enabled; wires the shared
     /// <see cref="SwitchboardTelemetry.Meter"/> and <see cref="SwitchboardTelemetry.ActivitySource"/> to an
-    /// OTLP exporter so metrics and traces flow to the configured collector.
+    /// OTLP exporter so metrics and traces flow to the configured collector (only while <see cref="TelemetrySettings.Enable"/>
+    /// is true), and to the Prometheus pull reader when that is enabled, on one meter provider with the same views.
     /// </summary>
     /// <remarks>
     /// Logs are collected out-of-process by the OpenTelemetry Collector's filelog receiver tailing the
@@ -32,6 +35,22 @@ namespace Switchboard.Core.Services
     {
         #region Public-Members
 
+        /// <summary>
+        /// True while metrics are exported over OTLP.
+        /// </summary>
+        public bool ExportsOtlpMetrics
+        {
+            get => _OtlpMetrics;
+        }
+
+        /// <summary>
+        /// True while the Prometheus pull reader collects metrics (<see cref="ScrapePrometheus"/> returns text).
+        /// </summary>
+        public bool PrometheusEnabled
+        {
+            get => _Prometheus != null;
+        }
+
         #endregion
 
         #region Private-Members
@@ -41,6 +60,8 @@ namespace Switchboard.Core.Services
         private readonly TelemetrySettings _Settings;
 
         private MeterProvider? _MeterProvider = null;
+        private Switchboard.Core.Telemetry.PrometheusMetricReader? _Prometheus = null;
+        private bool _OtlpMetrics = false;
         private TracerProvider? _TracerProvider = null;
         private bool _IsDisposed = false;
 
@@ -74,29 +95,51 @@ namespace Switchboard.Core.Services
             string? watsonSource = rootSettings.Webserver?.Telemetry?.ActivitySourceName;
             if (String.IsNullOrEmpty(watsonSource)) watsonSource = WatsonTelemetryNames.ActivitySourceName;
 
+            string instanceId = Guid.NewGuid().ToString();
             ResourceBuilder resourceBuilder = ResourceBuilder.CreateDefault().AddService(
                 serviceName: _Settings.ServiceName,
                 serviceVersion: Constants.SoftwareVersion,
-                serviceInstanceId: Guid.NewGuid().ToString());
+                serviceInstanceId: instanceId);
 
-            if (_Settings.Metrics.Enable)
+            _OtlpMetrics = _Settings.Enable && _Settings.Metrics.Enable;
+            bool prometheus = _Settings.Metrics.Prometheus.Enable;
+            if (_OtlpMetrics || prometheus)
             {
-                _MeterProvider = Sdk.CreateMeterProviderBuilder()
+                MeterProviderBuilder builder = Sdk.CreateMeterProviderBuilder()
                     .SetResourceBuilder(resourceBuilder)
                     .AddMeter(SwitchboardTelemetry.SourceName)
                     .AddMeter(watsonMeter)
-                    .AddView(instrument => BucketView(instrument.Name))
-                    .AddOtlpExporter((exporterOptions, readerOptions) =>
+                    .AddView(instrument => BucketView(instrument.Name));
+
+                if (prometheus)
+                {
+                    // The resource attributes the OpenTelemetry Collector turns into labels
+                    // (resource_to_telemetry_conversion), so dashboards filter by service_instance_id either way.
+                    _Prometheus = new Switchboard.Core.Telemetry.PrometheusMetricReader(new List<KeyValuePair<string, string>>
+                    {
+                        new KeyValuePair<string, string>("service.name", _Settings.ServiceName),
+                        new KeyValuePair<string, string>("service.version", Constants.SoftwareVersion),
+                        new KeyValuePair<string, string>("service.instance.id", instanceId)
+                    });
+                    builder.AddReader(_Prometheus);
+                }
+
+                if (_OtlpMetrics)
+                {
+                    builder.AddOtlpExporter((exporterOptions, readerOptions) =>
                     {
                         ConfigureOtlpExporter(exporterOptions);
                         readerOptions.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds = _Settings.Metrics.ExportIntervalMs;
-                    })
-                    .Build();
+                    });
+                }
 
-                _Logging.Info(_Header + "metrics provider started, exporting via OTLP to " + _Settings.Otlp.Endpoint);
+                _MeterProvider = builder.Build();
+
+                if (_OtlpMetrics) _Logging.Info(_Header + "metrics provider started, exporting via OTLP to " + _Settings.Otlp.Endpoint);
+                if (prometheus) _Logging.Info(_Header + "Prometheus metric reader started");
             }
 
-            if (_Settings.Traces.Enable)
+            if (_Settings.Enable && _Settings.Traces.Enable)
             {
                 _TracerProvider = Sdk.CreateTracerProviderBuilder()
                     .SetResourceBuilder(resourceBuilder)
@@ -113,6 +156,17 @@ namespace Switchboard.Core.Services
         #endregion
 
         #region Public-Methods
+
+        /// <summary>
+        /// Collect every metric now and render it in Prometheus text exposition format 0.0.4.
+        /// </summary>
+        /// <returns>The text, or null when the Prometheus reader is not enabled or the service is disposed.</returns>
+        public string? ScrapePrometheus()
+        {
+            Switchboard.Core.Telemetry.PrometheusMetricReader? reader = _Prometheus;
+            if (reader == null || _IsDisposed) return null;
+            return reader.Scrape();
+        }
 
         /// <summary>
         /// Dispose.
@@ -156,6 +210,7 @@ namespace Switchboard.Core.Services
             {
                 if (disposing)
                 {
+                    _Prometheus = null;
                     _MeterProvider?.Dispose();
                     _MeterProvider = null;
 

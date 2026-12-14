@@ -126,6 +126,8 @@ namespace Switchboard.Core.Services
             "Telemetry.ServiceName",
             "Telemetry.Metrics.Enable",
             "Telemetry.Metrics.ExportIntervalMs",
+            "Telemetry.Metrics.Prometheus.Enable",
+            "Telemetry.Metrics.Prometheus.Path",
             "Telemetry.Traces.Enable",
             "Telemetry.Traces.SamplingRatio",
             "Telemetry.Logs.Enable",
@@ -181,6 +183,7 @@ namespace Switchboard.Core.Services
             "Management.RequireAuthentication",
             "Management.SessionLifetimeMinutes",
             "Telemetry.Traces.PropagateToOrigin",
+            "Telemetry.Metrics.Prometheus.RequireAuthentication",
             "Telemetry.GrafanaUrl",
             "Forwarding",
             "Cors",
@@ -354,6 +357,9 @@ namespace Switchboard.Core.Services
             _ServerUrl = serverUrl ?? "";
             string basePath = _Settings.BasePath.TrimEnd('/');
             _Logging.Info(_Header + "initializing routes at " + basePath);
+
+            // Prometheus scrape endpoint (v7.4.0), at the root of the management listener.
+            InitializePrometheusRoute(webserver);
 
             // Collections: GET takes enumeration query-string parameters and POST .../enumerate takes the same query
             // as a JSON body; both return an EnumerationResult envelope (see EnumerationQueryParser).
@@ -2182,6 +2188,11 @@ namespace Switchboard.Core.Services
                     if (noListeners != null) listenerIssues.Add(noListeners);
                 }
                 listenerIssues.AddRange(ListenerValidator.ValidateRenames(_SwitchboardSettings.Listeners, replaceListeners ? incoming.Listeners : null, renameBody));
+                // The Prometheus scrape endpoint (v7.4.0) is served on the management listener; its warnings do not refuse
+                // the update.
+                listenerIssues.AddRange(Switchboard.Core.Settings.PrometheusSettingsValidator
+                    .Validate(incoming.Telemetry, MergedManagementForPrometheus(incoming.Management), incoming.OpenApi)
+                    .FindAll(i => !i.IsWarning));
                 foreach (ListenerValidationIssue issue in listenerIssues)
                     settingsProblems.Add(issue.Code + ": " + issue.Message);
                 if (settingsProblems.Count > 0)
@@ -2569,6 +2580,17 @@ namespace Switchboard.Core.Services
                     path + ".Ssl.PfxCertificatePassword"));
             }
             return issues;
+        }
+
+        // Management settings as a settings update would leave them, for the Prometheus path checks: the body's base path
+        // and Enable (both in every settings body).
+        private ManagementSettings MergedManagementForPrometheus(ManagementSettings incoming)
+        {
+            return new ManagementSettings
+            {
+                Enable = incoming.Enable,
+                BasePath = incoming.BasePath
+            };
         }
 
         // The management bind settings a settings update would leave: the body's values where it sets them, the live ones

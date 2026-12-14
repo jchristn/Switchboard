@@ -633,7 +633,8 @@ namespace Switchboard.Core.Services
                 new Dictionary<string, object> { ["name"] = "Instance", ["description"] = "This instance's readiness: drain and undrain" },
                 new Dictionary<string, object> { ["name"] = "Settings", ["description"] = "Server configuration: read, and update with restart-required metadata" },
                 new Dictionary<string, object> { ["name"] = "System", ["description"] = "Health check and system information" },
-                new Dictionary<string, object> { ["name"] = "Documentation", ["description"] = "OpenAPI, Swagger UI, and CORS preflight discovery surfaces" }
+                new Dictionary<string, object> { ["name"] = "Documentation", ["description"] = "OpenAPI, Swagger UI, and CORS preflight discovery surfaces" },
+                new Dictionary<string, object> { ["name"] = "Metrics", ["description"] = "Native Prometheus scrape endpoint (Telemetry.Metrics.Prometheus), at the root of the management listener" }
             };
         }
 
@@ -1008,6 +1009,7 @@ namespace Switchboard.Core.Services
             Dictionary<string, object> paths = new Dictionary<string, object>();
 
             AddDocumentationPaths(paths, "/openapi.json", "/swagger");
+            AddPrometheusPaths(paths);
 
             // Origins
             AddCrudPaths(paths, basePath, "/origins", "Origins", "OriginServerConfig", "Origin server", "guid");
