@@ -1,8 +1,8 @@
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Collapsible } from '../ui';
-import { ORIGIN_PROTOCOLS, RANGES, normalizeOriginPolicies, setIn } from '../../utils/policies';
-import { TextField, NumberField, KeyValueEditor, SelectField, CheckboxField } from './PolicyControls';
+import { ORIGIN_PROTOCOLS, RANGES, normalizeOriginPolicies, setIn, defaultOriginSrv } from '../../utils/policies';
+import { TextField, NumberField, KeyValueEditor, SelectField, CheckboxField, StringListEditor } from './PolicyControls';
 import './policies.css';
 
 // Health check rules and connection settings for an origin. `form` is the whole origin object;
@@ -163,7 +163,48 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             tip={tcp ? t('policies.origin.expandAddressesTcpTip') : t('policies.origin.expandAddressesTip')}
             onChange={(v) => set('connection.expandAddresses', v)}
           />
+          <CheckboxField
+            label={t('policies.origin.srv')}
+            checked={c.srv != null}
+            readOnly={readOnly}
+            hint={c.srv != null && c.expandAddresses === true ? t('policies.v.srvWithExpand') : t('policies.origin.srvHint')}
+            tip={t('policies.origin.srvTip')}
+            onChange={(v) => set('connection.srv', v ? defaultOriginSrv() : null)}
+          />
         </div>
+        {c.srv != null && (
+          <div className="pol-grid">
+            <TextField
+              label={t('policies.origin.srvName')}
+              value={c.srv.name ?? ''}
+              mono
+              placeholder="_http._tcp.api.example.com"
+              tip={t('policies.origin.srvNameTip')}
+              readOnly={readOnly}
+              onChange={(v) => set('connection.srv.name', v)}
+            />
+            <StringListEditor
+              label={t('policies.origin.srvResolvers')}
+              values={c.srv.resolvers}
+              placeholder="10.0.0.53:53"
+              hint={t('policies.origin.srvResolversHint')}
+              tip={t('policies.origin.srvResolversTip')}
+              readOnly={readOnly}
+              onChange={(v) => set('connection.srv.resolvers', v)}
+            />
+            {['minRefreshSeconds', 'maxRefreshSeconds', 'timeoutMs'].map((k) => (
+              <NumberField
+                key={k}
+                label={t(`policies.origin.srv${k[0].toUpperCase()}${k.slice(1)}`)}
+                value={c.srv[k]}
+                range={RANGES[`connection.srv.${k}`]}
+                tip={t(`policies.origin.srv${k[0].toUpperCase()}${k.slice(1)}Tip`)}
+                readOnly={readOnly}
+                onChange={(v) => set(`connection.srv.${k}`, v)}
+              />
+            ))}
+          </div>
+        )}
       </Collapsible>
       {!tcp && (
         <Collapsible title={<span title={t('policies.origin.tlsTip')}>{t('policies.origin.tls')}</span>} defaultOpen={false}>

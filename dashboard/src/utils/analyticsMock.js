@@ -536,6 +536,7 @@ const COUNTER_RATE = {
   HistoryWritten: 160, HistorySampledOut: 1300, HistoryDisabled: 250, HistoryDropped: 0.1, ProxyV2HeaderBytes: 980, TcpFailovers: 0.2,
   TlsHandshakes: 45, TlsHandshakeFailures: 0.6, MutualTlsFailures: 0.05, DnsAddressesAdded: 0.02, DnsAddressesRemoved: 0.02,
   DnsResolutionFailures: 0.01, LargeRequestBodies: 0.3, LargeResponseBodies: 0.8, SseEventsRelayed: 600, AcmeRenewals: 0.0007, AcmeRenewalFailures: 0.0001,
+  OriginWaits: 0.05, OriginWaitTimeouts: 0.005,
 };
 
 /** Counter atoms: the distinct combinations of a counter's dimensions, with a share of its rate. */

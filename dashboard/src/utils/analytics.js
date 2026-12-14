@@ -198,6 +198,8 @@ export const COUNTER_DIMENSIONS = {
   SseEventsRelayed: ['listener', 'endpoint'],
   AcmeRenewals: [],
   AcmeRenewalFailures: [],
+  OriginWaits: ['listener', 'endpoint'],
+  OriginWaitTimeouts: ['listener', 'endpoint'],
 };
 
 /** Filters the gauges route accepts (anything else is 400 there). */

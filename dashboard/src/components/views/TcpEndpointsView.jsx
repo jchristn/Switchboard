@@ -43,8 +43,8 @@ const LONG_MAX = Number.MAX_SAFE_INTEGER;
 
 // Load-balancing modes a TCP endpoint accepts (TcpEndpointConfig.LoadBalancing). The labels and tooltips are the
 // HTTP endpoint ones.
-export const TCP_LB_MODES = ['RoundRobin', 'Random', 'LeastConnections'];
-const LB_MODE_KEY = { RoundRobin: 'roundRobin', Random: 'random', LeastConnections: 'leastConnections' };
+export const TCP_LB_MODES = ['RoundRobin', 'Random', 'LeastConnections', 'FirstAvailable', 'Hash'];
+const LB_MODE_KEY = { RoundRobin: 'roundRobin', Random: 'random', LeastConnections: 'leastConnections', FirstAvailable: 'firstAvailable', Hash: 'hash' };
 
 // TcpEndpointConfig.ProxyProtocol and IpFilter.Mode values.
 export const PROXY_PROTOCOLS = ['None', 'V2'];
@@ -777,7 +777,7 @@ function TcpEndpointFormFields({ form, setForm, disableIdentifier, listeners, or
             title={t('tcpEndpoints.loadBalancingTip')}
           >
             {TCP_LB_MODES.map((mode) => (
-              <option key={mode} value={mode} title={t(`endpoints.lbTip.${LB_MODE_KEY[mode]}`)}>
+              <option key={mode} value={mode} title={mode === 'Hash' ? t('tcpEndpoints.lbHashTip') : t(`endpoints.lbTip.${LB_MODE_KEY[mode]}`)}>
                 {t(`endpoints.${LB_MODE_KEY[mode]}`)}
               </option>
             ))}

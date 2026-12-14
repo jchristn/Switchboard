@@ -192,6 +192,34 @@ describe('EndpointsView', () => {
     });
   });
 
+  it('shows the hash key fields for the Hash mode and saves LoadBalancingKey (7.4.0)', async () => {
+    const client = endpointClient();
+    mocks.auth.apiClient = client;
+    renderEndpoints();
+    fireEvent.click(await screen.findByText('Endpoint One'));
+    await screen.findByRole('dialog');
+    expect(screen.queryByLabelText(en.endpoints.lbKeySource)).toBeNull();
+    const modes = within(screen.getByLabelText('Load Balancing')).getAllByRole('option').map((o) => o.value);
+    expect(modes).toEqual(expect.arrayContaining(['Hash', 'FirstAvailable']));
+    fireEvent.change(screen.getByLabelText('Load Balancing'), { target: { value: 'Hash' } });
+    const source = screen.getByLabelText(en.endpoints.lbKeySource);
+    expect(source).toHaveAttribute('title', en.endpoints.lbKeySourceTip);
+    expect(within(source).getAllByRole('option').map((o) => o.value)).not.toContain('Global');
+    expect(screen.getByLabelText(en.endpoints.lbKeyName)).toBeDisabled();
+    fireEvent.change(source, { target: { value: 'Header' } });
+    type(screen.getByLabelText(en.endpoints.lbKeyName), 'x-tenant');
+    const fallback = screen.getByLabelText(en.endpoints.lbFallback);
+    expect(within(fallback).getAllByRole('option').map((o) => o.value)).not.toContain('Hash');
+    fireEvent.change(fallback, { target: { value: 'FirstAvailable' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(client.updateEndpoint).toHaveBeenCalledTimes(1));
+    expect(client.updateEndpoint.mock.calls[0][1]).toMatchObject({
+      loadBalancingMode: 'Hash',
+      loadBalancingKey: { keySource: 'Header', keyName: 'x-tenant', fallback: 'FirstAvailable' },
+      futureServerField: { keep: true },
+    });
+  });
+
   it('edits PreservePathDotSegments with its tooltip and shows the security note while it is on', async () => {
     expect(endpointToForm(null).preservePathDotSegments).toBe(false);
     expect(endpointToForm({ ...endpointRecord(), preservePathDotSegments: true }).preservePathDotSegments).toBe(true);

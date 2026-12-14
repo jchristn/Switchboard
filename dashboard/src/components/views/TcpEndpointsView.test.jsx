@@ -166,7 +166,7 @@ describe('TcpEndpointsView', () => {
     expect(listenerOptions).toEqual(['', 'resp', 'pg']);
 
     const lb = within(dialog).getByLabelText(en.tcpEndpoints.loadBalancing);
-    expect(within(lb).getAllByRole('option').map((o) => o.value)).toEqual(['RoundRobin', 'Random', 'LeastConnections']);
+    expect(within(lb).getAllByRole('option').map((o) => o.value)).toEqual(['RoundRobin', 'Random', 'LeastConnections', 'FirstAvailable', 'Hash']);
 
     fireEvent.focus(within(dialog).getByRole('combobox', { name: en.tcpEndpoints.selectOrigin }));
     const options = await screen.findAllByRole('option', { name: /Redis/ });
