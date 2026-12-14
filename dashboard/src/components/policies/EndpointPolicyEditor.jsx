@@ -3,6 +3,7 @@ import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { Badge, Icons, Tooltip } from '../ui';
 import { useFormatters } from '../../hooks/useFormatters';
+import RedactionRulesEditor from './RedactionRulesEditor';
 import {
   KEY_SOURCES,
   KEY_SOURCES_NEEDING_NAME,
@@ -30,6 +31,7 @@ import {
   negotiateEncoding,
   defaultCors,
   defaultHistory,
+  defaultHistoryRedaction,
   defaultMatchCondition,
   defaultHeaderRule,
   defaultStaticKey,
@@ -1359,6 +1361,27 @@ function HistorySection({ p, set, readOnly, t }) {
             readOnly={readOnly}
             onChange={(v) => set('history.alwaysRecordErrors', v)}
           />
+          <fieldset className="pol-fieldset" data-testid="history-redaction">
+            <legend className="form-label" title={t('policies.redaction.endpointTip')}>
+              {t('policies.redaction.endpointTitle')}
+            </legend>
+            <Help>{t('policies.redaction.endpointHelp')}</Help>
+            <RedactionRulesEditor
+              rules={h.redaction?.rules ?? []}
+              readOnly={readOnly}
+              idPrefix="history-redaction"
+              onChange={(rules) =>
+                set('history.redaction', rules.length === 0 && !h.redaction?.replaceGlobalRules ? null : { ...defaultHistoryRedaction(), ...h.redaction, rules })
+              }
+            />
+            <CheckboxField
+              label={t('policies.redaction.replaceGlobalRules')}
+              tip={t('policies.redaction.replaceGlobalRulesTip')}
+              checked={!!h.redaction?.replaceGlobalRules}
+              readOnly={readOnly}
+              onChange={(v) => set('history.redaction', { ...defaultHistoryRedaction(), ...h.redaction, replaceGlobalRules: v })}
+            />
+          </fieldset>
         </>
       ) : (
         <p className="pol-muted" title={t('policies.history.inheritTip')}>

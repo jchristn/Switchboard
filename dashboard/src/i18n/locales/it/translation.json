@@ -498,7 +498,11 @@
     "tagsTip": "Coppie chiave/valore che l'hook di decisione dell'applicazione che incorpora Switchboard ha aggiunto a questa richiesta.",
     "tagKeyTip": "Chiave del tag {{key}}",
     "tagEmpty": "(vuoto)",
-    "tagEmptyTip": "Questo tag ha un valore vuoto."
+    "tagEmptyTip": "Questo tag ha un valore vuoto.",
+    "redacted": "Oscurato",
+    "redactedTip": "Parte di questo valore è stata rimossa, sottoposta a hash, mascherata o sostituita prima del salvataggio. L’originale non viene conservato.",
+    "redactions": "Oscuramenti",
+    "redactionsTip": "Regole di oscuramento che hanno modificato questo record prima del salvataggio e cosa ha fatto ciascuna."
   },
   "managementHistory": {
     "title": "API di gestione",
@@ -3460,6 +3464,87 @@
       "addRuleTip": "Aggiunge una regola in fondo all'elenco. Corrisponde a ogni tipo di contenuto finché non la modifichi.",
       "removeRuleTip": "Rimuovi questa regola.",
       "rulesMax": "È stato raggiunto il massimo di {{max}} regole."
+    },
+    "redaction": {
+      "title": "Oscuramento della cronologia delle richieste",
+      "titleTip": "Regole che rimuovono o oscurano intestazioni, parametri di query, indirizzi client, percorsi e corpi prima che la cronologia delle richieste li salvi. Le righe di log, le richieste lente e la suddivisione per client usano le stesse regole.",
+      "globalHelp": "Queste regole valgono per ogni endpoint. La policy History di un endpoint può aggiungere regole o sostituire queste. Authorization, Cookie, Set-Cookie, Proxy-Authorization e X-Api-Key vengono sempre oscurati.",
+      "globalHelpTip": "Le regole vengono eseguite in ordine: prima queste, poi quelle dell’endpoint. Le modifiche valgono per i record scritti da ora in poi.",
+      "empty": "Nessuna regola di oscuramento.",
+      "emptyTip": "Non viene oscurato nulla oltre alle intestazioni segrete integrate.",
+      "rule": "Regola {{n}}",
+      "ruleTip": "Regola di oscuramento {{n}}. Le regole vengono eseguite in ordine.",
+      "target": "Destinazione",
+      "targetTip": "La parte della richiesta o della risposta che questa regola modifica.",
+      "targets": {
+        "RequestHeader": "Intestazione di richiesta",
+        "ResponseHeader": "Intestazione di risposta",
+        "QueryParameter": "Parametro di query",
+        "ClientIp": "Indirizzo del client",
+        "Path": "Percorso",
+        "RequestBody": "Corpo della richiesta",
+        "ResponseBody": "Corpo della risposta"
+      },
+      "targetTips": {
+        "RequestHeader": "Un’intestazione di richiesta, scelta per nome o modello di nome.",
+        "ResponseHeader": "Un’intestazione di risposta, scelta per nome o modello di nome.",
+        "QueryParameter": "Un parametro della stringa di query, scelto per nome o modello di nome.",
+        "ClientIp": "L’indirizzo IP del client registrato con la richiesta.",
+        "Path": "Il percorso della richiesta, senza la stringa di query.",
+        "RequestBody": "Il corpo della richiesta acquisito.",
+        "ResponseBody": "Il corpo della risposta acquisito."
+      },
+      "action": "Azione",
+      "actionTip": "Cosa succede a un valore corrispondente.",
+      "actions": {
+        "Delete": "Elimina",
+        "Hash": "Hash",
+        "Mask": "Maschera",
+        "Replace": "Sostituisci"
+      },
+      "actionTips": {
+        "Delete": "Rimuove il valore: un’intestazione o un parametro viene scartato, un corpo o un indirizzo client resta vuoto.",
+        "Hash": "Sostituisce il valore con un hash con chiave (hmac: e 16 cifre esadecimali). Valori uguali continuano a corrispondere; l’originale non è leggibile.",
+        "Mask": "Mantiene solo la parte di rete di un indirizzo IP, ad esempio 203.0.113.0/24.",
+        "Replace": "Sostituisce il testo che corrisponde a un modello, o l’intero valore se non è impostato alcun modello."
+      },
+      "name": "Nome",
+      "nameTip": "Nome dell’intestazione o del parametro di query, confrontato senza distinguere maiuscole e minuscole.",
+      "namePattern": "Modello di nome",
+      "namePatternTip": "Espressione regolare confrontata con i nomi senza distinguere maiuscole e minuscole. Da usare al posto di un nome o in aggiunta.",
+      "pattern": "Modello",
+      "patternTip": "Espressione regolare da cercare nel valore. Lasciare vuoto per sostituire l’intero valore.",
+      "patternHint": "Riferimenti all’indietro e lookaround non sono supportati.",
+      "replacement": "Sostituzione",
+      "replacementTip": "Testo scritto al posto di ogni corrispondenza. Vuoto rimuove la corrispondenza.",
+      "ipv4Prefix": "Lunghezza prefisso IPv4",
+      "ipv4PrefixTip": "Bit di un indirizzo IPv4 da mantenere, da 0 a 32.",
+      "ipv6Prefix": "Lunghezza prefisso IPv6",
+      "ipv6PrefixTip": "Bit di un indirizzo IPv6 da mantenere, da 0 a 128.",
+      "hashHint": "Gli hash usano la chiave di hash delle impostazioni globali di oscuramento della cronologia delle richieste.",
+      "removeTip": "Rimuovi questa regola di oscuramento.",
+      "addRule": "Aggiungi regola di oscuramento",
+      "addRuleTip": "Aggiungi una regola che oscura un’intestazione, un parametro, un indirizzo, un percorso o un corpo.",
+      "hashKey": "Chiave di hash",
+      "hashKeyTip": "Segreto per le regole Hash, di almeno 16 caratteri. Viene salvato e mostrato mascherato.",
+      "hashKeyHint": "Senza chiave, ne viene derivata una dalla chiave di cifratura dei segreti di gestione, così gli hash restano uguali tra i riavvii.",
+      "hashKeyDerived": "Derivata dalla chiave di cifratura dei segreti",
+      "hashKeyDerivedTip": "Nessuna chiave di hash impostata. Le regole Hash usano una chiave derivata da Management.SecretEncryptionKey.",
+      "endpointTitle": "Oscuramento",
+      "endpointTip": "Regole di oscuramento per le richieste di questo endpoint.",
+      "endpointHelp": "Queste regole vengono eseguite dopo le regole globali di oscuramento della cronologia delle richieste, a meno che non le sostituiscano.",
+      "replaceGlobalRules": "Sostituisci le regole globali",
+      "replaceGlobalRulesTip": "Usa solo le regole di questo endpoint, non quelle globali. L’oscuramento integrato delle intestazioni segrete resta attivo.",
+      "v": {
+        "tooMany": "{{rules}} regole di oscuramento; al massimo {{max}} sono consentite.",
+        "target": "Regola di oscuramento {{n}}: destinazione sconosciuta.",
+        "action": "Regola di oscuramento {{n}}: {{action}} non può essere usato con {{target}}.",
+        "name": "Regola di oscuramento {{n}}: imposta un nome o un modello di nome.",
+        "headerName": "Regola di oscuramento {{n}}: \"{{value}}\" non è un nome di intestazione valido.",
+        "length": "Regola di oscuramento {{n}}: un valore supera {{max}} caratteri.",
+        "regex": "Regola di oscuramento {{n}}: espressione regolare non valida: {{error}}",
+        "hashKey": "La chiave di hash deve avere almeno {{min}} caratteri."
+      }
     }
   },
   "copy": {

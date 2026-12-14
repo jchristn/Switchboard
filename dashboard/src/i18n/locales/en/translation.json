@@ -498,7 +498,11 @@
     "tagsTip": "Key/value pairs that the decision hook of the application embedding Switchboard attached to this request.",
     "tagKeyTip": "Tag key {{key}}",
     "tagEmpty": "(empty)",
-    "tagEmptyTip": "This tag has an empty value."
+    "tagEmptyTip": "This tag has an empty value.",
+    "redacted": "Redacted",
+    "redactedTip": "Part of this value was removed, hashed, masked, or replaced before the record was stored. The original is not kept.",
+    "redactions": "Redactions",
+    "redactionsTip": "Redaction rules that changed this record before it was stored, and what each one did."
   },
   "managementHistory": {
     "title": "Management API",
@@ -3457,6 +3461,87 @@
       "addRuleTip": "Add a rule at the end of the list. It matches every content type until you change it.",
       "removeRuleTip": "Remove this rule.",
       "rulesMax": "The maximum of {{max}} rules is reached."
+    },
+    "redaction": {
+      "title": "Request history redaction",
+      "titleTip": "Rules that remove or obscure headers, query parameters, client addresses, paths, and bodies before request history stores them. Log lines, slow requests, and the client breakdown use the same rules.",
+      "globalHelp": "These rules apply to every endpoint. An endpoint History policy can add rules or replace these. Authorization, Cookie, Set-Cookie, Proxy-Authorization, and X-Api-Key are always redacted.",
+      "globalHelpTip": "Rules run in order: these first, then the endpoint rules. Changes apply to records written from now on.",
+      "empty": "No redaction rules.",
+      "emptyTip": "Nothing beyond the built-in secret headers is redacted.",
+      "rule": "Rule {{n}}",
+      "ruleTip": "Redaction rule {{n}}. Rules run in order.",
+      "target": "Target",
+      "targetTip": "The part of the request or response this rule changes.",
+      "targets": {
+        "RequestHeader": "Request header",
+        "ResponseHeader": "Response header",
+        "QueryParameter": "Query parameter",
+        "ClientIp": "Client address",
+        "Path": "Path",
+        "RequestBody": "Request body",
+        "ResponseBody": "Response body"
+      },
+      "targetTips": {
+        "RequestHeader": "A request header, chosen by name or name pattern.",
+        "ResponseHeader": "A response header, chosen by name or name pattern.",
+        "QueryParameter": "A query string parameter, chosen by name or name pattern.",
+        "ClientIp": "The client IP address recorded with the request.",
+        "Path": "The request path, without the query string.",
+        "RequestBody": "The captured request body.",
+        "ResponseBody": "The captured response body."
+      },
+      "action": "Action",
+      "actionTip": "What happens to a matching value.",
+      "actions": {
+        "Delete": "Delete",
+        "Hash": "Hash",
+        "Mask": "Mask",
+        "Replace": "Replace"
+      },
+      "actionTips": {
+        "Delete": "Remove the value: a header or parameter is dropped, a body or client address is left empty.",
+        "Hash": "Replace the value with a keyed hash (hmac: and 16 hex digits). Equal values still match; the original cannot be read back.",
+        "Mask": "Keep only the network part of an IP address, for example 203.0.113.0/24.",
+        "Replace": "Replace text that matches a pattern, or the whole value when no pattern is set."
+      },
+      "name": "Name",
+      "nameTip": "Header or query parameter name, matched without regard to case.",
+      "namePattern": "Name pattern",
+      "namePatternTip": "Regular expression matched against names without regard to case. Use it instead of a name or as well as one.",
+      "pattern": "Pattern",
+      "patternTip": "Regular expression to find in the value. Leave it empty to replace the whole value.",
+      "patternHint": "Backreferences and lookarounds are not supported.",
+      "replacement": "Replacement",
+      "replacementTip": "Text written in place of each match. Empty removes the match.",
+      "ipv4Prefix": "IPv4 prefix length",
+      "ipv4PrefixTip": "Bits of an IPv4 address to keep, from 0 to 32.",
+      "ipv6Prefix": "IPv6 prefix length",
+      "ipv6PrefixTip": "Bits of an IPv6 address to keep, from 0 to 128.",
+      "hashHint": "Hashes use the hash key from the global request history redaction settings.",
+      "removeTip": "Remove this redaction rule.",
+      "addRule": "Add redaction rule",
+      "addRuleTip": "Add a rule that redacts a header, parameter, address, path, or body.",
+      "hashKey": "Hash key",
+      "hashKeyTip": "Secret for Hash rules, at least 16 characters. It is stored and shown masked.",
+      "hashKeyHint": "Without a key, one is derived from the management secret encryption key, so hashes stay the same across restarts.",
+      "hashKeyDerived": "Derived from the secret encryption key",
+      "hashKeyDerivedTip": "No hash key is set. Hash rules use a key derived from Management.SecretEncryptionKey.",
+      "endpointTitle": "Redaction",
+      "endpointTip": "Redaction rules for the requests of this endpoint.",
+      "endpointHelp": "These rules run after the global request history redaction rules, unless they replace them.",
+      "replaceGlobalRules": "Replace global rules",
+      "replaceGlobalRulesTip": "Use only the rules of this endpoint, not the global ones. The built-in secret header redaction still applies.",
+      "v": {
+        "tooMany": "{{rules}} redaction rules; at most {{max}} are allowed.",
+        "target": "Redaction rule {{n}}: unknown target.",
+        "action": "Redaction rule {{n}}: {{action}} cannot be used with {{target}}.",
+        "name": "Redaction rule {{n}}: set a name or a name pattern.",
+        "headerName": "Redaction rule {{n}}: \"{{value}}\" is not a valid header name.",
+        "length": "Redaction rule {{n}}: a value is longer than {{max}} characters.",
+        "regex": "Redaction rule {{n}}: invalid regular expression: {{error}}",
+        "hashKey": "The hash key must be at least {{min}} characters."
+      }
     }
   },
   "copy": {

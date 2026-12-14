@@ -19,6 +19,7 @@ import {
   GlobalCorsEditor,
   ErrorResponsesEditor,
   AffinitySecretEditor,
+  HistoryRedactionEditor,
 } from '../policies/GlobalPolicySettings';
 import { ValidationList } from '../policies/PolicyControls';
 import ResponseCachePanel from '../policies/ResponseCachePanel';
@@ -344,6 +345,8 @@ const POLICY_SECTIONS = [
   { key: 'cors', path: 'cors', titleKey: 'policies.settings.cors', tipKey: 'policies.settings.corsTip' },
   { key: 'errorResponses', path: 'errorResponses', titleKey: 'policies.settings.errorResponses', tipKey: 'policies.settings.errorResponsesTip' },
   { key: 'affinity', path: 'affinityCookieSecret', titleKey: 'policies.settings.affinitySecret', tipKey: 'policies.settings.affinitySecretTip' },
+  // 7.4.0: request history redaction rules and hash key (RequestHistory.Redaction).
+  { key: 'historyRedaction', path: 'requestHistory.redaction', titleKey: 'policies.redaction.title', tipKey: 'policies.redaction.titleTip' },
 ];
 
 // Gateway listeners are edited as one subtree; they are read at startup, so any change needs a restart (D13).
@@ -822,6 +825,14 @@ function SettingsView() {
                 originalValue={original?.affinityCookieSecret ?? null}
                 readOnly={!isAdmin}
                 onChange={(v) => updateField('affinityCookieSecret', v)}
+              />
+            )}
+            {section.key === 'historyRedaction' && (
+              <HistoryRedactionEditor
+                value={draft.requestHistory?.redaction ?? null}
+                originalHashKey={original?.requestHistory?.redaction?.hashKey ?? null}
+                readOnly={!isAdmin}
+                onChange={(v) => updateField('requestHistory.redaction', v)}
               />
             )}
           </SettingsSection>

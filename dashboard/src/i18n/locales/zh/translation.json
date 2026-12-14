@@ -498,7 +498,11 @@
     "tagsTip": "嵌入 Switchboard 的应用程序的决策钩子附加到此请求上的键值对。",
     "tagKeyTip": "标签键 {{key}}",
     "tagEmpty": "（空）",
-    "tagEmptyTip": "此标签的值为空。"
+    "tagEmptyTip": "此标签的值为空。",
+    "redacted": "已脱敏",
+    "redactedTip": "此值的一部分在记录保存前已被删除、哈希、掩码或替换。不保留原始值。",
+    "redactions": "脱敏",
+    "redactionsTip": "在保存前更改此记录的脱敏规则，以及每条规则的作用。"
   },
   "managementHistory": {
     "title": "管理 API",
@@ -3454,6 +3458,87 @@
       "addRuleTip": "在列表末尾添加一条规则。在您修改之前，它匹配所有内容类型。",
       "removeRuleTip": "删除此规则。",
       "rulesMax": "已达到 {{max}} 条规则的上限。"
+    },
+    "redaction": {
+      "title": "请求历史脱敏",
+      "titleTip": "在请求历史保存之前删除或隐藏标头、查询参数、客户端地址、路径和正文的规则。日志行、慢请求和按客户端细分也使用相同的规则。",
+      "globalHelp": "这些规则适用于每个端点。端点的 History 策略可以添加规则或替换这些规则。Authorization、Cookie、Set-Cookie、Proxy-Authorization 和 X-Api-Key 始终会被脱敏。",
+      "globalHelpTip": "规则按顺序执行：先执行这些规则，再执行端点的规则。更改适用于从现在起写入的记录。",
+      "empty": "没有脱敏规则。",
+      "emptyTip": "除内置的机密标头外，不会脱敏任何内容。",
+      "rule": "规则 {{n}}",
+      "ruleTip": "脱敏规则 {{n}}。规则按顺序执行。",
+      "target": "目标",
+      "targetTip": "此规则更改的请求或响应部分。",
+      "targets": {
+        "RequestHeader": "请求标头",
+        "ResponseHeader": "响应标头",
+        "QueryParameter": "查询参数",
+        "ClientIp": "客户端地址",
+        "Path": "路径",
+        "RequestBody": "请求正文",
+        "ResponseBody": "响应正文"
+      },
+      "targetTips": {
+        "RequestHeader": "按名称或名称模式选择的请求标头。",
+        "ResponseHeader": "按名称或名称模式选择的响应标头。",
+        "QueryParameter": "按名称或名称模式选择的查询字符串参数。",
+        "ClientIp": "随请求记录的客户端 IP 地址。",
+        "Path": "不含查询字符串的请求路径。",
+        "RequestBody": "捕获的请求正文。",
+        "ResponseBody": "捕获的响应正文。"
+      },
+      "action": "操作",
+      "actionTip": "对匹配值执行的操作。",
+      "actions": {
+        "Delete": "删除",
+        "Hash": "哈希",
+        "Mask": "掩码",
+        "Replace": "替换"
+      },
+      "actionTips": {
+        "Delete": "移除该值：标头或参数被丢弃，正文或客户端地址留空。",
+        "Hash": "用带密钥的哈希（hmac: 加 16 位十六进制数）替换该值。相同的值仍然匹配；无法读回原始值。",
+        "Mask": "只保留 IP 地址的网络部分，例如 203.0.113.0/24。",
+        "Replace": "替换匹配模式的文本；未设置模式时替换整个值。"
+      },
+      "name": "名称",
+      "nameTip": "标头或查询参数名称，不区分大小写匹配。",
+      "namePattern": "名称模式",
+      "namePatternTip": "不区分大小写地与名称匹配的正则表达式。可代替名称使用，也可与名称一起使用。",
+      "pattern": "模式",
+      "patternTip": "在值中查找的正则表达式。留空则替换整个值。",
+      "patternHint": "不支持反向引用和环视。",
+      "replacement": "替换文本",
+      "replacementTip": "写在每个匹配位置的文本。留空则删除匹配内容。",
+      "ipv4Prefix": "IPv4 前缀长度",
+      "ipv4PrefixTip": "要保留的 IPv4 地址位数，0 到 32。",
+      "ipv6Prefix": "IPv6 前缀长度",
+      "ipv6PrefixTip": "要保留的 IPv6 地址位数，0 到 128。",
+      "hashHint": "哈希使用全局请求历史脱敏设置中的哈希密钥。",
+      "removeTip": "移除此脱敏规则。",
+      "addRule": "添加脱敏规则",
+      "addRuleTip": "添加一条对标头、参数、地址、路径或正文进行脱敏的规则。",
+      "hashKey": "哈希密钥",
+      "hashKeyTip": "哈希规则使用的密钥，至少 16 个字符。以掩码形式存储和显示。",
+      "hashKeyHint": "未设置密钥时，会从管理机密加密密钥派生一个，因此重启后哈希保持不变。",
+      "hashKeyDerived": "从机密加密密钥派生",
+      "hashKeyDerivedTip": "未设置哈希密钥。哈希规则使用从 Management.SecretEncryptionKey 派生的密钥。",
+      "endpointTitle": "脱敏",
+      "endpointTip": "此端点请求的脱敏规则。",
+      "endpointHelp": "除非替换全局规则，否则这些规则在全局请求历史脱敏规则之后执行。",
+      "replaceGlobalRules": "替换全局规则",
+      "replaceGlobalRulesTip": "只使用此端点的规则，不使用全局规则。内置的机密标头脱敏仍然生效。",
+      "v": {
+        "tooMany": "有 {{rules}} 条脱敏规则；最多允许 {{max}} 条。",
+        "target": "脱敏规则 {{n}}：未知目标。",
+        "action": "脱敏规则 {{n}}：{{action}} 不能用于 {{target}}。",
+        "name": "脱敏规则 {{n}}：请设置名称或名称模式。",
+        "headerName": "脱敏规则 {{n}}：“{{value}}”不是有效的标头名称。",
+        "length": "脱敏规则 {{n}}：某个值超过 {{max}} 个字符。",
+        "regex": "脱敏规则 {{n}}：正则表达式无效：{{error}}",
+        "hashKey": "哈希密钥至少需要 {{min}} 个字符。"
+      }
     }
   },
   "copy": {

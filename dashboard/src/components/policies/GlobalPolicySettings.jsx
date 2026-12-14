@@ -7,6 +7,8 @@ import {
   defaultCors,
   defaultErrorTemplate,
   defaultForwarding,
+  defaultHistoryRedaction,
+  defaultRedactionRule,
   generateSecret,
   secretState,
   withDefaults,
@@ -14,6 +16,7 @@ import {
 } from '../../utils/policies';
 import { CheckboxField, NumberField, StringListEditor, TextField, RowActions, FieldHint } from './PolicyControls';
 import { CorsFields, TemplateHelp } from './EndpointPolicyEditor';
+import RedactionRulesEditor from './RedactionRulesEditor';
 import './policies.css';
 
 // Global (settings page) editors for the v6 runtime-editable settings. Each takes the current value and
@@ -220,6 +223,85 @@ export function AffinitySecretEditor({ value, originalValue, onChange, readOnly 
 AffinitySecretEditor.propTypes = {
   value: PropTypes.string,
   originalValue: PropTypes.string,
+  onChange: PropTypes.func.isRequired,
+  readOnly: PropTypes.bool,
+};
+
+// Request history redaction (RequestHistory.Redaction, 7.4.0): the rules every endpoint starts from and the key Hash
+// rules use. The key is a stored secret: the server returns it masked, and the mask sent back keeps it.
+export function HistoryRedactionEditor({ value, originalHashKey, onChange, readOnly = false }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const v = withDefaults({ ...defaultHistoryRedaction(), hashKey: null }, value);
+  delete v.replaceGlobalRules;
+  const rules = (Array.isArray(v.rules) ? v.rules : []).map((r) => withDefaults(defaultRedactionRule(), r));
+  const state = secretState(v.hashKey);
+  const hadStored = originalHashKey === SECRET_MASK;
+  const setKey = (k) => onChange({ ...v, rules, hashKey: k });
+  const status =
+    state === 'stored'
+      ? t('policies.settings.secretStored')
+      : state === 'cleared'
+        ? t('policies.settings.secretWillClear')
+        : state === 'unset'
+          ? t('policies.redaction.hashKeyDerived')
+          : null;
+  return (
+    <div className="pol-settings-block">
+      <p className="pol-help" title={t('policies.redaction.globalHelpTip')}>
+        {t('policies.redaction.globalHelp')}
+      </p>
+      <RedactionRulesEditor rules={rules} readOnly={readOnly} idPrefix="global-redaction" onChange={(r) => onChange({ ...v, rules: r })} />
+      <div className="form-group pol-field">
+        <label className="form-label" htmlFor={id} title={t('policies.redaction.hashKeyTip')}>
+          {t('policies.redaction.hashKey')}
+        </label>
+        <div className="pol-secret">
+          <input
+            id={id}
+            type="password"
+            autoComplete="new-password"
+            className="form-input pol-mono"
+            value={state === 'changed' ? v.hashKey : ''}
+            placeholder={state === 'stored' ? SECRET_MASK : ''}
+            title={t('policies.redaction.hashKeyTip')}
+            disabled={readOnly}
+            onChange={(e) => {
+              const k = e.target.value;
+              if (k === '') setKey(hadStored ? SECRET_MASK : originalHashKey ?? null);
+              else setKey(k);
+            }}
+          />
+          {!readOnly && (
+            <button type="button" className="btn btn-secondary btn-sm" title={t('policies.settings.generateSecretTip')} onClick={() => setKey(generateSecret())}>
+              {t('policies.generate')}
+            </button>
+          )}
+          {!readOnly && hadStored && state !== 'cleared' && (
+            <button type="button" className="btn btn-secondary btn-sm" title={t('policies.settings.clearSecretTip')} onClick={() => setKey('')}>
+              {t('policies.settings.clearSecret')}
+            </button>
+          )}
+          {!readOnly && hadStored && state !== 'stored' && (
+            <button type="button" className="btn btn-secondary btn-sm" title={t('policies.settings.keepSecretTip')} onClick={() => setKey(SECRET_MASK)}>
+              {t('policies.settings.keepSecret')}
+            </button>
+          )}
+        </div>
+        {status && (
+          <span className="pol-secret-status" data-state={state} title={state === 'unset' ? t('policies.redaction.hashKeyDerivedTip') : t(`policies.settings.secretStateTips.${state}`)}>
+            {status}
+          </span>
+        )}
+        <FieldHint>{t('policies.redaction.hashKeyHint')}</FieldHint>
+      </div>
+    </div>
+  );
+}
+
+HistoryRedactionEditor.propTypes = {
+  value: PropTypes.object,
+  originalHashKey: PropTypes.string,
   onChange: PropTypes.func.isRequired,
   readOnly: PropTypes.bool,
 };

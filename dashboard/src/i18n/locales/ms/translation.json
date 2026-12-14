@@ -498,7 +498,11 @@
     "tagsTip": "Pasangan kunci/nilai yang dilampirkan pada permintaan ini oleh cangkuk keputusan aplikasi yang membenamkan Switchboard.",
     "tagKeyTip": "Kunci tag {{key}}",
     "tagEmpty": "(kosong)",
-    "tagEmptyTip": "Tag ini mempunyai nilai kosong."
+    "tagEmptyTip": "Tag ini mempunyai nilai kosong.",
+    "redacted": "Disunting",
+    "redactedTip": "Sebahagian nilai ini telah dibuang, dicincang, disamarkan atau diganti sebelum rekod disimpan. Nilai asal tidak disimpan.",
+    "redactions": "Suntingan",
+    "redactionsTip": "Peraturan suntingan yang mengubah rekod ini sebelum disimpan, dan apa yang dilakukan oleh setiap satu."
   },
   "managementHistory": {
     "title": "API pengurusan",
@@ -3454,6 +3458,87 @@
       "addRuleTip": "Tambah peraturan di hujung senarai. Ia sepadan dengan semua jenis kandungan sehingga anda mengubahnya.",
       "removeRuleTip": "Buang peraturan ini.",
       "rulesMax": "Had maksimum {{max}} peraturan telah dicapai."
+    },
+    "redaction": {
+      "title": "Suntingan sejarah permintaan",
+      "titleTip": "Peraturan yang membuang atau mengaburkan pengepala, parameter pertanyaan, alamat klien, laluan dan badan sebelum sejarah permintaan menyimpannya. Baris log, permintaan perlahan dan pecahan mengikut klien menggunakan peraturan yang sama.",
+      "globalHelp": "Peraturan ini terpakai pada setiap titik akhir. Dasar History titik akhir boleh menambah peraturan atau menggantikan peraturan ini. Authorization, Cookie, Set-Cookie, Proxy-Authorization dan X-Api-Key sentiasa disunting.",
+      "globalHelpTip": "Peraturan dijalankan mengikut urutan: peraturan ini dahulu, kemudian peraturan titik akhir. Perubahan terpakai pada rekod yang ditulis mulai sekarang.",
+      "empty": "Tiada peraturan suntingan.",
+      "emptyTip": "Tiada apa-apa disunting selain pengepala rahsia terbina dalam.",
+      "rule": "Peraturan {{n}}",
+      "ruleTip": "Peraturan suntingan {{n}}. Peraturan dijalankan mengikut urutan.",
+      "target": "Sasaran",
+      "targetTip": "Bahagian permintaan atau respons yang diubah oleh peraturan ini.",
+      "targets": {
+        "RequestHeader": "Pengepala permintaan",
+        "ResponseHeader": "Pengepala respons",
+        "QueryParameter": "Parameter pertanyaan",
+        "ClientIp": "Alamat klien",
+        "Path": "Laluan",
+        "RequestBody": "Badan permintaan",
+        "ResponseBody": "Badan respons"
+      },
+      "targetTips": {
+        "RequestHeader": "Pengepala permintaan, dipilih mengikut nama atau corak nama.",
+        "ResponseHeader": "Pengepala respons, dipilih mengikut nama atau corak nama.",
+        "QueryParameter": "Parameter rentetan pertanyaan, dipilih mengikut nama atau corak nama.",
+        "ClientIp": "Alamat IP klien yang direkodkan bersama permintaan.",
+        "Path": "Laluan permintaan, tanpa rentetan pertanyaan.",
+        "RequestBody": "Badan permintaan yang ditangkap.",
+        "ResponseBody": "Badan respons yang ditangkap."
+      },
+      "action": "Tindakan",
+      "actionTip": "Apa yang berlaku pada nilai yang sepadan.",
+      "actions": {
+        "Delete": "Padam",
+        "Hash": "Cincang",
+        "Mask": "Samarkan",
+        "Replace": "Ganti"
+      },
+      "actionTips": {
+        "Delete": "Buang nilai: pengepala atau parameter digugurkan, badan atau alamat klien dibiarkan kosong.",
+        "Hash": "Ganti nilai dengan cincangan berkunci (hmac: dan 16 digit heks). Nilai yang sama masih sepadan; nilai asal tidak boleh dibaca semula.",
+        "Mask": "Simpan hanya bahagian rangkaian alamat IP, contohnya 203.0.113.0/24.",
+        "Replace": "Ganti teks yang sepadan dengan corak, atau keseluruhan nilai jika tiada corak ditetapkan."
+      },
+      "name": "Nama",
+      "nameTip": "Nama pengepala atau parameter pertanyaan, dipadankan tanpa mengira huruf besar atau kecil.",
+      "namePattern": "Corak nama",
+      "namePatternTip": "Ungkapan nalar yang dipadankan dengan nama tanpa mengira huruf besar atau kecil. Gunakan sebagai ganti nama atau bersama nama.",
+      "pattern": "Corak",
+      "patternTip": "Ungkapan nalar untuk dicari dalam nilai. Biarkan kosong untuk menggantikan keseluruhan nilai.",
+      "patternHint": "Rujukan belakang dan lookaround tidak disokong.",
+      "replacement": "Penggantian",
+      "replacementTip": "Teks yang ditulis di tempat setiap padanan. Kosong membuang padanan.",
+      "ipv4Prefix": "Panjang awalan IPv4",
+      "ipv4PrefixTip": "Bit alamat IPv4 yang disimpan, dari 0 hingga 32.",
+      "ipv6Prefix": "Panjang awalan IPv6",
+      "ipv6PrefixTip": "Bit alamat IPv6 yang disimpan, dari 0 hingga 128.",
+      "hashHint": "Cincangan menggunakan kunci cincang daripada tetapan global suntingan sejarah permintaan.",
+      "removeTip": "Buang peraturan suntingan ini.",
+      "addRule": "Tambah peraturan suntingan",
+      "addRuleTip": "Tambah peraturan yang menyunting pengepala, parameter, alamat, laluan atau badan.",
+      "hashKey": "Kunci cincang",
+      "hashKeyTip": "Rahsia untuk peraturan Cincang, sekurang-kurangnya 16 aksara. Ia disimpan dan dipaparkan dalam bentuk bertopeng.",
+      "hashKeyHint": "Tanpa kunci, satu kunci diterbitkan daripada kunci penyulitan rahsia pengurusan, jadi cincangan kekal sama selepas mula semula.",
+      "hashKeyDerived": "Diterbitkan daripada kunci penyulitan rahsia",
+      "hashKeyDerivedTip": "Tiada kunci cincang ditetapkan. Peraturan Cincang menggunakan kunci yang diterbitkan daripada Management.SecretEncryptionKey.",
+      "endpointTitle": "Suntingan",
+      "endpointTip": "Peraturan suntingan untuk permintaan titik akhir ini.",
+      "endpointHelp": "Peraturan ini dijalankan selepas peraturan global suntingan sejarah permintaan, melainkan ia menggantikannya.",
+      "replaceGlobalRules": "Gantikan peraturan global",
+      "replaceGlobalRulesTip": "Gunakan hanya peraturan titik akhir ini, bukan peraturan global. Suntingan pengepala rahsia terbina dalam masih terpakai.",
+      "v": {
+        "tooMany": "{{rules}} peraturan suntingan; paling banyak {{max}} dibenarkan.",
+        "target": "Peraturan suntingan {{n}}: sasaran tidak diketahui.",
+        "action": "Peraturan suntingan {{n}}: {{action}} tidak boleh digunakan dengan {{target}}.",
+        "name": "Peraturan suntingan {{n}}: tetapkan nama atau corak nama.",
+        "headerName": "Peraturan suntingan {{n}}: \"{{value}}\" bukan nama pengepala yang sah.",
+        "length": "Peraturan suntingan {{n}}: satu nilai melebihi {{max}} aksara.",
+        "regex": "Peraturan suntingan {{n}}: ungkapan nalar tidak sah: {{error}}",
+        "hashKey": "Kunci cincang mesti sekurang-kurangnya {{min}} aksara."
+      }
     }
   },
   "copy": {

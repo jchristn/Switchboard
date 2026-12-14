@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   SECRET_MASK,
+  defaultRedactionRule,
+  cleanRedactionRule,
+  redactionActionsFor,
+  validateRedactionRules,
+  validateHistoryRedactionSettings,
+  historyRedactionMarks,
   normalizeEndpointPolicies,
   buildEndpointPayload,
   normalizeOriginPolicies,
@@ -938,5 +944,78 @@ describe('cache', () => {
     expect(validateResponseCacheSettings({ store: 'Memory', pepperX: { url: '' } }, t)).toEqual([]);
     expect(keysOf(validateGlobalPolicies({ responseCache: { store: 'Valkey' } }, t))).toEqual(['policies.v.cacheStore']);
     expect(keysOf(validateGlobalPolicies({ responseCache: { store: 'Redis', redis: { endpoint: '' } } }, t))).toEqual(['policies.v.cacheRedisEndpoint']);
+  });
+});
+
+describe('request history redaction (7.4.0)', () => {
+  it('offers only the actions a target accepts', () => {
+    expect(redactionActionsFor('RequestHeader')).toEqual(['Delete', 'Hash', 'Mask', 'Replace']);
+    expect(redactionActionsFor('ClientIp')).toEqual(['Delete', 'Hash', 'Mask', 'Replace']);
+    expect(redactionActionsFor('Path')).toEqual(['Hash', 'Replace']);
+    expect(redactionActionsFor('RequestBody')).toEqual(['Delete', 'Hash', 'Replace']);
+  });
+
+  it('clears the members a rule does not use before it is sent', () => {
+    const header = cleanRedactionRule({ ...defaultRedactionRule(), name: ' X-Token ', pattern: 'x', replacement: 'y' });
+    expect(header.name).toBe('X-Token');
+    expect(header.pattern).toBeNull();
+    expect(header.replacement).toBeNull();
+    const path = cleanRedactionRule({ target: 'Path', name: 'ignored', action: 'Replace', pattern: '\\d+', replacement: '{id}' });
+    expect(path.name).toBeNull();
+    expect(path.pattern).toBe('\\d+');
+    expect(path.replacement).toBe('{id}');
+    expect(path.iPv4PrefixLength).toBe(24);
+  });
+
+  it('validates rules as the server does', () => {
+    expect(validateRedactionRules([], t)).toEqual([]);
+    expect(validateRedactionRules([{ target: 'QueryParameter', name: 'token', action: 'Hash' }], t)).toEqual([]);
+    const errors = validateRedactionRules(
+      [
+        { target: 'RequestHeader', action: 'Delete' },
+        { target: 'Path', action: 'Delete' },
+        { target: 'ResponseHeader', name: 'Bad Header', action: 'Delete' },
+        { target: 'RequestBody', action: 'Replace', pattern: '(' },
+        { target: 'ClientIp', action: 'Mask', iPv4PrefixLength: 40 },
+      ],
+      t
+    );
+    expect(errors.some((e) => e.startsWith('policies.redaction.v.name|') && e.includes('"n":1'))).toBe(true);
+    expect(errors.some((e) => e.startsWith('policies.redaction.v.action|') && e.includes('"n":2'))).toBe(true);
+    expect(errors.some((e) => e.startsWith('policies.redaction.v.headerName|') && e.includes('"n":3'))).toBe(true);
+    expect(errors.some((e) => e.startsWith('policies.redaction.v.regex|') && e.includes('"n":4'))).toBe(true);
+    expect(errors.some((e) => e.startsWith('policies.v.range|'))).toBe(true);
+    const many = Array.from({ length: 33 }, () => ({ target: 'ClientIp', action: 'Mask' }));
+    expect(validateRedactionRules(many, t)[0]).toMatch(/^policies\.redaction\.v\.tooMany\|/);
+  });
+
+  it('checks the hash key length but accepts the stored mask', () => {
+    expect(validateHistoryRedactionSettings({ rules: [], hashKey: 'short' }, t)[0]).toMatch(/^policies\.redaction\.v\.hashKey\|/);
+    expect(validateHistoryRedactionSettings({ rules: [], hashKey: SECRET_MASK }, t)).toEqual([]);
+    expect(validateHistoryRedactionSettings({ rules: [], hashKey: null }, t)).toEqual([]);
+    expect(validateGlobalPolicies({ requestHistory: { redaction: { rules: [{ target: 'Path', action: 'Delete' }] } } }, t).length).toBe(1);
+  });
+
+  it('keeps an endpoint without History.Redaction unchanged and sends cleaned rules', () => {
+    const plain = normalizeEndpointPolicies({ history: { enabled: true, sampleRate: 1, alwaysRecordErrors: true } });
+    expect(plain.history.redaction).toBeNull();
+    const payload = buildEndpointPayload({
+      history: { redaction: { rules: [{ target: 'ClientIp', action: 'Mask', name: 'x' }], replaceGlobalRules: true } },
+    });
+    expect(payload.history.redaction.replaceGlobalRules).toBe(true);
+    expect(payload.history.redaction.rules[0].name).toBeNull();
+    expect(validateEndpointPolicies({ history: { redaction: { rules: [{ target: 'Path', action: 'Mask' }] } } }, t).length).toBe(1);
+  });
+
+  it('sends global rules cleaned and an empty hash key as null', () => {
+    const p = buildSettingsPayload({ requestHistory: { enable: true, redaction: { rules: [{ target: 'Path', action: 'Hash', name: 'n' }], hashKey: '' } } });
+    expect(p.requestHistory.redaction.rules[0].name).toBeNull();
+    expect(p.requestHistory.redaction.hashKey).toBeNull();
+    expect(p.requestHistory.enable).toBe(true);
+  });
+
+  it('reads the marks of a history record', () => {
+    expect(historyRedactionMarks({})).toEqual([]);
+    expect(historyRedactionMarks({ redactions: [{ target: 'Path', action: 'Hash' }, null] })).toEqual([{ target: 'Path', action: 'Hash' }]);
   });
 });
