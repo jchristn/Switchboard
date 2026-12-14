@@ -18,7 +18,7 @@ import { useCounterLabels } from './ResiliencePanels';
 export const RATE_LIMIT_COUNTERS = ['RateLimited', 'RateLimitStoreFallbacks'];
 export const CACHE_RESULT_COUNTERS = ['CacheHits', 'CacheStaleHits', 'CacheRevalidations', 'CacheMisses'];
 export const CACHE_STORE_COUNTERS = ['CacheStores', 'CacheNotStored', 'CacheKeysPurged'];
-export const AUTH_COUNTERS = ['AuthFailuresApiKey', 'AuthFailuresJwt', 'AuthFailuresCallback'];
+export const AUTH_COUNTERS = ['AuthFailuresApiKey', 'AuthFailuresJwt', 'AuthFailuresCallback', 'AuthFailuresBasic', 'AuthFailuresForwardAuth'];
 export const LOGIN_COUNTERS = ['ManagementLogins', 'ManagementLoginFailures'];
 
 /** Cache results served without a full origin response. */

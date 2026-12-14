@@ -42,6 +42,10 @@ import {
   isCertifiableHostName,
   negotiateEncoding,
   isContentTypePattern,
+  isBasicPasswordHash,
+  shortPasswordHash,
+  BASIC_MAX_USERS,
+  FORWARD_AUTH_MAX_HEADERS,
 } from './policies';
 
 // Translation stub: returns "key" or "key|{json params}" so assertions can check both.
@@ -50,6 +54,7 @@ const keysOf = (errors) => errors.map((e) => e.split('|')[0]);
 
 const HEX64 = 'a'.repeat(64);
 const LONG_KEY = 'k'.repeat(16);
+const PW_HASH = 'pbkdf2-sha256$210000$c2FsdHNhbHRzYWx0c2FsdA==$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g=';
 
 describe('generic helpers', () => {
   it('withDefaults fills missing members, recurses into objects, and keeps unknown keys', () => {
@@ -275,6 +280,62 @@ describe('buildEndpointPayload', () => {
 
   it('preserves maintenance body whitespace', () => {
     expect(buildEndpointPayload({ maintenance: { body: '  {"a":1}\n' } }).maintenance.body).toBe('  {"a":1}\n');
+  });
+});
+
+describe('Basic and forward authentication normalization', () => {
+  it('fills defaults', () => {
+    const a = normalizeEndpointPolicies({}).authentication;
+    expect(a.basic).toEqual({ enabled: false, realm: 'Switchboard', users: [], stripFromRequest: true });
+    expect(a.forwardAuth).toMatchObject({
+      enabled: false,
+      method: 'GET',
+      requestHeaders: ['Authorization', 'Cookie'],
+      responseHeaders: [],
+      timeoutMs: 5000,
+      cacheTtlSeconds: 0,
+      cacheMaxEntries: 10000,
+      tls: { validateCertificate: true },
+    });
+    const users = normalizeEndpointPolicies({ authentication: { basic: { users: [{ username: 'a' }] } } }).authentication.basic.users;
+    expect(users).toEqual([{ username: 'a', passwordHash: '', active: true }]);
+  });
+
+  it('builds the payload: trims, uppercases the method, nulls blanks, defaults the realm', () => {
+    const payload = buildEndpointPayload({
+      identifier: 'ep',
+      authentication: {
+        basic: { enabled: true, realm: '  ', users: [{ username: ' alice ', passwordHash: ` ${PW_HASH} `, active: false }] },
+        forwardAuth: {
+          enabled: true,
+          url: ' https://auth.internal/verify ',
+          method: 'post',
+          requestHeaders: [' Authorization ', ''],
+          responseHeaders: ['Remote-User'],
+          identityHeader: '',
+          cacheKeyHeader: ' ',
+          cacheKeyCookie: 'session',
+          timeoutMs: '',
+          cacheTtlSeconds: '30',
+          tls: { serverName: '', clientCertificateFile: '/c.pem' },
+        },
+      },
+    });
+    expect(payload.authentication.basic).toEqual({ enabled: true, realm: 'Switchboard', users: [{ username: 'alice', passwordHash: PW_HASH, active: false }], stripFromRequest: true });
+    expect(payload.authentication.forwardAuth).toMatchObject({
+      enabled: true,
+      url: 'https://auth.internal/verify',
+      method: 'POST',
+      requestHeaders: ['Authorization'],
+      responseHeaders: ['Remote-User'],
+      identityHeader: null,
+      cacheKeyHeader: null,
+      cacheKeyCookie: 'session',
+      timeoutMs: 5000,
+      cacheTtlSeconds: 30,
+      cacheMaxEntries: 10000,
+      tls: { validateCertificate: true, trustedCaCertificateFile: null, serverName: null, clientCertificateFile: '/c.pem', clientKeyFile: null },
+    });
   });
 });
 
@@ -519,6 +580,77 @@ describe('validateEndpointPolicies', () => {
     expect(validateEndpointPolicies({ authentication: { jwt: { enabled: false } } }, t)).toEqual([]);
   });
 
+  it('HTTP Basic authentication rules', () => {
+    const basic = (b) => validateEndpointPolicies({ authentication: { basic: { enabled: true, ...b } } }, t);
+    const user = (u) => ({ username: 'alice', passwordHash: PW_HASH, active: true, ...u });
+    expect(keysOf(basic({}))).toEqual(['policies.v.basicNoUsers']);
+    expect(basic({ users: [user()] })).toEqual([]);
+    expect(keysOf(basic({ users: [user()], realm: 'r'.repeat(129) }))).toEqual(['policies.v.basicRealmLong']);
+    expect(keysOf(basic({ users: [user()], realm: 'say "hi"' }))).toEqual(['policies.v.basicRealmChars']);
+    expect(keysOf(basic({ users: [user()], realm: 'back\\slash' }))).toEqual(['policies.v.basicRealmChars']);
+    expect(keysOf(basic({ users: [user({ username: ' ' })] }))).toEqual(['policies.v.basicUsername']);
+    expect(keysOf(basic({ users: [user({ username: 'a:b' })] }))).toEqual(['policies.v.basicUsernameChars']);
+    expect(keysOf(basic({ users: [user({ username: 'x'.repeat(257) })] }))).toEqual(['policies.v.basicUsernameChars']);
+    expect(basic({ users: [user(), user()] })).toEqual(['policies.v.basicUsernameDuplicate|{"n":2,"name":"alice"}']);
+    // Usernames are case-sensitive, as on the server.
+    expect(basic({ users: [user(), user({ username: 'Alice' })] })).toEqual([]);
+    expect(basic({ users: [user({ passwordHash: '' })] })).toEqual(['policies.v.basicHashMissing|{"n":1}']);
+    expect(basic({ users: [user({ passwordHash: 'hunter2hunter2' })] })).toEqual(['policies.v.basicHashFormat|{"n":1}']);
+    const many = Array.from({ length: BASIC_MAX_USERS + 1 }, (_, i) => user({ username: `u${i}` }));
+    expect(keysOf(basic({ users: many }))).toEqual(['policies.v.basicTooMany']);
+    // Disabled Basic auth is not validated.
+    expect(validateEndpointPolicies({ authentication: { basic: { enabled: false, users: [user({ passwordHash: '' })] } } }, t)).toEqual([]);
+  });
+
+  it('forward authentication rules', () => {
+    const fa = (f) => validateEndpointPolicies({ authentication: { forwardAuth: { enabled: true, url: 'http://auth.internal/verify', ...f } } }, t);
+    expect(fa({})).toEqual([]);
+    expect(keysOf(fa({ url: '' }))).toEqual(['policies.v.forwardAuthUrlMissing']);
+    expect(keysOf(fa({ url: 'auth.internal/verify' }))).toEqual(['policies.v.forwardAuthUrl']);
+    expect(keysOf(fa({ url: 'ftp://auth.internal/' }))).toEqual(['policies.v.forwardAuthUrl']);
+    expect(keysOf(fa({ url: 'https://user:pw@auth.internal/' }))).toEqual(['policies.v.forwardAuthUrl']);
+    expect(fa({ method: 'head' })).toEqual([]);
+    expect(keysOf(fa({ method: 'PUT' }))).toEqual(['policies.v.forwardAuthMethod']);
+    expect(keysOf(fa({ requestHeaders: ['Authorization', 'bad header'] }))).toEqual(['policies.v.forwardAuthRequestHeader']);
+    expect(keysOf(fa({ responseHeaders: ['Remote-User', 'bad header', 'Connection', 'Host', 'Content-Length'] }))).toEqual([
+      'policies.v.forwardAuthResponseHeader',
+      'policies.v.forwardAuthResponseProtected',
+      'policies.v.forwardAuthResponseProtected',
+      'policies.v.forwardAuthResponseProtected',
+    ]);
+    const tooMany = Array.from({ length: FORWARD_AUTH_MAX_HEADERS + 1 }, (_, i) => `x-h${i}`);
+    expect(keysOf(fa({ requestHeaders: tooMany }))).toEqual(['policies.v.forwardAuthTooManyHeaders']);
+    expect(keysOf(fa({ identityHeader: 'bad header', cacheKeyHeader: 'a b', cacheKeyCookie: 'c;d', cacheTtlSeconds: 10 }))).toEqual([
+      'policies.v.forwardAuthIdentityHeader',
+      'policies.v.forwardAuthCacheKeyHeader',
+      'policies.v.forwardAuthCacheKeyCookie',
+    ]);
+    // A cache lifetime needs something to key the cache on.
+    expect(keysOf(fa({ cacheTtlSeconds: 30 }))).toEqual(['policies.v.forwardAuthCacheKey']);
+    expect(fa({ cacheTtlSeconds: 30, cacheKeyCookie: 'session' })).toEqual([]);
+    expect(keysOf(fa({ timeoutMs: 99, cacheTtlSeconds: 3601, cacheKeyHeader: 'Authorization', cacheMaxEntries: 0 }))).toEqual([
+      'policies.v.range',
+      'policies.v.range',
+      'policies.v.range',
+    ]);
+    expect(keysOf(fa({ tls: { serverName: 'bad name' } }))).toEqual(['policies.v.forwardAuthTlsServerName']);
+    expect(keysOf(fa({ tls: { clientKeyFile: '/k.pem' } }))).toEqual(['policies.v.forwardAuthTlsClientKey']);
+    expect(fa({ tls: { clientKeyFile: '/k.pem', clientCertificateFile: '/c.pem', serverName: 'auth.example.com' } })).toEqual([]);
+    expect(validateEndpointPolicies({ authentication: { forwardAuth: { enabled: false, url: '' } } }, t)).toEqual([]);
+  });
+
+  it('password hash helpers', () => {
+    expect(isBasicPasswordHash(PW_HASH)).toBe(true);
+    expect(isBasicPasswordHash('pbkdf2-sha1$210000$c2FsdA==$aGFzaA==')).toBe(false);
+    expect(isBasicPasswordHash('pbkdf2-sha256$abc$c2FsdA==$aGFzaA==')).toBe(false);
+    expect(isBasicPasswordHash('pbkdf2-sha256$0$c2FsdA==$aGFzaA==')).toBe(false);
+    expect(isBasicPasswordHash('pbkdf2-sha256$1000$c2Fsd$aGFzaA==')).toBe(false);
+    expect(isBasicPasswordHash('pbkdf2-sha256$1000$$aGFzaA==')).toBe(false);
+    expect(isBasicPasswordHash(null)).toBe(false);
+    expect(shortPasswordHash(PW_HASH)).toBe('pbkdf2-sha256$210000$…aGFzaGhh');
+    expect(shortPasswordHash('nope')).toBe('');
+  });
+
   it('IP filter entries', () => {
     expect(keysOf(validateEndpointPolicies({ ipFilter: { cidrs: ['10.0.0.0/8', '::1', 'nope'] } }, t))).toEqual(['policies.v.cidr']);
   });
@@ -727,6 +859,15 @@ describe('activePolicyBadges / sectionSummary', () => {
   it('distinguishes API key and JWT, and skips disabled CORS/pinning', () => {
     expect(activePolicyBadges({ authentication: { apiKey: { enabled: true } } }).map((b) => b.key)).toEqual(['apiKey']);
     expect(activePolicyBadges({ authentication: { jwt: { enabled: true } } }).map((b) => b.key)).toEqual(['jwt']);
+    expect(activePolicyBadges({ authentication: { basic: { enabled: true } } }).map((b) => b.key)).toEqual(['basicAuth']);
+    expect(activePolicyBadges({ authentication: { forwardAuth: { enabled: true } } }).map((b) => b.key)).toEqual(['forwardAuth']);
+    expect(activePolicyBadges({ authentication: { apiKey: { enabled: true }, basic: { enabled: true }, forwardAuth: { enabled: true } } }).map((b) => b.key)).toEqual([
+      'apiKey',
+      'basicAuth',
+      'forwardAuth',
+    ]);
+    expect(sectionSummary({ authentication: { basic: { enabled: true } } }).auth).toBe(true);
+    expect(sectionSummary({ authentication: { forwardAuth: { enabled: true } } }).auth).toBe(true);
     expect(activePolicyBadges({ cors: { enabled: false }, pinningRules: [{ enabled: false }] })).toEqual([]);
     expect(activePolicyBadges({ maintenance: { enabled: true } })[0].tone).toBe('warning');
   });

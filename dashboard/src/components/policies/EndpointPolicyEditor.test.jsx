@@ -1,16 +1,16 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { useState } from 'react';
-import { render, screen, within, fireEvent } from '@testing-library/react';
+import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import EndpointPolicyEditor, { ENDPOINT_POLICY_SECTIONS } from './EndpointPolicyEditor';
 import { buildEndpointPayload, validateEndpointPolicies, activePolicyBadges, sectionSummary } from '../../utils/policies';
 import { tipOf } from '../../test/tooltip';
 
 // Holds the edited endpoint in real React state and exposes it for assertions.
-function Harness({ initial, boundOrigins = null, readOnly = false, initialSection, onState }) {
+function Harness({ initial, boundOrigins = null, readOnly = false, initialSection, apiClient = null, onState }) {
   const [form, setForm] = useState(initial);
   onState(form);
   return (
-    <EndpointPolicyEditor form={form} setForm={setForm} boundOrigins={boundOrigins} readOnly={readOnly} initialSection={initialSection} />
+    <EndpointPolicyEditor form={form} setForm={setForm} boundOrigins={boundOrigins} readOnly={readOnly} initialSection={initialSection} apiClient={apiClient} />
   );
 }
 
@@ -379,6 +379,126 @@ describe('authentication', () => {
     });
     fireEvent.click(within(required).getByRole('button', { name: 'Remove role' }));
     expect(state.current.authentication.jwt.requiredClaims).toEqual({ tenant: 'acme' });
+  });
+  const HASH_A = 'pbkdf2-sha256$210000$c2FsdHNhbHRzYWx0c2FsdA==$aGFzaGhhc2hoYXNoaGFzaGhhc2hoYXNoaGFzaGhhc2g=';
+  const HASH_B = 'pbkdf2-sha256$210000$b3RoZXJzYWx0b3RoZXJzYQ==$b3RoZXJoYXNob3RoZXJoYXNob3RoZXJoYXNob3RoZXI=';
+
+  it('hashes a Basic password through the API and stores only the returned hash', async () => {
+    const apiClient = { hashBasicPassword: vi.fn().mockResolvedValue({ passwordHash: HASH_A, algorithm: 'pbkdf2-sha256', iterations: 210000 }) };
+    const { state } = setup({ identifier: 'ep' }, { apiClient });
+    openSection('Authentication');
+    fireEvent.click(screen.getByLabelText('Enable Basic authentication'));
+    type(screen.getByLabelText('Realm'), 'Staff');
+    const adder = screen.getByTestId('basic-user-adder');
+    type(within(adder).getByLabelText('User name'), ' alice ');
+    type(within(adder).getByLabelText('Password'), 'correct horse');
+    fireEvent.click(within(adder).getByRole('button', { name: /Hash and add/ }));
+    await waitFor(() => expect(state.current.authentication.basic.users).toHaveLength(1));
+    expect(apiClient.hashBasicPassword).toHaveBeenCalledWith('correct horse');
+    expect(state.current.authentication.basic).toMatchObject({ enabled: true, realm: 'Staff', users: [{ username: 'alice', passwordHash: HASH_A, active: true }] });
+    // The plaintext never reaches policy state, and the adder is cleared.
+    expect(JSON.stringify(state.current)).not.toContain('correct horse');
+    expect(within(adder).getByLabelText('Password')).toHaveValue('');
+    expect(within(adder).getByLabelText('User name')).toHaveValue('');
+    // The row shows a truncated hash with the full hash on hover, and a valid-hash badge.
+    const hash = screen.getByTestId('basic-user-hash-0');
+    expect(hash).toHaveTextContent('pbkdf2-sha256$210000$…aGFzaGhh');
+    expect(hash).toHaveAttribute('title', HASH_A);
+    expect(within(screen.getByTestId('basic-user-row-0')).getByText('Hashed')).toBeInTheDocument();
+
+    // Adding the same username again replaces its hash rather than adding a second row.
+    apiClient.hashBasicPassword.mockResolvedValueOnce({ passwordHash: HASH_B });
+    type(within(adder).getByLabelText('User name'), 'alice');
+    type(within(adder).getByLabelText('Password'), 'another secret');
+    fireEvent.click(within(adder).getByRole('button', { name: /Hash and add/ }));
+    await waitFor(() => expect(state.current.authentication.basic.users[0].passwordHash).toBe(HASH_B));
+    expect(state.current.authentication.basic.users).toHaveLength(1);
+
+    // Deactivate and remove.
+    fireEvent.click(within(screen.getByTestId('basic-user-row-0')).getByLabelText('Active'));
+    expect(state.current.authentication.basic.users[0].active).toBe(false);
+    fireEvent.click(screen.getByLabelText('Strip the Authorization header before forwarding'));
+    expect(state.current.authentication.basic.stripFromRequest).toBe(false);
+    fireEvent.click(within(screen.getByTestId('basic-user-row-0')).getByRole('button', { name: 'Remove' }));
+    expect(state.current.authentication.basic.users).toEqual([]);
+  });
+
+  it('checks the username and password length before calling the API, and reports API errors', async () => {
+    const apiClient = { hashBasicPassword: vi.fn().mockRejectedValue(new Error('Password must be 8 to 256 characters.')) };
+    const { state } = setup({ identifier: 'ep' }, { apiClient });
+    openSection('Authentication');
+    const adder = screen.getByTestId('basic-user-adder');
+    fireEvent.click(within(adder).getByRole('button', { name: /Hash and add/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter a user name.');
+    type(within(adder).getByLabelText('User name'), 'bob');
+    type(within(adder).getByLabelText('Password'), 'short');
+    fireEvent.click(within(adder).getByRole('button', { name: /Hash and add/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('The password must be 8 to 256 characters.');
+    expect(apiClient.hashBasicPassword).not.toHaveBeenCalled();
+    type(within(adder).getByLabelText('Password'), 'long enough');
+    fireEvent.click(within(adder).getByRole('button', { name: /Hash and add/ }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Password must be 8 to 256 characters.'));
+    expect(apiClient.hashBasicPassword).toHaveBeenCalledTimes(1);
+    expect(state.current.authentication?.basic?.users ?? []).toEqual([]);
+  });
+
+  it('reports that hashing is unavailable without an API client', () => {
+    setup();
+    openSection('Authentication');
+    const adder = screen.getByTestId('basic-user-adder');
+    type(within(adder).getByLabelText('User name'), 'carol');
+    type(within(adder).getByLabelText('Password'), 'long enough');
+    fireEvent.click(within(adder).getByRole('button', { name: /Hash and add/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('The password could not be hashed.');
+  });
+
+  it('flags a stored hash that is not in the server format', () => {
+    setup({ authentication: { basic: { enabled: true, users: [{ username: 'dave', passwordHash: 'plaintext-password', active: true }] } } });
+    openSection('Authentication');
+    expect(within(screen.getByTestId('basic-user-row-0')).getByText('Invalid hash')).toBeInTheDocument();
+  });
+
+  it('hides the Basic user adder when read-only', () => {
+    setup({ authentication: { basic: { enabled: true, users: [{ username: 'erin', passwordHash: HASH_A, active: true }] } } }, { readOnly: true });
+    openSection('Authentication');
+    expect(screen.queryByTestId('basic-user-adder')).not.toBeInTheDocument();
+    expect(screen.getByTestId('basic-user-hash-0')).toHaveAttribute('title', HASH_A);
+  });
+
+  it('edits forward authentication settings including cache and TLS', () => {
+    const { state } = setup();
+    openSection('Authentication');
+    fireEvent.click(screen.getByLabelText('Enable forward authentication'));
+    type(screen.getByLabelText('Service URL'), 'https://auth.internal/verify');
+    fireEvent.change(screen.getByLabelText('Method'), { target: { value: 'POST' } });
+    type(screen.getByLabelText('Timeout (ms)'), '2500');
+    type(screen.getByLabelText('Identity header'), 'Remote-User');
+    type(screen.getByLabelText('Headers copied to the origin'), 'Remote-User');
+    fireEvent.keyDown(screen.getByLabelText('Headers copied to the origin'), { key: 'Enter' });
+    type(screen.getByLabelText('Cache lifetime (s)'), '30');
+    type(screen.getByLabelText('Cache key header'), 'Authorization');
+    type(screen.getByLabelText('Cache key cookie'), 'session');
+    type(screen.getByLabelText('Cache entries'), '500');
+    fireEvent.click(screen.getByLabelText("Validate the service's certificate"));
+    type(screen.getByLabelText('Server name'), 'auth.example.com');
+    type(screen.getByLabelText('Client certificate file'), '/certs/client.pem');
+    type(screen.getByLabelText('Client key file'), '/certs/client.key');
+    const fa = state.current.authentication.forwardAuth;
+    expect(fa).toMatchObject({
+      enabled: true,
+      url: 'https://auth.internal/verify',
+      method: 'POST',
+      timeoutMs: 2500,
+      identityHeader: 'Remote-User',
+      requestHeaders: ['Authorization', 'Cookie'],
+      responseHeaders: ['Remote-User'],
+      cacheTtlSeconds: 30,
+      cacheKeyHeader: 'Authorization',
+      cacheKeyCookie: 'session',
+      cacheMaxEntries: 500,
+      tls: { validateCertificate: false, serverName: 'auth.example.com', clientCertificateFile: '/certs/client.pem', clientKeyFile: '/certs/client.key' },
+    });
+    expect(screen.getByText(/API key, JWT, Basic, then forward authentication/)).toBeInTheDocument();
   });
 });
 

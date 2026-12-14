@@ -168,7 +168,7 @@ describe('wave B panels', () => {
   it('AN-30 shows failures by scheme with a 401 click-through, and management logins', async () => {
     renderAt('/dashboard/analytics/policies?range=hour');
     const figure = await chart(t('analytics.policies.auth.title'));
-    for (const name of ['AuthFailuresApiKey', 'AuthFailuresJwt', 'AuthFailuresCallback']) expect(seriesCalls()).toContainEqual(counterCall(name));
+    for (const name of ['AuthFailuresApiKey', 'AuthFailuresJwt', 'AuthFailuresBasic', 'AuthFailuresForwardAuth', 'AuthFailuresCallback']) expect(seriesCalls()).toContainEqual(counterCall(name));
     clickBucket(figure);
     expect(query()).toMatchObject({ status: '401' });
   });
