@@ -551,6 +551,12 @@ data. They appear in two places: the client breakdowns (`groupBy=clientIp`, `use
 
 **Slow requests store the request path** (without the query string), the same as request history does.
 
+**Request history redaction applies here too** (v7.4.0). The `ClientIp` and `Path` rules of
+`RequestHistory.Redaction` and the endpoint's `History.Redaction` (see [POLICIES.md](POLICIES.md#redaction)) are
+applied to the client address counted in the `clientIp` breakdown and to the path and client address of slow
+requests, so a masked address (`203.0.113.0/24`) or a hashed one (`hmac:...`) is what analytics stores and groups by.
+They apply whether or not request history is on. Rows stored before a rule was added keep their values.
+
 **TCP session history stores client and origin addresses** (and the load balancer's address, `PeerAddress`, when a
 TCP listener reads its PROXY v2 header; the client address is then the one the header named), and the TLS server
 name (SNI) when `Listeners.Tcp[].CaptureSni` is on (default `true`). SNI is read from the client's TLS ClientHello without
@@ -1969,6 +1975,7 @@ The Grafana dashboard **36 Instances and analytics recorder** (`sb-instances`) c
 | Sampling | Endpoint, listener, global `History` policy | TCP endpoint, listener `History` policy | None | Never sampled |
 | Routes | `/history` | `/tcp-sessions` | `/management-history` | `/analytics` |
 | Retention | `RequestHistory.RetentionDays` | `TcpSessionHistory.RetentionDays` | `ManagementHistory.RetentionDays` | Per tier |
+| Redaction | Built-in credential headers, plus `RequestHistory.Redaction` and `History.Redaction` rules (v7.4.0) | None (addresses and SNI; see [Privacy](#privacy)) | Built-in secret masking | `ClientIp` and `Path` rules (v7.4.0) |
 
 In the dashboard, Request History is the first tab of Analytics, with TCP Sessions and Management API tabs beside
 it. The old `/dashboard/history` page address redirects to `/dashboard/analytics/requests` with its query

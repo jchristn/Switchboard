@@ -54,6 +54,26 @@ false. The OpenAPI document gains `GET /metrics` (tag `Metrics`), and the Postma
 variable for it. With the endpoint on, the analytics catalog's `GrafanaUrl` is reported even while OTLP metric export
 is off.
 
+**Request history redaction.** `RequestHistory.Redaction` (`Rules` empty, `HashKey` null) and a `Redaction` member
+on every HTTP `History` policy (endpoint and `Listeners.Http[].History`, default null) add rules that delete, hash,
+mask, or replace headers, query parameters, the client address, the path, and bodies before a history record is
+stored; see [POLICIES.md](POLICIES.md#redaction). With no rules nothing changes: the built-in `[redacted]` credential
+headers are stored as before and no new default rule is added. Things to know when you add rules:
+
+- The database gains a nullable `redactions` column on `request_history`, added at startup on SQLite and PostgreSQL;
+  records listed by the API gain a `Redactions` array only when a rule changed something. A downgrade to 7.3.x
+  ignores the column.
+- Rules also apply to the slow request list, the client breakdown, gateway log lines, and spans (see
+  [ANALYTICS.md](ANALYTICS.md#privacy)); existing rows keep their values.
+- `Hash` rules use `RequestHistory.Redaction.HashKey` (masked by the API) or, when it is not set, a key derived from
+  `Management.SecretEncryptionKey`. Instances that share a configuration produce the same hashes; changing either key
+  changes every hash from then on.
+- Invalid rules in the settings file are logged and do not stop startup; `PUT /settings` and the endpoint routes
+  refuse them with `400`, and `/config/validate` reports `RequestHistoryRedactionInvalid`,
+  `ListenerHistoryRedactionInvalid`, or `InvalidEndpointPolicy`.
+- A host application that builds `SwitchboardSettings` in code sets `RequestHistory.Redaction.Rules` and
+  `HistoryPolicy.Redaction` the same way. Completion summaries and hook contexts still carry the original values.
+
 ---
 
 ## Upgrading from v7.3.0 to v7.3.1

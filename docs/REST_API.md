@@ -1700,7 +1700,7 @@ GET /_sb/v1.0/settings
 ```
 
 Returns the full server configuration with secrets (`Database.Password`, `Management.AdminToken`,
-`Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`, and the certificate password
+`Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`, `RequestHistory.Redaction.HashKey` (v7.4.0), and the certificate password
 `Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry) masked as `"********"`. The top-level configuration objects
 are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
 `TcpSessionHistory`, `Analytics`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
@@ -1781,9 +1781,22 @@ The `Listeners` block (restart required; see the README, [Listeners](../README.m
 |-------|------|---------|-------------|
 | `Listeners.Http` | array | `[]` | HTTP listeners: Watson `WebserverSettings` (`Hostname`, `Port`, `Ssl`, `Protocols`, `IO`, ...) plus `Id` (letters, digits, `-`, `_`, up to 64; unique across HTTP and TCP) |
 | `Listeners.Tcp` | array | `[]` | TCP listeners: `Id`, `IpAddress` (`"0.0.0.0"`), `Port`, `Backlog` (512, 1-65535), `MaxConnections` (0 for no limit), `KeepAlive` (true), `KeepAliveTimeSeconds` (60), `KeepAliveIntervalSeconds` (10), `KeepAliveRetryCount` (5), `NoDelay` (true), `CaptureSni` (true: record the TLS server name of each connection in its [TCP session](#tcp-sessions); see [ANALYTICS.md](ANALYTICS.md#privacy)), `AcceptProxyProtocol` (`None`; `V2` requires a PROXY protocol v2 header from a trusted load balancer on every connection, `V2Optional` accepts one), `TrustedProxies` (addresses or CIDR ranges allowed to send the header; required when `AcceptProxyProtocol` is not `None`, at most 256), `ProxyHeaderTimeoutMs` (3000, 100-30000). Each is served by at most one [TCP endpoint](#tcp-endpoints) |
-| `Listeners.Http[].History` | object | null | Request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`; see [POLICIES.md](POLICIES.md#history)) for endpoints served on this listener that set no `History`. Endpoint, then listener, then the built-in default |
+| `Listeners.Http[].History` | object | null | Request history default (`Enabled`, `SampleRate`, `AlwaysRecordErrors`, and since v7.4.0 `Redaction`; see [POLICIES.md](POLICIES.md#history)) for endpoints served on this listener that set no `History`. Endpoint, then listener, then the built-in default |
 | `Listeners.Tcp[].History` | object | null | Connection log and [TCP session](#tcp-sessions) default (same fields) for the TCP endpoint on this listener when it sets no `History`. Endpoint, then listener, then record every connection |
 | `Listeners.ShutdownTimeoutMs` | integer | absent | Deprecated: read as `Shutdown.DrainTimeoutMs` when that is not set, with a warning. Not written when absent |
+
+`RequestHistory.Redaction` (`RequestHistoryRedactionSettings`, v7.4.0; applies immediately; replaced by
+`PUT /settings` only when the body's `RequestHistory` object includes `Redaction`) holds the global [request history redaction](POLICIES.md#redaction)
+rules. An endpoint's or listener's `History.Redaction` adds to them or, with `ReplaceGlobalRules`, replaces them:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `RequestHistory.Redaction.Rules` | array | `[]` | `RedactionRule` list (`Target`, `Name`, `NamePattern`, `Action`, `Pattern`, `Replacement`, `IPv4PrefixLength`, `IPv6PrefixLength`), at most 32; see [POLICIES.md](POLICIES.md#redaction) |
+| `RequestHistory.Redaction.HashKey` | string | null | Key of `Hash` rules, at least 16 characters (secret; masked). A `PUT` that sends it masked keeps the stored key. When null, the key is derived from `Management.SecretEncryptionKey` |
+
+`PUT /settings` refuses invalid rules or a short `HashKey` with `400` (`RequestHistoryRedactionInvalid`, or
+`ListenerHistoryRedactionInvalid` for the rules of a `Listeners.Http[].History`, with `field` in the error context).
+Invalid rules in the settings file do not stop startup: they are logged, and `/config/validate` reports them.
 
 The `TcpSessionHistory` block (v7; applies immediately; replaced by `PUT /settings` only when the body includes it).
 Rows are written in batches with the `RequestHistory` `BatchSize`, `BatchMaxWaitMs`, and `QueueCapacity`, and old
@@ -2195,6 +2208,8 @@ rest by count); `originCount` is the full count.
 | `PrometheusPathInvalid` | error | `Telemetry.Metrics.Prometheus.Enable` is on and its `Path` does not start with `/`, is over 256 characters, or contains whitespace, a control character, `?`, `#`, `{`, `}`, or `*`; `listener` `management`, `field` `Telemetry.Metrics.Prometheus.Path` (v7.4.0). At startup the endpoint is then not served (logged; startup continues) |
 | `PrometheusPathConflict` | error | The Prometheus `Path` is a path the management listener already serves: under `/_sb/` or `Management.BasePath`, `/openapi.json`, `/swagger`, or the gateway OpenAPI document or Swagger UI path (v7.4.0) |
 | `PrometheusManagementDisabled` | warning | The Prometheus endpoint is enabled but `Management.Enable` is false, so no listener serves it; `field` `Telemetry.Metrics.Prometheus.Enable` (v7.4.0) |
+| `RequestHistoryRedactionInvalid` | error | A rule in `RequestHistory.Redaction.Rules` is invalid (target without a name, a name on a target that takes none, `Delete` on `Path`, `Mask` on a path or body, `Pattern` or `Replacement` on a rule that is not `Replace`, an invalid header name or regular expression, a value over 1024 characters, more than 32 rules), or `HashKey` is shorter than 16 characters; with `field` (v7.4.0) |
+| `ListenerHistoryRedactionInvalid` | error | The same problems in a `Listeners.Http[].History.Redaction.Rules`; with `listener` and `field` (v7.4.0) |
 | `ProxyProtocolTrustedProxyInvalid` | error | A `TrustedProxies` entry is not an IPv4 or IPv6 address or CIDR range (`field` `Listeners.Tcp[i].TrustedProxies[j]`), or the list has more than 256 entries (`field` `Listeners.Tcp[i].TrustedProxies`) |
 | `EndpointListenersNotFound` | warning | None of an endpoint's `Listeners` runs on this instance, so it is inactive here; with `endpoint` |
 | `EndpointListenerNotFound` | warning | One of an endpoint's `Listeners` does not run on this instance; with `endpoint` and `listener` |
@@ -2832,6 +2847,7 @@ The password hash is never returned and is ignored in request bodies.
 | `ErrorMessage` | string | Error message if failed |
 | `Success` | boolean | Request was successful (2xx/3xx) |
 | `Tags` | object | Key/value pairs the embedding application's decision hook attached (at most 8), stored in the `request_history_tags` table and deleted with the record; `{}` when there are none (v7.1.0) |
+| `Redactions` | array | The values [redaction rules](POLICIES.md#redaction) changed before the record was stored, as `HistoryRedactionMark` objects: `Target`, `Name` (the header or query parameter, else null), `Action`. Left out when no rule changed anything, and for records stored before v7.4.0; the built-in `[redacted]` credential headers are not listed (v7.4.0) |
 
 **Example:**
 

@@ -119,7 +119,7 @@ Switchboard includes them, and when no setting expresses what you need, a hook c
 | L4 TCP | TCP listeners and endpoints for Redis, databases, MQTT, or any TCP protocol, with half-close, connection limits, idle and lifetime limits, IP filters, draining, PROXY protocol v2 to origins and from a load balancer in front, SNI capture, and a history row per connection ([TCP Proxy](#tcp-proxy)) |
 | Caching and shared state | RFC 9111 response cache per endpoint (revalidation, `Vary`, stale-while-revalidate, stale-if-error, miss coalescing, purge API) in memory, Redis, or PepperX; rate limits and learned affinity (for example `MCP-Session-Id`) shared across instances ([CACHING.md](docs/CACHING.md), [REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)) |
 | Security and TLS | TLS and mTLS per listener; certificates from Let's Encrypt or any ACME service, issued and renewed automatically; origin TLS with a private CA, server name, and client certificates; trusted proxies for forwarded headers; secrets masked in API responses ([Automatic TLS](#automatic-tls-acme--lets-encrypt)) |
-| Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, an optional native Prometheus `/metrics` endpoint, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
+| Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
 | Operations and dashboard | Management REST API with an OpenAPI document and Swagger UI; React dashboard in 14 languages (Arabic and Persian right to left) with dark mode, a setup wizard, and an API explorer; configuration in a JSON file and in SQLite or PostgreSQL, with API and dashboard changes applied live; liveness and readiness probes, instance drain, and graceful shutdown; several instances on one database ([DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md), [HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md)) |
 | Embedding and extensibility | The NuGet package with an explicit lifecycle (`SwitchboardHostOptions`, `StartAsync`, `StopAsync`) and configuration built in code; a decision hook that can allow, deny, answer, or rewrite each request and read small bodies; request body filters that inspect or refuse uploads as they stream; response and server-sent event transforms; WebSocket message interception; TCP session handlers; completion callbacks for metering and audit; origin drain from code ([EMBEDDING.md](docs/EMBEDDING.md)) |
 
@@ -2104,6 +2104,32 @@ generates:
 ]
 ```
 
+### Request History Redaction
+
+Since v7.4.0, rules can delete, hash, mask, or replace headers, query parameters, the client address, the path, and
+bodies before a request history record is stored. Global rules go in `RequestHistory.Redaction`; an endpoint's (or a
+listener's) `History.Redaction` adds rules, or replaces the global ones with `ReplaceGlobalRules`:
+
+```json
+"RequestHistory": {
+  "Redaction": {
+    "Rules": [
+      { "Target": "ClientIp", "Action": "Mask", "IPv4PrefixLength": 24, "IPv6PrefixLength": 48 },
+      { "Target": "QueryParameter", "Name": "email", "Action": "Hash" },
+      { "Target": "RequestHeader", "NamePattern": "^x-internal-", "Action": "Delete" }
+    ],
+    "HashKey": null
+  }
+}
+```
+
+`Hash` writes `hmac:` and 16 hex digits of a keyed HMAC-SHA256, so equal values still group; the key is `HashKey`
+(masked by the API) or, when unset, derived from `Management.SecretEncryptionKey`. `Mask` stores `203.0.113.0/24`.
+`Replace` takes a non-backtracking regular expression. Each record lists the rules that changed it in `Redactions`,
+and the dashboard marks those values **Redacted**. The same rules apply to the slow request list, the client
+breakdown, gateway log lines, and spans. Authorization, cookies, and API keys are always stored as `[redacted]`, with
+or without rules. Details: [POLICIES.md](docs/POLICIES.md#redaction).
+
 ### Origin Health Checks and Connections
 
 ```json
@@ -2562,7 +2588,9 @@ records (default 100, 1 to 1000) in one transaction, waiting at most `BatchMaxWa
 or turn off recording for that endpoint (`{ "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true }`),
 and `switchboard_history_records_total` counts records by outcome. A listener's `History`
 (`Listeners.Http[].History`) is the default for endpoints served on it that set none. Each record has the
-`ListenerId` of the HTTP listener that received it. See [POLICIES.md](docs/POLICIES.md#history).
+`ListenerId` of the HTTP listener that received it. See [POLICIES.md](docs/POLICIES.md#history). `Redaction`
+(v7.4.0) deletes, hashes, masks, or rewrites values before they are stored; see
+[Request History Redaction](#request-history-redaction).
 
 A cleanup deletes records older than `RetentionDays` and then the oldest records beyond `MaxRecords` (0 turns either
 off), 60 to 90 seconds after startup and then every `CleanupIntervalSeconds` (60 to 86400). It yields to the
@@ -2670,6 +2698,8 @@ Collector, Prometheus, Tempo, Loki, and Grafana), so the dashboards work without
   status attributes, nested under Watson's server span for the request; the W3C `traceparent` header is
   propagated to the origin so it can continue the trace.
 - **Logs**: collected from Switchboard's log files by the Collector's filelog receiver and shipped to Loki.
+- **Redaction**: with [request history redaction](#request-history-redaction) rules (v7.4.0), the client address,
+  path, and query string on spans and in gateway log lines are redacted the same way as in request history.
 
 ### Enabling it
 

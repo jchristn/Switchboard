@@ -322,6 +322,24 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
   `IRequestHistoryMethods.CreateManyAsync` (`IDatabaseDriver.InsertRequestHistoryBatchAsync`: one transaction;
   SQLite reuses one prepared statement, PostgreSQL sends an `NpgsqlBatch`); a failed batch is retried per record. `FlushAsync` waits for the queue to drain (tests). `EndCaptureAsync` still
   writes directly. Outcomes go to `switchboard_history_records_total`.
+- Request history redaction (7.4.0): `Policies/HistoryRedactor` applies `RedactionRule`s (`Target` RequestHeader,
+  ResponseHeader, QueryParameter, ClientIp, Path, RequestBody, ResponseBody; `Action` Delete, Hash, Mask, Replace)
+  from `RequestHistory.Redaction.Rules` (`Settings/RequestHistoryRedactionSettings`, with the masked `HashKey`) and
+  then the effective `HistoryPolicy.Redaction` (`HistoryRedactionPolicy`; `ReplaceGlobalRules` drops the global
+  rules). `SecretRedactor` still runs first inside `RedactHeaders`/`RedactQuery`/`RedactUrl`. `BuildRecordAsync`
+  builds one redactor per record (`RequestCaptureContext.Policy` carries the resolved policy) and stores the marks
+  as JSON in `request_history.redactions` (`DatabaseDriverBase.SerializeRedactions`; added by a guarded migration in
+  both drivers) and `RequestHistory.Redactions`. Hash is `hmac:` + 16 hex of HMAC-SHA256; the key is `HashKey`, else
+  HKDF from `Management.SecretEncryptionKey` (`RequestHistoryCaptureService.HashSecretSource`), else per process
+  (startup warning). Regexes are NonBacktracking with a 250 ms timeout and cached. The gateway applies the same
+  rules (`GatewayService.RedactorFor`, cached per endpoint in `RequestFacts.Redactor`) to log lines with client
+  addresses, paths, or URLs (`DescribeRequestForLog`), the rejection span's `url.path`, slow requests, and the
+  `ClientIp` sketch; `Telemetry/RedactingActivityProcessor` rewrites Watson's server spans with the global rules.
+  Validation: `HistoryRedactor.Validate` from `PolicyValidator.ValidateEndpoint` and
+  `ListenerValidator.ValidateHistoryRedaction` (`RequestHistoryRedactionInvalid`, `ListenerHistoryRedactionInvalid`;
+  not part of the startup `Validate`, so bad rules only warn at startup). `PUT /settings` replaces
+  `RequestHistory.Redaction` only when the body names it. TCP history ignores `Redaction`. Tests:
+  `V74RedactionSuites.cs` (`V74Unit_Redaction`, `V74Int_Redaction`).
 - Large bodies (v6.0.1): `Constants.BufferedBodyLimit` (1 MiB). `GatewayService.IsStreamedRequestBody` is true for
   gRPC, chunked uploads, and a declared `Content-Length` over the limit, unless the body was already read
   (`IsRequestBodyBuffered` inspects Watson's private `_DataAsBytes`, since reading `DataAsBytes` would read the
