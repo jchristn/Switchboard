@@ -418,6 +418,8 @@ Policy badges:
 | Maintenance | Maintenance mode is on |
 | CORS | The endpoint has its own enabled CORS policy |
 | Pinning | At least one pinning rule is enabled |
+| Basic auth | HTTP Basic authentication is enabled (v7.4.0) |
+| Forward auth | Forward authentication is enabled (v7.4.0) |
 | IP filter | The IP filter is enforced |
 | Affinity | The affinity cookie is enabled |
 | Hosts | The endpoint lists host names |
@@ -527,10 +529,15 @@ Keeps a client on the same origin. The **Key source** selects what identifies a 
 
 #### Authentication
 
-Built-in authentication runs before the authentication callback; failures return `401`.
+Built-in authentication runs before the authentication callback. Enabled methods are tried in the order API key,
+JWT, Basic, forward authentication, and the first success authenticates the request; failures return `401`, or, when
+forward authentication was asked, its own answer (a `401`, a login redirect), `503` when the service is unreachable,
+or `504` on a timeout.
 
 - **API key** - **Accept API keys** from a **Header name** or an optional **Query parameter**. **Static keys** each have a name, the key (at least 16 characters) or its SHA-256 hash, and an Active flag. **Accept credential bearer tokens scoped to this endpoint** also accepts credentials whose API key endpoints include this endpoint. **Strip the key before forwarding** removes it from the proxied request.
 - **JWT** - **Accept JWT bearer tokens** validated with a **JWKS URL** or an HMAC **Signing key** (at least 32 bytes; prefix `base64:` for a Base64 value). Also: **Valid issuers**, **Valid audiences**, **Required claims**, **Forwarded claims** (claim to request header), **Clock skew (seconds)**, **Identity claim**, **JWKS refresh (seconds)**, and **Allowed algorithms** (`none` is never accepted).
+- **HTTP Basic** (v7.4.0) - **Enable Basic authentication** with a **Realm** (shown by browsers in the sign-in prompt) and a list of **Users**. To add a user, type a **User name** and a **Password** and select **Hash and add**: the server hashes the password (`POST /auth/basic/hash`) and only the hash is saved with the endpoint; adding an existing user name replaces its password. Each user row shows its name, whether the stored hash is valid, and an Active switch. **Strip the Authorization header before forwarding** is on by default.
+- **Forward authentication** (v7.4.0) - **Enable forward authentication** with the **Service URL** (for example Authelia's `/api/verify`), **Method**, **Timeout (ms)**, **Identity header**, **Headers sent to the service** (default `Authorization` and `Cookie`), and **Headers copied to the origin** (for example `Remote-User`; client copies of these are always removed). **Success cache** sets a **Cache lifetime (s)** keyed by a **Cache key header** or **Cache key cookie**, and **Cache entries**. **TLS to the service** takes the same fields as an origin's TLS settings.
 - **Also invoke the authentication callback after built-in authentication succeeds**.
 
 Secrets are masked in the editor; use **Show** to reveal them.

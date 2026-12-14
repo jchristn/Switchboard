@@ -803,7 +803,9 @@ authentication (7.4.0, `ForwardAuthenticator`) per endpoint, tried in that order
 group (`GatewayService.AuthenticateAsync`); the first success wins. When none is enabled
 (`EndpointAuthenticationPolicy.AnyBuiltInEnabled`), the `AuthenticateAndAuthorize` callback in
 `SwitchboardCallbacks` decides, as before; with `InvokeCallback` it runs after built-in authentication too.
-`AuthContext.Identity`/`Method`/`Claims` carry the result.
+`AuthContext.Identity`/`Method`/`Claims` carry the result. Credentials with non-empty `ApiKeyEndpoints` are
+gateway-only (the management API rejects them); credential/user changes through the management API call
+`ManagementService.CredentialsChanged` → `GatewayService.ClearCredentialCache()`.
 - Basic: `Users[]` with `PasswordHash` in the `PasswordHasher` format (`pbkdf2-sha256$iter$salt$hash`, the same as
   management users; `PasswordHasher.IsWellFormed` for validation). `BasicAuthenticator` caches results (success and
   failure) under an HMAC (random per-instance key) of user, password, and stored hash, bounded by
@@ -826,9 +828,6 @@ group (`GatewayService.AuthenticateAsync`); the first success wins. When none is
   `SecretRedactor` treats an enabled `CacheKeyHeader` as a credential.
 - Tests: `V74Unit_BasicAuth`, `V74Unit_ForwardAuth`, `V74Int_BasicAuth`, `V74Int_ForwardAuth`
   (`Suites/V74AuthenticationSuites*.cs`; the auth service is a `ScriptedOrigin`).
- Credentials with non-empty `ApiKeyEndpoints` are
-gateway-only (the management API rejects them); credential/user changes through the management API call
-`ManagementService.CredentialsChanged` → `GatewayService.ClearCredentialCache()`.
 
 ### Request Flow
 
