@@ -12,6 +12,8 @@
     <ProjectReference Include="..\Switchboard.Core\Switchboard.Core.csproj" />
     <!-- The embedding guide quotes the sample gateway; V71Int_EmbeddingGuide runs it end to end. -->
     <ProjectReference Include="..\SampleGateway\SampleGateway.csproj" />
+    <!-- The standalone server's command line (7.4.0): V74Unit_Cli and V74Int_Cli run it in process. -->
+    <ProjectReference Include="..\Switchboard.Server\Switchboard.Server.csproj" />
   </ItemGroup>
 
   <ItemGroup>

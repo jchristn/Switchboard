@@ -4,6 +4,281 @@
         <name>Switchboard.Server</name>
     </assembly>
     <members>
+        <member name="T:Switchboard.Server.QuickProxy">
+            <summary>
+            Builds the settings of the <c>proxy</c> command (7.4.0): one plain-HTTP gateway listener, one endpoint that
+            forwards every path and method (<c>/{*path}</c>) to the origins, health checks on, the database in memory, no
+            settings file, no log file, and the management API only when asked. Stateless; thread safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.QuickProxy.EndpointIdentifier">
+            <summary>
+            Identifier of the quick proxy's endpoint: <c>quick-proxy</c>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.QuickProxy.CatchAllRoute">
+            <summary>
+            Route pattern of the quick proxy's endpoint: every path.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.QuickProxy.Methods">
+            <summary>
+            Methods the quick proxy's endpoint serves.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.QuickProxy.HealthyStatusCodes">
+            <summary>
+            Status codes a health check counts as up: any answer below 500, so an origin with no page at <c>/</c> still
+            takes traffic.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.QuickProxy.HealthCheckIntervalMs">
+            <summary>
+            Health check interval of the quick proxy's origins: 5000 ms.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Server.QuickProxy.BuildSettings(Switchboard.Server.QuickProxyOptions)">
+            <summary>
+            Build the settings for a quick proxy.
+            </summary>
+            <param name="options">Options. Cannot be null; needs at least one origin.</param>
+            <returns>Settings. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="options"/> is null.</exception>
+            <exception cref="T:System.ArgumentException">Thrown when <paramref name="options"/> has no origin.</exception>
+        </member>
+        <member name="M:Switchboard.Server.QuickProxy.BuildHostOptions">
+            <summary>
+            Host options for a quick proxy: no settings file (so <c>PUT /settings</c> answers <c>409 SettingsFileDisabled</c>)
+            and generated secrets kept in memory only.
+            </summary>
+            <returns>Host options. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Server.QuickProxy.Describe(Switchboard.Server.QuickProxyOptions)">
+            <summary>
+            One line per origin and the URLs the quick proxy serves, for the console.
+            </summary>
+            <param name="options">Options. Cannot be null.</param>
+            <returns>Lines. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="options"/> is null.</exception>
+        </member>
+        <member name="T:Switchboard.Server.QuickProxyOptions">
+            <summary>
+            Options of the <c>proxy</c> command (7.4.0): where to listen, which origins to forward to, and whether to run the
+            management API. Not thread safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.QuickProxyOptions.DefaultManagementPort">
+            <summary>
+            Default management API port when <c>--management</c> names none: 9000.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.QuickProxyOptions.ListenHostname">
+            <summary>
+            Address the gateway listener binds. <c>*</c> (every interface) when <c>--from</c> gives only a port. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.QuickProxyOptions.ListenPort">
+            <summary>
+            Port the gateway listener binds, 1 to 65535. Default is 8000.
+            </summary>
+            <exception cref="T:System.ArgumentOutOfRangeException">Thrown when the value is outside 1 to 65535.</exception>
+        </member>
+        <member name="P:Switchboard.Server.QuickProxyOptions.Origins">
+            <summary>
+            Origin base URLs (<c>http</c> or <c>https</c>, host, optional port, no path), in the order given. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.QuickProxyOptions.ManagementEnabled">
+            <summary>
+            True to run the management API (and so the dashboard backend) on <see cref="P:Switchboard.Server.QuickProxyOptions.ManagementPort"/>. Default is false.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.QuickProxyOptions.ManagementPort">
+            <summary>
+            Management API port, 1 to 65535. Default is <see cref="F:Switchboard.Server.QuickProxyOptions.DefaultManagementPort"/>.
+            </summary>
+            <exception cref="T:System.ArgumentOutOfRangeException">Thrown when the value is outside 1 to 65535.</exception>
+        </member>
+        <member name="P:Switchboard.Server.QuickProxyOptions.LoadBalancing">
+            <summary>
+            Load balancing mode across the origins. Default is <see cref="F:Switchboard.Core.LoadBalancingMode.RoundRobin"/>.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Server.ServerCommandEnum">
+            <summary>
+            What the standalone server was asked to do on its command line (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.ServerCommandEnum.Run">
+            <summary>
+            Run from the settings file (<c>sb.json</c>, or <c>--settings=&lt;path&gt;</c>). The behavior with no arguments.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.ServerCommandEnum.Proxy">
+            <summary>
+            <c>proxy</c>: run a quick reverse proxy built in memory from <c>--from</c> and <c>--to</c>, with no settings file.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.ServerCommandEnum.Validate">
+            <summary>
+            <c>validate</c>: check a settings file without starting, and exit.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.ServerCommandEnum.Help">
+            <summary>
+            <c>help</c>, <c>--help</c>, or <c>-h</c>: print usage and exit.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.ServerCommandEnum.Version">
+            <summary>
+            <c>version</c> or <c>--version</c>: print the version and exit.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Server.ServerCommandLine">
+            <summary>
+            The standalone server's parsed command line (7.4.0). With no arguments, or with only <c>--settings=&lt;path&gt;</c>,
+            the server runs from its settings file as before; <c>proxy</c>, <c>validate</c>, <c>help</c>, and <c>version</c>
+            select the other commands. Arguments the run command does not know are reported in <see cref="P:Switchboard.Server.ServerCommandLine.Warnings"/> and
+            ignored, as earlier versions ignored them. Not thread safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.ServerCommandLine.Command">
+            <summary>
+            The command. Default is <see cref="F:Switchboard.Server.ServerCommandEnum.Run"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.ServerCommandLine.HelpTopic">
+            <summary>
+            For <see cref="F:Switchboard.Server.ServerCommandEnum.Help"/>: the command whose usage was asked for (<c>proxy --help</c>), or null for
+            the general usage.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.ServerCommandLine.SettingsFile">
+            <summary>
+            For <see cref="F:Switchboard.Server.ServerCommandEnum.Run"/>: the settings file from <c>--settings</c>, or null for the default
+            (<c>./sb.json</c>).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.ServerCommandLine.ValidatePath">
+            <summary>
+            For <see cref="F:Switchboard.Server.ServerCommandEnum.Validate"/>: the settings file to check. Default is <c>sb.json</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.ServerCommandLine.Json">
+            <summary>
+            For <see cref="F:Switchboard.Server.ServerCommandEnum.Validate"/>: true to print the result as JSON (<c>--json</c>).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.ServerCommandLine.Proxy">
+            <summary>
+            For <see cref="F:Switchboard.Server.ServerCommandEnum.Proxy"/>: the quick proxy's options. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.ServerCommandLine.Error">
+            <summary>
+            The problem with the arguments, or null when they parsed. With an error the server prints it and the usage of
+            the command, and exits with <see cref="F:Switchboard.Server.ServerCommandLine.ExitUsage"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Server.ServerCommandLine.Warnings">
+            <summary>
+            Notes about arguments that were ignored. Never null.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.ServerCommandLine.ExitUsage">
+            <summary>
+            Exit code for arguments that cannot be used: 2.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Server.ServerCommandLine.Parse(System.String[])">
+            <summary>
+            Parse the command line. Options take their value either after <c>=</c> or as the next argument
+            (<c>--from :8080</c> or <c>--from=:8080</c>), except <c>--management</c>, whose port is given only after
+            <c>=</c>. Never throws for bad input; see <see cref="P:Switchboard.Server.ServerCommandLine.Error"/>.
+            </summary>
+            <param name="args">Arguments; null is treated as none.</param>
+            <returns>The parsed command line. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Server.ServerCommandLine.TryParseListen(System.String,System.String@,System.Int32@,System.String@)">
+            <summary>
+            Parse a listen address: <c>:8080</c> or <c>8080</c> (every interface), <c>host:8080</c>, <c>[::1]:8080</c>, or
+            <c>http://host:8080</c>.
+            </summary>
+            <param name="value">Value.</param>
+            <param name="host">Host name or address; <c>*</c> for every interface.</param>
+            <param name="port">Port.</param>
+            <param name="error">Problem, starting with the value.</param>
+            <returns>True if parsed.</returns>
+        </member>
+        <member name="M:Switchboard.Server.ServerCommandLine.TryParseOrigin(System.String,System.Uri@,System.String@)">
+            <summary>
+            Parse an origin URL: <c>http</c> or <c>https</c>, a host, an optional port, and no path, query, or user info.
+            </summary>
+            <param name="value">Value.</param>
+            <param name="origin">Origin URL.</param>
+            <param name="error">Problem, starting with the value.</param>
+            <returns>True if parsed.</returns>
+        </member>
+        <member name="T:Switchboard.Server.ServerUsage">
+            <summary>
+            Usage text of the standalone server's command line (7.4.0). Thread safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Server.ServerUsage.Text(System.Nullable{Switchboard.Server.ServerCommandEnum})">
+            <summary>
+            Usage text for a command, or the general usage.
+            </summary>
+            <param name="topic">Command, or null for the general usage.</param>
+            <returns>Text, lines separated by <see cref="P:System.Environment.NewLine"/>. Never null.</returns>
+        </member>
+        <member name="T:Switchboard.Server.SettingsFileException">
+            <summary>
+            A settings file that cannot be read, parsed, or used (7.4.0). The message names the file and the problem.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Server.SettingsFileException.#ctor(System.String)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="message">Message.</param>
+        </member>
+        <member name="M:Switchboard.Server.SettingsFileException.#ctor(System.String,System.Exception)">
+            <summary>
+            Instantiate with the exception that caused it.
+            </summary>
+            <param name="message">Message.</param>
+            <param name="inner">Cause.</param>
+        </member>
+        <member name="T:Switchboard.Server.SettingsFileLoader">
+            <summary>
+            Reads the standalone server's settings file: the serializer with the certificate converters, and the check for
+            database types removed in v6.0.0. Shared by the run and <c>validate</c> commands (7.4.0). Thread safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Server.SettingsFileLoader.CreateSerializer">
+            <summary>
+            Create the serializer settings files are read and written with.
+            </summary>
+            <returns>Serializer. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Server.SettingsFileLoader.Load(System.String)">
+            <summary>
+            Read and parse a settings file.
+            </summary>
+            <param name="path">File path. Cannot be null.</param>
+            <returns>Settings. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="path"/> is null.</exception>
+            <exception cref="T:Switchboard.Server.SettingsFileException">Thrown when the file cannot be read or parsed, or names a removed
+            database type; the message says which.</exception>
+        </member>
+        <member name="M:Switchboard.Server.SettingsFileLoader.UnsupportedDatabaseType(System.String)">
+            <summary>
+            Return the configured database type when it names a removed provider (Mysql or SqlServer, by name or by
+            their old numeric values 1 and 3), so startup can explain the problem instead of failing to deserialize.
+            </summary>
+            <param name="json">Settings file contents.</param>
+            <returns>The unsupported type as written, or null when the type is supported or absent.</returns>
+        </member>
         <member name="T:Switchboard.Server.SwitchboardServer">
             <summary>
             Switchboard server.
@@ -13,16 +288,44 @@
             <summary>
             Entry point.
             </summary>
-            <param name="args">Command line arguments.</param>
-            <returns>Task.</returns>
+            <param name="args">Command line arguments: none (or <c>--settings=&lt;path&gt;</c>) to run from the settings file,
+            or a command (<c>proxy</c>, <c>validate</c>, <c>help</c>, <c>--version</c>); see <see cref="T:Switchboard.Server.ServerUsage"/>.</param>
+            <returns>Exit code: 0 after a clean stop, 1 when startup fails, 2 for unusable arguments; <c>validate</c> returns
+            <see cref="F:Switchboard.Server.ValidateCommand.ExitValid"/>, <see cref="F:Switchboard.Server.ValidateCommand.ExitErrors"/>, or
+            <see cref="F:Switchboard.Server.ValidateCommand.ExitUnreadable"/>.</returns>
         </member>
-        <member name="M:Switchboard.Server.SwitchboardServer.UnsupportedDatabaseType(System.String)">
+        <member name="T:Switchboard.Server.ValidateCommand">
             <summary>
-            Return the configured database type when it names a removed provider (Mysql or SqlServer, by name or by
-            their old numeric values 1 and 3), so startup can explain the problem instead of failing to deserialize.
+            The <c>validate</c> command (7.4.0): load a settings file, run <see cref="T:Switchboard.Core.SwitchboardSettingsValidator"/> (listener
+            rules, identifiers, <c>/config/validate</c> checks, global policies; no port is bound or probed, no database is
+            opened), print the errors and warnings, and return the exit code. Thread safe.
             </summary>
-            <param name="json">Settings file contents.</param>
-            <returns>The unsupported type as written, or null when the type is supported or absent.</returns>
+        </member>
+        <member name="F:Switchboard.Server.ValidateCommand.ExitValid">
+            <summary>
+            Exit code when the file is valid (warnings allowed): 0.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.ValidateCommand.ExitErrors">
+            <summary>
+            Exit code when the file has at least one error: 1.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Server.ValidateCommand.ExitUnreadable">
+            <summary>
+            Exit code when the file cannot be read or parsed: 2.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Server.ValidateCommand.Run(System.String,System.Boolean,System.IO.TextWriter,System.IO.TextWriter)">
+            <summary>
+            Run the command.
+            </summary>
+            <param name="path">Settings file path. Cannot be null.</param>
+            <param name="json">True to write one JSON document to <paramref name="output"/> instead of text.</param>
+            <param name="output">Where the result goes. Cannot be null.</param>
+            <param name="error">Where a read or parse failure goes in text mode. Cannot be null.</param>
+            <returns><see cref="F:Switchboard.Server.ValidateCommand.ExitValid"/>, <see cref="F:Switchboard.Server.ValidateCommand.ExitErrors"/>, or <see cref="F:Switchboard.Server.ValidateCommand.ExitUnreadable"/>.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when an argument is null.</exception>
         </member>
     </members>
 </doc>

@@ -33,6 +33,7 @@ namespace Switchboard.Core.Policies
             typeof(EndpointAuthenticationPolicy),
             typeof(IpFilterPolicy),
             typeof(MatchCondition),
+            typeof(MatchExpression),
             typeof(MaintenancePolicy),
             typeof(RetryPolicy),
             typeof(TimeoutPolicy),

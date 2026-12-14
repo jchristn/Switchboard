@@ -145,10 +145,12 @@ namespace Switchboard.Core.Services
                 foreach (string problem in PolicyValidator.ValidateEndpoint(endpoint, bound))
                 {
                     string message = "Endpoint '" + endpoint.Identifier + "': " + problem;
-                    // SB-2: a Hooks.ResponseModeRules problem has its own code.
+                    // SB-2: a Hooks.ResponseModeRules problem has its own code; so does a Match expression problem (7.4.0).
                     string code = problem.StartsWith(PolicyValidator.ResponseModeRulesField, StringComparison.Ordinal)
                         ? PolicyValidator.InvalidResponseModeRuleCode
-                        : "InvalidEndpointPolicy";
+                        : IsMatchExpressionProblem(problem)
+                            ? PolicyValidator.InvalidMatchExpressionCode
+                            : "InvalidEndpointPolicy";
                     issues.Add(new ConfigurationIssue(code, message, false, endpoint.Identifier, null, null, new
                     {
                         code,
@@ -459,6 +461,14 @@ namespace Switchboard.Core.Services
                 field = issue.Field,
                 endpoint = issue.EndpointId
             });
+        }
+
+        private static bool IsMatchExpressionProblem(string problem)
+        {
+            string field = PolicyValidator.MatchExpressionField;
+            return problem.Length > field.Length
+                && problem.StartsWith(field, StringComparison.Ordinal)
+                && (problem[field.Length] == '.' || problem[field.Length] == ':');
         }
 
         #endregion

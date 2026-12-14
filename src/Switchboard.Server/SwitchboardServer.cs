@@ -32,7 +32,7 @@
         private static string _SoftwareVersion = "v" + Constants.SoftwareVersion;
         private static SwitchboardSettings _Settings = null;
         private static SwitchboardDaemon _Switchboard = null;
-        private static Serializer _Serializer = CreateSerializer();
+        private static Serializer _Serializer = SettingsFileLoader.CreateSerializer();
 
         #endregion
 
@@ -41,26 +41,65 @@
         /// <summary>
         /// Entry point.
         /// </summary>
-        /// <param name="args">Command line arguments.</param>
-        /// <returns>Task.</returns>
-        public static async Task Main(string[] args)
+        /// <param name="args">Command line arguments: none (or <c>--settings=&lt;path&gt;</c>) to run from the settings file,
+        /// or a command (<c>proxy</c>, <c>validate</c>, <c>help</c>, <c>--version</c>); see <see cref="ServerUsage"/>.</param>
+        /// <returns>Exit code: 0 after a clean stop, 1 when startup fails, 2 for unusable arguments; <c>validate</c> returns
+        /// <see cref="ValidateCommand.ExitValid"/>, <see cref="ValidateCommand.ExitErrors"/>, or
+        /// <see cref="ValidateCommand.ExitUnreadable"/>.</returns>
+        public static async Task<int> Main(string[] args)
         {
+            // 7.4.0: no arguments (or --settings=<path>) runs from the settings file as before; proxy, validate, help, and
+            // version are commands. Library code never writes to the console; all printing is here.
+            ServerCommandLine commandLine = ServerCommandLine.Parse(args);
+            if (commandLine.Error != null)
+            {
+                Console.Error.WriteLine(commandLine.Error);
+                Console.Error.WriteLine();
+                Console.Error.Write(ServerUsage.Text(commandLine.Command == ServerCommandEnum.Run ? null : commandLine.Command));
+                return ServerCommandLine.ExitUsage;
+            }
+
+            switch (commandLine.Command)
+            {
+                case ServerCommandEnum.Help:
+                    Console.Write(ServerUsage.Text(commandLine.HelpTopic));
+                    return 0;
+                case ServerCommandEnum.Version:
+                    Console.WriteLine("Switchboard Server " + _SoftwareVersion);
+                    return 0;
+                case ServerCommandEnum.Validate:
+                    return ValidateCommand.Run(commandLine.ValidatePath, commandLine.Json, Console.Out, Console.Error);
+            }
+
             Welcome();
-            ParseArguments(args);
-            InitializeSettings();
+            foreach (string warning in commandLine.Warnings) Console.Error.WriteLine(warning);
+
+            SwitchboardHostOptions hostOptions;
+            if (commandLine.Command == ServerCommandEnum.Proxy)
+            {
+                _Settings = QuickProxy.BuildSettings(commandLine.Proxy);
+                hostOptions = QuickProxy.BuildHostOptions();
+                foreach (string line in QuickProxy.Describe(commandLine.Proxy)) Console.WriteLine(line);
+                Console.WriteLine("");
+            }
+            else
+            {
+                if (commandLine.SettingsFile != null) Constants.SettingsFile = commandLine.SettingsFile;
+                if (!InitializeSettings()) return 1;
+                hostOptions = new SwitchboardHostOptions();
+            }
 
             // An invalid listener or management configuration stops startup. Report it on one line and exit with a
             // non-zero code instead of an unhandled exception and stack trace.
             SwitchboardDaemon daemon;
             try
             {
-                daemon = new SwitchboardDaemon(_Settings);
+                daemon = new SwitchboardDaemon(_Settings, hostOptions);
             }
             catch (ListenerConfigurationException e)
             {
                 Console.Error.WriteLine("Switchboard could not start: " + e.Message);
-                Environment.ExitCode = 1;
-                return;
+                return 1;
             }
 
             using (_Switchboard = daemon)
@@ -102,6 +141,8 @@
                 await _Switchboard.StopAsync(CancellationToken.None).ConfigureAwait(false);
                 foreach (PosixSignalRegistration registration in signals) registration.Dispose();
             }
+
+            return Environment.ExitCode;
         }
 
         #endregion
@@ -121,29 +162,7 @@
             Console.WriteLine("");
         }
 
-        private static void ParseArguments(string[] args)
-        {
-            if (args != null && args.Length > 0)
-            {
-                for (int i = 0; i < args.Length; i++)
-                {
-                    if (args[i].StartsWith("--settings="))
-                    {
-                        Constants.SettingsFile = args[i].Substring(11);
-                    }
-                }
-            }
-        }
-
-        private static Serializer CreateSerializer()
-        {
-            Serializer serializer = new Serializer();
-            serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateJsonConverter());
-            serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateCollectionJsonConverter());
-            return serializer;
-        }
-
-        private static void InitializeSettings()
+        private static bool InitializeSettings()
         {
             if (!File.Exists(Constants.SettingsFile))
             {
@@ -160,45 +179,19 @@
 
                 File.WriteAllText(Constants.SettingsFile, _Serializer.SerializeJson(_Settings, true));
                 Console.WriteLine("Created default settings file " + Constants.SettingsFile);
+                return true;
             }
-            else
-            {
-                Console.WriteLine("Loading from settings file " + Constants.SettingsFile);
-                string json = File.ReadAllText(Constants.SettingsFile);
-                string unsupported = UnsupportedDatabaseType(json);
-                if (unsupported != null)
-                {
-                    Console.Error.WriteLine("Database type '" + unsupported + "' in " + Constants.SettingsFile + " is no longer supported. "
-                        + "Switchboard supports Sqlite and Postgres; MySQL and SQL Server were removed in v6.0.0.");
-                    Environment.Exit(1);
-                }
-                _Settings = _Serializer.DeserializeJson<SwitchboardSettings>(json);
-            }
-        }
 
-        /// <summary>
-        /// Return the configured database type when it names a removed provider (Mysql or SqlServer, by name or by
-        /// their old numeric values 1 and 3), so startup can explain the problem instead of failing to deserialize.
-        /// </summary>
-        /// <param name="json">Settings file contents.</param>
-        /// <returns>The unsupported type as written, or null when the type is supported or absent.</returns>
-        private static string UnsupportedDatabaseType(string json)
-        {
+            Console.WriteLine("Loading from settings file " + Constants.SettingsFile);
             try
             {
-                System.Text.Json.Nodes.JsonNode type = System.Text.Json.Nodes.JsonNode.Parse(json)?["Database"]?["Type"];
-                if (type == null) return null;
-                string value = type.ToString();
-                if (value.Equals("Mysql", StringComparison.OrdinalIgnoreCase)
-                    || value.Equals("SqlServer", StringComparison.OrdinalIgnoreCase)
-                    || value == "1"
-                    || value == "3")
-                    return value;
-                return null;
+                _Settings = SettingsFileLoader.Load(Constants.SettingsFile);
+                return true;
             }
-            catch (System.Text.Json.JsonException)
+            catch (SettingsFileException e)
             {
-                return null;
+                Console.Error.WriteLine(e.Message);
+                return false;
             }
         }
 

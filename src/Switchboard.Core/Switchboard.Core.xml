@@ -5246,6 +5246,16 @@
             At most 64 entries (<see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchConditions"/>); the management API rejects more with 400.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.ApiEndpoint.Match">
+            <summary>
+            Composable match expression (7.4.0): All (AND), Any (OR), and Not groups over conditions
+            (<see cref="T:Switchboard.Core.Policies.MatchExpression"/>). Combined with <c>MatchConditions</c> by AND: both must hold for the endpoint's
+            routes to match, and an endpoint with either is tried before endpoints without conditions in its host tier.
+            Null (the default) adds no condition. At most <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionDepth"/>
+            levels and <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionNodes"/> nodes; the management
+            API rejects more with 400.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.ApiEndpoint.HeaderRules">
             <summary>
             Header rules applied to forwarded requests and to responses, in order. Default is empty.
@@ -16482,6 +16492,16 @@
             At most 64 entries (<see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchConditions"/>); the management API rejects more with 400.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Models.ApiEndpointConfig.Match">
+            <summary>
+            Composable match expression (7.4.0): All (AND), Any (OR), and Not groups over conditions
+            (<see cref="T:Switchboard.Core.Policies.MatchExpression"/>). Combined with <c>MatchConditions</c> by AND: both must hold for the endpoint's
+            routes to match, and an endpoint with either is tried before endpoints without conditions in its host tier.
+            Null (the default) adds no condition. At most <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionDepth"/>
+            levels and <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionNodes"/> nodes; the management
+            API rejects more with 400.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Models.ApiEndpointConfig.HeaderRules">
             <summary>
             Header rules applied to forwarded requests and to responses, in order. Default is empty.
@@ -21219,6 +21239,9 @@
         <member name="P:Switchboard.Core.Policies.EndpointPolicySet.MatchConditions">
             <inheritdoc />
         </member>
+        <member name="P:Switchboard.Core.Policies.EndpointPolicySet.Match">
+            <inheritdoc />
+        </member>
         <member name="P:Switchboard.Core.Policies.EndpointPolicySet.HeaderRules">
             <inheritdoc />
         </member>
@@ -22076,6 +22099,16 @@
             At most 64 entries (<see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchConditions"/>); the management API rejects more with 400.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Policies.IEndpointPolicies.Match">
+            <summary>
+            Composable match expression (7.4.0): All (AND), Any (OR), and Not groups over conditions
+            (<see cref="T:Switchboard.Core.Policies.MatchExpression"/>). Combined with <c>MatchConditions</c> by AND: both must hold for the endpoint's
+            routes to match, and an endpoint with either is tried before endpoints without conditions in its host tier.
+            Null (the default) adds no condition. At most <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionDepth"/>
+            levels and <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionNodes"/> nodes; the management
+            API rejects more with 400.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Policies.IEndpointPolicies.HeaderRules">
             <summary>
             Request and response header rules.
@@ -22573,9 +22606,10 @@
         <member name="T:Switchboard.Core.Policies.MatchCondition">
             <summary>
             A condition an endpoint's routes require in addition to the path and method, evaluated against a
-            request header, query parameter, or cookie. All of an endpoint's conditions must hold for its routes
-            to match. When several endpoints match the same request, endpoints with conditions are considered
-            before endpoints without them (within the same host tier).
+            request header, query parameter, or cookie, or (7.4.0) the method, path, host, or client address. All of an
+            endpoint's <c>MatchConditions</c> must hold for its routes to match; a condition is also the leaf of a
+            <see cref="T:Switchboard.Core.Policies.MatchExpression"/> (the endpoint's <c>Match</c>). When several endpoints match the same request,
+            endpoints with conditions are considered before endpoints without them (within the same host tier).
             </summary>
         </member>
         <member name="P:Switchboard.Core.Policies.MatchCondition.Source">
@@ -22585,7 +22619,8 @@
         </member>
         <member name="P:Switchboard.Core.Policies.MatchCondition.Name">
             <summary>
-            Attribute name. Required; must not be null or whitespace.
+            Attribute name (header, query parameter, or cookie). Must not be null or whitespace. Not used for the
+            Method, Path, Host, and ClientIp sources. Default is <c>x-switchboard</c>.
             </summary>
             <exception cref="T:System.ArgumentNullException">Thrown when set to null or whitespace.</exception>
         </member>
@@ -22596,13 +22631,15 @@
         </member>
         <member name="P:Switchboard.Core.Policies.MatchCondition.Value">
             <summary>
-            Comparison value. Ignored for Present and Absent. For Regex, a .NET regular expression evaluated
-            with a 100 ms timeout (a timeout counts as no match). For In, a comma-separated list. Default is null.
+            Comparison value. Ignored for Present and Absent. For Regex, a .NET regular expression, run by the
+            non-backtracking engine when the pattern allows it (always inside a <see cref="T:Switchboard.Core.Policies.MatchExpression"/>), otherwise
+            with a 100 ms timeout (a timeout counts as no match). For In, a comma-separated list. For Cidr, comma-separated
+            IP addresses or CIDR ranges. Default is null.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Policies.MatchCondition.IgnoreCase">
             <summary>
-            True to compare case-insensitively (Equals, NotEquals, Prefix, Suffix, Contains, In, Regex).
+            True to compare case-insensitively (Equals, NotEquals, Prefix, Suffix, Contains, In, Regex; not Cidr).
             Default is false.
             </summary>
         </member>
@@ -22622,8 +22659,9 @@
         </member>
         <member name="T:Switchboard.Core.Policies.MatchConditionEvaluator">
             <summary>
-            Evaluates route match conditions against a request. Compiled regular expressions are cached.
-            Thread-safe.
+            Evaluates route match conditions against a request. Regular expressions (non-backtracking where the pattern
+            allows, 7.4.0) and CIDR lists are built once per distinct value and cached. Composed expressions are evaluated by
+            <see cref="T:Switchboard.Core.Policies.MatchExpressionEvaluator"/>. Thread-safe.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Policies.MatchConditionEvaluator.RegexTimeout">
@@ -22648,11 +22686,39 @@
             <returns>True if the condition holds.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when condition is null.</exception>
         </member>
+        <member name="M:Switchboard.Core.Policies.MatchConditionEvaluator.UsesName(Switchboard.Core.Policies.MatchConditionSourceEnum)">
+            <summary>
+            Determine whether a condition reads a named attribute (a header, query parameter, or cookie), so its
+            <see cref="P:Switchboard.Core.Policies.MatchCondition.Name"/> is used. Method, Path, Host, and ClientIp take no name.
+            </summary>
+            <param name="source">Source.</param>
+            <returns>True when the name is used.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.MatchConditionEvaluator.IsValidCidrList(System.String,System.String@)">
+            <summary>
+            Determine whether a <see cref="F:Switchboard.Core.Policies.MatchConditionOperatorEnum.Cidr"/> value is valid: one or more comma-separated
+            IP addresses or CIDR ranges.
+            </summary>
+            <param name="value">Value; may be null.</param>
+            <param name="error">Error message when invalid.</param>
+            <returns>True if valid.</returns>
+        </member>
         <member name="M:Switchboard.Core.Policies.MatchConditionEvaluator.IsValidRegex(System.String,System.String@)">
             <summary>
             Determine whether a regular expression is valid.
             </summary>
             <param name="pattern">Pattern; may be null.</param>
+            <param name="error">Error message when invalid.</param>
+            <returns>True if valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.MatchConditionEvaluator.IsValidRegex(System.String,System.Boolean,System.String@)">
+            <summary>
+            Determine whether a regular expression is valid (7.4.0), optionally also for the non-backtracking engine
+            (<see cref="F:System.Text.RegularExpressions.RegexOptions.NonBacktracking"/>: no backreferences, lookarounds, atomic groups, or conditionals),
+            which match expressions require.
+            </summary>
+            <param name="pattern">Pattern; may be null.</param>
+            <param name="requireNonBacktracking">True to require a pattern the non-backtracking engine accepts.</param>
             <param name="error">Error message when invalid.</param>
             <returns>True if valid.</returns>
         </member>
@@ -22706,6 +22772,13 @@
             The value equals one of the comma-separated entries in the condition value.
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Policies.MatchConditionOperatorEnum.Cidr">
+            <summary>
+            The value is an IP address inside one of the comma-separated addresses or CIDR ranges in the condition value
+            (7.4.0), typically with <see cref="F:Switchboard.Core.Policies.MatchConditionSourceEnum.ClientIp"/>. A value that is not an IP address
+            does not match.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Policies.MatchConditionSourceEnum">
             <summary>
             Request attribute a route match condition inspects.
@@ -22725,6 +22798,134 @@
             <summary>
             A request cookie, by name.
             </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.MatchConditionSourceEnum.Method">
+            <summary>
+            The request method, upper case (7.4.0). The condition's name is not used.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.MatchConditionSourceEnum.Path">
+            <summary>
+            The request path without the query string, as received (7.4.0). The condition's name is not used.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.MatchConditionSourceEnum.Host">
+            <summary>
+            The client-facing host name, lower case and without the port (7.4.0). Absent when the request names no
+            host. The condition's name is not used.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.MatchConditionSourceEnum.ClientIp">
+            <summary>
+            The resolved client address (forwarding headers from trusted proxies applied), as text (7.4.0). The
+            condition's name is not used.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.MatchExpression">
+            <summary>
+            A composable match expression (7.4.0): a group of expressions combined with AND (<see cref="P:Switchboard.Core.Policies.MatchExpression.All"/>), OR
+            (<see cref="P:Switchboard.Core.Policies.MatchExpression.Any"/>), or NOT (<see cref="P:Switchboard.Core.Policies.MatchExpression.Not"/>), or one leaf <see cref="P:Switchboard.Core.Policies.MatchExpression.Condition"/>. Exactly one member is set
+            on a valid node (<see cref="T:Switchboard.Core.Policies.PolicyValidator"/> reports anything else as <c>InvalidMatchExpression</c>). An endpoint's
+            <c>Match</c> holds the root; it is combined with the endpoint's flat <c>MatchConditions</c> list by AND.
+            Evaluated by <see cref="T:Switchboard.Core.Policies.MatchExpressionEvaluator"/>. At most <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionDepth"/>
+            levels and <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionNodes"/> nodes. Not thread safe for writes; an expression
+            that is no longer changed may be evaluated from any number of threads.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.MatchExpression.All">
+            <summary>
+            Expressions that must all hold (AND). Null when this node is not an All group. A valid group has at least one
+            entry. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.MatchExpression.Any">
+            <summary>
+            Expressions of which at least one must hold (OR). Null when this node is not an Any group. A valid group has
+            at least one entry. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.MatchExpression.Not">
+            <summary>
+            Expression that must not hold (NOT). Null when this node is not a Not group. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.MatchExpression.Condition">
+            <summary>
+            Leaf condition. Null when this node is a group. Default is null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.MatchExpression.#ctor">
+            <summary>
+            Instantiate an empty node (no member set; not valid until one is).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.MatchExpression.AllOf(Switchboard.Core.Policies.MatchExpression[])">
+            <summary>
+            A group whose expressions must all hold.
+            </summary>
+            <param name="expressions">Expressions. Null entries are kept (and reported by validation).</param>
+            <returns>Expression. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.MatchExpression.AnyOf(Switchboard.Core.Policies.MatchExpression[])">
+            <summary>
+            A group of which at least one expression must hold.
+            </summary>
+            <param name="expressions">Expressions. Null entries are kept (and reported by validation).</param>
+            <returns>Expression. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.MatchExpression.NotOf(Switchboard.Core.Policies.MatchExpression)">
+            <summary>
+            The negation of an expression.
+            </summary>
+            <param name="expression">Expression. Cannot be null.</param>
+            <returns>Expression. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="expression"/> is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.MatchExpression.Leaf(Switchboard.Core.Policies.MatchCondition)">
+            <summary>
+            A leaf holding one condition.
+            </summary>
+            <param name="condition">Condition. Cannot be null.</param>
+            <returns>Expression. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="condition"/> is null.</exception>
+        </member>
+        <member name="T:Switchboard.Core.Policies.MatchExpressionEvaluator">
+            <summary>
+            Evaluates composable match expressions (<see cref="T:Switchboard.Core.Policies.MatchExpression"/>, 7.4.0) against a request. Leaves go
+            through <see cref="M:Switchboard.Core.Policies.MatchConditionEvaluator.Evaluate(Switchboard.Core.Policies.MatchCondition,Switchboard.Core.Policies.RequestFacts)"/>, so regular expressions and CIDR lists are built once per
+            distinct value and cached. Groups short-circuit: an All group stops at the first entry that does not hold, an Any
+            group at the first that does. Usable on its own (for example by an embedding host's decision hook); the gateway
+            uses it for an endpoint's <c>Match</c>. Stateless and thread-safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.MatchExpressionEvaluator.Evaluate(Switchboard.Core.Policies.MatchExpression,Switchboard.Core.Policies.RequestFacts)">
+            <summary>
+            Evaluate an expression. A node that is not valid (no member set, or more than one) never holds, and an empty
+            All group holds while an empty Any group does not (validation rejects both). Nesting deeper than
+            <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionDepth"/> does not hold, so an expression that bypassed validation
+            cannot exhaust the stack.
+            </summary>
+            <param name="expression">Expression; null always holds.</param>
+            <param name="facts">Request facts; null fails every leaf condition.</param>
+            <returns>True if the expression holds.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.MatchExpressionEvaluator.Matches(System.Collections.Generic.IEnumerable{Switchboard.Core.Policies.MatchCondition},Switchboard.Core.Policies.MatchExpression,Switchboard.Core.Policies.RequestFacts)">
+            <summary>
+            Evaluate an endpoint's conditions as routing does: every flat condition and the expression must hold (AND).
+            </summary>
+            <param name="conditions">Flat conditions; null or empty holds.</param>
+            <param name="expression">Expression; null holds.</param>
+            <param name="facts">Request facts; null fails every condition.</param>
+            <returns>True if both hold.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.MatchExpressionEvaluator.Measure(Switchboard.Core.Policies.MatchExpression,System.Int32@,System.Int32@)">
+            <summary>
+            Count the nodes (groups and leaves) of an expression and its depth (the root is level 1). Null children count
+            as nodes. Counting stops past <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionDepth"/> plus one level.
+            </summary>
+            <param name="expression">Expression; null has no nodes and depth 0.</param>
+            <param name="nodes">Node count.</param>
+            <param name="depth">Deepest level.</param>
         </member>
         <member name="T:Switchboard.Core.Policies.OriginConnectionSettings">
             <summary>
@@ -23552,6 +23753,27 @@
             Maximum entries in an endpoint's <c>MatchConditions</c>.
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionDepth">
+            <summary>
+            Maximum nesting depth of an endpoint's <c>Match</c> expression (7.4.0); the root is level 1.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionNodes">
+            <summary>
+            Maximum nodes (groups and conditions) in an endpoint's <c>Match</c> expression (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.InvalidMatchExpressionCode">
+            <summary>
+            Code of the <c>/config/validate</c> issue for a problem in an endpoint's <c>Match</c> expression (7.4.0). Every
+            such message starts with <see cref="F:Switchboard.Core.Policies.PolicyValidator.MatchExpressionField"/> followed by <c>.</c> or <c>:</c>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.MatchExpressionField">
+            <summary>
+            Field name that starts every message about an endpoint's <c>Match</c> expression (7.4.0).
+            </summary>
+        </member>
         <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxHeaderRules">
             <summary>
             Maximum entries in an endpoint's <c>HeaderRules</c>.
@@ -23713,6 +23935,18 @@
             <param name="forwarding">Forwarding settings; may be null.</param>
             <param name="cors">Default CORS policy; may be null.</param>
             <param name="errorResponses">Error templates; may be null.</param>
+            <returns>Error messages; empty when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.PolicyValidator.ValidateMatchExpression(Switchboard.Core.Policies.MatchExpression)">
+            <summary>
+            Validate a match expression (7.4.0): every node has exactly one member (<c>All</c>, <c>Any</c>, <c>Not</c>, or
+            <c>Condition</c>), groups are not empty, nesting is at most <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionDepth"/> levels and the
+            whole expression at most <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionNodes"/> nodes, and every condition is valid as in
+            <c>MatchConditions</c>, except that a regular expression must be supported by the non-backtracking engine.
+            Every message starts with <see cref="F:Switchboard.Core.Policies.PolicyValidator.MatchExpressionField"/> and the node's path, for example
+            <c>Match.Any[1].Not.Condition (Header 'x-beta'): requires a value for operator Equals.</c>
+            </summary>
+            <param name="expression">Expression; null is valid.</param>
             <returns>Error messages; empty when valid.</returns>
         </member>
         <member name="M:Switchboard.Core.Policies.PolicyValidator.ValidateAcme(Switchboard.Core.Settings.AcmeSettings)">
@@ -25444,8 +25678,8 @@
         </member>
         <member name="M:Switchboard.Core.RouteMatcher.FindEndpoint(System.Collections.Generic.IEnumerable{Switchboard.Core.ApiEndpoint},System.String,System.String,Switchboard.Core.Policies.RequestFacts)">
             <summary>
-            Find the endpoint for a request, honoring each endpoint's <c>Listeners</c>, <c>Hosts</c>, and
-            <c>MatchConditions</c>. Endpoints that do not serve the request's listener (<c>facts.ListenerId</c>) are left
+            Find the endpoint for a request, honoring each endpoint's <c>Listeners</c>, <c>Hosts</c>,
+            <c>MatchConditions</c>, and <c>Match</c> expression (7.4.0; "with conditions" below means either is set). Endpoints that do not serve the request's listener (<c>facts.ListenerId</c>) are left
             out first, so precedence applies within a listener. Candidates are grouped into tiers, tried in order: exact host with conditions, exact host, wildcard
             host with conditions, wildcard host, any host with conditions, any host. Within a tier the usual
             path precedence applies (non-catch-all routes in configuration order, then the most specific
@@ -34392,6 +34626,51 @@
             <see cref="M:Switchboard.Core.SwitchboardSettings.ApplyLegacyWebserver"/> first.
             </summary>
             <returns>Web server settings. Never null.</returns>
+        </member>
+        <member name="T:Switchboard.Core.SwitchboardSettingsValidator">
+            <summary>
+            Checks a whole settings object without starting anything (7.4.0): no socket is bound, no port is probed, and no
+            database is opened. It runs the checks startup and the management API run: the deprecated sections startup
+            applies (reported as <see cref="F:Switchboard.Core.SwitchboardSettingsValidator.CodeDeprecatedSetting"/> warnings), the listener and management listener rules
+            (<c>ListenerValidator</c> codes), identifiers and rewrite patterns, and every check behind
+            <c>POST /config/validate</c> for the origins, endpoints, and TCP endpoints in the settings, plus the global
+            policies <c>PUT /settings</c> refuses (<see cref="F:Switchboard.Core.SwitchboardSettingsValidator.CodeInvalidGlobalPolicy"/>, <see cref="F:Switchboard.Core.SwitchboardSettingsValidator.CodeInvalidAcmeSettings"/>).
+            The port-in-use probe (<c>ListenerPortInUse</c>) is not run. Resources stored only in the database are not seen.
+            Used by the standalone server's <c>validate</c> command. Stateless and thread safe; the settings object must not
+            be changed by another thread during the call.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.SwitchboardSettingsValidator.CodeDeprecatedSetting">
+            <summary>
+            Warning code for a deprecated settings section that startup still reads (the v6 <c>Webserver</c> section,
+            <c>Listeners.ShutdownTimeoutMs</c>).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.SwitchboardSettingsValidator.CodeInvalidGlobalPolicy">
+            <summary>
+            Error code for a problem in the global policies (<c>Forwarding</c>, <c>Cors</c>, <c>ErrorResponses</c>), which
+            <c>PUT /settings</c> refuses with 400 and startup logs as a warning.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.SwitchboardSettingsValidator.CodeInvalidAcmeSettings">
+            <summary>
+            Error code for a problem in the <c>Acme</c> settings, which <c>PUT /settings</c> refuses with 400.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.SwitchboardSettingsValidator.Validate(Switchboard.Core.SwitchboardSettings,Switchboard.Core.SwitchboardCallbacks)">
+            <summary>
+            Check a settings object. Errors are problems that stop startup or that the management API would refuse;
+            warnings are what startup logs and runs with anyway.
+            The deprecated sections are applied to <paramref name="settings"/> as startup applies them (the v6 <c>Webserver</c>
+            section sets the management bind settings; <c>Listeners.ShutdownTimeoutMs</c> sets
+            <c>Shutdown.DrainTimeoutMs</c>), so the object is changed the same way a start would change it.
+            </summary>
+            <param name="settings">Settings. Cannot be null.</param>
+            <param name="callbacks">The callbacks hook keys are resolved against (<c>HookHandlerNotRegistered</c> warnings);
+            null reports every named hook key as unresolved, which is what the standalone server, which registers no hooks,
+            would find.</param>
+            <returns>Errors and warnings, in the order the checks run. Never null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="settings"/> is null.</exception>
         </member>
         <member name="T:Switchboard.Core.Tcp.ITcpSessionHandler">
             <summary>

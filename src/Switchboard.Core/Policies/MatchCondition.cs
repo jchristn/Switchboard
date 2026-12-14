@@ -6,9 +6,10 @@ namespace Switchboard.Core.Policies
 
     /// <summary>
     /// A condition an endpoint's routes require in addition to the path and method, evaluated against a
-    /// request header, query parameter, or cookie. All of an endpoint's conditions must hold for its routes
-    /// to match. When several endpoints match the same request, endpoints with conditions are considered
-    /// before endpoints without them (within the same host tier).
+    /// request header, query parameter, or cookie, or (7.4.0) the method, path, host, or client address. All of an
+    /// endpoint's <c>MatchConditions</c> must hold for its routes to match; a condition is also the leaf of a
+    /// <see cref="MatchExpression"/> (the endpoint's <c>Match</c>). When several endpoints match the same request,
+    /// endpoints with conditions are considered before endpoints without them (within the same host tier).
     /// </summary>
     public class MatchCondition
     {
@@ -20,7 +21,8 @@ namespace Switchboard.Core.Policies
         public MatchConditionSourceEnum Source { get; set; } = MatchConditionSourceEnum.Header;
 
         /// <summary>
-        /// Attribute name. Required; must not be null or whitespace.
+        /// Attribute name (header, query parameter, or cookie). Must not be null or whitespace. Not used for the
+        /// Method, Path, Host, and ClientIp sources. Default is <c>x-switchboard</c>.
         /// </summary>
         /// <exception cref="ArgumentNullException">Thrown when set to null or whitespace.</exception>
         public string Name
@@ -39,13 +41,15 @@ namespace Switchboard.Core.Policies
         public MatchConditionOperatorEnum Operator { get; set; } = MatchConditionOperatorEnum.Equals;
 
         /// <summary>
-        /// Comparison value. Ignored for Present and Absent. For Regex, a .NET regular expression evaluated
-        /// with a 100 ms timeout (a timeout counts as no match). For In, a comma-separated list. Default is null.
+        /// Comparison value. Ignored for Present and Absent. For Regex, a .NET regular expression, run by the
+        /// non-backtracking engine when the pattern allows it (always inside a <see cref="MatchExpression"/>), otherwise
+        /// with a 100 ms timeout (a timeout counts as no match). For In, a comma-separated list. For Cidr, comma-separated
+        /// IP addresses or CIDR ranges. Default is null.
         /// </summary>
         public string? Value { get; set; } = null;
 
         /// <summary>
-        /// True to compare case-insensitively (Equals, NotEquals, Prefix, Suffix, Contains, In, Regex).
+        /// True to compare case-insensitively (Equals, NotEquals, Prefix, Suffix, Contains, In, Regex; not Cidr).
         /// Default is false.
         /// </summary>
         public bool IgnoreCase { get; set; } = false;

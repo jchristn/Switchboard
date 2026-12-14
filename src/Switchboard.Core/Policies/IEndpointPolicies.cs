@@ -24,6 +24,16 @@ namespace Switchboard.Core.Policies
         List<MatchCondition> MatchConditions { get; set; }
 
         /// <summary>
+        /// Composable match expression (7.4.0): All (AND), Any (OR), and Not groups over conditions
+        /// (<see cref="MatchExpression"/>). Combined with <c>MatchConditions</c> by AND: both must hold for the endpoint's
+        /// routes to match, and an endpoint with either is tried before endpoints without conditions in its host tier.
+        /// Null (the default) adds no condition. At most <see cref="Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionDepth"/>
+        /// levels and <see cref="Switchboard.Core.Policies.PolicyValidator.MaxMatchExpressionNodes"/> nodes; the management
+        /// API rejects more with 400.
+        /// </summary>
+        MatchExpression? Match { get; set; }
+
+        /// <summary>
         /// Request and response header rules.
         /// At most 128 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxHeaderRules"/>); the management API rejects more with 400.
         /// </summary>
