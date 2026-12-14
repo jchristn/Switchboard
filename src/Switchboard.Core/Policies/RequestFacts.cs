@@ -212,6 +212,23 @@ namespace Switchboard.Core.Policies
         /// </summary>
         internal bool StripAuthorization;
 
+        /// <summary>
+        /// History default of the listener the request arrived on (v7.4.0), for the redaction rules the gateway applies
+        /// to log lines, spans, and analytics. Null when the listener sets none.
+        /// </summary>
+        internal HistoryPolicy? ListenerHistory;
+
+        /// <summary>
+        /// Redactor built for this request's log lines, spans, and analytics (v7.4.0), cached with the endpoint it was
+        /// built for (<see cref="RedactorEndpoint"/>). Null until first used.
+        /// </summary>
+        internal HistoryRedactor? Redactor;
+
+        /// <summary>
+        /// The endpoint <see cref="Redactor"/> was built for.
+        /// </summary>
+        internal ApiEndpoint? RedactorEndpoint;
+
         #endregion
 
         #region Private-Members

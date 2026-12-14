@@ -44,6 +44,8 @@ namespace Switchboard.Core.Policies
             typeof(CachePolicy),
             typeof(PinningRule),
             typeof(HistoryPolicy),
+            typeof(HistoryRedactionPolicy),
+            typeof(RedactionRule),
             typeof(EndpointHooksPolicy),
             typeof(ErrorResponseTemplate),
             typeof(ForwardingSettings),

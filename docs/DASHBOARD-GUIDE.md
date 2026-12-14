@@ -302,6 +302,7 @@ Click any row to see full request details:
 - Request and response bodies (if captured; large bodies are marked truncated, binary bodies are marked binary)
 - Status, sizes, duration, and whether the request was authenticated
 - Tags, when the request has any
+- **Redacted** badges (7.4.0) on the headers, bodies, URL, and client address that a redaction rule changed or that hold the built-in `[redacted]` credential value, and a **Redactions** list naming each rule's target, header or parameter, and action. The original values are not stored, so they cannot be shown
 
 **Replay in API Explorer** opens the request in the API Explorer. A single record can be deleted from the row's action menu.
 
@@ -322,7 +323,7 @@ The TCP Sessions tab has the same **Clean up** button for closed sessions.
 
 ### Observability
 
-Shows whether telemetry is enabled, which signals are exported (metrics, traces, logs), the trace sampling ratio and metric export interval, the service name, OTLP endpoint and protocol, and whether trace context is propagated to origins. When you run the Docker Compose stack, it links to Grafana and Prometheus, explains where Loki and Tempo data can be browsed, and lists the Grafana dashboards by folder (Switchboard, Switchboard / HTTP, Switchboard / TCP, Switchboard / Shared), each opening in a new tab. Telemetry is configured under **Settings**.
+Shows whether telemetry is enabled, which signals are exported (metrics, traces, logs), the trace sampling ratio and metric export interval, the service name, OTLP endpoint and protocol, whether trace context is propagated to origins, and the native Prometheus scrape endpoint (its path and whether a scrape needs a token, or Off). When you run the Docker Compose stack, it links to Grafana and Prometheus, explains where Loki and Tempo data can be browsed, and lists the Grafana dashboards by folder (Switchboard, Switchboard / HTTP, Switchboard / TCP, Switchboard / Shared), each opening in a new tab. Telemetry is configured under **Settings**.
 
 ### Origin Servers
 
@@ -570,6 +571,10 @@ Phase-specific timeouts: **Connect timeout (ms)**, **Response headers timeout (m
 
 Route requests whose key matches one of the listed **Values** to a specific attached **Origin**. Each rule has a name, an Enabled flag, a key source, and a fallback **When the origin is unavailable**: **Use the normal pool** or **Reject with 503**. Rules can be reordered. Only origins attached to the endpoint can be selected; attach origins on the Origin Servers tab first.
 
+#### History
+
+**Inherit default** records every request (or follows the listener's default). **Custom for this endpoint** sets **Record requests**, the **Sample rate**, and **Always record errors**, and (7.4.0) **Redaction** rules for the endpoint's history records: each rule has a **Target** (request or response header, query parameter, client address, path, request or response body), a **Name** or **Name pattern** for headers and query parameters, and an **Action**: **Delete**, **Hash** (a keyed `hmac:` hash, so equal values still group), **Mask** (keep the network part of an IP address, with the IPv4 and IPv6 prefix lengths), or **Replace** (a **Pattern** and **Replacement**). The actions offered depend on the target. The rules run after the global ones under Settings, **Request history redaction**; **Replace global rules** uses only the endpoint's. See [POLICIES.md](POLICIES.md#redaction).
+
 #### Hooks
 
 The **Hooks** section is read-only. Hooks are code in the application that embeds Switchboard and run only in that application's process; the endpoint names them by key. The application sets them in its code, its settings file, or through the management API, and the dashboard cannot change them. Saving the endpoint from the dashboard sends the Hooks policy back exactly as it was loaded, so editing a rate limit cannot clear a hook by accident.
@@ -687,16 +692,17 @@ Sections:
 - **Response cache store** - Where endpoints with response caching keep their entries: memory, PepperX, or Redis, with the connection fields. Restart required (see [CACHING.md](CACHING.md))
 - **Automatic TLS (ACME)** - Obtain and renew a listener's certificate from Let's Encrypt or another ACME service: directory URL, terms, contact email, host names (at most 100), endpoint host names, renewal window, HTTP-01 port and redirect, key type, and external account binding. Restart required
 - **Shared state store** - Where shared rate limit counters and learned affinity are kept: **Memory** (this instance only), **PepperX (RESP)**, or **Redis**, with the endpoint, password, database, key prefix, and timeout. Instances that share limits and affinity must point at the same server with the same key prefix. Restart required
-- **Telemetry & Observability** - Service name, metrics, traces (sampling ratio, propagation to origins), logs, and the OTLP protocol, endpoint, timeout, and headers
+- **Telemetry & Observability** - Service name, metrics, traces (sampling ratio, propagation to origins), logs, the OTLP protocol, endpoint, timeout, and headers, and (7.4.0) the Prometheus scrape endpoint: on or off and its path (both restart-required) and whether a scrape needs a management token (applies live)
 - **Forwarding** - **Trusted proxies** (addresses or CIDR ranges whose forwarding headers are trusted; empty trusts none), whether to trust `X-Forwarded-*` and `Forwarded` from them, and whether to send `X-Forwarded-For`, `-Proto`, `-Host`, and `-Port` upstream
 - **CORS (global default)** - The CORS policy for endpoints without their own. Disabled by default
 - **Error responses** - Replacement bodies, by status code, for responses Switchboard generates itself (400, 401, 403, 413, 429, 502, 503, 504, 505). Each template has a status, content type, and body, and can use `{status}`, `{error}`, `{message}`, `{description}`, and the request template variables such as `{request_id}`. Responses from origins are never altered
 - **Session affinity** - **Affinity cookie secret**, used to sign affinity cookies. Set the same value on every instance. Empty generates a random secret at startup. **Generate** fills in a random value; **Clear stored secret** removes a stored value
+- **Request history redaction** (7.4.0) - Rules applied to every endpoint's history records, slow requests, client breakdown, and log lines (same editor as the endpoint History section), and the **Hash key** of Hash rules (masked once stored; **Generate** fills in a random value). Without a hash key, one is derived from the management secret encryption key. Applies live; Authorization, cookies, and API keys are always redacted
 - **Response cache** - Statistics for the running server's response cache, and purging
 - **Automatic TLS certificate** - The certificate the running server serves, and renewing it now
 - **Blocked Headers** - A link to the [Blocked Headers](#blocked-headers) page, where the global list is managed
 
-Shutdown, Forwarding, CORS, Error responses, and the affinity cookie secret apply live.
+Shutdown, Forwarding, CORS, Error responses, the affinity cookie secret, and request history redaction apply live.
 
 ### API Explorer
 

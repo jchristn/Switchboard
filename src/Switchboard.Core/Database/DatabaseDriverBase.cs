@@ -1242,6 +1242,36 @@ namespace Switchboard.Core.Database
         #region Protected-Methods
 
         /// <summary>
+        /// Serialize a history record's redaction marks for the <c>request_history.redactions</c> column (v7.4.0).
+        /// </summary>
+        /// <param name="marks">Marks; may be null.</param>
+        /// <returns>JSON text, or null when there are none.</returns>
+        protected static string? SerializeRedactions(List<HistoryRedactionMark>? marks)
+        {
+            if (marks == null || marks.Count == 0) return null;
+            return System.Text.Json.JsonSerializer.Serialize(marks);
+        }
+
+        /// <summary>
+        /// Read the <c>request_history.redactions</c> column (v7.4.0).
+        /// </summary>
+        /// <param name="json">Column text; may be null.</param>
+        /// <returns>The marks, or null when the column is empty or unreadable.</returns>
+        protected static List<HistoryRedactionMark>? DeserializeRedactions(string? json)
+        {
+            if (String.IsNullOrWhiteSpace(json)) return null;
+            try
+            {
+                List<HistoryRedactionMark>? marks = System.Text.Json.JsonSerializer.Deserialize<List<HistoryRedactionMark>>(json);
+                return marks == null || marks.Count == 0 ? null : marks;
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
         /// Parse a stored origin <c>type</c> column value. Null, empty, or unknown text is <see cref="OriginTypeEnum.Http"/>,
         /// the default for rows written before the column existed.
         /// </summary>

@@ -37,6 +37,16 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public bool AlwaysRecordErrors { get; set; } = true;
 
+        /// <summary>
+        /// Redaction rules for the records this policy keeps (v7.4.0), applied after the global
+        /// <c>RequestHistory.Redaction.Rules</c> unless <see cref="HistoryRedactionPolicy.ReplaceGlobalRules"/> is set.
+        /// The rules also apply to the slow request list, the gateway's log lines, and spans for the same requests (see
+        /// <see cref="HistoryRedactor"/>). Like the rest of the policy they are not merged: an endpoint's own
+        /// <c>History</c> replaces the listener's default whole. Ignored for TCP endpoints and TCP listeners. Null (the
+        /// default) adds no rules.
+        /// </summary>
+        public HistoryRedactionPolicy? Redaction { get; set; } = null;
+
         #endregion
 
         #region Private-Members

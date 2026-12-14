@@ -600,13 +600,13 @@
                 }
 
                 if (endpoint.LogRequestFull)
-                    _Logging.Debug(_Header + "incoming request:" + Environment.NewLine + _Serializer.SerializeJson(DescribeRequestForLog(ctx, endpoint), true));
+                    _Logging.Debug(_Header + "incoming request:" + Environment.NewLine + _Serializer.SerializeJson(DescribeRequestForLog(ctx, endpoint, RedactorFor(facts, endpoint)), true));
 
                 #region IP-Filter
 
                 if (endpoint.IpFilter.Enabled && !IsIpPermitted(endpoint.IpFilter, facts.ClientIp))
                 {
-                    _Logging.Warn(_Header + "client " + facts.ClientIp + " rejected by IP filter on endpoint " + endpoint.Identifier);
+                    _Logging.Warn(_Header + "client " + LogClientIp(facts, endpoint) + " rejected by IP filter on endpoint " + endpoint.Identifier);
                     await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.Forbidden, "Your address is not permitted to access this endpoint", captureContext, policy: TelemetryLabels.Policy.IpFilter).ConfigureAwait(false);
                     return;
                 }
@@ -692,7 +692,7 @@
                     && (ctx.Request.ContentLength > endpoint.MaxRequestBodySize
                         || (state.HookRequestBody != null && state.HookRequestBody.Length > endpoint.MaxRequestBodySize)))
                 {
-                    _Logging.Warn(_Header + "request too large from " + facts.ClientIp + ": " + ctx.Request.ContentLength + " bytes");
+                    _Logging.Warn(_Header + "request too large from " + LogClientIp(facts, endpoint) + ": " + ctx.Request.ContentLength + " bytes");
                     await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large", policy: TelemetryLabels.Policy.BodyTooLarge).ConfigureAwait(false);
                     return;
                 }
@@ -896,7 +896,7 @@
 
                     if (totalRequests > origin.RateLimitRequestsThreshold)
                     {
-                        _Logging.Warn(_Header + "too many active requests for origin " + origin.Identifier + ", sending 429 response to request from " + facts.ClientIp);
+                        _Logging.Warn(_Header + "too many active requests for origin " + origin.Identifier + ", sending 429 response to request from " + LogClientIp(facts, endpoint));
                         await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.SlowDown, null, captureContext, captureMessage: "Rate limit exceeded", policy: TelemetryLabels.Policy.OriginCapacity).ConfigureAwait(false);
                         return;
                     }
@@ -941,7 +941,7 @@
                     if (state.RequestBody != null && state.RequestBody.Malformed)
                     {
                         // A streamed compressed body turned out not to be valid for its Content-Encoding. Never retried.
-                        _Logging.Warn(_Header + "streamed request body from " + facts.ClientIp + " could not be decoded for endpoint " + endpoint.Identifier);
+                        _Logging.Warn(_Header + "streamed request body from " + LogClientIp(facts, endpoint) + " could not be decoded for endpoint " + endpoint.Identifier);
                         if (!ctx.Response.ResponseStarted && !ctx.Response.ResponseSent)
                         {
                             ctx.Response.ChunkedTransfer = false;
@@ -962,7 +962,7 @@
                         // A streamed body has no declared length to check up front; it was stopped when the bytes
                         // read (decoded bytes, for a decompressed body) passed the limit, before any of the excess
                         // reached the origin. Never retried.
-                        _Logging.Warn(_Header + "streamed request body from " + facts.ClientIp + " passed the limit for endpoint " + endpoint.Identifier);
+                        _Logging.Warn(_Header + "streamed request body from " + LogClientIp(facts, endpoint) + " passed the limit for endpoint " + endpoint.Identifier);
                         if (!ctx.Response.ResponseStarted && !ctx.Response.ResponseSent)
                         {
                             ctx.Response.ChunkedTransfer = false;
@@ -1191,7 +1191,8 @@
                 TrustedForwardedFor = client.TrustedForwardedFor,
                 RequestId = requestGuid.ToString(),
                 ListenerId = listener?.Id,
-                ListenerAlias = _ListenerAliases.AliasFor(listener?.Id)
+                ListenerAlias = _ListenerAliases.AliasFor(listener?.Id),
+                ListenerHistory = listener?.History
             };
 
             string host = client.Host;
@@ -1277,7 +1278,7 @@
             NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
             if (m.RetryAfterSeconds > 0) extra.Add("Retry-After", m.RetryAfterSeconds.ToString(CultureInfo.InvariantCulture));
 
-            _Logging.Info(_Header + "endpoint " + endpoint.Identifier + " in maintenance, answering " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " from " + facts.ClientIp + " with " + m.StatusCode + " for request " + facts.RequestId);
+            _Logging.Info(_Header + "endpoint " + endpoint.Identifier + " in maintenance, answering " + ctx.Request.Method.ToString() + " " + RedactorFor(facts, endpoint).RedactPath(ctx.Request.Url.RawWithoutQuery) + " from " + LogClientIp(facts, endpoint) + " with " + m.StatusCode + " for request " + facts.RequestId);
             SwitchboardTelemetry.RecordMaintenanceResponse(endpoint.Identifier, m.StatusCode);
 
             if (m.Body == null)
@@ -1627,7 +1628,7 @@
                     activity.SetTag("switchboard.rejected", true);
                     activity.SetTag("http.request.method", ctx.Request.Method.ToString());
                     activity.SetTag("http.response.status_code", statusCode);
-                    activity.SetTag("url.path", ctx.Request.Url?.RawWithoutQuery);
+                    activity.SetTag("url.path", RedactorFor(facts, endpoint).RedactPath(ctx.Request.Url?.RawWithoutQuery));
                     if (!String.IsNullOrEmpty(facts?.RequestId)) activity.SetTag("switchboard.request_id", facts.RequestId);
                     if (statusCode >= 500) activity.SetStatus(ActivityStatusCode.Error, policy);
                 }
@@ -1948,7 +1949,7 @@
             }
         }
 
-        private static Dictionary<string, object> DescribeRequestForLog(HttpContextBase ctx, ApiEndpoint endpoint)
+        private static Dictionary<string, object> DescribeRequestForLog(HttpContextBase ctx, ApiEndpoint endpoint, HistoryRedactor redactor)
         {
             Dictionary<string, string> headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             if (ctx.Request.Headers != null)
@@ -1962,13 +1963,48 @@
             return new Dictionary<string, object>
             {
                 { "Method", ctx.Request.Method.ToString() },
-                { "Url", SecretRedactor.RedactUrl(ctx.Request.Url?.RawWithQuery, endpoint) },
-                { "Source", ctx.Request.Source?.IpAddress + ":" + ctx.Request.Source?.Port },
+                { "Url", redactor.RedactUrl(ctx.Request.Url?.RawWithQuery, endpoint) },
+                { "Source", (redactor.HasRules ? redactor.RedactClientIp(ctx.Request.Source?.IpAddress) ?? SecretRedactor.Redacted : ctx.Request.Source?.IpAddress) + ":" + ctx.Request.Source?.Port },
                 { "ProtocolVersion", ctx.Request.ProtocolVersion },
                 { "ContentLength", ctx.Request.ContentLength },
                 { "ChunkedTransfer", ctx.Request.ChunkedTransfer },
-                { "Headers", SecretRedactor.RedactHeaders(headers, endpoint) }
+                { "Headers", redactor.RedactHeaders(headers, RedactionTargetEnum.RequestHeader, endpoint) }
             };
+        }
+
+        // Redaction (v7.4.0): the rules request history applies (global, then the request's effective History policy),
+        // used for the values the gateway writes to log lines, spans, and analytics, so they match the stored record.
+        // Cached on the facts per endpoint; HistoryRedactor.None (built-in credential redaction only) without rules.
+        private HistoryRedactor RedactorFor(RequestFacts facts, ApiEndpoint endpoint)
+        {
+            RequestHistoryRedactionSettings settings = _Settings.RequestHistory.Redaction;
+            if (facts != null && facts.Redactor != null && ReferenceEquals(facts.RedactorEndpoint, endpoint)) return facts.Redactor;
+            HistoryPolicy policy = HistoryPolicyResolver.Resolve(endpoint?.History, facts?.ListenerHistory);
+            HistoryRedactor redactor = HistoryRedactor.AnyRules(settings, policy)
+                ? HistoryRedactor.Create(settings, policy, _Settings.Management?.SecretEncryptionKey)
+                : HistoryRedactor.None;
+            if (facts != null)
+            {
+                facts.Redactor = redactor;
+                facts.RedactorEndpoint = endpoint;
+            }
+            return redactor;
+        }
+
+        // The client address as log lines show it: after the ClientIp redaction rules ([redacted] when a rule deletes it).
+        private string LogClientIp(RequestFacts facts, ApiEndpoint endpoint)
+        {
+            HistoryRedactor redactor = RedactorFor(facts, endpoint);
+            if (!redactor.HasRules) return facts.ClientIp;
+            return redactor.RedactClientIp(facts.ClientIp) ?? SecretRedactor.Redacted;
+        }
+
+        // The client address for analytics (client breakdown, slow requests): after the ClientIp redaction rules; null
+        // when a rule deletes it.
+        private string AnalyticsClientIp(RequestFacts facts, ApiEndpoint endpoint)
+        {
+            HistoryRedactor redactor = RedactorFor(facts, endpoint);
+            return redactor.HasRules ? redactor.RedactClientIp(facts.ClientIp) : facts.ClientIp;
         }
 
         private static string RateLimitKeyForLog(RequestKeySourceEnum source, string key)
@@ -2194,7 +2230,7 @@
                 };
 
                 if (origin.LogRequest)
-                    _Logging.Debug(_Header + "origin " + origin.Identifier + " request: GET " + SecretRedactor.RedactUrl(pathAndQuery, endpoint) + " (websocket upgrade) endpoint " + endpointId + " request " + requestGuid.ToString() + " client " + facts.ClientIp + " attempt " + (attempt + 1));
+                    _Logging.Debug(_Header + "origin " + origin.Identifier + " request: GET " + RedactorFor(facts, endpoint).RedactUrl(pathAndQuery, endpoint) + " (websocket upgrade) endpoint " + endpointId + " request " + requestGuid.ToString() + " client " + LogClientIp(facts, endpoint) + " attempt " + (attempt + 1));
 
                 Interlocked.Increment(ref origin.ActiveRequests);
                 TunnelResult result;
@@ -3043,13 +3079,13 @@
                 }
                 catch (RequestBodyTooLargeException tooLarge)
                 {
-                    _Logging.Warn(_Header + "decompressed request body from " + facts.ClientIp + " passed the limit of " + tooLarge.MaxBytes + " bytes for endpoint " + endpoint.Identifier);
+                    _Logging.Warn(_Header + "decompressed request body from " + LogClientIp(facts, endpoint) + " passed the limit of " + tooLarge.MaxBytes + " bytes for endpoint " + endpoint.Identifier);
                     await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.TooLarge, "Your request was too large", captureContext, captureMessage: "Request too large", policy: TelemetryLabels.Policy.BodyTooLarge).ConfigureAwait(false);
                     return false;
                 }
                 catch (InvalidDataException)
                 {
-                    _Logging.Warn(_Header + "request body from " + facts.ClientIp + " could not be decoded as " + requestEncoding + " for endpoint " + endpoint.Identifier);
+                    _Logging.Warn(_Header + "request body from " + LogClientIp(facts, endpoint) + " could not be decoded as " + requestEncoding + " for endpoint " + endpoint.Identifier);
                     await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadRequest, "The request body could not be decoded as " + requestEncoding, captureContext, captureMessage: "Request body could not be decoded", policy: TelemetryLabels.Policy.BadContentEncoding).ConfigureAwait(false);
                     return false;
                 }
@@ -3292,7 +3328,7 @@
                 recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.Host, facts.ListenerId, endpointId, facts.Host, statusClass);
                 if (recorder.CaptureClients)
                 {
-                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.ClientIp, facts.ListenerId, endpointId, facts.ClientIp, statusClass);
+                    recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.ClientIp, facts.ListenerId, endpointId, AnalyticsClientIp(facts, endpoint), statusClass);
                     recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.UserAgent, facts.ListenerId, endpointId, Switchboard.Core.Analytics.AnalyticsClassifier.UserAgentProduct(ctx.Request.Useragent), statusClass);
                     recorder.AddSketch(Switchboard.Core.Analytics.AnalyticsDimensionKinds.Credential, facts.ListenerId, endpointId, facts.Identity, statusClass);
                 }
@@ -3315,7 +3351,7 @@
                         OriginIdentifier = m.Origin,
                         OriginProtocol = fromOrigin ? m.OriginProtocol : null,
                         HttpMethod = ctx.Request.Method.ToString(),
-                        Path = ctx.Request.Url?.RawWithoutQuery,
+                        Path = RedactorFor(facts, endpoint).RedactPath(ctx.Request.Url?.RawWithoutQuery),
                         StatusCode = status,
                         StatusClass = key.StatusClass,
                         Source = source,
@@ -3325,7 +3361,7 @@
                         TotalMs = totalMs,
                         BytesIn = bytesIn,
                         BytesOut = bytesOut,
-                        ClientIp = facts.ClientIp,
+                        ClientIp = AnalyticsClientIp(facts, endpoint),
                         RequestId = Guid.TryParse(facts.RequestId, out Guid requestId) ? requestId : null
                     };
                     recorder.AddSlowRequest(slow, DateTime.UtcNow);
@@ -3779,10 +3815,10 @@
                     {
                         _Logging.Debug(
                             _Header
-                            + "origin " + origin.Identifier + " request: " + ctx.Request.Method.ToString() + " " + SecretRedactor.RedactUrl(url, ep)
+                            + "origin " + origin.Identifier + " request: " + ctx.Request.Method.ToString() + " " + RedactorFor(facts, ep).RedactUrl(url, ep)
                             + " endpoint " + ep.Identifier
                             + " request " + requestGuid.ToString()
-                            + " client " + facts.ClientIp
+                            + " client " + LogClientIp(facts, ep)
                             + " attempt " + (attempt + 1)
                             + (IsStreamedRequestBody(ctx) ? " (streamed body)" : " (" + Math.Max(0, ctx.Request.ContentLength) + " bytes)"));
                     }

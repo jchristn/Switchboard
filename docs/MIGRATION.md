@@ -34,8 +34,8 @@ upgrading across several versions, start with the oldest section that applies an
 ## Upgrading from v7.3.x to v7.4.0
 
 No action is required. Settings files, the management API, the dashboard, and embedding code from v7.3.x keep
-working: every new setting is off by default, and a configuration that uses none of them behaves as before. There
-are no database changes.
+working: every new setting is off by default, and a configuration that uses none of them behaves as before. The one database
+change, a nullable `request_history.redactions` column, is added automatically at startup.
 
 ### Composable match expressions
 
@@ -83,6 +83,49 @@ you enable them:
   `AuthFailuresBasic`, `AuthFailuresForwardAuth`, and `ForwardAuthSubrequests`.
 - Endpoint JSON from `GET /endpoints` now includes `Authentication.Basic` and `Authentication.ForwardAuth` (with
   their defaults). Clients that round-trip the object need no change.
+
+### Native Prometheus scrape endpoint
+
+`Telemetry.Metrics.Prometheus` (`Enable` false, `Path` `/metrics`,
+`RequireAuthentication` true) serves every metric in the Prometheus text format on the management listener, at the
+root (not under `Management.BasePath`). It does not need `Telemetry.Enable` or an OpenTelemetry Collector. To move a
+Prometheus that scrapes the Collector to scraping Switchboard directly:
+
+1. Set `Telemetry.Metrics.Prometheus.Enable` to true and restart (`Enable` and `Path` are restart-required;
+   `RequireAuthentication` applies at once).
+2. Point a scrape job at `<switchboard>:9000/metrics` with a management bearer token (a read-only credential is
+   enough), or set `RequireAuthentication` to false on a management port that only Prometheus reaches.
+3. Remove the Collector job, or keep OTLP export off: scraping both counts every metric twice in dashboards that sum
+   over instances. Metric and label names are the same either way, so the provisioned Grafana dashboards need no
+   change.
+
+`PUT /settings` refuses a `Path` that is invalid or used by the management listener (`PrometheusPathInvalid`,
+`PrometheusPathConflict`); `/config/validate` also warns `PrometheusManagementDisabled` when `Management.Enable` is
+false. The OpenAPI document gains `GET /metrics` (tag `Metrics`), and the Postman collection a `managementUrl`
+variable for it. With the endpoint on, the analytics catalog's `GrafanaUrl` is reported even while OTLP metric export
+is off.
+
+### Request history redaction
+
+`RequestHistory.Redaction` (`Rules` empty, `HashKey` null) and a `Redaction` member
+on every HTTP `History` policy (endpoint and `Listeners.Http[].History`, default null) add rules that delete, hash,
+mask, or replace headers, query parameters, the client address, the path, and bodies before a history record is
+stored; see [POLICIES.md](POLICIES.md#redaction). With no rules nothing changes: the built-in `[redacted]` credential
+headers are stored as before and no new default rule is added. Things to know when you add rules:
+
+- The database gains a nullable `redactions` column on `request_history`, added at startup on SQLite and PostgreSQL;
+  records listed by the API gain a `Redactions` array only when a rule changed something. A downgrade to 7.3.x
+  ignores the column.
+- Rules also apply to the slow request list, the client breakdown, gateway log lines, and spans (see
+  [ANALYTICS.md](ANALYTICS.md#privacy)); existing rows keep their values.
+- `Hash` rules use `RequestHistory.Redaction.HashKey` (masked by the API) or, when it is not set, a key derived from
+  `Management.SecretEncryptionKey`. Instances that share a configuration produce the same hashes; changing either key
+  changes every hash from then on.
+- Invalid rules in the settings file are logged and do not stop startup; `PUT /settings` and the endpoint routes
+  refuse them with `400`, and `/config/validate` reports `RequestHistoryRedactionInvalid`,
+  `ListenerHistoryRedactionInvalid`, or `InvalidEndpointPolicy`.
+- A host application that builds `SwitchboardSettings` in code sets `RequestHistory.Redaction.Rules` and
+  `HistoryPolicy.Redaction` the same way. Completion summaries and hook contexts still carry the original values.
 
 ---
 

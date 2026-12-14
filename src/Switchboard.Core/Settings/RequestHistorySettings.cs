@@ -156,10 +156,21 @@ namespace Switchboard.Core.Settings
             set => _BatchMaxWaitMs = Math.Clamp(value, 0, 10000);
         }
 
+        /// <summary>
+        /// Redaction rules and the hash key for request history (v7.4.0). Applies immediately. Null sets the default
+        /// (no rules). Never null.
+        /// </summary>
+        public RequestHistoryRedactionSettings Redaction
+        {
+            get => _Redaction;
+            set => _Redaction = value ?? new RequestHistoryRedactionSettings();
+        }
+
         #endregion
 
         #region Private-Members
 
+        private RequestHistoryRedactionSettings _Redaction = new RequestHistoryRedactionSettings();
         private int _QueueCapacity = 10000;
         private int _BatchSize = 100;
         private int _BatchMaxWaitMs = 50;

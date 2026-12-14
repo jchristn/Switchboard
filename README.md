@@ -2218,6 +2218,32 @@ generates:
 ]
 ```
 
+### Request History Redaction
+
+Since v7.4.0, rules can delete, hash, mask, or replace headers, query parameters, the client address, the path, and
+bodies before a request history record is stored. Global rules go in `RequestHistory.Redaction`; an endpoint's (or a
+listener's) `History.Redaction` adds rules, or replaces the global ones with `ReplaceGlobalRules`:
+
+```json
+"RequestHistory": {
+  "Redaction": {
+    "Rules": [
+      { "Target": "ClientIp", "Action": "Mask", "IPv4PrefixLength": 24, "IPv6PrefixLength": 48 },
+      { "Target": "QueryParameter", "Name": "email", "Action": "Hash" },
+      { "Target": "RequestHeader", "NamePattern": "^x-internal-", "Action": "Delete" }
+    ],
+    "HashKey": null
+  }
+}
+```
+
+`Hash` writes `hmac:` and 16 hex digits of a keyed HMAC-SHA256, so equal values still group; the key is `HashKey`
+(masked by the API) or, when unset, derived from `Management.SecretEncryptionKey`. `Mask` stores `203.0.113.0/24`.
+`Replace` takes a non-backtracking regular expression. Each record lists the rules that changed it in `Redactions`,
+and the dashboard marks those values **Redacted**. The same rules apply to the slow request list, the client
+breakdown, gateway log lines, and spans. Authorization, cookies, and API keys are always stored as `[redacted]`, with
+or without rules. Details: [POLICIES.md](docs/POLICIES.md#redaction).
+
 ### Origin Health Checks and Connections
 
 ```json
@@ -2676,7 +2702,9 @@ records (default 100, 1 to 1000) in one transaction, waiting at most `BatchMaxWa
 or turn off recording for that endpoint (`{ "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true }`),
 and `switchboard_history_records_total` counts records by outcome. A listener's `History`
 (`Listeners.Http[].History`) is the default for endpoints served on it that set none. Each record has the
-`ListenerId` of the HTTP listener that received it. See [POLICIES.md](docs/POLICIES.md#history).
+`ListenerId` of the HTTP listener that received it. See [POLICIES.md](docs/POLICIES.md#history). `Redaction`
+(v7.4.0) deletes, hashes, masks, or rewrites values before they are stored; see
+[Request History Redaction](#request-history-redaction).
 
 A cleanup deletes records older than `RetentionDays` and then the oldest records beyond `MaxRecords` (0 turns either
 off), 60 to 90 seconds after startup and then every `CleanupIntervalSeconds` (60 to 86400). It yields to the
@@ -2784,6 +2812,8 @@ Collector, Prometheus, Tempo, Loki, and Grafana), so the dashboards work without
   status attributes, nested under Watson's server span for the request; the W3C `traceparent` header is
   propagated to the origin so it can continue the trace.
 - **Logs**: collected from Switchboard's log files by the Collector's filelog receiver and shipped to Loki.
+- **Redaction**: with [request history redaction](#request-history-redaction) rules (v7.4.0), the client address,
+  path, and query string on spans and in gateway log lines are redacted the same way as in request history.
 
 ### Enabling it
 
@@ -2806,8 +2836,29 @@ Set `"GrafanaUrl": "http://localhost:3001"` (your Grafana's address) to give eve
 Grafana* link to the matching dashboard panel, with the chart's time range and filters; without it the links are
 hidden. Most fields require a restart to rewire the exporters; `Traces.PropagateToOrigin` and `GrafanaUrl` apply
 live. The OTLP
-`Headers` value is treated as a secret and masked by the management API. Switchboard exposes no metrics
-port of its own; Prometheus scrapes the Collector.
+`Headers` value is treated as a secret and masked by the management API. In the Docker stack Prometheus scrapes the
+Collector.
+
+### Scraping Switchboard directly (Prometheus)
+
+Since v7.4.0 Switchboard can also serve its metrics itself, for a Prometheus without an OpenTelemetry Collector.
+Turn on `Telemetry.Metrics.Prometheus` (restart required; it does not need `Telemetry.Enable`):
+
+```json
+"Telemetry": {
+  "Metrics": { "Prometheus": { "Enable": true, "Path": "/metrics", "RequireAuthentication": true } }
+}
+```
+
+The management listener then answers `GET /metrics` (port 9000 by default, at the root rather than under the API
+base path) in the Prometheus text format 0.0.4. With `RequireAuthentication` (the default) a scrape needs a
+management bearer token, which can be a read-only credential; set it to false to serve the metrics to anyone who can
+reach the management port. The metric and label names are the ones the Collector exports in the Docker stack
+(`switchboard_requests_total`, `switchboard_request_duration_seconds_bucket`, `http_server_request_duration_bucket`,
+with `service_instance_id` on every series), so the provisioned Grafana dashboards work against either source; scrape
+one or the other, not both. `Docker/telemetry/prometheus.yaml` has a commented scrape job, and
+[REST_API.md](docs/REST_API.md#prometheus-metrics) describes the endpoint. Scrapes are not recorded in management
+history. An embedding application can get the same text with `SwitchboardDaemon.GetPrometheusMetrics()`.
 
 ### Accessing Grafana
 

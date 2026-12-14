@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '../../i18n';
 import { readFileSync } from 'node:fs';
@@ -512,6 +512,45 @@ describe('RequestDetailsModal', () => {
     expect(screen.getByText('note')).toHaveAttribute('title', t('history.tagKeyTip', { key: 'note' }));
     expect(screen.getByText(t('history.tagEmpty'))).toHaveAttribute('title', t('history.tagEmptyTip'));
   });
+
+  it('marks redacted values and lists the redaction rules that changed the record (7.4.0)', () => {
+    const record = {
+      ...historyRecord,
+      clientIp: '203.0.113.0/24',
+      requestHeaders: { Accept: 'application/json', 'X-Session': 'hmac:0123456789abcdef' },
+      redactions: [
+        { target: 'RequestHeader', name: 'X-Session', action: 'Hash' },
+        { target: 'ClientIp', name: null, action: 'Mask' },
+      ],
+    };
+    render(<RequestDetailsModal open record={record} onClose={() => {}} onViewJson={() => {}} />);
+    const section = screen.getByTestId('rd-redactions');
+    expect(screen.getByText(t('history.redactions'))).toHaveAttribute('title', t('history.redactionsTip'));
+    expect(section).toHaveTextContent('X-Session');
+    expect(section).toHaveTextContent(t('policies.redaction.actions.Hash'));
+    expect(section).toHaveTextContent(t('policies.redaction.targets.ClientIp'));
+    // Request headers and the client address carry the badge; the response blocks do not.
+    const badges = screen.getAllByText(t('history.redacted'));
+    expect(badges).toHaveLength(2);
+    badges.forEach((b) => expect(b).toHaveAttribute('title', t('history.redactedTip')));
+  });
+
+  it('shows the badge for the built-in secret redaction, which has no marks, and nothing for a plain record', () => {
+    const { unmount } = render(<RequestDetailsModal open record={historyRecord} onClose={() => {}} onViewJson={() => {}} />);
+    expect(screen.queryByText(t('history.redacted'))).toBeNull();
+    expect(screen.queryByTestId('rd-redactions')).toBeNull();
+    unmount();
+    render(
+      <RequestDetailsModal
+        open
+        record={{ ...historyRecord, requestHeaders: { Authorization: '[redacted]' } }}
+        onClose={() => {}}
+        onViewJson={() => {}}
+      />
+    );
+    expect(screen.getAllByText(t('history.redacted'))).toHaveLength(1);
+    expect(screen.queryByTestId('rd-redactions')).toBeNull();
+  });
 });
 
 describe('ObservabilityView', () => {
@@ -533,6 +572,21 @@ describe('ObservabilityView', () => {
     expect(tcp).toHaveAttribute('title', t('observability.openDashboardTip', { name: '21 TCP connections' }));
     expect(screen.getByText('10 HTTP traffic and endpoints')).toHaveAttribute('href', expect.stringContaining('/d/sb-traffic?'));
     expect(screen.getByText('Switchboard / TCP')).toBeInTheDocument();
+    expect(screen.getByTestId('obs-prometheus')).toHaveTextContent(t('observability.off'));
+  });
+
+  it('shows the Prometheus scrape endpoint path and whether it needs a token (7.4.0)', async () => {
+    mocks.auth.apiClient = {
+      getSettings: vi.fn().mockResolvedValue({
+        telemetry: { enable: false, metrics: { enable: true, prometheus: { enable: true, path: '/ops/metrics', requireAuthentication: false } }, traces: {}, logs: {}, otlp: {} },
+      }),
+    };
+    inRouter(<ObservabilityView />);
+    await screen.findByText('Grafana');
+    const row = screen.getByTestId('obs-prometheus');
+    expect(within(row).getByText(t('observability.prometheusScrape'))).toHaveAttribute('title', t('observability.prometheusScrapeTip'));
+    expect(row).toHaveTextContent('/ops/metrics');
+    expect(row).toHaveTextContent(t('observability.prometheusNoToken'));
   });
 });
 

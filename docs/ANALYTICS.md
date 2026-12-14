@@ -552,6 +552,12 @@ data. They appear in two places: the client breakdowns (`groupBy=clientIp`, `use
 
 **Slow requests store the request path** (without the query string), the same as request history does.
 
+**Request history redaction applies here too** (v7.4.0). The `ClientIp` and `Path` rules of
+`RequestHistory.Redaction` and the endpoint's `History.Redaction` (see [POLICIES.md](POLICIES.md#redaction)) are
+applied to the client address counted in the `clientIp` breakdown and to the path and client address of slow
+requests, so a masked address (`203.0.113.0/24`) or a hashed one (`hmac:...`) is what analytics stores and groups by.
+They apply whether or not request history is on. Rows stored before a rule was added keep their values.
+
 **TCP session history stores client and origin addresses** (and the load balancer's address, `PeerAddress`, when a
 TCP listener reads its PROXY v2 header; the client address is then the one the header named), and the TLS server
 name (SNI) when `Listeners.Tcp[].CaptureSni` is on (default `true`). SNI is read from the client's TLS ClientHello without
@@ -1176,7 +1182,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | Field | Type | Meaning |
 |---|---|---|
 | `Enable`, `CaptureClients` | boolean | The current settings |
-| `GrafanaUrl` | string or null | `Telemetry.GrafanaUrl` while `Telemetry.Enable` and `Telemetry.Metrics.Enable` are on, else null. The dashboard links each chart to its Grafana panel when set |
+| `GrafanaUrl` | string or null | `Telemetry.GrafanaUrl` while `Telemetry.Enable` and `Telemetry.Metrics.Enable` are on, or (v7.4.0) `Telemetry.Metrics.Prometheus.Enable` is, else null. The dashboard links each chart to its Grafana panel when set |
 | `InstanceId` | string | The answering instance's id |
 | `Protocols` | string[] | Every protocol value, always all eight, in this order |
 | `Listeners`, `Endpoints`, `TcpEndpoints`, `Origins` | array | Values with records in the window, by `Count` descending, at most 100 each; the configured listeners with no records follow with `Count: 0` while there is room |
@@ -1919,7 +1925,9 @@ They do different jobs and are meant to be used together.
 
 - **OpenTelemetry, Prometheus, and Grafana** are fleet tooling: cumulative instruments scraped every few seconds,
   retention under Prometheus's control, alerting, and correlation with traces and logs. The provisioned Grafana
-  dashboards are organized by protocol (HTTP, TCP, shared).
+  dashboards are organized by protocol (HTTP, TCP, shared). Prometheus reads the instruments through the
+  OpenTelemetry Collector or (v7.4.0) straight from Switchboard's `/metrics` on the management listener
+  (`Telemetry.Metrics.Prometheus`, [REST_API.md](REST_API.md#prometheus-metrics)), under the same names.
 - **Analytics** is built in. It works with no telemetry stack, splits latency into first byte, origin, overhead,
   and connection setup, has per-endpoint and per-origin breakdowns, TCP session history, and slow requests, and
   sits next to request history. No Grafana dashboard reads analytics data, and no existing instrument gains a label.
@@ -1934,7 +1942,8 @@ off; analytics total time ends with the last body byte sent, and analytics split
 So an analytics p99 total is never shorter than the matching telemetry p99, and the gap points at slow clients or
 large bodies.
 
-**The dashboard links the two.** With `Telemetry.GrafanaUrl` set (and telemetry and metrics export on), every
+**The dashboard links the two.** With `Telemetry.GrafanaUrl` set (and telemetry and metrics export on, or the
+native Prometheus endpoint), every
 Analytics chart that has a matching panel in the provisioned dashboards gets an **Open in Grafana** link: the
 panel (`viewPanel`), the same window (a preset range as `now-1h` to `now-30d`, a custom window as epoch
 milliseconds), and the listener, endpoint, TCP endpoint, and origin filters as the dashboard variables. The
@@ -1967,6 +1976,7 @@ The Grafana dashboard **36 Instances and analytics recorder** (`sb-instances`) c
 | Sampling | Endpoint, listener, global `History` policy | TCP endpoint, listener `History` policy | None | Never sampled |
 | Routes | `/history` | `/tcp-sessions` | `/management-history` | `/analytics` |
 | Retention | `RequestHistory.RetentionDays` | `TcpSessionHistory.RetentionDays` | `ManagementHistory.RetentionDays` | Per tier |
+| Redaction | Built-in credential headers, plus `RequestHistory.Redaction` and `History.Redaction` rules (v7.4.0) | None (addresses and SNI; see [Privacy](#privacy)) | Built-in secret masking | `ClientIp` and `Path` rules (v7.4.0) |
 
 In the dashboard, Request History is the first tab of Analytics, with TCP Sessions and Management API tabs beside
 it. The old `/dashboard/history` page address redirects to `/dashboard/analytics/requests` with its query

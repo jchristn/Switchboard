@@ -1448,6 +1448,7 @@ turns all recording off, whatever this policy says.
 | `Enabled` | bool | `true` | Record the endpoint's requests. `false` records nothing, errors included |
 | `SampleRate` | number | `1.0` | Fraction of requests recorded, chosen at random per request. Clamped to 0.0 to 1.0 |
 | `AlwaysRecordErrors` | bool | `true` | Record every response with a status from 400 to 599 whatever `SampleRate` says |
+| `Redaction` | object | `null` | Redaction rules for this endpoint's records (v7.4.0); see [Redaction](#redaction). `null` uses only the global `RequestHistory.Redaction.Rules` |
 
 Records are written off the request path: the gateway puts each record on a bounded queue
 (`RequestHistory.QueueCapacity`, default 10000) and one background writer saves them, up to
@@ -1460,6 +1461,73 @@ still fail are dropped. When the queue is full the record is dropped, never the 
 ```json
 "History": { "Enabled": true, "SampleRate": 0.1, "AlwaysRecordErrors": true }
 ```
+
+#### Redaction
+
+`HistoryRedactionPolicy`, default `null`. Added in v7.4.0. Rules that remove or obscure parts of a request before
+its history record is stored. The global rules are `RequestHistory.Redaction.Rules` in the settings; this policy adds
+rules for one endpoint (or, on `Listeners.Http[].History`, for the endpoints of a listener that set no `History`).
+The effective `History` policy is resolved as before (endpoint, then listener, then the default), and its rules run
+after the global ones.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Rules` | array | `[]` | `RedactionRule` list, at most 32, run in order after the global rules |
+| `ReplaceGlobalRules` | bool | `false` | Use only these rules, not `RequestHistory.Redaction.Rules` |
+
+Each `RedactionRule`:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Target` | string | `RequestHeader` | `RequestHeader`, `ResponseHeader`, `QueryParameter`, `ClientIp`, `Path`, `RequestBody`, or `ResponseBody` |
+| `Name` | string | `null` | Header or query parameter name, compared without regard to case. Headers, and query parameters, need `Name` or `NamePattern`; the other targets take neither |
+| `NamePattern` | string | `null` | Regular expression matched against names, without regard to case. A rule with both matches either |
+| `Action` | string | `Delete` | `Delete`, `Hash`, `Mask`, or `Replace` (below) |
+| `Pattern` | string | `null` | `Replace` only: regular expression whose matches are replaced. `null` replaces the whole value |
+| `Replacement` | string | `null` | `Replace` only: text written for each match (`$1` and the like refer to groups); `null` writes `[redacted]` |
+| `IPv4PrefixLength` | int | `24` | `Mask` only: bits of an IPv4 address kept, 0 to 32 (clamped) |
+| `IPv6PrefixLength` | int | `64` | `Mask` only: bits of an IPv6 address kept, 0 to 128 (clamped) |
+
+| Action | Result |
+|---|---|
+| `Delete` | The header or query parameter is left out; a body or the client address is stored as null. Not allowed on `Path` |
+| `Hash` | `hmac:` and the first 16 lowercase hex digits of HMAC-SHA256 of the value, so equal values still group together and the value cannot be read back. The key is `RequestHistory.Redaction.HashKey`; when that is not set, a key derived (HKDF-SHA256) from `Management.SecretEncryptionKey`, so hashes stay the same across restarts and on every instance sharing the settings |
+| `Mask` | Each comma-separated IP address is cut to its prefix and written as a range (`203.0.113.0/24`, `2001:db8:1:2::/64`); a port is dropped, an IPv4-mapped IPv6 address counts as IPv4, and a value that is not an address becomes `[redacted]`. Headers, query parameters, and `ClientIp` only |
+| `Replace` | Matches of `Pattern` (or the whole value) become `Replacement` |
+
+Regular expressions use .NET's non-backtracking engine (no backreferences or lookarounds) with a 250 ms timeout; a
+value whose match times out is stored as `[redacted]`. `Name`, `NamePattern`, `Pattern`, and `Replacement` are at most
+1024 characters. Query parameter names are compared decoded; `Hash` and `Mask` work on the decoded value and
+`Replace` on the encoded one.
+
+Redaction runs once, when the record is built, so the original never reaches the database. The built-in credential
+redaction (`Authorization`, `Proxy-Authorization`, `Cookie`, `Set-Cookie`, `X-Api-Key`, and the endpoint's API key
+header and query parameter stored as `[redacted]`) runs first and is not affected by `ReplaceGlobalRules`. Each value
+a rule changed is listed in the record's `Redactions` (`Target`, `Name`, `Action`); the built-in redaction adds no
+entries. The same rules apply, whether or not history is recorded, to the slow request list and the client
+breakdown of [analytics](ANALYTICS.md#privacy) (`ClientIp`, `Path`), and to the client address, path, query string,
+and headers in Switchboard's gateway log lines, and to the `url.path` of the span Switchboard starts for a request it
+rejects. The Watson web server's request spans (`client.address`, `network.peer.address`, `url.path`, `url.query`)
+use the global rules only, since the web server records them without knowing the endpoint. Not covered: TCP endpoints (`Redaction` on a TCP
+`History` is ignored), management history, and the request summaries and hook contexts handed to an embedding
+application, which see the original values.
+
+```json
+"History": {
+  "Redaction": {
+    "Rules": [
+      { "Target": "QueryParameter", "Name": "email", "Action": "Hash" },
+      { "Target": "ClientIp", "Action": "Mask", "IPv4PrefixLength": 24, "IPv6PrefixLength": 48 },
+      { "Target": "Path", "Action": "Replace", "Pattern": "/users/[^/]+", "Replacement": "/users/{id}" },
+      { "Target": "RequestHeader", "NamePattern": "^x-internal-", "Action": "Delete" }
+    ],
+    "ReplaceGlobalRules": false
+  }
+}
+```
+
+The endpoint routes and `PUT /settings` refuse invalid rules with `400`; `/config/validate` reports them as
+`InvalidEndpointPolicy`, `ListenerHistoryRedactionInvalid`, or `RequestHistoryRedactionInvalid`.
 
 TCP endpoints (`TcpEndpoints[].History`) and TCP listeners (`Listeners.Tcp[].History`) take the same policy for
 their connection log lines, since TCP connections are recorded only in metrics and logs. `Enabled` false writes

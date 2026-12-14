@@ -9017,6 +9017,20 @@
             Async dispose of the database driver.
             </summary>
         </member>
+        <member name="M:Switchboard.Core.Database.DatabaseDriverBase.SerializeRedactions(System.Collections.Generic.List{Switchboard.Core.Models.HistoryRedactionMark})">
+            <summary>
+            Serialize a history record's redaction marks for the <c>request_history.redactions</c> column (v7.4.0).
+            </summary>
+            <param name="marks">Marks; may be null.</param>
+            <returns>JSON text, or null when there are none.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Database.DatabaseDriverBase.DeserializeRedactions(System.String)">
+            <summary>
+            Read the <c>request_history.redactions</c> column (v7.4.0).
+            </summary>
+            <param name="json">Column text; may be null.</param>
+            <returns>The marks, or null when the column is empty or unreadable.</returns>
+        </member>
         <member name="M:Switchboard.Core.Database.DatabaseDriverBase.ParseOriginType(System.String)">
             <summary>
             Parse a stored origin <c>type</c> column value. Null, empty, or unknown text is <see cref="F:Switchboard.Core.OriginTypeEnum.Http"/>,
@@ -17464,6 +17478,50 @@
             <param name="timestampUtc">Timestamp, in UTC, at which the health check was performed.</param>
             <param name="success">True if the health check succeeded.</param>
         </member>
+        <member name="T:Switchboard.Core.Models.HistoryRedactionMark">
+            <summary>
+            Notes that a redaction rule changed or removed a value of a request history record (v7.4.0), so a reader can
+            tell a removed value from one that was never there. Stored in <see cref="P:Switchboard.Core.Models.RequestHistory.Redactions"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.HistoryRedactionMark.Target">
+            <summary>
+            The kind of value that was redacted.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.HistoryRedactionMark.Name">
+            <summary>
+            Header or query parameter name as it appeared in the request or response; null for the client address, the
+            path, and bodies.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.HistoryRedactionMark.Action">
+            <summary>
+            What was done to the value.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Models.HistoryRedactionMark.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Models.HistoryRedactionMark.#ctor(Switchboard.Core.Policies.RedactionTargetEnum,System.String,Switchboard.Core.Policies.RedactionActionEnum)">
+            <summary>
+            Instantiate with values.
+            </summary>
+            <param name="target">Target.</param>
+            <param name="name">Header or query parameter name; null for other targets.</param>
+            <param name="action">Action.</param>
+        </member>
+        <member name="M:Switchboard.Core.Models.HistoryRedactionMark.Matches(Switchboard.Core.Policies.RedactionTargetEnum,System.String,Switchboard.Core.Policies.RedactionActionEnum)">
+            <summary>
+            Whether this mark describes the same target, name (case-insensitive), and action as another.
+            </summary>
+            <param name="target">Target.</param>
+            <param name="name">Name; may be null.</param>
+            <param name="action">Action.</param>
+            <returns>True when they match.</returns>
+        </member>
         <member name="T:Switchboard.Core.Models.InstanceStatus">
             <summary>
             Readiness of this Switchboard instance, returned by <c>GET /instance</c>, <c>POST /instance/drain</c>, and
@@ -18936,6 +18994,14 @@
             stored in the <c>request_history_tags</c> table. At most 8; keys are 1 to 32 characters of letters, digits,
             <c>_</c>, <c>.</c>, and <c>-</c>; values are at most 128 characters. Empty when there are none. Null sets an
             empty dictionary. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.RequestHistory.Redactions">
+            <summary>
+            Values that redaction rules changed or removed (v7.4.0; <c>RequestHistory.Redaction</c> and
+            <c>History.Redaction</c>), one entry per target, name, and action. Null when no rule changed anything,
+            including records stored before v7.4.0. The built-in credential redaction (values stored as
+            <c>[redacted]</c>) is not listed.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Models.RequestHistory.#ctor">
@@ -22394,6 +22460,16 @@
             Has no effect when <see cref="P:Switchboard.Core.Policies.HistoryPolicy.Enabled"/> is false. Default is true.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Policies.HistoryPolicy.Redaction">
+            <summary>
+            Redaction rules for the records this policy keeps (v7.4.0), applied after the global
+            <c>RequestHistory.Redaction.Rules</c> unless <see cref="P:Switchboard.Core.Policies.HistoryRedactionPolicy.ReplaceGlobalRules"/> is set.
+            The rules also apply to the slow request list, the gateway's log lines, and spans for the same requests (see
+            <see cref="T:Switchboard.Core.Policies.HistoryRedactor"/>). Like the rest of the policy they are not merged: an endpoint's own
+            <c>History</c> replaces the listener's default whole. Ignored for TCP endpoints and TCP listeners. Null (the
+            default) adds no rules.
+            </summary>
+        </member>
         <member name="M:Switchboard.Core.Policies.HistoryPolicy.#ctor">
             <summary>
             Instantiate with the defaults: enabled, every request recorded, errors always recorded.
@@ -22451,6 +22527,238 @@
             <param name="policy">Effective policy; null is <see cref="P:Switchboard.Core.Policies.HistoryPolicyResolver.Default"/>.</param>
             <param name="statusCode">Response status code sent to the client.</param>
             <returns>The decision.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Policies.HistoryRedactionPolicy">
+            <summary>
+            Redaction rules of a <see cref="T:Switchboard.Core.Policies.HistoryPolicy"/> (an endpoint's <c>History</c>, or a listener's history
+            default), v7.4.0. The rules run after the global <c>RequestHistory.Redaction.Rules</c>, unless
+            <see cref="P:Switchboard.Core.Policies.HistoryRedactionPolicy.ReplaceGlobalRules"/> is true. Not thread-safe for writes; treat an instance as read-only once it is in
+            use.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.HistoryRedactionPolicy.Rules">
+            <summary>
+            Rules applied in list order. At most <see cref="F:Switchboard.Core.Policies.HistoryRedactor.MaxRules"/>. Null sets an empty list. Never
+            null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.HistoryRedactionPolicy.ReplaceGlobalRules">
+            <summary>
+            True to apply only these rules and skip the global <c>RequestHistory.Redaction.Rules</c>. The built-in
+            credential redaction (<c>Authorization</c>, <c>Proxy-Authorization</c>, <c>Cookie</c>, <c>Set-Cookie</c>,
+            <c>X-Api-Key</c>, and the endpoint's API key header and query parameter) always applies. Default is false
+            (global rules first, then these).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactionPolicy.#ctor">
+            <summary>
+            Instantiate with no rules.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.HistoryRedactor">
+            <summary>
+            Applies request history redaction rules (v7.4.0) to one request's values. Build one with
+            <see cref="M:Switchboard.Core.Policies.HistoryRedactor.Create(Switchboard.Core.Settings.RequestHistoryRedactionSettings,Switchboard.Core.Policies.HistoryPolicy,System.String)"/> from the global <c>RequestHistory.Redaction</c> settings and the request's effective
+            <see cref="T:Switchboard.Core.Policies.HistoryPolicy"/>; the instance then redacts headers, the query string, the client address, the path,
+            and bodies, and collects a <see cref="T:Switchboard.Core.Models.HistoryRedactionMark"/> for each value a rule changed. Rules run in order
+            (global first, then the policy's), after the built-in credential redaction of <see cref="T:Switchboard.Core.Security.SecretRedactor"/>.
+            Regular expressions run with <c>RegexOptions.NonBacktracking</c> and a <see cref="F:Switchboard.Core.Policies.HistoryRedactor.RegexTimeout"/>; compiled
+            expressions are cached process-wide. An instance is not thread-safe (it collects marks); the static members are.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.HistoryRedactor.MaxRules">
+            <summary>
+            Most rules in <c>RequestHistory.Redaction.Rules</c> and in one <see cref="T:Switchboard.Core.Policies.HistoryRedactionPolicy"/>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.HistoryRedactor.MaxPatternLength">
+            <summary>
+            Longest <see cref="P:Switchboard.Core.Policies.RedactionRule.Name"/>, <see cref="P:Switchboard.Core.Policies.RedactionRule.NamePattern"/>,
+            <see cref="P:Switchboard.Core.Policies.RedactionRule.Pattern"/>, and <see cref="P:Switchboard.Core.Policies.RedactionRule.Replacement"/>, in characters.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.HistoryRedactor.MinHashKeyLength">
+            <summary>
+            Shortest <see cref="P:Switchboard.Core.Settings.RequestHistoryRedactionSettings.HashKey"/>, in characters.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.HistoryRedactor.HashPrefix">
+            <summary>
+            Prefix of a value replaced by a <see cref="F:Switchboard.Core.Policies.RedactionActionEnum.Hash"/> rule.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.HistoryRedactor.HashHexLength">
+            <summary>
+            Hexadecimal characters of the HMAC kept after <see cref="F:Switchboard.Core.Policies.HistoryRedactor.HashPrefix"/> (64 bits).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.HistoryRedactor.RegexTimeout">
+            <summary>
+            Match timeout of every redaction regular expression.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.HistoryRedactor.None">
+            <summary>
+            A redactor with no rules: every method returns its input (after the built-in credential redaction where the
+            method applies it). Shared; collects no marks.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.HistoryRedactor.HasRules">
+            <summary>
+            True when the redactor has at least one rule.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.HistoryRedactor.Rules">
+            <summary>
+            The rules, in the order they run.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.HistoryRedactor.Marks">
+            <summary>
+            Marks for the values the rules changed so far, or null when none.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.Create(Switchboard.Core.Settings.RequestHistoryRedactionSettings,Switchboard.Core.Policies.HistoryPolicy,System.String)">
+            <summary>
+            Build a redactor for one request.
+            </summary>
+            <param name="settings">Global redaction settings (<c>RequestHistory.Redaction</c>); may be null.</param>
+            <param name="policy">The request's effective history policy (<see cref="M:Switchboard.Core.Policies.HistoryPolicyResolver.Resolve(Switchboard.Core.Policies.HistoryPolicy,Switchboard.Core.Policies.HistoryPolicy)"/>);
+            may be null.</param>
+            <param name="fallbackSecret">Secret the hash key is derived from when <see cref="P:Switchboard.Core.Settings.RequestHistoryRedactionSettings.HashKey"/>
+            is not set: the base64 <c>Management.SecretEncryptionKey</c>; may be null.</param>
+            <returns><see cref="P:Switchboard.Core.Policies.HistoryRedactor.None"/> when there are no rules, otherwise a new redactor that collects marks.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.AnyRules(Switchboard.Core.Settings.RequestHistoryRedactionSettings,Switchboard.Core.Policies.HistoryPolicy)">
+            <summary>
+            Whether the global settings or the policy hold any rule. Cheap; use it to skip building a redactor.
+            </summary>
+            <param name="settings">Global redaction settings; may be null.</param>
+            <param name="policy">Effective history policy; may be null.</param>
+            <returns>True when at least one rule would run.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.AnyHashRule(System.Collections.Generic.IEnumerable{Switchboard.Core.Policies.RedactionRule})">
+            <summary>
+            Whether any rule of the global settings or the policy uses <see cref="F:Switchboard.Core.Policies.RedactionActionEnum.Hash"/>.
+            </summary>
+            <param name="rules">Rules; may be null.</param>
+            <returns>True when a rule hashes.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.RedactHeaders(System.Collections.Generic.IDictionary{System.String,System.String},Switchboard.Core.Policies.RedactionTargetEnum,Switchboard.Core.ApiEndpoint)">
+            <summary>
+            Redact headers: the built-in credential redaction (<see cref="M:Switchboard.Core.Security.SecretRedactor.RedactHeaders(System.Collections.Generic.IDictionary{System.String,System.String},Switchboard.Core.ApiEndpoint)"/>), then the
+            rules for <paramref name="target"/>.
+            </summary>
+            <param name="headers">Headers; may be null.</param>
+            <param name="target"><see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.RequestHeader"/> or <see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.ResponseHeader"/>.</param>
+            <param name="endpoint">Endpoint whose API key header is redacted too; may be null.</param>
+            <returns>A new dictionary (case-insensitive keys), or null when headers is null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.RedactQuery(System.String,Switchboard.Core.ApiEndpoint)">
+            <summary>
+            Redact a query string: the endpoint's API key parameter (<see cref="M:Switchboard.Core.Security.SecretRedactor.RedactQuery(System.String,Switchboard.Core.ApiEndpoint)"/>), then the
+            <see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.QueryParameter"/> rules. Names are compared decoded; Hash and Mask see the
+            decoded value, Replace the raw (percent-encoded) value.
+            </summary>
+            <param name="query">Query string, with or without a leading '?'; may be null.</param>
+            <param name="endpoint">Endpoint whose API key query parameter is redacted; may be null.</param>
+            <returns>The query string; null when null was given; empty when every parameter was deleted.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.RedactClientIp(System.String)">
+            <summary>
+            Redact the client address with the <see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.ClientIp"/> rules.
+            </summary>
+            <param name="clientIp">Client address; may be null.</param>
+            <returns>The address, its mask or hash, or null when a rule deleted it.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.RedactPath(System.String)">
+            <summary>
+            Redact the request path with the <see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.Path"/> rules.
+            </summary>
+            <param name="path">Path without the query; may be null.</param>
+            <returns>The path after the rules; null only when null was given.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.RedactUrl(System.String,Switchboard.Core.ApiEndpoint)">
+            <summary>
+            Redact a URL or path with a query string: the path rules, then the query rules (with the endpoint's API key
+            parameter, as <see cref="M:Switchboard.Core.Security.SecretRedactor.RedactUrl(System.String,Switchboard.Core.ApiEndpoint)"/>).
+            </summary>
+            <param name="url">Path and query; may be null.</param>
+            <param name="endpoint">Endpoint whose API key query parameter is redacted; may be null.</param>
+            <returns>The redacted URL, or null when null was given.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.RedactBody(System.String,Switchboard.Core.Policies.RedactionTargetEnum)">
+            <summary>
+            Redact a captured body with the rules for <paramref name="target"/>.
+            </summary>
+            <param name="body">Body text; may be null.</param>
+            <param name="target"><see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.RequestBody"/> or <see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.ResponseBody"/>.</param>
+            <returns>The body after the rules, or null when a rule deleted it.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.Hash(System.String,System.Byte[])">
+            <summary>
+            The keyed hash a <see cref="F:Switchboard.Core.Policies.RedactionActionEnum.Hash"/> rule writes: <see cref="F:Switchboard.Core.Policies.HistoryRedactor.HashPrefix"/> and the first
+            <see cref="F:Switchboard.Core.Policies.HistoryRedactor.HashHexLength"/> lowercase hexadecimal characters of HMAC-SHA256(key, UTF-8 value).
+            </summary>
+            <param name="value">Value; null is hashed as empty.</param>
+            <param name="key">HMAC key.</param>
+            <returns>The hash text.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when key is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.MaskAddress(System.String,System.Int32,System.Int32)">
+            <summary>
+            Truncate one IP address to a prefix and write it as a CIDR range (for example <c>203.0.113.0/24</c> or
+            <c>2001:db8:1:2::/64</c>). An IPv4-mapped IPv6 address is treated as IPv4. A port (<c>203.0.113.7:443</c>,
+            <c>[2001:db8::1]:443</c>) is dropped.
+            </summary>
+            <param name="value">Address text; may be null.</param>
+            <param name="ipv4PrefixLength">Bits kept of an IPv4 address (clamped to 0-32).</param>
+            <param name="ipv6PrefixLength">Bits kept of an IPv6 address (clamped to 0-128).</param>
+            <returns>The masked range, or null when the value is not an IP address.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.ResolveHashKey(System.String,System.String)">
+            <summary>
+            The HMAC key for <see cref="F:Switchboard.Core.Policies.RedactionActionEnum.Hash"/> rules: the UTF-8 bytes of the configured key; else a
+            key derived with HKDF-SHA256 from the base64 <paramref name="fallbackSecret"/> (the management secret
+            encryption key); else a random key for this process.
+            </summary>
+            <param name="hashKey">Configured <see cref="P:Switchboard.Core.Settings.RequestHistoryRedactionSettings.HashKey"/>; may be null.</param>
+            <param name="fallbackSecret">Base64 management secret encryption key; may be null.</param>
+            <returns>Key bytes.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.UsesProcessKey(System.String,System.String)">
+            <summary>
+            Whether a hash key would be a per-process random key (no <c>HashKey</c> and no usable fallback secret), so
+            hashes would differ after a restart and between instances.
+            </summary>
+            <param name="hashKey">Configured hash key; may be null.</param>
+            <param name="fallbackSecret">Base64 management secret encryption key; may be null.</param>
+            <returns>True when the process key would be used.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.Validate(System.Collections.Generic.IReadOnlyList{Switchboard.Core.Policies.RedactionRule},System.String)">
+            <summary>
+            Validate a list of rules.
+            </summary>
+            <param name="rules">Rules; null is valid.</param>
+            <param name="field">Field path used in messages, for example <c>History.Redaction.Rules</c>.</param>
+            <returns>Error messages; empty when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.Validate(Switchboard.Core.Settings.RequestHistoryRedactionSettings)">
+            <summary>
+            Validate global redaction settings: the rules and the hash key length.
+            </summary>
+            <param name="settings">Settings; null is valid.</param>
+            <returns>Error messages; empty when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HistoryRedactor.IsValidRegex(System.String,System.Boolean,System.String@)">
+            <summary>
+            Whether a pattern compiles as a redaction regular expression (NonBacktracking; constructs it does not support,
+            such as backreferences and lookarounds, are rejected).
+            </summary>
+            <param name="pattern">Pattern.</param>
+            <param name="ignoreCase">True for a name pattern (matched case-insensitively).</param>
+            <param name="error">The parser's message when invalid.</param>
+            <returns>True when valid.</returns>
         </member>
         <member name="T:Switchboard.Core.Policies.HookHandlerValidator">
             <summary>
@@ -24782,6 +25090,145 @@
             Let every request through, without <c>RateLimit-*</c> headers, until the store answers again.
             </summary>
         </member>
+        <member name="T:Switchboard.Core.Policies.RedactionActionEnum">
+            <summary>
+            What a <see cref="T:Switchboard.Core.Policies.RedactionRule"/> does to a matched value (v7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionActionEnum.Delete">
+            <summary>
+            Remove the value: a header or query parameter is dropped, the client address and bodies are stored as null.
+            Not allowed for <see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.Path"/>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionActionEnum.Hash">
+            <summary>
+            Replace the value with a keyed hash: <c>hmac:</c> followed by the first 16 hexadecimal characters of the
+            HMAC-SHA256 of the value. Equal values give equal hashes, so records can still be grouped, but the value
+            cannot be read back.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionActionEnum.Mask">
+            <summary>
+            Truncate IP addresses to a prefix (<see cref="P:Switchboard.Core.Policies.RedactionRule.IPv4PrefixLength"/>,
+            <see cref="P:Switchboard.Core.Policies.RedactionRule.IPv6PrefixLength"/>), written as a CIDR range such as <c>203.0.113.0/24</c>. A
+            header or query value can hold a comma-separated list (for example <c>X-Forwarded-For</c>); an entry that is
+            not an address becomes <c>[redacted]</c>. Allowed for headers, query parameters, and the client address.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionActionEnum.Replace">
+            <summary>
+            Replace each match of <see cref="P:Switchboard.Core.Policies.RedactionRule.Pattern"/> with <see cref="P:Switchboard.Core.Policies.RedactionRule.Replacement"/>, or the
+            whole value when no pattern is set.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.RedactionRule">
+            <summary>
+            One request history redaction rule (v7.4.0): which value it applies to (<see cref="P:Switchboard.Core.Policies.RedactionRule.Target"/>, plus
+            <see cref="P:Switchboard.Core.Policies.RedactionRule.Name"/> or <see cref="P:Switchboard.Core.Policies.RedactionRule.NamePattern"/> for headers and query parameters) and what it does
+            (<see cref="P:Switchboard.Core.Policies.RedactionRule.Action"/>). Rules run in list order when the history record is built, global rules
+            (<c>RequestHistory.Redaction.Rules</c>) first, then the request's <see cref="P:Switchboard.Core.Policies.HistoryPolicy.Redaction"/> rules;
+            each rule sees the value as the rules before it left it. See <see cref="T:Switchboard.Core.Policies.HistoryRedactor"/>. Not thread-safe for
+            writes; treat an instance as read-only once it is in use.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedactionRule.Target">
+            <summary>
+            The value the rule applies to. Default is <see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.RequestHeader"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedactionRule.Name">
+            <summary>
+            Header or query parameter name, compared case-insensitively. Used only for
+            <see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.RequestHeader"/>, <see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.ResponseHeader"/>, and
+            <see cref="F:Switchboard.Core.Policies.RedactionTargetEnum.QueryParameter"/>, which need this or <see cref="P:Switchboard.Core.Policies.RedactionRule.NamePattern"/> (a name matches
+            when either matches). Trimmed; empty is null. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedactionRule.NamePattern">
+            <summary>
+            Regular expression matched case-insensitively against header or query parameter names (unanchored: use
+            <c>^...$</c> for a whole-name match). Evaluated with <c>RegexOptions.NonBacktracking</c> and a match timeout.
+            Empty is null. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedactionRule.Action">
+            <summary>
+            What the rule does to a matched value. Default is <see cref="F:Switchboard.Core.Policies.RedactionActionEnum.Delete"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedactionRule.Pattern">
+            <summary>
+            For <see cref="F:Switchboard.Core.Policies.RedactionActionEnum.Replace"/>: regular expression matched against the value (case-sensitive
+            unless the pattern says otherwise, for example <c>(?i)</c>); every match is replaced with
+            <see cref="P:Switchboard.Core.Policies.RedactionRule.Replacement"/>. Null replaces the whole value. Evaluated with <c>RegexOptions.NonBacktracking</c>
+            and a match timeout; a value that times out is replaced whole with <c>[redacted]</c>. Empty is null.
+            Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedactionRule.Replacement">
+            <summary>
+            For <see cref="F:Switchboard.Core.Policies.RedactionActionEnum.Replace"/>: the replacement text. With a <see cref="P:Switchboard.Core.Policies.RedactionRule.Pattern"/>,
+            substitutions such as <c>$1</c> are honored. Null is <c>[redacted]</c>. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedactionRule.IPv4PrefixLength">
+            <summary>
+            For <see cref="F:Switchboard.Core.Policies.RedactionActionEnum.Mask"/>: prefix length kept of an IPv4 address (an IPv4-mapped IPv6
+            address counts as IPv4). Default is 24. Minimum is 0. Maximum is 32. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedactionRule.IPv6PrefixLength">
+            <summary>
+            For <see cref="F:Switchboard.Core.Policies.RedactionActionEnum.Mask"/>: prefix length kept of an IPv6 address. Default is 64. Minimum is
+            0. Maximum is 128. Values are clamped.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RedactionRule.#ctor">
+            <summary>
+            Instantiate with the defaults (delete a request header; set a name before use).
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.RedactionTargetEnum">
+            <summary>
+            The request value a <see cref="T:Switchboard.Core.Policies.RedactionRule"/> applies to (v7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionTargetEnum.RequestHeader">
+            <summary>
+            A request header, matched by name (case-insensitive) or name pattern.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionTargetEnum.ResponseHeader">
+            <summary>
+            A response header, matched by name (case-insensitive) or name pattern.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionTargetEnum.QueryParameter">
+            <summary>
+            A query string parameter, matched by its decoded name (case-insensitive) or name pattern.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionTargetEnum.ClientIp">
+            <summary>
+            The resolved client address.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionTargetEnum.Path">
+            <summary>
+            The request path (without the query string).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionTargetEnum.RequestBody">
+            <summary>
+            The captured request body (only when bodies are captured).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RedactionTargetEnum.ResponseBody">
+            <summary>
+            The captured response body (only when bodies are captured).
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Policies.RenderedResponse">
             <summary>
             A response body produced by Switchboard itself.
@@ -25325,6 +25772,23 @@
             <summary>
             True when HTTP Basic authentication authenticated the request and its <c>StripFromRequest</c> is on, so the
             <c>Authorization</c> header is not forwarded to the origin (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestFacts.ListenerHistory">
+            <summary>
+            History default of the listener the request arrived on (v7.4.0), for the redaction rules the gateway applies
+            to log lines, spans, and analytics. Null when the listener sets none.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestFacts.Redactor">
+            <summary>
+            Redactor built for this request's log lines, spans, and analytics (v7.4.0), cached with the endpoint it was
+            built for (<see cref="F:Switchboard.Core.Policies.RequestFacts.RedactorEndpoint"/>). Null until first used.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.RequestFacts.RedactorEndpoint">
+            <summary>
+            The endpoint <see cref="F:Switchboard.Core.Policies.RequestFacts.Redactor"/> was built for.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.RequestFacts.#ctor">
@@ -26386,10 +26850,10 @@
             Masks the secrets in a management API request body before it is stored in management history, the way the
             settings view masks stored secrets: the value of every secret field becomes <see cref="F:Switchboard.Core.Security.ManagementBodyMasker.Mask"/>. A field is
             secret when its name (any case) contains <c>password</c>, <c>secret</c>, <c>token</c>, <c>hmackey</c>,
-            <c>signingkey</c>, <c>apikey</c>, <c>privatekey</c>, or <c>connectionstring</c>, or is <c>Key</c>,
+            <c>hashkey</c>, <c>signingkey</c>, <c>apikey</c>, <c>privatekey</c>, or <c>connectionstring</c>, or is <c>Key</c>,
             <c>KeySha256</c>, <c>Authorization</c>, or <c>Cookie</c>; a string field named <c>Headers</c> (OTLP exporter
             headers, which carry credentials) is masked too. This covers user and sign-in passwords, <c>AdminToken</c>,
-            <c>SecretEncryptionKey</c>, <c>PfxCertificatePassword</c>, <c>AffinityCookieSecret</c>, ACME and JWT keys, static
+            <c>SecretEncryptionKey</c>, <c>PfxCertificatePassword</c>, <c>AffinityCookieSecret</c>, <c>RequestHistory.Redaction.HashKey</c>, ACME and JWT keys, static
             API keys, and credential tokens. Only JSON objects and arrays are kept; any other body is not stored, because its
             secrets cannot be found. Thread-safe.
             </summary>
@@ -29033,6 +29497,12 @@
             for administrators only; read-only credentials are refused.
             </summary>
             <summary>
+            The native Prometheus scrape endpoint (v7.4.0): <c>GET {Telemetry.Metrics.Prometheus.Path}</c> on the management
+            listener, at the root rather than under <c>Management.BasePath</c>. Answers the text exposition format 0.0.4.
+            With <c>RequireAuthentication</c> (the default) it takes any management bearer token, read-only credentials
+            included, and answers 401 without one. Scrapes are not recorded in management history.
+            </summary>
+            <summary>
             Management API reporting of host-supplied shared state stores (7.2.0): the settings view names them as
             <c>host:&lt;Name&gt;</c>, explains that <c>SharedState</c> settings do not apply while one is in use, and
             <c>POST /config/validate</c> judges <c>SharedStateNotShared</c> by the effective stores.
@@ -29259,7 +29729,7 @@
             <param name="intervalMinutes">Bucket width in minutes. Values below 1 are treated as 1.</param>
             <returns>Ordered list of buckets covering the window; empty buckets are zero-filled.</returns>
         </member>
-        <member name="M:Switchboard.Core.Services.ManagementService.ApplySettings(Switchboard.Core.SwitchboardSettings,System.Boolean,System.Boolean,System.Boolean)">
+        <member name="M:Switchboard.Core.Services.ManagementService.ApplySettings(Switchboard.Core.SwitchboardSettings,System.Boolean,System.Boolean,System.Boolean,System.Boolean)">
             <summary>
             Apply an incoming settings tree onto the live settings object. Runtime-editable fields are
             mutated in place on the existing sub-objects (so services holding references see the change);
@@ -29337,6 +29807,18 @@
             </summary>
             <param name="ctx">HTTP context.</param>
             <returns>Task.</returns>
+        </member>
+        <member name="P:Switchboard.Core.Services.ManagementService.PrometheusPath">
+            <summary>
+            Path the Prometheus scrape endpoint is served at, set by the daemon before <see cref="M:Switchboard.Core.Services.ManagementService.InitializeRoutes(WatsonWebserver.Webserver,System.String,System.Func{WatsonWebserver.Core.HttpContextBase,System.Threading.Tasks.Task},System.Boolean,System.Boolean)"/> when
+            it is enabled and valid; null serves nothing (the path is then a 404 like any unknown path).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ManagementService.PrometheusScrape">
+            <summary>
+            Returns the scrape text (see <see cref="M:Switchboard.Core.Services.TelemetryService.ScrapePrometheus"/>); null text answers 503. Set by
+            the daemon with <see cref="P:Switchboard.Core.Services.ManagementService.PrometheusPath"/>.
+            </summary>
         </member>
         <member name="P:Switchboard.Core.Services.ManagementService.HostSharedStateStoreName">
             <summary>
@@ -29954,6 +30436,13 @@
             is true.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Services.RequestCaptureContext.Policy">
+            <summary>
+            The effective history policy <see cref="M:Switchboard.Core.Services.RequestHistoryCaptureService.Submit(Switchboard.Core.Services.RequestCaptureContext,Switchboard.Core.Policies.HistoryPolicy)"/> resolved (endpoint, else the
+            listener default), kept for the redaction rules when the record is built. Null resolves from
+            <see cref="P:Switchboard.Core.Services.RequestCaptureContext.Endpoint"/> alone.
+            </summary>
+        </member>
         <member name="M:Switchboard.Core.Services.RequestCaptureContext.#ctor(System.Guid)">
             <summary>
             Instantiate request capture context.
@@ -30023,6 +30512,13 @@
             the database, so their cleanups also take turns.
             </summary>
             <exception cref="T:System.ArgumentNullException">Thrown when set to null.</exception>
+        </member>
+        <member name="P:Switchboard.Core.Services.RequestHistoryCaptureService.HashSecretSource">
+            <summary>
+            Returns the secret the redaction hash key is derived from when <c>RequestHistory.Redaction.HashKey</c> is not
+            set (v7.4.0): the daemon returns <c>Management.SecretEncryptionKey</c>. Null (the default) uses a per-process
+            key when no hash key is set. See <see cref="M:Switchboard.Core.Policies.HistoryRedactor.ResolveHashKey(System.String,System.String)"/>.
+            </summary>
         </member>
         <member name="P:Switchboard.Core.Services.RequestHistoryCaptureService.Logging">
             <summary>
@@ -30396,6 +30892,9 @@
             OpenAPI descriptions of the management API history routes.
             </summary>
             <summary>
+            OpenAPI description of the native Prometheus scrape endpoint (v7.4.0).
+            </summary>
+            <summary>
             OpenAPI descriptions of the slow request routes (v7, F8).
             </summary>
             <summary>
@@ -30663,16 +31162,28 @@
         </member>
         <member name="T:Switchboard.Core.Services.TelemetryService">
             <summary>
-            Owns the OpenTelemetry metric and trace providers for the process. Constructed only when
-            <see cref="P:Switchboard.Core.Settings.TelemetrySettings.Enable"/> is true; wires the shared
+            Owns the OpenTelemetry metric and trace providers for the process. Constructed when
+            <see cref="P:Switchboard.Core.Settings.TelemetrySettings.Enable"/> is true or the Prometheus scrape endpoint
+            (<see cref="P:Switchboard.Core.Settings.TelemetryMetricsSettings.Prometheus"/>) is enabled; wires the shared
             <see cref="F:Switchboard.Core.Telemetry.SwitchboardTelemetry.Meter"/> and <see cref="F:Switchboard.Core.Telemetry.SwitchboardTelemetry.ActivitySource"/> to an
-            OTLP exporter so metrics and traces flow to the configured collector.
+            OTLP exporter so metrics and traces flow to the configured collector (only while <see cref="P:Switchboard.Core.Settings.TelemetrySettings.Enable"/>
+            is true), and to the Prometheus pull reader when that is enabled, on one meter provider with the same views.
             </summary>
             <remarks>
             Logs are collected out-of-process by the OpenTelemetry Collector's filelog receiver tailing the
             Switchboard log files, so no in-process log provider is created here. Thread safety: this type is
             constructed once during daemon startup and disposed once during shutdown.
             </remarks>
+        </member>
+        <member name="P:Switchboard.Core.Services.TelemetryService.ExportsOtlpMetrics">
+            <summary>
+            True while metrics are exported over OTLP.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.TelemetryService.PrometheusEnabled">
+            <summary>
+            True while the Prometheus pull reader collects metrics (<see cref="M:Switchboard.Core.Services.TelemetryService.ScrapePrometheus"/> returns text).
+            </summary>
         </member>
         <member name="M:Switchboard.Core.Services.TelemetryService.#ctor(Switchboard.Core.Settings.TelemetrySettings,Switchboard.Core.SwitchboardSettings,SyslogLogging.LoggingModule)">
             <summary>
@@ -30682,6 +31193,12 @@
             <param name="rootSettings">Root settings whose origins/endpoints back the observable gauges; may not be null.</param>
             <param name="logging">Logging module; may not be null.</param>
             <exception cref="T:System.ArgumentNullException">Thrown when a required argument is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Services.TelemetryService.ScrapePrometheus">
+            <summary>
+            Collect every metric now and render it in Prometheus text exposition format 0.0.4.
+            </summary>
+            <returns>The text, or null when the Prometheus reader is not enabled or the service is disposed.</returns>
         </member>
         <member name="M:Switchboard.Core.Services.TelemetryService.Dispose">
             <summary>
@@ -31880,6 +32397,22 @@
             has more than <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxCidrs"/> entries (v7.1, E9).
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Settings.ListenerValidator.CodeHistoryRedactionInvalid">
+            <summary>
+            Error: an HTTP listener's <c>History.Redaction</c> rules are invalid (v7.4.0): a rule without a name for a
+            header or query target, an action the target does not allow, a regular expression that does not compile with
+            <c>RegexOptions.NonBacktracking</c>, or more than <see cref="F:Switchboard.Core.Policies.HistoryRedactor.MaxRules"/> rules.
+            Reported by <see cref="M:Switchboard.Core.Settings.ListenerValidator.ValidateHistoryRedaction(Switchboard.Core.Settings.ListenersSettings,Switchboard.Core.Settings.RequestHistorySettings)"/> (<c>PUT /settings</c>, <c>/config/validate</c>, and a
+            startup warning), not by <see cref="M:Switchboard.Core.Settings.ListenerValidator.Validate(Switchboard.Core.Settings.ListenersSettings,Switchboard.Core.Settings.ManagementSettings)"/>, so it never stops startup.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ListenerValidator.CodeRequestHistoryRedactionInvalid">
+            <summary>
+            Error: the global <c>RequestHistory.Redaction</c> rules or hash key are invalid (v7.4.0); see
+            <see cref="M:Switchboard.Core.Policies.HistoryRedactor.Validate(Switchboard.Core.Settings.RequestHistoryRedactionSettings)"/>. Reported by
+            <c>PUT /settings</c>, <c>/config/validate</c>, and a startup warning.
+            </summary>
+        </member>
         <member name="F:Switchboard.Core.Settings.ListenerValidator.MigrationGuide">
             <summary>
             The upgrade guide named in errors about the v7 listener changes.
@@ -31906,6 +32439,16 @@
             <param name="listeners">Listeners; null is treated as none.</param>
             <param name="management">Management settings; null skips the management checks.</param>
             <returns>Errors; empty when the configuration is valid. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Settings.ListenerValidator.ValidateHistoryRedaction(Switchboard.Core.Settings.ListenersSettings,Switchboard.Core.Settings.RequestHistorySettings)">
+            <summary>
+            Check the redaction rules of every HTTP listener's history default (<c>Listeners.Http[].History.Redaction</c>)
+            and of the global <c>RequestHistory.Redaction</c> settings (v7.4.0). Errors use
+            <see cref="F:Switchboard.Core.Settings.ListenerValidator.CodeHistoryRedactionInvalid"/> and <see cref="F:Switchboard.Core.Settings.ListenerValidator.CodeRequestHistoryRedactionInvalid"/>.
+            </summary>
+            <param name="listeners">Listener settings; may be null.</param>
+            <param name="requestHistory">Global request history settings; may be null.</param>
+            <returns>Issues; empty when valid.</returns>
         </member>
         <member name="M:Switchboard.Core.Settings.ListenerValidator.CheckHttpListenersPresent(Switchboard.Core.Settings.ListenersSettings,System.Int32)">
             <summary>
@@ -32478,6 +33021,102 @@
             Instantiate.
             </summary>
         </member>
+        <member name="T:Switchboard.Core.Settings.PrometheusSettings">
+            <summary>
+            Native Prometheus scrape endpoint (v7.4.0): serves the metrics Switchboard records (its own instruments and the
+            Watson web server's) in the Prometheus text exposition format 0.0.4 on the management listener, with no
+            OpenTelemetry Collector in between. Independent of OTLP export: it works whether or not <c>Telemetry.Enable</c> and
+            <c>Telemetry.Metrics.Enable</c> are on. <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Enable"/> and <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Path"/> are read when the daemon
+            starts (restart required); <see cref="P:Switchboard.Core.Settings.PrometheusSettings.RequireAuthentication"/> is read per scrape. Not thread-safe for writes.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettings.DefaultPath">
+            <summary>
+            Default <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Path"/>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettings.MaxPathLength">
+            <summary>
+            Longest allowed <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Path"/>, in characters.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.PrometheusSettings.Enable">
+            <summary>
+            Serve the scrape endpoint on the management listener. Requires <c>Management.Enable</c>. Restart required.
+            Default is false.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.PrometheusSettings.Path">
+            <summary>
+            Path of the scrape endpoint on the management listener, at the root (not under <c>Management.BasePath</c>), so
+            Prometheus' default <c>metrics_path</c> works. Must start with <c>/</c> and must not be a path the management
+            listener already serves (anything under <c>/_sb/</c> or <c>Management.BasePath</c>, <c>/openapi.json</c>,
+            <c>/swagger</c>, or the gateway OpenAPI paths). Surrounding spaces are removed; null or empty is the default.
+            Restart required. Default is <c>/metrics</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.PrometheusSettings.RequireAuthentication">
+            <summary>
+            Require a management bearer token (the admin token, a sign-in session, or a user's credential, read-only
+            credentials included; gateway-only API keys are refused) on every scrape, as for any management read. While
+            <c>Management.RequireAuthentication</c> is false the management API is open and so is the scrape endpoint.
+            False serves the metrics to anyone who can reach the management listener. Applies immediately.
+            Default is true.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.PrometheusSettings.#ctor">
+            <summary>
+            Instantiate with the defaults: disabled, <c>/metrics</c>, authentication required.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.PrometheusSettingsValidator">
+            <summary>
+            Rules for <see cref="T:Switchboard.Core.Settings.PrometheusSettings"/> (v7.4.0), one code per rule. Checked at startup (an error is logged and
+            the endpoint is not served; startup continues), by <c>PUT /settings</c> (an error refuses the update with 400),
+            and by <c>POST /config/validate</c>. Nothing is checked while <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Enable"/> is false.
+            Stateless and thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettingsValidator.CodePathInvalid">
+            <summary>
+            Error: <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Path"/> does not start with <c>/</c>, is longer than
+            <see cref="F:Switchboard.Core.Settings.PrometheusSettings.MaxPathLength"/>, or contains whitespace, a control character, <c>?</c>,
+            <c>#</c>, <c>{</c>, <c>}</c>, or <c>*</c>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettingsValidator.CodePathConflict">
+            <summary>
+            Error: <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Path"/> is a path the management listener already serves: anything under
+            <c>/_sb/</c> or <c>Management.BasePath</c>, <c>/openapi.json</c>, <c>/swagger</c>, or the gateway OpenAPI
+            document or Swagger UI path.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettingsValidator.CodeManagementDisabled">
+            <summary>
+            Warning: the scrape endpoint is enabled but <c>Management.Enable</c> is false, so there is no management
+            listener to serve it.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettingsValidator.PathField">
+            <summary>
+            Field reported for the path rules.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettingsValidator.EnableField">
+            <summary>
+            Field reported for the enable rule.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.PrometheusSettingsValidator.Validate(Switchboard.Core.Settings.TelemetrySettings,Switchboard.Core.Settings.ManagementSettings,Switchboard.Core.Settings.OpenApiDocumentSettings)">
+            <summary>
+            Validate the Prometheus settings against the management listener they are served on.
+            </summary>
+            <param name="telemetry">Telemetry settings; null is the defaults (disabled, nothing reported).</param>
+            <param name="management">Management settings; null is the defaults.</param>
+            <param name="openApi">Gateway OpenAPI settings, whose document and Swagger UI paths are also served on the
+            management listener; null skips those paths.</param>
+            <returns>Errors and warnings, as listener issues of the management listener. Never null.</returns>
+        </member>
         <member name="T:Switchboard.Core.Settings.RedisCacheSettings">
             <summary>
             Connection to the Redis server (or any server that speaks the Redis protocol, such as PepperX's RESP port)
@@ -32562,6 +33201,34 @@
         <member name="M:Switchboard.Core.Settings.RedisSharedStateSettings.#ctor">
             <summary>
             Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.RequestHistoryRedactionSettings">
+            <summary>
+            Global request history redaction (v7.4.0): rules applied to every request history record before it is stored,
+            and to the slow request list, gateway log lines, and spans that carry the same values (see
+            <see cref="T:Switchboard.Core.Policies.HistoryRedactor"/>). An endpoint's or listener's <c>History.Redaction</c> adds rules after these, or
+            replaces them. Applies immediately (runtime-editable through <c>PUT /settings</c>). Not thread-safe for writes.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.RequestHistoryRedactionSettings.Rules">
+            <summary>
+            Rules applied in list order to every record. At most <see cref="F:Switchboard.Core.Policies.HistoryRedactor.MaxRules"/>. Empty by
+            default, so nothing beyond the built-in credential redaction changes. Null sets an empty list. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.RequestHistoryRedactionSettings.HashKey">
+            <summary>
+            Secret key for <see cref="F:Switchboard.Core.Policies.RedactionActionEnum.Hash"/> rules (HMAC-SHA256); at least 16 characters. Masked as
+            <c>********</c> in <c>GET /settings</c>, and a masked value in <c>PUT /settings</c> keeps the stored key. When
+            null, the key is derived from <c>Management.SecretEncryptionKey</c> (generated and saved on first start), so
+            every instance sharing a settings file hashes a value the same way; without either, a per-process random key
+            is used and a warning is logged. Changing the key changes every hash from then on. Default is null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.RequestHistoryRedactionSettings.#ctor">
+            <summary>
+            Instantiate with no rules and no hash key.
             </summary>
         </member>
         <member name="T:Switchboard.Core.Settings.RequestHistorySettings">
@@ -32657,6 +33324,12 @@
             at least one. Records are therefore stored at most about this long after they are queued (plus the time
             the write takes). Read once at startup.
             Default is 50. Minimum is 0 (write whatever is queued at once). Maximum is 10000. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.RequestHistorySettings.Redaction">
+            <summary>
+            Redaction rules and the hash key for request history (v7.4.0). Applies immediately. Null sets the default
+            (no rules). Never null.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Settings.RequestHistorySettings.#ctor">
@@ -33093,13 +33766,14 @@
         <member name="T:Switchboard.Core.Settings.TelemetryMetricsSettings">
             <summary>
             Settings that control OpenTelemetry metric collection and export.
-            Metrics are exported over OTLP to the configured collector; the collector is responsible for
-            exposing the Prometheus scrape surface.
+            Metrics are exported over OTLP to the configured collector, and since v7.4.0 can also be scraped directly in
+            Prometheus text format from the management listener (<see cref="P:Switchboard.Core.Settings.TelemetryMetricsSettings.Prometheus"/>).
             </summary>
         </member>
         <member name="P:Switchboard.Core.Settings.TelemetryMetricsSettings.Enable">
             <summary>
-            Enable or disable metric collection and export.
+            Enable or disable metric export over OTLP (only while <c>Telemetry.Enable</c> is true). The Prometheus scrape
+            endpoint (<see cref="P:Switchboard.Core.Settings.TelemetryMetricsSettings.Prometheus"/>) does not depend on it.
             Default is true.
             </summary>
         </member>
@@ -33108,6 +33782,11 @@
             Interval, in milliseconds, at which collected metrics are exported over OTLP.
             Default is 60000 (60 seconds).
             Minimum is 1000 (1 second), maximum is 300000 (5 minutes).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.TelemetryMetricsSettings.Prometheus">
+            <summary>
+            Native Prometheus scrape endpoint on the management listener (v7.4.0). Null sets the defaults (disabled).
             </summary>
         </member>
         <member name="M:Switchboard.Core.Settings.TelemetryMetricsSettings.#ctor">
@@ -34650,6 +35329,15 @@
             startup is described through the running listener it was renamed from (<see cref="P:Switchboard.Core.Models.ListenerInfo.RenamedFrom"/>).
             </summary>
             <returns>Listeners. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.SwitchboardDaemon.GetPrometheusMetrics">
+            <summary>
+            Collect every metric now and render it in Prometheus text exposition format 0.0.4 (v7.4.0), the same text the
+            management listener serves at <c>Telemetry.Metrics.Prometheus.Path</c>. Lets an embedding application expose
+            the metrics on its own server. Thread-safe; scrapes are serialized.
+            </summary>
+            <returns>The text, or null when <c>Telemetry.Metrics.Prometheus.Enable</c> was false at start, before the start
+            step, and after disposal.</returns>
         </member>
         <member name="M:Switchboard.Core.SwitchboardDaemon.GetWebSocketConnections(System.String)">
             <summary>
@@ -37305,6 +37993,150 @@
             Build a snapshot of the given origin list.
             </summary>
             <param name="origins">Origins; null builds an empty snapshot.</param>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.PrometheusMetricExporter">
+            <summary>
+            Pull exporter behind <see cref="T:Switchboard.Core.Telemetry.PrometheusMetricReader"/> (v7.4.0): renders the batch of metrics one collection
+            hands it as Prometheus text exposition format 0.0.4. Counters are <c>counter</c>, up-down counters and gauges are
+            <c>gauge</c> (the OpenTelemetry Collector also exports non-monotonic sums as gauges), and histograms are
+            <c>histogram</c> with cumulative <c>_bucket{le}</c> series ending in <c>+Inf</c>, then <c>_sum</c> and
+            <c>_count</c>. Every sample carries the resource labels (<c>service_name</c>, <c>service_version</c>,
+            <c>service_instance_id</c>), as the Collector's <c>resource_to_telemetry_conversion</c> adds them. Instruments
+            whose names sanitize to the same metric name are written as one family. Exponential histograms are not used by
+            Switchboard and are skipped. Used only under the reader's lock.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Telemetry.PrometheusMetricExporter.Collect">
+            <summary>
+            Runs one collection; set by the reader (<see cref="T:OpenTelemetry.Metrics.BaseExportingMetricReader"/>), which only collects for a
+            pull-only exporter inside this call.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Telemetry.PrometheusMetricExporter.LastText">
+            <summary>
+            The text of the last export; empty before the first.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusMetricExporter.#ctor(System.Collections.Generic.IEnumerable{System.Collections.Generic.KeyValuePair{System.String,System.String}})">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="resourceLabels">Labels added to every sample, by label name (sanitized here); may be null.</param>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusMetricExporter.Export(OpenTelemetry.Batch{OpenTelemetry.Metrics.Metric}@)">
+            <summary>
+            Render the batch into <see cref="P:Switchboard.Core.Telemetry.PrometheusMetricExporter.LastText"/>.
+            </summary>
+            <param name="batch">Metrics of one collection.</param>
+            <returns>Always <see cref="F:OpenTelemetry.ExportResult.Success"/>.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.PrometheusMetricReader">
+            <summary>
+            The metric reader behind the native Prometheus scrape endpoint (v7.4.0). It is added to the same OpenTelemetry
+            meter provider (and the same views, so the same histogram buckets) as the OTLP exporter, or to a provider of its
+            own when OTLP export is off, and collects only when scraped: <see cref="M:Switchboard.Core.Telemetry.PrometheusMetricReader.Scrape(System.Int32)"/> runs one cumulative collection
+            and returns it as Prometheus text (<see cref="T:Switchboard.Core.Telemetry.PrometheusMetricExporter"/>). No new dependency: it uses the
+            OpenTelemetry SDK's pull-reader support. Scrapes are serialized; thread-safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusMetricReader.#ctor(System.Collections.Generic.IEnumerable{System.Collections.Generic.KeyValuePair{System.String,System.String}})">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="resourceLabels">Labels added to every sample (for example <c>service.name</c>); may be null.</param>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusMetricReader.Scrape(System.Int32)">
+            <summary>
+            Collect every instrument now and render the result.
+            </summary>
+            <param name="timeoutMs">Longest wait for the collection, in milliseconds; <see cref="F:System.Threading.Timeout.Infinite"/> waits
+            as long as it takes.</param>
+            <returns>Prometheus text; empty when nothing has been recorded or the reader is not attached to a provider.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.PrometheusTextFormat">
+            <summary>
+            Pieces of the Prometheus text exposition format 0.0.4 (v7.4.0): metric and label name sanitizing, label value and
+            HELP escaping, and number formatting. Names follow what the OpenTelemetry Collector's Prometheus exporter produces
+            with <c>add_metric_suffixes: false</c> (the setting in <c>Docker/telemetry/otel-collector-config.yaml</c>): every
+            character outside <c>[a-zA-Z0-9_:]</c> becomes <c>_</c> and no <c>_total</c> or unit suffix is added, so the
+            provisioned Grafana dashboards query the same names from either source. Stateless and thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.PrometheusTextFormat.ContentType">
+            <summary>
+            Content type of a scrape response.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.SanitizeMetricName(System.String)">
+            <summary>
+            Turn an instrument name into a Prometheus metric name: characters outside <c>[a-zA-Z0-9_:]</c> become
+            <c>_</c>, and a name that starts with a digit gets a leading <c>_</c>. Null or empty is <c>_</c>.
+            </summary>
+            <param name="name">Instrument name, for example <c>http.server.request.duration</c>.</param>
+            <returns>The metric name, for example <c>http_server_request_duration</c>.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.SanitizeLabelName(System.String)">
+            <summary>
+            Turn an attribute key into a Prometheus label name: characters outside <c>[a-zA-Z0-9_]</c> become <c>_</c>, and
+            a name that starts with a digit gets a leading <c>_</c>. Null or empty is <c>_</c>.
+            </summary>
+            <param name="name">Attribute key, for example <c>service.instance.id</c>.</param>
+            <returns>The label name, for example <c>service_instance_id</c>.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.EscapeLabelValue(System.String)">
+            <summary>
+            Escape a label value: backslash, double quote, and line feed become <c>\\</c>, <c>\"</c>, and <c>\n</c>.
+            </summary>
+            <param name="value">Value; null is empty.</param>
+            <returns>The escaped value, without the surrounding quotes.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.EscapeHelp(System.String)">
+            <summary>
+            Escape HELP text: backslash and line feed become <c>\\</c> and <c>\n</c> (double quotes stay as they are).
+            </summary>
+            <param name="value">Text; null is empty.</param>
+            <returns>The escaped text.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.FormatDouble(System.Double)">
+            <summary>
+            Format a sample value or bucket bound: <c>+Inf</c>, <c>-Inf</c>, <c>NaN</c>, else the shortest round-trip
+            form in the invariant culture.
+            </summary>
+            <param name="value">Value.</param>
+            <returns>Text.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.FormatLabelValue(System.Object)">
+            <summary>
+            Format an attribute value as label text: booleans as <c>true</c>/<c>false</c>, numbers in the invariant
+            culture, null as empty.
+            </summary>
+            <param name="value">Attribute value.</param>
+            <returns>Text, not yet escaped.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.RedactingActivityProcessor">
+            <summary>
+            Applies the global request history redaction rules (<c>RequestHistory.Redaction.Rules</c>, v7.4.0) to the
+            request attributes of the web server's spans before they are exported: <c>client.address</c> and
+            <c>network.peer.address</c> (ClientIp rules), <c>url.path</c> (Path rules), and <c>url.query</c> (QueryParameter
+            rules). Endpoint and listener <c>History.Redaction</c> rules are not applied here, because the web server's span
+            does not know the endpoint; Switchboard's own spans carry no client address or query, and their path is redacted
+            with the request's effective rules where it is set. Thread-safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.RedactingActivityProcessor.#ctor(Switchboard.Core.SwitchboardSettings,System.String)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="settings">Root settings; the redaction settings are read at the end of each span, so changes apply
+            at once.</param>
+            <param name="sourceName">Name of the activity source whose spans are redacted (the web server's).</param>
+            <exception cref="T:System.ArgumentNullException">Thrown when an argument is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.RedactingActivityProcessor.OnEnd(System.Diagnostics.Activity)">
+            <summary>
+            Redact the span's request attributes when it ends.
+            </summary>
+            <param name="data">The span.</param>
         </member>
         <member name="T:Switchboard.Core.Telemetry.SharedStateTelemetry">
             <summary>

@@ -633,7 +633,8 @@ namespace Switchboard.Core.Services
                 new Dictionary<string, object> { ["name"] = "Instance", ["description"] = "This instance's readiness: drain and undrain" },
                 new Dictionary<string, object> { ["name"] = "Settings", ["description"] = "Server configuration: read, and update with restart-required metadata" },
                 new Dictionary<string, object> { ["name"] = "System", ["description"] = "Health check and system information" },
-                new Dictionary<string, object> { ["name"] = "Documentation", ["description"] = "OpenAPI, Swagger UI, and CORS preflight discovery surfaces" }
+                new Dictionary<string, object> { ["name"] = "Documentation", ["description"] = "OpenAPI, Swagger UI, and CORS preflight discovery surfaces" },
+                new Dictionary<string, object> { ["name"] = "Metrics", ["description"] = "Native Prometheus scrape endpoint (Telemetry.Metrics.Prometheus), at the root of the management listener" }
             };
         }
 
@@ -966,7 +967,26 @@ namespace Switchboard.Core.Services
                             ["additionalProperties"] = new Dictionary<string, object> { ["type"] = "string", ["maxLength"] = 128 },
                             ["maxProperties"] = 8,
                             ["description"] = "Tags the embedding application's decision hook attached to the request (GatewayDecision.HistoryTags); empty when none. Since 7.1.0."
+                        },
+                        ["Redactions"] = new Dictionary<string, object>
+                        {
+                            ["type"] = "array",
+                            ["nullable"] = true,
+                            ["maxItems"] = 512,
+                            ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/HistoryRedactionMark" },
+                            ["description"] = "Values that redaction rules (RequestHistory.Redaction, History.Redaction) changed or removed, one entry per target, name, and action; null when none, and for records stored before 7.4.0. The built-in credential redaction ([redacted]) is not listed. Since 7.4.0."
                         }
+                    }
+                },
+                ["HistoryRedactionMark"] = new Dictionary<string, object>
+                {
+                    ["type"] = "object",
+                    ["description"] = "A value of a request history record that a redaction rule changed or removed (7.4.0).",
+                    ["properties"] = new Dictionary<string, object>
+                    {
+                        ["Target"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = PolicySchemaBuilder.EnumNames(typeof(RedactionTargetEnum)) },
+                        ["Name"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Header or query parameter name; null for ClientIp, Path, and bodies." },
+                        ["Action"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = PolicySchemaBuilder.EnumNames(typeof(RedactionActionEnum)) }
                     }
                 },
                 ["ApiErrorResponse"] = new Dictionary<string, object>
@@ -1008,6 +1028,7 @@ namespace Switchboard.Core.Services
             Dictionary<string, object> paths = new Dictionary<string, object>();
 
             AddDocumentationPaths(paths, "/openapi.json", "/swagger");
+            AddPrometheusPaths(paths);
 
             // Origins
             AddCrudPaths(paths, basePath, "/origins", "Origins", "OriginServerConfig", "Origin server", "guid");

@@ -346,6 +346,24 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
   `IRequestHistoryMethods.CreateManyAsync` (`IDatabaseDriver.InsertRequestHistoryBatchAsync`: one transaction;
   SQLite reuses one prepared statement, PostgreSQL sends an `NpgsqlBatch`); a failed batch is retried per record. `FlushAsync` waits for the queue to drain (tests). `EndCaptureAsync` still
   writes directly. Outcomes go to `switchboard_history_records_total`.
+- Request history redaction (7.4.0): `Policies/HistoryRedactor` applies `RedactionRule`s (`Target` RequestHeader,
+  ResponseHeader, QueryParameter, ClientIp, Path, RequestBody, ResponseBody; `Action` Delete, Hash, Mask, Replace)
+  from `RequestHistory.Redaction.Rules` (`Settings/RequestHistoryRedactionSettings`, with the masked `HashKey`) and
+  then the effective `HistoryPolicy.Redaction` (`HistoryRedactionPolicy`; `ReplaceGlobalRules` drops the global
+  rules). `SecretRedactor` still runs first inside `RedactHeaders`/`RedactQuery`/`RedactUrl`. `BuildRecordAsync`
+  builds one redactor per record (`RequestCaptureContext.Policy` carries the resolved policy) and stores the marks
+  as JSON in `request_history.redactions` (`DatabaseDriverBase.SerializeRedactions`; added by a guarded migration in
+  both drivers) and `RequestHistory.Redactions`. Hash is `hmac:` + 16 hex of HMAC-SHA256; the key is `HashKey`, else
+  HKDF from `Management.SecretEncryptionKey` (`RequestHistoryCaptureService.HashSecretSource`), else per process
+  (startup warning). Regexes are NonBacktracking with a 250 ms timeout and cached. The gateway applies the same
+  rules (`GatewayService.RedactorFor`, cached per endpoint in `RequestFacts.Redactor`) to log lines with client
+  addresses, paths, or URLs (`DescribeRequestForLog`), the rejection span's `url.path`, slow requests, and the
+  `ClientIp` sketch; `Telemetry/RedactingActivityProcessor` rewrites Watson's server spans with the global rules.
+  Validation: `HistoryRedactor.Validate` from `PolicyValidator.ValidateEndpoint` and
+  `ListenerValidator.ValidateHistoryRedaction` (`RequestHistoryRedactionInvalid`, `ListenerHistoryRedactionInvalid`;
+  not part of the startup `Validate`, so bad rules only warn at startup). `PUT /settings` replaces
+  `RequestHistory.Redaction` only when the body names it. TCP history ignores `Redaction`. Tests:
+  `V74RedactionSuites.cs` (`V74Unit_Redaction`, `V74Int_Redaction`).
 - Large bodies (v6.0.1): `Constants.BufferedBodyLimit` (1 MiB). `GatewayService.IsStreamedRequestBody` is true for
   gRPC, chunked uploads, and a declared `Content-Length` over the limit, unless the body was already read
   (`IsRequestBodyBuffered` inspects Watson's private `_DataAsBytes`, since reading `DataAsBytes` would read the
@@ -769,6 +787,28 @@ database. `docs/ANALYTICS.md` is the contract (what is recorded, tiers, the REST
 - Tests: `V7Unit_Analytics`, `V7Unit_AnalyticsApi`, `V7Unit_AnalyticsCounters`, `V7Unit_AnalyticsGauges`,
   `V7Unit_Storage`, and the matching `V7Int_*` suites (`V7Int_AnalyticsStorage`, `V7Int_AnalyticsRecordPoints`,
   `V7Int_Storage`, ...).
+
+### Prometheus scrape endpoint (7.4.0)
+
+`Telemetry.Metrics.Prometheus` (`Settings/PrometheusSettings`: `Enable` false, `Path` `/metrics`, `RequireAuthentication`
+true). `TelemetryService` is created when `Telemetry.Enable` or `Prometheus.Enable` is on; it builds one meter provider
+(Switchboard's and Watson's meters, the bucket views) with the OTLP exporter only when `Telemetry.Enable` and
+`Metrics.Enable` are on, and `Telemetry/PrometheusMetricReader` (a `BaseExportingMetricReader` over the pull-only
+`PrometheusMetricExporter`, `IPullMetricExporter`: a pull-only reader collects only through the exporter's `Collect`
+delegate) when Prometheus is on; traces only with `Telemetry.Enable`. `Scrape` runs one cumulative collection under a
+lock and renders text format 0.0.4 (`PrometheusTextFormat`): names as the Collector's Prometheus exporter with
+`add_metric_suffixes: false` (non `[a-zA-Z0-9_:]` to `_`, no `_total` or unit suffix added), counters `counter`, up-down
+counters and gauges `gauge`, histograms cumulative `_bucket{le}` plus `_sum`/`_count`, resource labels `service_name`,
+`service_version`, `service_instance_id` on every sample (as `resource_to_telemetry_conversion`), instruments that
+sanitize to one name merged into one family. `SwitchboardDaemon.ConfigurePrometheusRoute` (before
+`ManagementService.InitializeRoutes`) validates with `Settings/PrometheusSettingsValidator` (`PrometheusPathInvalid`,
+`PrometheusPathConflict`, warning `PrometheusManagementDisabled`; errors at startup are logged and leave the route off)
+and sets `ManagementService.PrometheusPath`/`PrometheusScrape`; `ManagementService.Prometheus.cs` registers the root
+route (outside the base path; `scripts/check-api-docs.py` `ROOT_ROUTES` finds it by `InitializePrometheusRoute`),
+answers 401 through `AuthenticateRequest` while `RequireAuthentication` (read live), and `RecordManagementRequestAsync`
+skips it. `PUT /settings` refuses path errors; `ConfigurationValidator` reports all three. `Enable`/`Path` are
+restart-required, `RequireAuthentication` runtime-editable. `SwitchboardDaemon.GetPrometheusMetrics()` returns the same
+text in process. Tests: `V74PrometheusSuites.cs` (`V74Unit_Prometheus`, `V74Int_Prometheus`).
 
 ### History tables and cleanup
 

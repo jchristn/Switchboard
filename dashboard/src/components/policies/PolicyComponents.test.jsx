@@ -16,7 +16,8 @@ import {
 import OriginPolicyEditor from './OriginPolicyEditor';
 import PolicyBadges from './PolicyBadges';
 import ApiKeyEndpointsPicker from './ApiKeyEndpointsPicker';
-import { ForwardingSettingsEditor, GlobalCorsEditor, ErrorResponsesEditor, AffinitySecretEditor } from './GlobalPolicySettings';
+import { ForwardingSettingsEditor, GlobalCorsEditor, ErrorResponsesEditor, AffinitySecretEditor, HistoryRedactionEditor } from './GlobalPolicySettings';
+import RedactionRulesEditor from './RedactionRulesEditor';
 import { SECRET_MASK, buildOriginPayload } from '../../utils/policies';
 import { pagedFrom } from '../../test/enumeration';
 import { tipOf } from '../../test/tooltip';
@@ -550,5 +551,55 @@ describe('policy tooltips', () => {
     expect((await screen.findByLabelText('gone (not found)')).getAttribute('title')).toMatch(/no endpoint/);
     expect(untitled(container)).toEqual([]);
     expect(screen.getByRole('combobox', { name: 'Add an endpoint…' }).getAttribute('title')).toMatch(/Search endpoints/);
+  });
+});
+
+describe('RedactionRulesEditor (7.4.0)', () => {
+  function Harness({ initial = [], onChange }) {
+    const [rules, setRules] = useState(initial);
+    return (
+      <RedactionRulesEditor
+        rules={rules}
+        onChange={(r) => {
+          setRules(r);
+          onChange?.(r);
+        }}
+      />
+    );
+  }
+
+  it('adds a rule, shows the fields its target and action use, and keeps actions valid for the target', () => {
+    const onChange = vi.fn();
+    render(<Harness onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: /Add redaction rule/ }));
+    const row = screen.getByTestId('redaction-rule-0');
+    expect(within(row).getByLabelText('Name')).toBeInTheDocument();
+    expect(within(row).queryByLabelText('Pattern')).toBeNull();
+    fireEvent.change(within(row).getByLabelText('Action'), { target: { value: 'Replace' } });
+    expect(within(row).getByLabelText('Pattern')).toBeInTheDocument();
+    fireEvent.change(within(row).getByLabelText('Action'), { target: { value: 'Delete' } });
+    fireEvent.change(within(row).getByLabelText('Target'), { target: { value: 'Path' } });
+    // Delete does not apply to the path, so the action moves to the first one that does.
+    expect(onChange.mock.calls.at(-1)[0][0]).toMatchObject({ target: 'Path', action: 'Hash' });
+    expect(within(row).queryByLabelText('Name')).toBeNull();
+    const actions = within(within(row).getByLabelText('Action')).getAllByRole('option').map((o) => o.value);
+    expect(actions).toEqual(['Hash', 'Replace']);
+  });
+
+  it('shows prefix lengths for Mask and nothing to add when read-only', () => {
+    render(<RedactionRulesEditor readOnly rules={[{ ...{ target: 'ClientIp', action: 'Mask', iPv4PrefixLength: 16, iPv6PrefixLength: 48 } }]} onChange={() => {}} />);
+    expect(screen.getByLabelText('IPv4 prefix length')).toHaveValue(16);
+    expect(screen.queryByRole('button', { name: /Add redaction rule/ })).toBeNull();
+  });
+
+  it('the global editor keeps a stored hash key masked and reports a derived key when none is set', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<HistoryRedactionEditor value={{ rules: [], hashKey: SECRET_MASK }} originalHashKey={SECRET_MASK} onChange={onChange} />);
+    expect(screen.getByLabelText('Hash key')).toHaveValue('');
+    expect(screen.getByLabelText('Hash key')).toHaveAttribute('placeholder', SECRET_MASK);
+    fireEvent.click(screen.getByRole('button', { name: /Clear/ }));
+    expect(onChange.mock.calls.at(-1)[0].hashKey).toBe('');
+    rerender(<HistoryRedactionEditor value={{ rules: [], hashKey: null }} originalHashKey={null} onChange={onChange} />);
+    expect(screen.getByText('Derived from the secret encryption key')).toBeInTheDocument();
   });
 });

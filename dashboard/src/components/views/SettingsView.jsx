@@ -19,6 +19,7 @@ import {
   GlobalCorsEditor,
   ErrorResponsesEditor,
   AffinitySecretEditor,
+  HistoryRedactionEditor,
 } from '../policies/GlobalPolicySettings';
 import { ValidationList } from '../policies/PolicyControls';
 import ResponseCachePanel from '../policies/ResponseCachePanel';
@@ -316,6 +317,10 @@ const SECTIONS = [
       { path: 'telemetry.grafanaUrl', labelKey: 'settings.fieldTelemetryGrafanaUrl', tipKey: 'settings.fieldTelemetryGrafanaUrlTip', type: 'text', placeholder: 'http://localhost:3001' },
       { path: 'telemetry.metrics.enable', labelKey: 'settings.fieldTelemetryMetricsEnable', tipKey: 'settings.fieldTelemetryMetricsEnableTip', type: 'toggle' },
       { path: 'telemetry.metrics.exportIntervalMs', labelKey: 'settings.fieldTelemetryExportInterval', tipKey: 'settings.fieldTelemetryExportIntervalTip', type: 'number', min: 1000, max: 300000 },
+      // Native Prometheus scrape endpoint (7.4.0) on the management listener; independent of telemetry.enable.
+      { path: 'telemetry.metrics.prometheus.enable', restartAlways: true, labelKey: 'settings.fieldTelemetryPrometheusEnable', tipKey: 'settings.fieldTelemetryPrometheusEnableTip', type: 'toggle' },
+      { path: 'telemetry.metrics.prometheus.path', restartAlways: true, labelKey: 'settings.fieldTelemetryPrometheusPath', tipKey: 'settings.fieldTelemetryPrometheusPathTip', type: 'text', placeholder: '/metrics' },
+      { path: 'telemetry.metrics.prometheus.requireAuthentication', labelKey: 'settings.fieldTelemetryPrometheusAuth', tipKey: 'settings.fieldTelemetryPrometheusAuthTip', type: 'toggle' },
       { path: 'telemetry.traces.enable', labelKey: 'settings.fieldTelemetryTracesEnable', tipKey: 'settings.fieldTelemetryTracesEnableTip', type: 'toggle' },
       { path: 'telemetry.traces.samplingRatio', labelKey: 'settings.fieldTelemetrySamplingRatio', tipKey: 'settings.fieldTelemetrySamplingRatioTip', type: 'number', min: 0, max: 1 },
       { path: 'telemetry.traces.propagateToOrigin', labelKey: 'settings.fieldTelemetryPropagate', tipKey: 'settings.fieldTelemetryPropagateTip', type: 'toggle' },
@@ -344,6 +349,8 @@ const POLICY_SECTIONS = [
   { key: 'cors', path: 'cors', titleKey: 'policies.settings.cors', tipKey: 'policies.settings.corsTip' },
   { key: 'errorResponses', path: 'errorResponses', titleKey: 'policies.settings.errorResponses', tipKey: 'policies.settings.errorResponsesTip' },
   { key: 'affinity', path: 'affinityCookieSecret', titleKey: 'policies.settings.affinitySecret', tipKey: 'policies.settings.affinitySecretTip' },
+  // 7.4.0: request history redaction rules and hash key (RequestHistory.Redaction).
+  { key: 'historyRedaction', path: 'requestHistory.redaction', titleKey: 'policies.redaction.title', tipKey: 'policies.redaction.titleTip' },
 ];
 
 // Gateway listeners are edited as one subtree; they are read at startup, so any change needs a restart (D13).
@@ -822,6 +829,14 @@ function SettingsView() {
                 originalValue={original?.affinityCookieSecret ?? null}
                 readOnly={!isAdmin}
                 onChange={(v) => updateField('affinityCookieSecret', v)}
+              />
+            )}
+            {section.key === 'historyRedaction' && (
+              <HistoryRedactionEditor
+                value={draft.requestHistory?.redaction ?? null}
+                originalHashKey={original?.requestHistory?.redaction?.hashKey ?? null}
+                readOnly={!isAdmin}
+                onChange={(v) => updateField('requestHistory.redaction', v)}
               />
             )}
           </SettingsSection>

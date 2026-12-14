@@ -126,6 +126,8 @@ namespace Switchboard.Core.Services
             "Telemetry.ServiceName",
             "Telemetry.Metrics.Enable",
             "Telemetry.Metrics.ExportIntervalMs",
+            "Telemetry.Metrics.Prometheus.Enable",
+            "Telemetry.Metrics.Prometheus.Path",
             "Telemetry.Traces.Enable",
             "Telemetry.Traces.SamplingRatio",
             "Telemetry.Logs.Enable",
@@ -155,6 +157,7 @@ namespace Switchboard.Core.Services
             "RequestHistory.CaptureResponseBody",
             "RequestHistory.CaptureRequestHeaders",
             "RequestHistory.CaptureResponseHeaders",
+            "RequestHistory.Redaction",
             "ManagementHistory.Enable",
             "ManagementHistory.RetentionDays",
             "ManagementHistory.ExcludePaths",
@@ -181,6 +184,7 @@ namespace Switchboard.Core.Services
             "Management.RequireAuthentication",
             "Management.SessionLifetimeMinutes",
             "Telemetry.Traces.PropagateToOrigin",
+            "Telemetry.Metrics.Prometheus.RequireAuthentication",
             "Telemetry.GrafanaUrl",
             "Forwarding",
             "Cors",
@@ -354,6 +358,9 @@ namespace Switchboard.Core.Services
             _ServerUrl = serverUrl ?? "";
             string basePath = _Settings.BasePath.TrimEnd('/');
             _Logging.Info(_Header + "initializing routes at " + basePath);
+
+            // Prometheus scrape endpoint (v7.4.0), at the root of the management listener.
+            InitializePrometheusRoute(webserver);
 
             // Collections: GET takes enumeration query-string parameters and POST .../enumerate takes the same query
             // as a JSON body; both return an EnumerationResult envelope (see EnumerationQueryParser).
@@ -2176,12 +2183,20 @@ namespace Switchboard.Core.Services
                 if (replaceListeners) listenerIssues.AddRange(RestoreListenerPasswords(incoming.Listeners, renameBody));
                 ListenersSettings effectiveListeners = replaceListeners ? incoming.Listeners : _SwitchboardSettings.Listeners;
                 listenerIssues.AddRange(ListenerValidator.Validate(effectiveListeners, effectiveManagement));
+                listenerIssues.AddRange(ListenerValidator.ValidateHistoryRedaction(
+                    replaceListeners ? incoming.Listeners : null,
+                    RequestHistoryBodyHas(ctx, "Redaction") ? incoming.RequestHistory : null));
                 if (replaceListeners)
                 {
                     ListenerValidationIssue? noListeners = ListenerValidator.CheckHttpListenersPresent(effectiveListeners, _SwitchboardSettings.Endpoints.Count);
                     if (noListeners != null) listenerIssues.Add(noListeners);
                 }
                 listenerIssues.AddRange(ListenerValidator.ValidateRenames(_SwitchboardSettings.Listeners, replaceListeners ? incoming.Listeners : null, renameBody));
+                // The Prometheus scrape endpoint (v7.4.0) is served on the management listener; its warnings do not refuse
+                // the update.
+                listenerIssues.AddRange(Switchboard.Core.Settings.PrometheusSettingsValidator
+                    .Validate(incoming.Telemetry, MergedManagementForPrometheus(incoming.Management), incoming.OpenApi)
+                    .FindAll(i => !i.IsWarning));
                 foreach (ListenerValidationIssue issue in listenerIssues)
                     settingsProblems.Add(issue.Code + ": " + issue.Message);
                 if (settingsProblems.Count > 0)
@@ -2228,7 +2243,7 @@ namespace Switchboard.Core.Services
                 ListenersSettings previousListeners = _SwitchboardSettings.Listeners;
                 // The settings file as it was, so a failed rename can put the file's own endpoints back as they were.
                 string? fileBefore = renames.Count > 0 && HasSettingsFile() ? File.ReadAllText(_SettingsFilePath!) : null;
-                ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver);
+                ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver, RequestHistoryBodyHas(ctx, "Redaction"));
                 // Shutdown settings are read when a shutdown starts, so they apply at once; replaced only when the body
                 // includes them, so a client that omits them cannot reset them.
                 if (BodyHasProperty(ctx, "Shutdown")) _SwitchboardSettings.Shutdown = incoming.Shutdown;
@@ -2325,6 +2340,35 @@ namespace Switchboard.Core.Services
             return false;
         }
 
+        // Whether the body's RequestHistory object includes a property. RequestHistory.Redaction (v7.4.0) is replaced only
+        // when the body includes it, so a client that does not know it cannot clear the rules.
+        private static bool RequestHistoryBodyHas(HttpContextBase ctx, string name)
+        {
+            byte[]? data = ctx.Request.DataAsBytes;
+            if (data == null || data.Length < 1) return false;
+            try
+            {
+                using (JsonDocument doc = JsonDocument.Parse(data))
+                {
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
+                    foreach (JsonProperty p in doc.RootElement.EnumerateObject())
+                    {
+                        if (!String.Equals(p.Name, "RequestHistory", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (p.Value.ValueKind != JsonValueKind.Object) return false;
+                        foreach (JsonProperty inner in p.Value.EnumerateObject())
+                        {
+                            if (String.Equals(inner.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
+                        }
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
+            return false;
+        }
+
         // Build the settings response as a strongly-typed view: an independent copy of the live
         // settings (via a serialize/deserialize round-trip so the live object is never mutated) with
         // secrets masked and the restart/runtime metadata attached.
@@ -2348,6 +2392,9 @@ namespace Switchboard.Core.Services
 
             if (!String.IsNullOrEmpty(view.AffinityCookieSecret))
                 view.AffinityCookieSecret = MaskValue;
+
+            if (view.RequestHistory != null && !String.IsNullOrEmpty(view.RequestHistory.Redaction.HashKey))
+                view.RequestHistory.Redaction.HashKey = MaskValue;
 
             if (view.ResponseCache != null && !String.IsNullOrEmpty(view.ResponseCache.Redis.Password))
                 view.ResponseCache.Redis.Password = MaskValue;
@@ -2415,7 +2462,7 @@ namespace Switchboard.Core.Services
         /// but the new values are reflected on subsequent reads and persisted). Masked secrets in the
         /// incoming payload are preserved from the existing stored values.
         /// </summary>
-        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders, bool replaceListeners, bool replaceWebserver)
+        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders, bool replaceListeners, bool replaceWebserver, bool replaceRedaction)
         {
             SwitchboardSettings live = _SwitchboardSettings!;
 
@@ -2444,6 +2491,14 @@ namespace Switchboard.Core.Services
             live.RequestHistory.RetentionDays = incoming.RequestHistory.RetentionDays;
             live.RequestHistory.MaxRecords = incoming.RequestHistory.MaxRecords;
             live.RequestHistory.CleanupIntervalSeconds = incoming.RequestHistory.CleanupIntervalSeconds;
+            if (replaceRedaction)
+            {
+                // Redaction rules hot-swap (read when each record is built). A masked hash key keeps the stored key.
+                RequestHistoryRedactionSettings redaction = incoming.RequestHistory.Redaction;
+                if (String.Equals(redaction.HashKey, MaskValue, StringComparison.Ordinal))
+                    redaction.HashKey = live.RequestHistory.Redaction.HashKey;
+                live.RequestHistory.Redaction = redaction;
+            }
 
             // ---- TcpSessionHistory (hot-swap; read per connection and per cleanup) ----
             live.TcpSessionHistory.Enable = incoming.TcpSessionHistory.Enable;
@@ -2569,6 +2624,17 @@ namespace Switchboard.Core.Services
                     path + ".Ssl.PfxCertificatePassword"));
             }
             return issues;
+        }
+
+        // Management settings as a settings update would leave them, for the Prometheus path checks: the body's base path
+        // and Enable (both in every settings body).
+        private ManagementSettings MergedManagementForPrometheus(ManagementSettings incoming)
+        {
+            return new ManagementSettings
+            {
+                Enable = incoming.Enable,
+                BasePath = incoming.BasePath
+            };
         }
 
         // The management bind settings a settings update would leave: the body's values where it sets them, the live ones

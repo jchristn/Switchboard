@@ -351,7 +351,8 @@ namespace Switchboard.Core.Database.Postgres
                     was_authenticated BOOLEAN NOT NULL DEFAULT FALSE,
                     error_message TEXT,
                     success BOOLEAN NOT NULL DEFAULT FALSE,
-                    listener_id VARCHAR(64)
+                    listener_id VARCHAR(64),
+                    redactions TEXT
                 );
 
                 -- Request history tags (v7.1.0), at most 8 per record, set by the decision hook; deleted with the record
@@ -487,6 +488,8 @@ namespace Switchboard.Core.Database.Postgres
             // v7.0.0 (L4.4): the HTTP listener that received a request (NULL for older rows). The index behind the history
             // listener filter is created with the other history indexes below, after the column exists.
             await AddColumnIfNotExistsAsync("request_history", "listener_id", "VARCHAR(64)", token).ConfigureAwait(false);
+            // v7.4.0: the values redaction rules changed (JSON list of marks; NULL when none).
+            await AddColumnIfNotExistsAsync("request_history", "redactions", "TEXT", token).ConfigureAwait(false);
             // v7.0.0 (H2.4): the TCP endpoint's connection log policy (all NULL when it inherits).
             await AddColumnIfNotExistsAsync("tcp_endpoints", "history_enabled", "BOOLEAN", token).ConfigureAwait(false);
             await AddColumnIfNotExistsAsync("tcp_endpoints", "history_sample_rate", "DOUBLE PRECISION", token).ConfigureAwait(false);
@@ -1450,6 +1453,7 @@ namespace Switchboard.Core.Database.Postgres
                     values["was_authenticated"] = rh.WasAuthenticated;
                     values["error_message"] = rh.ErrorMessage;
                     values["success"] = rh.Success;
+                    values["redactions"] = SerializeRedactions(rh.Redactions);
                     break;
 
                 case ManagementHistoryRecord mh:
@@ -1751,6 +1755,7 @@ namespace Switchboard.Core.Database.Postgres
                     rh.ResponseHeaders = reader.GetString(reader.GetOrdinal("response_headers"));
                 if (!reader.IsDBNull(reader.GetOrdinal("error_message")))
                     rh.ErrorMessage = reader.GetString(reader.GetOrdinal("error_message"));
+                rh.Redactions = DeserializeRedactions(ReadNullableString(reader, "redactions"));
                 return (rh as T)!;
             }
 

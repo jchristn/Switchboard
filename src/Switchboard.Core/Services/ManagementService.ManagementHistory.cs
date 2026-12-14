@@ -56,6 +56,8 @@ namespace Switchboard.Core.Services
                 if (ctx.Request.Method == HttpMethod.OPTIONS) return;
 
                 string path = ctx.Request.Url?.RawWithoutQuery ?? "/";
+                // Prometheus scrapes (v7.4.0) come every few seconds and would fill the history.
+                if (IsPrometheusScrape(path)) return;
                 if (!capture.Accepts(path)) return;
 
                 DateTime start = ctx.Timestamp.Start;

@@ -1287,7 +1287,7 @@ namespace Test.Shared
                         typeof(HeaderRule), typeof(RateLimitPolicy), typeof(CorsPolicy), typeof(AffinityCookieSettings), typeof(AffinityPolicy),
                         typeof(StaticApiKey), typeof(ApiKeyAuthSettings), typeof(JwtAuthSettings), typeof(BasicAuthUser), typeof(BasicAuthSettings), typeof(ForwardAuthSettings), typeof(EndpointAuthenticationPolicy),
                         typeof(IpFilterPolicy), typeof(MatchCondition), typeof(MatchExpression), typeof(MaintenancePolicy), typeof(RetryPolicy), typeof(TimeoutPolicy), typeof(CompressionPolicy), typeof(CachePolicy),
-                        typeof(PinningRule), typeof(HistoryPolicy), typeof(EndpointHooksPolicy), typeof(ErrorResponseTemplate), typeof(ForwardingSettings), typeof(HealthCheckRules), typeof(OriginConnectionSettings), typeof(OriginTlsSettings)
+                        typeof(PinningRule), typeof(HistoryPolicy), typeof(HistoryRedactionPolicy), typeof(RedactionRule), typeof(EndpointHooksPolicy), typeof(ErrorResponseTemplate), typeof(ForwardingSettings), typeof(HealthCheckRules), typeof(OriginConnectionSettings), typeof(OriginTlsSettings)
                     };
                     Check.Equal(expected.Length, PolicySchemaBuilder.PolicyTypes.Count, "count");
                     foreach (Type t in expected) Check.True(PolicySchemaBuilder.PolicyTypes.Contains(t), "contains " + t.Name);

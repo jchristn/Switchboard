@@ -901,6 +901,23 @@ describe('history', () => {
     expect(buildEndpointPayload(state.current).history).toBeNull();
   });
 
+  it('adds endpoint redaction rules and can replace the global ones (7.4.0)', () => {
+    const { state } = setup();
+    openSection('History');
+    fireEvent.click(within(panel()).getByLabelText('Custom for this endpoint'));
+    expect(within(panel()).getByTestId('history-redaction')).toBeInTheDocument();
+    fireEvent.click(within(panel()).getByRole('button', { name: /Add redaction rule/ }));
+    const row = within(panel()).getByTestId('history-redaction-rule-0');
+    fireEvent.change(within(row).getByLabelText('Target'), { target: { value: 'ClientIp' } });
+    fireEvent.change(within(row).getByLabelText('Action'), { target: { value: 'Mask' } });
+    fireEvent.click(within(panel()).getByLabelText('Replace global rules'));
+    const history = buildEndpointPayload(state.current).history;
+    expect(history.redaction.replaceGlobalRules).toBe(true);
+    expect(history.redaction.rules).toEqual([
+      { target: 'ClientIp', name: null, namePattern: null, action: 'Mask', pattern: null, replacement: null, iPv4PrefixLength: 24, iPv6PrefixLength: 64 },
+    ]);
+  });
+
   it('rejects a sample rate outside 0 to 1', () => {
     const t = (key, opts) => `${key}${opts ? JSON.stringify(opts) : ''}`;
     expect(validateEndpointPolicies({ history: { enabled: true, sampleRate: 1.5, alwaysRecordErrors: true } }, t).some((e) => e.startsWith('policies.v.sampleRate'))).toBe(true);

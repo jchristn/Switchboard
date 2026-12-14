@@ -12,10 +12,10 @@ namespace Switchboard.Core.Security
     /// Masks the secrets in a management API request body before it is stored in management history, the way the
     /// settings view masks stored secrets: the value of every secret field becomes <see cref="Mask"/>. A field is
     /// secret when its name (any case) contains <c>password</c>, <c>secret</c>, <c>token</c>, <c>hmackey</c>,
-    /// <c>signingkey</c>, <c>apikey</c>, <c>privatekey</c>, or <c>connectionstring</c>, or is <c>Key</c>,
+    /// <c>hashkey</c>, <c>signingkey</c>, <c>apikey</c>, <c>privatekey</c>, or <c>connectionstring</c>, or is <c>Key</c>,
     /// <c>KeySha256</c>, <c>Authorization</c>, or <c>Cookie</c>; a string field named <c>Headers</c> (OTLP exporter
     /// headers, which carry credentials) is masked too. This covers user and sign-in passwords, <c>AdminToken</c>,
-    /// <c>SecretEncryptionKey</c>, <c>PfxCertificatePassword</c>, <c>AffinityCookieSecret</c>, ACME and JWT keys, static
+    /// <c>SecretEncryptionKey</c>, <c>PfxCertificatePassword</c>, <c>AffinityCookieSecret</c>, <c>RequestHistory.Redaction.HashKey</c>, ACME and JWT keys, static
     /// API keys, and credential tokens. Only JSON objects and arrays are kept; any other body is not stored, because its
     /// secrets cannot be found. Thread-safe.
     /// </summary>
@@ -38,6 +38,7 @@ namespace Switchboard.Core.Security
             "secret",
             "token",
             "hmackey",
+            "hashkey",
             "signingkey",
             "apikey",
             "privatekey",

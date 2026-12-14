@@ -11,7 +11,27 @@ import {
   StatusBadge,
   Badge,
 } from '../ui';
+import { historyRedactionMarks } from '../../utils/policies';
 import './RequestDetailsModal.css';
+
+// Whether a captured value shows a redaction: a rule's mark for the target, or the literal the built-in secret
+// redaction writes (Authorization, Cookie, and the like), which carries no mark.
+function isRedacted(marks, targets, value) {
+  if (marks.some((m) => targets.includes(m.target))) return true;
+  const text = typeof value === 'string' ? value : value && typeof value === 'object' ? JSON.stringify(value) : '';
+  return text.includes('[redacted]');
+}
+
+// The badge shown on a value that was redacted before it was stored.
+function RedactedBadge({ t }) {
+  return (
+    <Badge tone="info" title={t('history.redactedTip')}>
+      {t('history.redacted')}
+    </Badge>
+  );
+}
+
+RedactedBadge.propTypes = { t: PropTypes.func.isRequired };
 
 // Pretty-prints a value that may be a JSON string, a plain string, or an object.
 // Returns { text, isJson } so callers can style JSON differently if desired.
@@ -92,7 +112,7 @@ StatTile.propTypes = {
 };
 
 // One header/body block with a copy affordance and optional truncated/binary pill.
-function ContentBlock({ title, titleTip, value, declaredSize, copyTip, t }) {
+function ContentBlock({ title, titleTip, value, declaredSize, copyTip, redacted = false, t }) {
   const binary = looksBinary(typeof value === 'string' ? value : '');
   const { text, isJson } = binary ? { text: '', isJson: false } : prettify(value);
   const truncated =
@@ -103,6 +123,7 @@ function ContentBlock({ title, titleTip, value, declaredSize, copyTip, t }) {
 
   const right = (
     <span className="rd-block__pills">
+      {redacted && <RedactedBadge t={t} />}
       {binary && (
         <Badge tone="warning" title={t('history.binaryTip')}>
           {t('history.binary')}
@@ -148,6 +169,7 @@ ContentBlock.propTypes = {
   value: PropTypes.oneOfType([PropTypes.string, PropTypes.object]),
   declaredSize: PropTypes.number,
   copyTip: PropTypes.string,
+  redacted: PropTypes.bool,
   t: PropTypes.func.isRequired,
 };
 
@@ -161,6 +183,9 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
   }, [record]);
 
   if (!open || !record) return null;
+
+  // Redaction rules that changed this record (7.4.0); empty for older records and when no rule applied.
+  const marks = historyRedactionMarks(record);
 
   // Tags set by the embedding application's decision hook, sorted by key.
   const tags =
@@ -210,6 +235,7 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
               {url}
             </span>
             <CopyButton value={url} title={t('history.copyUrlTip')} />
+            {marks.some((m) => m.target === 'Path' || m.target === 'QueryParameter') && <RedactedBadge t={t} />}
           </div>
           {record.errorMessage && (
             <div className="rd-hero__error" title={t('history.errorMessageTip')}>
@@ -309,6 +335,7 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
                   {t('common.none')}
                 </span>
               )}
+              {marks.some((m) => m.target === 'ClientIp') && <RedactedBadge t={t} />}
             </div>
             <div className="rd-idgrid__row">
               <span className="rd-idgrid__label" title={t('history.authenticatedTip')}>{t('history.authenticated')}</span>
@@ -344,6 +371,28 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
           </section>
         )}
 
+        {/* Redaction rules that changed this record before it was stored */}
+        {marks.length > 0 && (
+          <section className="rd-section" data-testid="rd-redactions">
+            <h3 className="rd-section__title" title={t('history.redactionsTip')}>
+              {t('history.redactions')}
+            </h3>
+            <div className="rd-idgrid">
+              {marks.map((m, i) => (
+                <div key={i} className="rd-idgrid__row">
+                  <span className="rd-idgrid__label" title={t(`policies.redaction.targetTips.${m.target}`, { defaultValue: m.target })}>
+                    {t(`policies.redaction.targets.${m.target}`, { defaultValue: m.target })}
+                  </span>
+                  <span className="rd-idgrid__muted" title={t(`policies.redaction.actionTips.${m.action}`, { defaultValue: m.action })}>
+                    {m.name ? `${m.name}: ` : ''}
+                    {t(`policies.redaction.actions.${m.action}`, { defaultValue: m.action })}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Request / Response panels */}
         <div className="rd-panels">
           <section className="rd-panel">
@@ -355,6 +404,7 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
               titleTip={t('history.requestHeadersTip')}
               copyTip={t('history.copyHeadersTip')}
               value={record.requestHeaders}
+              redacted={isRedacted(marks, ['RequestHeader'], record.requestHeaders)}
               t={t}
             />
             <ContentBlock
@@ -362,6 +412,7 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
               titleTip={t('history.requestBodyTip')}
               copyTip={t('history.copyBodyTip')}
               value={record.requestBody}
+              redacted={isRedacted(marks, ['RequestBody'], record.requestBody)}
               declaredSize={record.requestBodySize}
               t={t}
             />
@@ -376,6 +427,7 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
               titleTip={t('history.responseHeadersTip')}
               copyTip={t('history.copyHeadersTip')}
               value={record.responseHeaders}
+              redacted={isRedacted(marks, ['ResponseHeader'], record.responseHeaders)}
               t={t}
             />
             <ContentBlock
@@ -383,6 +435,7 @@ export default function RequestDetailsModal({ open, onClose, record, onViewJson 
               titleTip={t('history.responseBodyTip')}
               copyTip={t('history.copyBodyTip')}
               value={record.responseBody}
+              redacted={isRedacted(marks, ['ResponseBody'], record.responseBody)}
               declaredSize={record.responseBodySize}
               t={t}
             />

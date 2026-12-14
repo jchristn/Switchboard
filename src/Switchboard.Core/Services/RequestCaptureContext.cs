@@ -143,6 +143,13 @@ namespace Switchboard.Core.Services
         /// </summary>
         public bool CaptureBodies { get; set; } = true;
 
+        /// <summary>
+        /// The effective history policy <see cref="RequestHistoryCaptureService.Submit"/> resolved (endpoint, else the
+        /// listener default), kept for the redaction rules when the record is built. Null resolves from
+        /// <see cref="Endpoint"/> alone.
+        /// </summary>
+        internal Switchboard.Core.Policies.HistoryPolicy? Policy { get; set; }
+
         #endregion
 
         #region Private-Members

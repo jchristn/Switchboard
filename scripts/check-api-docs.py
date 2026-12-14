@@ -50,6 +50,11 @@ METHODS = ("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD")
 # because the base path is stripped before comparing.
 DOCUMENT_ROUTES = (("GET", "/openapi.json"), ("GET", "/swagger"))
 
+# Routes served at the root of the management listener, outside the base path, at a configurable path (v7.4.0: the
+# Prometheus scrape endpoint at Telemetry.Metrics.Prometheus.Path, default /metrics). Each is added when the source
+# contains its marker; REST_API.md documents it as "METHOD /path" and Postman requests it as {{managementUrl}}/path.
+ROOT_ROUTES = (("GET", "/metrics", "InitializePrometheusRoute"),)
+
 # Topic documents REST_API.md delegates model details to.
 MODEL_DOCS = ("REST_API.md", "ANALYTICS.md", "POLICIES.md", "CACHING.md", "LOAD_BALANCING.md")
 
@@ -81,6 +86,9 @@ def source_routes():
         for method, path in DOCUMENT_ROUTES:
             if 'basePath + "' + path + '"' in text:
                 routes.add((method, path))
+        for method, path, marker in ROOT_ROUTES:
+            if marker + "(" in text:
+                routes.add((method, path))
     return routes
 
 
@@ -91,6 +99,9 @@ def doc_routes(md_text):
     for method, path in DOC_ROUTE_RE.findall(md_text):
         path = path.split("?")[0].rstrip(".,;:)`")
         found.add((method, normalize(path)))
+    for method, path, _ in ROOT_ROUTES:
+        if re.search(r'\b' + method + r'\s+`?' + re.escape(path) + r'(?![A-Za-z0-9_\-/{}.])', md_text):
+            found.add((method, path))
     return found
 
 
@@ -103,7 +114,7 @@ def postman_walk(items, folder, out_requests, out_folders):
             req = item.get("request", {})
             url = req.get("url", "")
             raw = url.get("raw", "") if isinstance(url, dict) else url
-            path = raw.replace("{{baseUrl}}", "").split("?")[0]
+            path = raw.replace("{{baseUrl}}", "").replace("{{managementUrl}}", "").split("?")[0]
             path = re.sub(r"\{\{[^}]*\}\}", "{}", path)
             out_requests.append({
                 "folder": folder,
@@ -197,6 +208,8 @@ def openapi_routes(doc):
 
 
 def fmt(route):
+    if any(route[0] == m and route[1] == p for m, p, _ in ROOT_ROUTES):
+        return route[0].ljust(6) + " " + route[1]
     return route[0].ljust(6) + " " + BASE + route[1]
 
 

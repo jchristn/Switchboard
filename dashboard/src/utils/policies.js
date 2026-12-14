@@ -220,6 +220,115 @@ export const defaultHistory = () => ({
   alwaysRecordErrors: true,
 });
 
+// Request history redaction (7.4.0): rules applied when a history record is built, also used by the slow request
+// list, the client breakdown, gateway log lines, and spans. History.Redaction on an endpoint adds to (or, with
+// replaceGlobalRules, replaces) RequestHistory.Redaction.Rules in the settings.
+export const REDACTION_TARGETS = ['RequestHeader', 'ResponseHeader', 'QueryParameter', 'ClientIp', 'Path', 'RequestBody', 'ResponseBody'];
+export const REDACTION_NAMED_TARGETS = ['RequestHeader', 'ResponseHeader', 'QueryParameter'];
+export const REDACTION_ACTIONS = ['Delete', 'Hash', 'Mask', 'Replace'];
+// RedactionRule limits (HistoryRedactor.MaxRules, MaxPatternLength, MinHashKeyLength).
+export const MAX_REDACTION_RULES = 32;
+export const MAX_REDACTION_PATTERN_LENGTH = 1024;
+export const MIN_REDACTION_HASH_KEY_LENGTH = 16;
+
+export const defaultRedactionRule = () => ({
+  target: 'RequestHeader',
+  name: '',
+  namePattern: null,
+  action: 'Delete',
+  pattern: null,
+  replacement: null,
+  iPv4PrefixLength: 24,
+  iPv6PrefixLength: 64,
+});
+
+export const defaultHistoryRedaction = () => ({ rules: [], replaceGlobalRules: false });
+
+// The actions a target accepts: Delete never applies to the path, Mask only to addresses (headers, query, client).
+export function redactionActionsFor(target) {
+  return REDACTION_ACTIONS.filter((a) => {
+    if (a === 'Delete' && target === 'Path') return false;
+    if (a === 'Mask' && (target === 'Path' || target === 'RequestBody' || target === 'ResponseBody')) return false;
+    return true;
+  });
+}
+
+// A rule with the members its target and action do not use cleared, ready to send.
+export function cleanRedactionRule(rule) {
+  const r = withDefaults(defaultRedactionRule(), rule);
+  const named = REDACTION_NAMED_TARGETS.includes(r.target);
+  return {
+    ...r,
+    name: named ? blankToNull(r.name) : null,
+    namePattern: named ? blankToNull(r.namePattern, false) : null,
+    pattern: r.action === 'Replace' ? blankToNull(r.pattern, false) : null,
+    replacement: r.action === 'Replace' ? r.replacement ?? null : null,
+    iPv4PrefixLength: coerceNumber(r.iPv4PrefixLength, 24),
+    iPv6PrefixLength: coerceNumber(r.iPv6PrefixLength, 64),
+  };
+}
+
+function regexError(pattern, flags) {
+  try {
+    // JavaScript syntax is close to .NET's for the patterns rules use; the server is the final check.
+    new RegExp(pattern, flags);
+    return null;
+  } catch (e) {
+    return e.message;
+  }
+}
+
+// Problems with a list of redaction rules, numbered from 1, matching HistoryRedactor.Validate on the server.
+export function validateRedactionRules(rules, t) {
+  const list = arr(rules);
+  const errors = [];
+  if (list.length > MAX_REDACTION_RULES) errors.push(t('policies.redaction.v.tooMany', { rules: list.length, max: MAX_REDACTION_RULES }));
+  list.forEach((raw, i) => {
+    const n = i + 1;
+    const r = cleanRedactionRule(raw);
+    const named = REDACTION_NAMED_TARGETS.includes(r.target);
+    if (!REDACTION_TARGETS.includes(r.target)) errors.push(t('policies.redaction.v.target', { n }));
+    if (!REDACTION_ACTIONS.includes(r.action) || !redactionActionsFor(r.target).includes(r.action))
+      errors.push(t('policies.redaction.v.action', { n, action: r.action, target: r.target }));
+    if (named && r.name == null && r.namePattern == null) errors.push(t('policies.redaction.v.name', { n }));
+    if (r.name != null && r.target !== 'QueryParameter' && !isToken(r.name)) errors.push(t('policies.redaction.v.headerName', { n, value: r.name }));
+    [r.name, r.namePattern, r.pattern, r.replacement].forEach((v) => {
+      if (v != null && String(v).length > MAX_REDACTION_PATTERN_LENGTH)
+        errors.push(t('policies.redaction.v.length', { n, max: MAX_REDACTION_PATTERN_LENGTH }));
+    });
+    if (r.namePattern != null) {
+      const err = regexError(r.namePattern, 'i');
+      if (err) errors.push(t('policies.redaction.v.regex', { n, error: err }));
+    }
+    if (r.pattern != null) {
+      const err = regexError(r.pattern, '');
+      if (err) errors.push(t('policies.redaction.v.regex', { n, error: err }));
+    }
+    const v4 = Number(r.iPv4PrefixLength);
+    const v6 = Number(r.iPv6PrefixLength);
+    if (r.action === 'Mask' && (!Number.isInteger(v4) || v4 < 0 || v4 > 32))
+      errors.push(t('policies.v.range', { field: t('policies.redaction.ipv4Prefix'), min: 0, max: 32 }));
+    if (r.action === 'Mask' && (!Number.isInteger(v6) || v6 < 0 || v6 > 128))
+      errors.push(t('policies.v.range', { field: t('policies.redaction.ipv6Prefix'), min: 0, max: 128 }));
+  });
+  return errors;
+}
+
+// Problems with the global RequestHistory.Redaction settings (rules and hash key).
+export function validateHistoryRedactionSettings(redaction, t) {
+  if (!isPlainObject(redaction)) return [];
+  const errors = validateRedactionRules(redaction.rules, t);
+  const key = redaction.hashKey;
+  if (key != null && key !== '' && key !== SECRET_MASK && String(key).length < MIN_REDACTION_HASH_KEY_LENGTH)
+    errors.push(t('policies.redaction.v.hashKey', { min: MIN_REDACTION_HASH_KEY_LENGTH }));
+  return errors;
+}
+
+// The redaction marks of a history record, or [] (records stored before 7.4.0 and records no rule changed).
+export function historyRedactionMarks(record) {
+  return arr(record?.redactions).filter((m) => isPlainObject(m));
+}
+
 export const defaultRetryPolicy = () => ({
   retryOnStatusCodes: [],
   backoffBaseMs: 0,
@@ -897,8 +1006,19 @@ export function normalizeEndpointPolicies(endpoint) {
     compression: normalizeCompression(e.compression),
     cache: normalizeCache(e.cache),
     pinningRules: arr(e.pinningRules).map((r) => withDefaults(defaultPinningRule(), r)),
-    history: isPlainObject(e.history) ? withDefaults(defaultHistory(), e.history) : null,
+    history: isPlainObject(e.history) ? normalizeHistory(e.history) : null,
   };
+}
+
+// A history policy with defaults. Redaction (7.4.0) is filled in only when the record carries it, so a policy without
+// endpoint rules is sent back exactly as before.
+function normalizeHistory(value) {
+  const h = withDefaults(defaultHistory(), value);
+  if (isPlainObject(value.redaction)) {
+    h.redaction = withDefaults(defaultHistoryRedaction(), value.redaction);
+    h.redaction.rules = arr(h.redaction.rules).map((r) => withDefaults(defaultRedactionRule(), r));
+  }
+  return h;
 }
 
 // A history sample rate from the form: a number from 0 to 1, or null when it is not one.
@@ -1044,6 +1164,7 @@ export function buildEndpointPayload(form) {
   if (p.history) {
     const rate = parseSampleRate(p.history.sampleRate);
     p.history.sampleRate = rate == null ? 1 : rate;
+    if (p.history.redaction) p.history.redaction.rules = p.history.redaction.rules.map(cleanRedactionRule);
   }
 
   let out = p;
@@ -1114,6 +1235,11 @@ export function buildSettingsPayload(draft, metaKeys = []) {
       statusCode: coerceNumber(t.statusCode, 500),
       body: t.body ?? '',
     }));
+  }
+  const redaction = p.requestHistory?.redaction;
+  if (isPlainObject(redaction)) {
+    redaction.rules = arr(redaction.rules).map(cleanRedactionRule);
+    redaction.hashKey = redaction.hashKey === '' ? null : redaction.hashKey ?? null;
   }
   return p;
 }
@@ -1567,6 +1693,7 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
 
   if (p.history && p.history.sampleRate !== '' && parseSampleRate(p.history.sampleRate) == null)
     errors.push(t('policies.v.sampleRate', { field: t('policies.history.sampleRate') }));
+  if (p.history?.redaction) errors.push(...validateRedactionRules(p.history.redaction.rules, t));
 
   // Hooks.ResponseModeRules, as GatewayResponseModeRule.Validate checks them (InvalidResponseModeRule).
   const modeRules = endpointHooks(form).responseModeRules;
@@ -1633,6 +1760,7 @@ export function validateGlobalPolicies(settings, t) {
   errors.push(...validateResponseCacheSettings(s.responseCache, t));
   errors.push(...validateAcmeSettings(s.acme, t));
   errors.push(...validateAnalyticsSettings(s, t));
+  errors.push(...validateHistoryRedactionSettings(s.requestHistory?.redaction, t));
   return errors;
 }
 
