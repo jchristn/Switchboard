@@ -1494,7 +1494,8 @@
       "affinity": "Un cookie d'affinité signé maintient chaque client sur la même origine.",
       "hosts": "Seules les requêtes pour les noms d'hôte (Host) listés correspondent à ce point de terminaison.",
       "headerRules": "Les règles d'en-têtes ajoutent, définissent ou suppriment des en-têtes de requête ou de réponse.",
-      "hooks": "Les hooks de l'application hôte voient les requêtes ou les messages WebSocket de ce point de terminaison."
+      "hooks": "Les hooks de l'application hôte voient les requêtes ou les messages WebSocket de ce point de terminaison.",
+      "match": "Seules les requêtes qui satisfont aussi {{summary}} utilisent ce point de terminaison."
     },
     "colLoadBalancingTip": "Mode de répartition de charge utilisé pour choisir une origine pour chaque requête. Survolez une valeur pour voir ce qu'elle fait.",
     "colActionsTip": "Afficher, gérer les routes, afficher le JSON, modifier ou supprimer le point de terminaison.",
@@ -2378,7 +2379,7 @@
       "tip": "Noms d'hôte auxquels ce point de terminaison répond : un nom exact (api.example.com), un joker en tête (*.example.com) ou * pour tout hôte. Les correspondances exactes l'emportent sur les jokers, qui l'emportent sur les points de terminaison indépendants de l'hôte. Vide : sert tous les hôtes."
     },
     "match": {
-      "help": "Toutes les conditions doivent être remplies pour qu'une requête corresponde aux routes de ce point de terminaison.",
+      "help": "Conditions qu'une requête doit remplir, en plus du chemin et de la méthode, pour utiliser les routes de ce point de terminaison. Chaque condition de la liste doit être remplie. Pour une logique OU et NON, créez une expression de correspondance ci-dessous ; si les deux sont définies, la requête doit satisfaire les deux.",
       "source": "Source",
       "name": "Nom",
       "operator": "Opérateur",
@@ -2390,7 +2391,11 @@
       "sources": {
         "Header": "En-tête",
         "Query": "Requête",
-        "Cookie": "Cookie"
+        "Cookie": "Cookie",
+        "Method": "Méthode",
+        "Path": "Chemin",
+        "Host": "Hôte",
+        "ClientIp": "IP du client"
       },
       "operators": {
         "Equals": "Égal à",
@@ -2401,15 +2406,20 @@
         "Suffix": "Se termine par",
         "Contains": "Contient",
         "Regex": "Regex",
-        "In": "Dans la liste"
+        "In": "Dans la liste",
+        "Cidr": "Dans la plage IP"
       },
-      "sourceTip": "Partie de la requête à inspecter : un en-tête, un paramètre de chaîne de requête ou un cookie.",
+      "sourceTip": "Partie de la requête à inspecter : un en-tête, un paramètre de requête ou un cookie (ils exigent un nom), ou la méthode, le chemin, l'hôte ou l'adresse IP du client (sans nom).",
       "sourceTips": {
         "Header": "Inspecte un en-tête de requête (les noms sont insensibles à la casse).",
         "Query": "Inspecte un paramètre de chaîne de requête.",
-        "Cookie": "Inspecte un cookie de requête."
+        "Cookie": "Inspecte un cookie de requête.",
+        "Method": "La méthode de la requête en majuscules, par exemple GET. Sans nom.",
+        "Path": "Le chemin de la requête sans la chaîne de requête, par exemple /api/users. Sans nom.",
+        "Host": "Le nom d'hôte demandé en minuscules, sans le port. Sans nom.",
+        "ClientIp": "L'adresse IP du client, après application des en-têtes de transfert des proxys de confiance. Sans nom ; s'utilise généralement avec « Dans la plage IP »."
       },
-      "nameTip": "Nom de l'en-tête, du paramètre de requête ou du cookie à inspecter, par exemple X-Api-Version. Obligatoire.",
+      "nameTip": "Nom de l'en-tête, du paramètre de requête ou du cookie à inspecter, par exemple X-Api-Version. Obligatoire pour ces sources.",
       "operatorTip": "Façon dont la valeur de la requête est comparée à Valeur. Chaque condition du point de terminaison doit être satisfaite pour que ses routes correspondent.",
       "operatorTips": {
         "Equals": "Correspond lorsque la valeur est exactement Valeur.",
@@ -2419,14 +2429,91 @@
         "Prefix": "Correspond lorsque la valeur commence par Valeur.",
         "Suffix": "Correspond lorsque la valeur se termine par Valeur.",
         "Contains": "Correspond lorsque la valeur contient Valeur à n'importe quel endroit.",
-        "Regex": "Correspond lorsque la valeur satisfait l'expression régulière .NET indiquée dans Valeur. L'évaluation est limitée à 100 ms ; un dépassement de délai compte comme une absence de correspondance.",
-        "In": "Correspond lorsque la valeur est égale à l'une des entrées séparées par des virgules dans Valeur."
+        "Regex": "Correspond lorsque la valeur correspond à l'expression régulière .NET de Valeur. Dans la liste, l'évaluation est limitée à 100 ms et un dépassement compte comme une non-correspondance. Dans une expression de correspondance, le motif s'exécute sur le moteur sans retour arrière : références arrière, assertions avant/arrière, groupes atomiques et conditionnelles ne sont pas autorisés.",
+        "In": "Correspond lorsque la valeur est égale à l'une des entrées séparées par des virgules dans Valeur.",
+        "Cidr": "Correspond lorsque la valeur est une adresse IP comprise dans l'une des adresses ou plages CIDR séparées par des virgules de Valeur, par exemple 10.0.0.0/8, 2001:db8::/32. S'utilise généralement avec IP du client."
       },
-      "valueTip": "Valeur de comparaison. Pour Regex, une expression régulière .NET ; pour In, une liste séparée par des virgules.",
+      "valueTip": "Valeur de comparaison. Pour Regex, une expression régulière .NET ; pour Dans la liste, une liste séparée par des virgules ; pour Dans la plage IP, des adresses IP ou plages CIDR séparées par des virgules.",
       "valueUnusedTip": "Non utilisée : Présent et Absent vérifient uniquement si l'attribut existe.",
-      "ignoreCaseTip": "Compare sans tenir compte de la casse (pour Égal à, Différent de, Commence par, Se termine par, Contient, Regex et In). Désactivé par défaut.",
-      "addRowTip": "Ajoute une autre condition. Toutes les conditions doivent être satisfaites ; les points de terminaison avec conditions sont essayés avant ceux qui n'en ont pas.",
-      "removeTip": "Supprime cette condition de correspondance. Le point de terminaison correspondra alors aux requêtes quel que soit cet attribut."
+      "ignoreCaseTip": "Comparer sans tenir compte de la casse (pour Égal à, Différent de, Commence par, Se termine par, Contient, Regex et Dans la liste ; pas pour Dans la plage IP). Désactivé par défaut.",
+      "addRowTip": "Ajouter une condition à la liste. Toutes les conditions doivent être remplies ; les points de terminaison avec des conditions ou une expression de correspondance sont essayés avant ceux qui n'en ont pas.",
+      "removeTip": "Supprime cette condition de correspondance. Le point de terminaison correspondra alors aux requêtes quel que soit cet attribut.",
+      "flatTitle": "Conditions (toutes doivent être remplies)",
+      "flatTitleTip": "Une liste simple : chaque condition doit être remplie. Si une expression de correspondance est aussi définie, la liste et l'expression doivent toutes deux être satisfaites.",
+      "nameUnusedTip": "Non utilisé : Méthode, Chemin, Hôte et IP du client lisent l'attribut directement et n'ont pas de nom.",
+      "valueHintCidr": "Adresses ou plages CIDR, séparées par des virgules",
+      "summary": {
+        "sources": {
+          "Header": "en-tête",
+          "Query": "requête",
+          "Cookie": "cookie",
+          "Method": "méthode",
+          "Path": "chemin",
+          "Host": "hôte",
+          "ClientIp": "IP du client"
+        },
+        "operators": {
+          "Equals": "=",
+          "NotEquals": "≠",
+          "Present": "présent",
+          "Absent": "absent",
+          "Prefix": "commence par",
+          "Suffix": "se termine par",
+          "Contains": "contient",
+          "Regex": "correspond à",
+          "In": "dans",
+          "Cidr": "dans"
+        },
+        "kinds": {
+          "all": "TOUS",
+          "any": "UN",
+          "not": "NON"
+        },
+        "leaf": "{{subject}} {{op}} {{value}}",
+        "leafNoValue": "{{subject}} {{op}}",
+        "ignoreCase": "{{text}} (sans casse)",
+        "and": "ET"
+      },
+      "expr": {
+        "title": "Expression de correspondance",
+        "titleTip": "Un arbre facultatif de groupes Tous, Un et Non sur des conditions, pour la logique OU et NON que la liste simple ne peut pas exprimer.",
+        "help": "Combinez des conditions avec Tous (chaque entrée est vraie), Un (au moins une entrée est vraie) et Non (son entrée n'est pas vraie). Si la liste ci-dessus contient aussi des conditions, la requête doit satisfaire la liste et l'expression. Au plus {{depth}} niveaux et {{nodes}} entrées au total.",
+        "none": "Aucune expression de correspondance.",
+        "create": "Créer une expression de correspondance",
+        "createTip": "Commencer une expression avec un groupe Tous contenant une condition. Passez le groupe à Un ou Non, et ajoutez des conditions ou des groupes imbriqués.",
+        "removeAll": "Supprimer l'expression",
+        "removeAllTip": "Supprimer toute l'expression de correspondance. La liste de conditions ci-dessus est conservée.",
+        "summaryLabel": "Se lit :",
+        "summaryTip": "L'expression entière sur une ligne, telle que le serveur l'évalue.",
+        "kind": "Type de groupe",
+        "kinds": {
+          "all": "Tous",
+          "any": "Un",
+          "not": "Non",
+          "condition": "Condition"
+        },
+        "kindTips": {
+          "all": "Tous : vrai lorsque chaque entrée est vraie (ET).",
+          "any": "Un : vrai lorsqu'au moins une entrée est vraie (OU).",
+          "not": "Non : inverse son unique entrée ; vrai lorsque l'entrée n'est pas vraie. Un groupe à plusieurs entrées passé à Non les conserve dans un groupe imbriqué : Non de Un signifie aucune d'elles."
+        },
+        "kindHelp": {
+          "all": "Chaque entrée doit être vraie.",
+          "any": "Au moins une entrée doit être vraie.",
+          "not": "L'entrée ne doit pas être vraie."
+        },
+        "addCondition": "Ajouter une condition",
+        "addConditionTip": "Ajouter une condition à ce groupe.",
+        "addGroup": "Ajouter un groupe",
+        "addGroupTip": "Ajouter un groupe imbriqué à ce groupe. Il commence en Un avec une condition.",
+        "depthLimitTip": "Une expression peut avoir au plus {{max}} niveaux de profondeur.",
+        "removeGroup": "Supprimer le groupe",
+        "removeGroupTip": "Supprimer ce groupe et tout son contenu.",
+        "removeConditionTip": "Supprimer cette condition de son groupe.",
+        "emptyGroup": "Ce groupe n'a aucune entrée. Ajoutez une condition ou un groupe.",
+        "emptyNot": "Non exige une entrée. Ajoutez une condition ou un groupe.",
+        "unknownNode": "Cette entrée n'est ni une condition ni un groupe et ne peut pas être enregistrée. Supprimez-la."
+      }
     },
     "headers": {
       "help": "Ajoutez, définissez ou supprimez les en-têtes de requête envoyés aux serveurs d'origine et les en-têtes de réponse renvoyés aux clients. Les règles s'exécutent dans l'ordre.",
@@ -2845,7 +2932,8 @@
       "compression": "Compression",
       "cache": "Cache",
       "history": "Historique",
-      "hooks": "Hooks"
+      "hooks": "Hooks",
+      "match": "Conditions"
     },
     "origin": {
       "healthRules": "Règles de vérification d'état",
@@ -3168,7 +3256,17 @@
       "learnedRefreshInterval": "L’intervalle de rafraîchissement de la durée de vie ({{value}}) doit être inférieur à la moitié de la durée de vie des entrées apprises ({{ttl}}).",
       "responseModeRuleType": "Règle de mode de réponse {{n}} : '{{value}}' n'est pas type/subtype, type/* ou */* (sans paramètres).",
       "responseModeRuleMode": "Règle de mode de réponse {{n}} : choisissez HeadersOnly, Buffered, EventStream ou Stream.",
-      "responseModeRulesTooMany": "Au plus {{max}} règles de mode de réponse sont autorisées."
+      "responseModeRulesTooMany": "Au plus {{max}} règles de mode de réponse sont autorisées.",
+      "matchCidr": "Condition de correspondance {{n}} : « {{value}} » n'est ni une adresse IP ni une plage CIDR.",
+      "matchExprNode": "Expression de correspondance à {{where}} : chaque entrée doit être exactement un Tous, Un, Non ou une condition.",
+      "matchExprEmpty": "Expression de correspondance à {{where}} : le groupe n'a aucune entrée.",
+      "matchExprDepth": "Expression de correspondance à {{where}} : imbriquée sur plus de {{max}} niveaux.",
+      "matchExprNodes": "L'expression de correspondance a {{total}} entrées ; {{max}} au plus sont autorisées.",
+      "matchExprName": "Expression de correspondance à {{where}} : une condition {{source}} exige un nom.",
+      "matchExprHeaderName": "Expression de correspondance à {{where}} : « {{value}} » n'est pas un nom d'en-tête valide.",
+      "matchExprValue": "Expression de correspondance à {{where}} : l'opérateur {{op}} exige une valeur.",
+      "matchExprCidr": "Expression de correspondance à {{where}} : « {{value}} » n'est ni une adresse IP ni une plage CIDR.",
+      "matchExprRegex": "Expression de correspondance à {{where}} : l'expression régulière utilise une référence arrière, une assertion avant/arrière, un groupe atomique ou une conditionnelle, ce que les expressions de correspondance ne prennent pas en charge."
     },
     "showTip": "Affiche le secret en clair pour que vous puissiez le vérifier. Assurez-vous que personne ne peut voir votre écran.",
     "hideTip": "Masque à nouveau le secret.",
@@ -3196,7 +3294,7 @@
     },
     "sectionTips": {
       "hosts": "Restreint ce point de terminaison à des noms d'hôte (Host) précis, par exemple api.example.com ou *.example.com. Vide : sert tous les hôtes.",
-      "match": "Conditions supplémentaires d'en-tête, de requête ou de cookie qu'une requête doit satisfaire, en plus du chemin et de la méthode, pour utiliser ce point de terminaison.",
+      "match": "Conditions supplémentaires qu'une requête doit remplir, en plus du chemin et de la méthode, pour utiliser ce point de terminaison : en-tête, requête, cookie, méthode, chemin, hôte ou IP du client, sous forme de liste (toutes doivent être remplies) et d'une expression Tous / Un / Non facultative.",
       "headers": "Ajoute, définit ou supprime des en-têtes sur la requête envoyée à l'origine ou sur la réponse renvoyée au client.",
       "rateLimit": "Limite par client à jetons (token bucket). Les requêtes au-delà de la limite reçoivent 429 Too Many Requests avec Retry-After.",
       "cors": "En-têtes inter-origines qui permettent aux applications de navigateur d'autres sites d'appeler ce point de terminaison. Par défaut, la politique CORS globale des Paramètres s'applique.",
@@ -3228,7 +3326,8 @@
       "compression": "Les réponses sont compressées pour les clients qui envoient un en-tête Accept-Encoding correspondant, ou les corps de requête compressés sont décodés avant d'atteindre l'origine.",
       "cache": "La mise en cache des réponses est activée : les requêtes GET et HEAD répétées peuvent être servies depuis le cache (X-Cache: HIT).",
       "history": "L'historique des requêtes est échantillonné ou désactivé pour ce point de terminaison.",
-      "hooks": "Un hook de décision ou un intercepteur WebSocket de l'application qui intègre Switchboard s'exécute sur ce point de terminaison."
+      "hooks": "Un hook de décision ou un intercepteur WebSocket de l'application qui intègre Switchboard s'exécute sur ce point de terminaison.",
+      "match": "Les requêtes doivent aussi satisfaire : {{summary}}"
     },
     "cache": {
       "help": "Les réponses mises en cache suivent les en-têtes de l'origine : Cache-Control, Expires, ETag, Last-Modified et Vary déterminent ce qui est stocké et pour combien de temps. Les réponses no-store, private, avec Set-Cookie ou Vary: * ne sont jamais stockées. Chaque réponse de ce point de terminaison inclut X-Cache (HIT, MISS, REVALIDATED ou BYPASS).",

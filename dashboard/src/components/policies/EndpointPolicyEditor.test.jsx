@@ -102,6 +102,128 @@ describe('match conditions', () => {
     openSection('Match conditions');
     expect(within(screen.getByTestId('match-row-0')).getByLabelText('Value')).toBeDisabled();
   });
+
+  it('disables and clears the name for sources that take none', () => {
+    const { state } = setup({ matchConditions: [{ source: 'Header', name: 'x-a', operator: 'Equals', value: '1' }] });
+    openSection('Match conditions');
+    const row = screen.getByTestId('match-row-0');
+    expect(within(row).getByLabelText('Name')).toBeEnabled();
+    for (const source of ['Method', 'Path', 'Host', 'ClientIp']) {
+      fireEvent.change(within(row).getByLabelText('Source'), { target: { value: source } });
+      expect(within(row).getByLabelText('Name')).toBeDisabled();
+      expect(state.current.matchConditions[0]).toMatchObject({ source, name: '' });
+    }
+    fireEvent.change(within(row).getByLabelText('Operator'), { target: { value: 'Cidr' } });
+    type(within(row).getByLabelText('Value'), '10.0.0.0/8');
+    expect(buildEndpointPayload(state.current).matchConditions).toEqual([{ source: 'ClientIp', operator: 'Cidr', value: '10.0.0.0/8', ignoreCase: false }]);
+  });
+});
+
+// The group's own controls, not those of nested groups.
+const own = (group, selector) => group.querySelector(`:scope > ${selector}`);
+const ownButton = (group, name) => within(own(group, '.pol-mexpr__actions')).getByRole('button', { name });
+const ownKind = (group, name) => within(own(group, '.pol-mexpr__group-head')).getByRole('radio', { name });
+const LEAF = (source, value, extra = {}) => ({ condition: { source, name: '', operator: 'Equals', value, ignoreCase: false, ...extra } });
+
+describe('match expression editor', () => {
+  it('creates an expression, edits its condition, and shows the summary', () => {
+    const { state } = setup();
+    openSection('Match conditions');
+    expect(state.current.match).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: /Create match expression/ }));
+    expect(state.current.match).toEqual({ all: [{ condition: { source: 'Header', name: '', operator: 'Equals', value: '', ignoreCase: false } }] });
+    const row = screen.getByTestId('match-expr-leaf-0');
+    type(within(row).getByLabelText('Name'), 'x-beta');
+    type(within(row).getByLabelText('Value'), '1');
+    expect(state.current.match.all[0].condition).toMatchObject({ name: 'x-beta', value: '1' });
+    expect(screen.getByTestId('match-expression-summary')).toHaveTextContent('ALL(header x-beta = "1")');
+    // The navigator counts flat conditions plus expression conditions.
+    expect(screen.getByRole('tab', { name: /^Match conditions/ })).toHaveTextContent('1');
+  });
+
+  it('adds conditions and groups, and removes entries and the whole expression', () => {
+    const { state } = setup({ match: { all: [LEAF('Method', 'GET')] } });
+    openSection('Match conditions');
+    const root = screen.getByTestId('match-expr-group-root');
+    fireEvent.click(ownButton(root, 'Add condition'));
+    fireEvent.click(ownButton(root, 'Add group'));
+    expect(state.current.match.all).toHaveLength(3);
+    expect(state.current.match.all[2]).toEqual({ any: [{ condition: { source: 'Header', name: '', operator: 'Equals', value: '', ignoreCase: false } }] });
+    // Add a condition inside the nested group.
+    fireEvent.click(ownButton(screen.getByTestId('match-expr-group-2'), 'Add condition'));
+    expect(state.current.match.all[2].any).toHaveLength(2);
+    // Remove the second condition of the root, then the nested group.
+    fireEvent.click(within(screen.getByTestId('match-expr-leaf-1')).getByRole('button', { name: 'Remove' }));
+    expect(state.current.match.all).toHaveLength(2);
+    fireEvent.click(within(own(screen.getByTestId('match-expr-group-1'), '.pol-mexpr__group-head')).getByRole('button', { name: 'Remove group' }));
+    expect(state.current.match).toEqual({ all: [LEAF('Method', 'GET')] });
+    fireEvent.click(screen.getByRole('button', { name: /Remove expression/ }));
+    expect(state.current.match).toBeNull();
+    expect(buildEndpointPayload(state.current).match).toBeNull();
+    expect(screen.getByRole('button', { name: /Create match expression/ })).toBeInTheDocument();
+  });
+
+  it('toggles All / Any / Not without losing entries', () => {
+    const a = LEAF('Method', 'GET');
+    const b = LEAF('Path', '/x', { operator: 'Prefix' });
+    const { state } = setup({ match: { all: [a, b] } });
+    openSection('Match conditions');
+    const root = () => screen.getByTestId('match-expr-group-root');
+    expect(ownKind(root(), 'All')).toHaveAttribute('aria-checked', 'true');
+    expect(ownKind(root(), 'Any').getAttribute('title')).toMatch(/at least one/);
+    fireEvent.click(ownKind(root(), 'Any'));
+    expect(state.current.match).toEqual({ any: [a, b] });
+    // Several entries under Not are wrapped in a group of the previous kind: Not(Any(a, b)) = none of them.
+    fireEvent.click(ownKind(root(), 'Not'));
+    expect(state.current.match).toEqual({ not: { any: [a, b] } });
+    expect(screen.getByTestId('match-expression-summary')).toHaveTextContent('NOT(ANY(method = "GET", path starts with "/x"))');
+    // A Not holding its entry offers no add buttons.
+    expect(own(root(), '.pol-mexpr__actions')).toBeNull();
+    // Back to All: the Not's one entry becomes the list.
+    fireEvent.click(ownKind(root(), 'All'));
+    expect(state.current.match).toEqual({ all: [{ any: [a, b] }] });
+  });
+
+  it('lets an emptied Not take a new entry', () => {
+    const { state } = setup({ match: { not: LEAF('Method', 'GET') } });
+    openSection('Match conditions');
+    fireEvent.click(within(screen.getByTestId('match-expr-leaf-0')).getByRole('button', { name: 'Remove' }));
+    expect(state.current.match).toEqual({ not: null });
+    expect(screen.getByText(/Not needs one entry/)).toBeInTheDocument();
+    expect(screen.getByText(/Match expression at Not: the group has no entries/)).toBeInTheDocument();
+    fireEvent.click(ownButton(screen.getByTestId('match-expr-group-root'), 'Add group'));
+    expect(state.current.match).toEqual({ not: { any: [{ condition: { source: 'Header', name: '', operator: 'Equals', value: '', ignoreCase: false } }] } });
+  });
+
+  it('disables Add group at the depth limit', () => {
+    // Six Not groups, then an All group at level 7 holding a condition at level 8.
+    let match = { all: [LEAF('Method', 'GET')] };
+    for (let i = 0; i < 6; i++) match = { not: match };
+    setup({ match });
+    openSection('Match conditions');
+    const deepest = screen.getByTestId('match-expr-group-0-0-0-0-0-0');
+    expect(ownButton(deepest, 'Add condition')).toBeEnabled();
+    expect(ownButton(deepest, 'Add group')).toBeDisabled();
+    expect(ownButton(deepest, 'Add group').getAttribute('title')).toMatch(/at most 8 levels/);
+  });
+
+  it('hides editing controls when read-only', () => {
+    setup({ match: { any: [LEAF('Method', 'GET')] } }, { readOnly: true });
+    openSection('Match conditions');
+    expect(screen.queryByRole('button', { name: /Remove expression/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add group' })).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByTestId('match-expression-summary')).toHaveTextContent('ANY(method = "GET")');
+  });
+
+  it('titles every control of the expression editor', () => {
+    setup({ match: { all: [LEAF('Method', 'GET'), { not: LEAF('Header', '1', { name: 'x-a' }) }, { any: [] }] } });
+    openSection('Match conditions');
+    const missing = [...panel().querySelectorAll('input, select, textarea, button, label.form-label')]
+      .filter((el) => !tipOf(el))
+      .map((el) => `${el.tagName} ${el.textContent || el.getAttribute('aria-label') || ''}`);
+    expect(missing).toEqual([]);
+  });
 });
 
 describe('header rules', () => {

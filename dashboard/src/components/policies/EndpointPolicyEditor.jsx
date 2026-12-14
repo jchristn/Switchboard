@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
-import { Badge, Icons, Tooltip } from '../ui';
+import { Badge, Icons, Segmented, Tooltip } from '../ui';
 import { useFormatters } from '../../hooks/useFormatters';
 import {
   KEY_SOURCES,
   KEY_SOURCES_NEEDING_NAME,
   MATCH_SOURCES,
   MATCH_OPERATORS,
+  MATCH_GROUP_KINDS,
+  MAX_MATCH_EXPRESSION_DEPTH,
+  MAX_MATCH_EXPRESSION_NODES,
   VALUELESS_OPERATORS,
   HEADER_PHASES,
   HEADER_ACTIONS,
@@ -31,6 +34,18 @@ import {
   defaultCors,
   defaultHistory,
   defaultMatchCondition,
+  defaultMatchGroup,
+  defaultMatchLeaf,
+  matchSourceNeedsName,
+  matchNodeKind,
+  matchNodeChildren,
+  isMatchGroupKind,
+  updateMatchNode,
+  removeMatchNode,
+  addMatchChild,
+  setMatchGroupKind,
+  matchExpressionSummary,
+  validateMatchExpression,
   defaultHeaderRule,
   defaultStaticKey,
   defaultPinningRule,
@@ -52,6 +67,7 @@ import {
   RowActions,
   moveItem,
   FieldHint,
+  ValidationList,
 } from './PolicyControls';
 import './policies.css';
 
@@ -207,77 +223,269 @@ function HostsSection({ p, set, readOnly, t }) {
 HostsSection.propTypes = sectionPropTypes;
 
 // ---- Match conditions ----
+// One condition's fields (source, name, operator, value, ignore case); shared by the flat list and the leaves
+// of the match expression. Switching to a source without a name (Method, Path, Host, ClientIp) clears the name.
+function MatchConditionRow({ c, onChange, onRemove, readOnly, t, testId, removeTip }) {
+  const valueless = VALUELESS_OPERATORS.includes(c.operator);
+  const named = matchSourceNeedsName(c.source);
+  const valueHint = c.operator === 'In' ? t('policies.match.valueHintIn') : c.operator === 'Cidr' ? t('policies.match.valueHintCidr') : undefined;
+  return (
+    <div className="pol-row pol-row--match" data-testid={testId}>
+      <SelectField
+        label={t('policies.match.source')}
+        value={c.source}
+        readOnly={readOnly}
+        tip={t('policies.match.sourceTip')}
+        options={MATCH_SOURCES.map((s) => ({ value: s, label: t(`policies.match.sources.${s}`), tip: t(`policies.match.sourceTips.${s}`) }))}
+        onChange={(v) => onChange(matchSourceNeedsName(v) ? { source: v } : { source: v, name: '' })}
+      />
+      <TextField
+        label={t('policies.match.name')}
+        value={named ? c.name : ''}
+        readOnly={readOnly || !named}
+        mono
+        placeholder={named ? undefined : t('policies.match.valueNotUsed')}
+        tip={named ? t('policies.match.nameTip') : t('policies.match.nameUnusedTip')}
+        onChange={(v) => onChange({ name: v })}
+      />
+      <SelectField
+        label={t('policies.match.operator')}
+        value={c.operator}
+        readOnly={readOnly}
+        tip={t('policies.match.operatorTip')}
+        options={MATCH_OPERATORS.map((o) => ({ value: o, label: t(`policies.match.operators.${o}`), tip: t(`policies.match.operatorTips.${o}`) }))}
+        onChange={(v) => onChange({ operator: v })}
+      />
+      <TextField
+        label={t('policies.match.value')}
+        value={valueless ? '' : c.value}
+        readOnly={readOnly || valueless}
+        mono
+        placeholder={valueless ? t('policies.match.valueNotUsed') : valueHint}
+        tip={valueless ? t('policies.match.valueUnusedTip') : t('policies.match.valueTip')}
+        onChange={(v) => onChange({ value: v })}
+      />
+      <CheckboxField
+        label={t('policies.match.ignoreCase')}
+        checked={c.ignoreCase}
+        readOnly={readOnly}
+        tip={t('policies.match.ignoreCaseTip')}
+        onChange={(v) => onChange({ ignoreCase: v })}
+      />
+      {onRemove ? <RowActions index={0} count={1} readOnly={readOnly} removeTip={removeTip} onRemove={() => onRemove()} /> : <span />}
+    </div>
+  );
+}
+
+MatchConditionRow.propTypes = {
+  c: PropTypes.object.isRequired,
+  onChange: PropTypes.func.isRequired,
+  onRemove: PropTypes.func,
+  readOnly: PropTypes.bool,
+  t: PropTypes.func.isRequired,
+  testId: PropTypes.string,
+  removeTip: PropTypes.string,
+};
+
 function MatchSection({ p, set, readOnly, t }) {
   const rows = p.matchConditions;
   const update = (i, patch) => set('matchConditions', rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
     <>
       <Help>{t('policies.match.help')}</Help>
+      <div className="pol-subhead" title={t('policies.match.flatTitleTip')}>
+        {t('policies.match.flatTitle')}
+      </div>
       {rows.length === 0 && <p className="pol-muted">{t('policies.empty')}</p>}
-      {rows.map((r, i) => {
-        const valueless = VALUELESS_OPERATORS.includes(r.operator);
-        return (
-          <div className="pol-row pol-row--match" key={i} data-testid={`match-row-${i}`}>
-            <SelectField
-              label={t('policies.match.source')}
-              value={r.source}
-              readOnly={readOnly}
-              tip={t('policies.match.sourceTip')}
-              options={MATCH_SOURCES.map((s) => ({ value: s, label: t(`policies.match.sources.${s}`), tip: t(`policies.match.sourceTips.${s}`) }))}
-              onChange={(v) => update(i, { source: v })}
-            />
-            <TextField
-              label={t('policies.match.name')}
-              value={r.name}
-              readOnly={readOnly}
-              mono
-              tip={t('policies.match.nameTip')}
-              onChange={(v) => update(i, { name: v })}
-            />
-            <SelectField
-              label={t('policies.match.operator')}
-              value={r.operator}
-              readOnly={readOnly}
-              tip={t('policies.match.operatorTip')}
-              options={MATCH_OPERATORS.map((o) => ({ value: o, label: t(`policies.match.operators.${o}`), tip: t(`policies.match.operatorTips.${o}`) }))}
-              onChange={(v) => update(i, { operator: v })}
-            />
-            <TextField
-              label={t('policies.match.value')}
-              value={valueless ? '' : r.value}
-              readOnly={readOnly || valueless}
-              mono
-              placeholder={valueless ? t('policies.match.valueNotUsed') : r.operator === 'In' ? t('policies.match.valueHintIn') : undefined}
-              tip={valueless ? t('policies.match.valueUnusedTip') : t('policies.match.valueTip')}
-              onChange={(v) => update(i, { value: v })}
-            />
-            <CheckboxField
-              label={t('policies.match.ignoreCase')}
-              checked={r.ignoreCase}
-              readOnly={readOnly}
-              tip={t('policies.match.ignoreCaseTip')}
-              onChange={(v) => update(i, { ignoreCase: v })}
-            />
-            <RowActions
-              index={i}
-              count={rows.length}
-              readOnly={readOnly}
-              removeTip={t('policies.match.removeTip')}
-              onRemove={(idx) => set('matchConditions', rows.filter((_, j) => j !== idx))}
-            />
-          </div>
-        );
-      })}
+      {rows.map((r, i) => (
+        <MatchConditionRow
+          key={i}
+          c={r}
+          testId={`match-row-${i}`}
+          readOnly={readOnly}
+          t={t}
+          removeTip={t('policies.match.removeTip')}
+          onChange={(patch) => update(i, patch)}
+          onRemove={() => set('matchConditions', rows.filter((_, j) => j !== i))}
+        />
+      ))}
       {!readOnly && (
         <button type="button" className="btn btn-secondary btn-sm" title={t('policies.match.addRowTip')} onClick={() => set('matchConditions', [...rows, defaultMatchCondition()])}>
           <Icons.Plus size={14} />
           {t('policies.match.addRow')}
         </button>
       )}
+      <MatchExpressionEditor expr={p.match} onChange={(v) => set('match', v)} readOnly={readOnly} t={t} />
     </>
   );
 }
 MatchSection.propTypes = sectionPropTypes;
+
+// Composable match expression (endpoint `match`): a tree of All / Any / Not groups over conditions.
+function MatchExpressionEditor({ expr, onChange, readOnly, t }) {
+  const errors = expr == null ? [] : validateMatchExpression(expr, t);
+  return (
+    <section className="pol-mexpr" aria-label={t('policies.match.expr.title')} data-testid="match-expression">
+      <div className="pol-mexpr__header">
+        <div className="pol-subhead" title={t('policies.match.expr.titleTip')}>
+          {t('policies.match.expr.title')}
+        </div>
+        {expr != null && !readOnly && (
+          <button type="button" className="btn btn-danger btn-sm" title={t('policies.match.expr.removeAllTip')} onClick={() => onChange(null)}>
+            <Icons.Trash size={14} />
+            {t('policies.match.expr.removeAll')}
+          </button>
+        )}
+      </div>
+      <Help>{t('policies.match.expr.help', { depth: MAX_MATCH_EXPRESSION_DEPTH, nodes: MAX_MATCH_EXPRESSION_NODES })}</Help>
+      {expr == null ? (
+        <>
+          <p className="pol-muted">{t('policies.match.expr.none')}</p>
+          {!readOnly && (
+            <div className="pol-mexpr__actions">
+              <button type="button" className="btn btn-secondary btn-sm" title={t('policies.match.expr.createTip')} onClick={() => onChange(defaultMatchGroup('all'))}>
+                <Icons.Plus size={14} />
+                {t('policies.match.expr.create')}
+              </button>
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="pol-mexpr__summary" title={t('policies.match.expr.summaryTip')}>
+            <span className="pol-mexpr__summary-label">{t('policies.match.expr.summaryLabel')}</span>
+            <code className="pol-mono" data-testid="match-expression-summary">
+              {matchExpressionSummary(expr, t)}
+            </code>
+          </div>
+          <MatchNodeEditor root={expr} node={expr} path={[]} onChange={onChange} readOnly={readOnly} t={t} />
+          {errors.length > 0 && <ValidationList tone="warning" errors={errors} />}
+        </>
+      )}
+    </section>
+  );
+}
+
+MatchExpressionEditor.propTypes = {
+  expr: PropTypes.object,
+  onChange: PropTypes.func.isRequired,
+  readOnly: PropTypes.bool,
+  t: PropTypes.func.isRequired,
+};
+
+// One node of the expression at `path` (root: []). Groups render their entries indented under a kind toggle;
+// leaves render the condition fields. `onRemove` is absent for the root (the expression's own remove button).
+function MatchNodeEditor({ root, node, path, onChange, onRemove, readOnly, t }) {
+  const kind = matchNodeKind(node);
+  const id = path.length === 0 ? 'root' : path.join('-');
+  const depth = path.length + 1;
+  const update = (fn) => onChange(updateMatchNode(root, path, fn));
+
+  if (kind === 'condition') {
+    return (
+      <MatchConditionRow
+        c={node.condition}
+        testId={`match-expr-leaf-${id}`}
+        readOnly={readOnly}
+        t={t}
+        removeTip={t('policies.match.expr.removeConditionTip')}
+        onChange={(patch) => update((n) => ({ ...n, condition: { ...n.condition, ...patch } }))}
+        onRemove={onRemove}
+      />
+    );
+  }
+
+  if (!isMatchGroupKind(kind)) {
+    return (
+      <div className="pol-row pol-mexpr__unknown" data-testid={`match-expr-unknown-${id}`}>
+        <span className="pol-muted">{t('policies.match.expr.unknownNode')}</span>
+        {onRemove && <RowActions index={0} count={1} readOnly={readOnly} removeTip={t('policies.match.expr.removeGroupTip')} onRemove={() => onRemove()} />}
+      </div>
+    );
+  }
+
+  const children = matchNodeChildren(node);
+  // A child group starts with one condition, so it needs two more levels; a condition needs one.
+  const canAddCondition = depth + 1 <= MAX_MATCH_EXPRESSION_DEPTH && (kind !== 'not' || children.length === 0);
+  const canAddGroup = depth + 2 <= MAX_MATCH_EXPRESSION_DEPTH && (kind !== 'not' || children.length === 0);
+  const showAdd = !readOnly && (kind !== 'not' || children.length === 0);
+  return (
+    <div className={`pol-mexpr__group pol-mexpr__group--${kind}`} data-testid={`match-expr-group-${id}`}>
+      <div className="pol-mexpr__group-head">
+        {readOnly ? (
+          <Badge tone="neutral" title={t(`policies.match.expr.kindTips.${kind}`)}>
+            {t(`policies.match.expr.kinds.${kind}`)}
+          </Badge>
+        ) : (
+          <Segmented
+            size="sm"
+            ariaLabel={t('policies.match.expr.kind')}
+            value={kind}
+            options={MATCH_GROUP_KINDS.map((k) => ({ value: k, label: t(`policies.match.expr.kinds.${k}`), title: t(`policies.match.expr.kindTips.${k}`) }))}
+            onChange={(k) => update((n) => setMatchGroupKind(n, k))}
+          />
+        )}
+        <span className="pol-mexpr__kind-help">{t(`policies.match.expr.kindHelp.${kind}`)}</span>
+        {onRemove && !readOnly && (
+          <Tooltip tip={t('policies.match.expr.removeGroupTip')}>
+            <button type="button" className="btn btn-danger btn-sm pol-mexpr__remove" aria-label={t('policies.match.expr.removeGroup')} onClick={() => onRemove()}>
+              <Icons.Trash size={14} />
+            </button>
+          </Tooltip>
+        )}
+      </div>
+      <div className="pol-mexpr__children">
+        {children.length === 0 && <p className="pol-muted">{kind === 'not' ? t('policies.match.expr.emptyNot') : t('policies.match.expr.emptyGroup')}</p>}
+        {children.map((child, i) => (
+          <MatchNodeEditor
+            key={i}
+            root={root}
+            node={child}
+            path={[...path, i]}
+            onChange={onChange}
+            onRemove={() => onChange(removeMatchNode(root, [...path, i]))}
+            readOnly={readOnly}
+            t={t}
+          />
+        ))}
+      </div>
+      {showAdd && (
+        <div className="pol-mexpr__actions">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={!canAddCondition}
+            title={canAddCondition ? t('policies.match.expr.addConditionTip') : t('policies.match.expr.depthLimitTip', { max: MAX_MATCH_EXPRESSION_DEPTH })}
+            onClick={() => onChange(addMatchChild(root, path, defaultMatchLeaf()))}
+          >
+            <Icons.Plus size={14} />
+            {t('policies.match.expr.addCondition')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            disabled={!canAddGroup}
+            title={canAddGroup ? t('policies.match.expr.addGroupTip') : t('policies.match.expr.depthLimitTip', { max: MAX_MATCH_EXPRESSION_DEPTH })}
+            onClick={() => onChange(addMatchChild(root, path, defaultMatchGroup('any')))}
+          >
+            <Icons.Plus size={14} />
+            {t('policies.match.expr.addGroup')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+MatchNodeEditor.propTypes = {
+  root: PropTypes.object.isRequired,
+  node: PropTypes.any,
+  path: PropTypes.arrayOf(PropTypes.number).isRequired,
+  onChange: PropTypes.func.isRequired,
+  onRemove: PropTypes.func,
+  readOnly: PropTypes.bool,
+  t: PropTypes.func.isRequired,
+};
 
 // ---- Header rules ----
 function HeaderRulesSection({ p, set, readOnly, t }) {

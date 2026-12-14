@@ -9,8 +9,15 @@
 
 export const KEY_SOURCES = ['ClientIp', 'Header', 'Cookie', 'Query', 'RouteParameter', 'AuthIdentity', 'Global'];
 export const KEY_SOURCES_NEEDING_NAME = ['Header', 'Cookie', 'Query', 'RouteParameter'];
-export const MATCH_SOURCES = ['Header', 'Query', 'Cookie'];
-export const MATCH_OPERATORS = ['Equals', 'NotEquals', 'Present', 'Absent', 'Prefix', 'Suffix', 'Contains', 'Regex', 'In'];
+// Match condition sources. Method, Path, Host, and ClientIp (7.4.0) take no name; the server ignores it.
+export const MATCH_SOURCES = ['Header', 'Query', 'Cookie', 'Method', 'Path', 'Host', 'ClientIp'];
+export const MATCH_SOURCES_NEEDING_NAME = ['Header', 'Query', 'Cookie'];
+export const MATCH_OPERATORS = ['Equals', 'NotEquals', 'Present', 'Absent', 'Prefix', 'Suffix', 'Contains', 'Regex', 'In', 'Cidr'];
+// Group kinds of a composable match expression (endpoint `match`, server MatchExpression), and its limits
+// (PolicyValidator.MaxMatchExpressionDepth / MaxMatchExpressionNodes; the root is level 1).
+export const MATCH_GROUP_KINDS = ['all', 'any', 'not'];
+export const MAX_MATCH_EXPRESSION_DEPTH = 8;
+export const MAX_MATCH_EXPRESSION_NODES = 128;
 export const VALUELESS_OPERATORS = ['Present', 'Absent'];
 export const HEADER_PHASES = ['Request', 'Response'];
 export const HEADER_ACTIONS = ['Add', 'Set', 'Remove'];
@@ -500,6 +507,325 @@ function coerceNumber(v, fallback) {
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
 }
 
+// ---- Match expressions -----------------------------------------------------------------------------
+//
+// An endpoint's `match` (server MatchExpression) is null or a node with exactly one member set: `all` or
+// `any` (arrays of nodes), `not` (one node), or `condition` (a leaf shaped like a flat match condition).
+// Nodes are addressed by a path of child indices from the root; the single child of a `not` is index 0.
+
+// A new leaf node holding an empty condition.
+export const defaultMatchLeaf = () => ({ condition: defaultMatchCondition() });
+
+// A new group of the given kind ('all', 'any', or 'not') holding one empty condition.
+export function defaultMatchGroup(kind = 'all') {
+  if (kind === 'not') return { not: defaultMatchLeaf() };
+  return { [kind === 'any' ? 'any' : 'all']: [defaultMatchLeaf()] };
+}
+
+// Kind of a node: 'all', 'any', 'not', 'condition', or null when no member is set. Null members (the
+// server may serialize unset members as null) are ignored; the first set member wins.
+export function matchNodeKind(node) {
+  if (!isPlainObject(node)) return null;
+  if (Array.isArray(node.all)) return 'all';
+  if (Array.isArray(node.any)) return 'any';
+  if (node.not !== undefined && node.not !== null) return 'not';
+  if (isPlainObject(node.condition)) return 'condition';
+  // A Not group whose child was removed in the editor: kept as { not: null } until a child is added.
+  if (Object.prototype.hasOwnProperty.call(node, 'not') && node.not === null && !hasOtherMember(node, 'not')) return 'not';
+  return null;
+}
+
+function hasOtherMember(node, except) {
+  return ['all', 'any', 'not', 'condition'].some((k) => k !== except && Object.prototype.hasOwnProperty.call(node, k));
+}
+
+export function isMatchGroupKind(kind) {
+  return kind === 'all' || kind === 'any' || kind === 'not';
+}
+
+// Children of a group node (the one child of a Not, when set); [] for leaves.
+export function matchNodeChildren(node) {
+  const kind = matchNodeKind(node);
+  if (kind === 'all' || kind === 'any') return node[kind];
+  if (kind === 'not') return node.not == null ? [] : [node.not];
+  return [];
+}
+
+// Normalize a match expression, preserving unknown fields. Null (or anything that is not an object) is null.
+export function normalizeMatchExpression(node) {
+  if (!isPlainObject(node)) return null;
+  const out = clone(node);
+  const kind = matchNodeKind(node);
+  // Drop members the server serialized as null beside the one that is set, so edits see a single member.
+  if (kind != null && node[kind] != null)
+    ['all', 'any', 'not', 'condition'].forEach((k) => {
+      if (k !== kind && out[k] === null) delete out[k];
+    });
+  if (kind === 'all' || kind === 'any') out[kind] = node[kind].map((c) => normalizeMatchExpression(c)).filter((c) => c != null);
+  else if (kind === 'not') out.not = normalizeMatchExpression(node.not);
+  else if (kind === 'condition') out.condition = withDefaults(defaultMatchCondition(), node.condition);
+  return out;
+}
+
+// The node at `path`, or undefined.
+export function getMatchNode(root, path) {
+  let node = root;
+  for (const i of path) {
+    node = matchNodeChildren(node)[i];
+    if (node === undefined) return undefined;
+  }
+  return node;
+}
+
+// Replace the children of a group node, keeping its kind (a Not keeps the first child, or null).
+function withMatchChildren(node, children) {
+  const kind = matchNodeKind(node);
+  if (kind === 'not') return { ...node, not: children.length > 0 ? children[0] : null };
+  return { ...node, [kind]: children };
+}
+
+// Immutable update: replaces the node at `path` with fn(node).
+export function updateMatchNode(root, path, fn) {
+  if (path.length === 0) return fn(root);
+  const [head, ...rest] = path;
+  const children = matchNodeChildren(root).slice();
+  children[head] = updateMatchNode(children[head], rest, fn);
+  return withMatchChildren(root, children);
+}
+
+// Immutable removal of the node at `path` (a non-empty path). Removing the child of a Not leaves the Not
+// empty ({ not: null }) so another child can be added in its place.
+export function removeMatchNode(root, path) {
+  const parentPath = path.slice(0, -1);
+  const index = path[path.length - 1];
+  return updateMatchNode(root, parentPath, (parent) =>
+    withMatchChildren(
+      parent,
+      matchNodeChildren(parent).filter((_, i) => i !== index)
+    )
+  );
+}
+
+// Immutable append of a child to the group at `path` (a Not takes it only while it is empty).
+export function addMatchChild(root, path, child) {
+  return updateMatchNode(root, path, (group) => {
+    const kind = matchNodeKind(group);
+    if (kind === 'not') return group.not == null ? { ...group, not: child } : group;
+    if (kind !== 'all' && kind !== 'any') return group;
+    return { ...group, [kind]: [...group[kind], child] };
+  });
+}
+
+// A group switched to another kind without losing entries: All <-> Any keeps the list; a group with several
+// entries becomes Not of a group of the previous kind (Not(Any(a, b)) holds when none hold); one entry becomes
+// the Not's child; a Not becomes a list holding its child.
+export function setMatchGroupKind(node, kind) {
+  const from = matchNodeKind(node);
+  if (!isMatchGroupKind(from) || !isMatchGroupKind(kind) || from === kind) return node;
+  const children = matchNodeChildren(node);
+  const rest = { ...node };
+  delete rest.all;
+  delete rest.any;
+  delete rest.not;
+  delete rest.condition;
+  if (kind === 'not') {
+    if (children.length === 0) return { ...rest, not: null };
+    if (children.length === 1) return { ...rest, not: children[0] };
+    return { ...rest, not: { [from]: children } };
+  }
+  return { ...rest, [kind]: children };
+}
+
+// Total node count (groups and leaves) and depth (root is level 1) of an expression.
+export function matchExpressionStats(node) {
+  if (!isPlainObject(node)) return { nodes: 0, depth: 0, leaves: 0 };
+  let nodes = 1;
+  let depth = 1;
+  let leaves = matchNodeKind(node) === 'condition' ? 1 : 0;
+  for (const c of matchNodeChildren(node)) {
+    const s = matchExpressionStats(c);
+    nodes += s.nodes;
+    leaves += s.leaves;
+    depth = Math.max(depth, s.depth + 1);
+  }
+  return { nodes, depth, leaves };
+}
+
+export function matchSourceNeedsName(source) {
+  return MATCH_SOURCES_NEEDING_NAME.includes(source);
+}
+
+// One condition as sent to the server: trimmed name, no name for nameless sources (the server's setter
+// rejects a blank one), and a null value for Present/Absent when blank.
+export function buildMatchConditionPayload(c) {
+  const out = { ...c };
+  const name = String(c.name ?? '').trim();
+  if (matchSourceNeedsName(c.source)) out.name = name;
+  else if (name === '') delete out.name;
+  else out.name = name;
+  out.value = VALUELESS_OPERATORS.includes(c.operator) ? (c.value === '' ? null : c.value ?? null) : c.value ?? '';
+  return out;
+}
+
+// One node as sent to the server: exactly one member per node; null for a node with no member.
+export function buildMatchExpressionPayload(node) {
+  const kind = matchNodeKind(node);
+  if (kind === 'all' || kind === 'any') return { [kind]: node[kind].map(buildMatchExpressionPayload).filter((c) => c != null) };
+  if (kind === 'not') return { not: node.not == null ? null : buildMatchExpressionPayload(node.not) };
+  if (kind === 'condition') return { condition: buildMatchConditionPayload(withDefaults(defaultMatchCondition(), node.condition)) };
+  return null;
+}
+
+// A light check for regex constructs the .NET non-backtracking engine rejects (backreferences, lookarounds,
+// atomic groups, conditionals). The server is authoritative; this only catches the common cases early.
+export function regexNeedsBacktracking(pattern) {
+  const s = String(pattern ?? '');
+  let inClass = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === '\\') {
+      const next = s[i + 1];
+      if (!inClass && next != null && /[1-9]/.test(next)) return true;
+      if (!inClass && next === 'k' && (s[i + 2] === '<' || s[i + 2] === "'")) return true;
+      i++;
+      continue;
+    }
+    if (inClass) {
+      if (ch === ']') inClass = false;
+      continue;
+    }
+    if (ch === '[') {
+      inClass = true;
+      if (s[i + 1] === ']') i++;
+      continue;
+    }
+    if (ch === '(' && s[i + 1] === '?') {
+      const rest = s.substring(i + 2, i + 5);
+      if (/^(=|!|<=|<!|>|\()/.test(rest)) return true;
+    }
+  }
+  return false;
+}
+
+// Comma-separated CIDR list entries that are not an address or range ([] when all are valid).
+export function invalidCidrEntries(value) {
+  return String(value ?? '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter((x) => x !== '' && !isValidCidr(x));
+}
+
+function cidrListIsBlank(value) {
+  return String(value ?? '')
+    .split(',')
+    .every((x) => x.trim() === '');
+}
+
+const SUMMARY_LIST_OPERATORS = ['In', 'Cidr'];
+
+// One condition as readable text, e.g. `header x-beta = "1"` or `client IP in 10.0.0.0/8`.
+export function matchConditionSummary(condition, t) {
+  const c = withDefaults(defaultMatchCondition(), condition);
+  const source = MATCH_SOURCES.includes(c.source) ? t(`policies.match.summary.sources.${c.source}`) : String(c.source);
+  const name = String(c.name ?? '').trim();
+  const subject = matchSourceNeedsName(c.source) && name !== '' ? `${source} ${name}` : source;
+  const op = MATCH_OPERATORS.includes(c.operator) ? t(`policies.match.summary.operators.${c.operator}`) : String(c.operator);
+  let text;
+  if (VALUELESS_OPERATORS.includes(c.operator)) text = t('policies.match.summary.leafNoValue', { subject, op });
+  else {
+    const raw = String(c.value ?? '');
+    const value = SUMMARY_LIST_OPERATORS.includes(c.operator) ? raw.split(',').map((x) => x.trim()).filter(Boolean).join(', ') : `"${raw}"`;
+    text = t('policies.match.summary.leaf', { subject, op, value });
+  }
+  return c.ignoreCase && c.operator !== 'Cidr' && !VALUELESS_OPERATORS.includes(c.operator)
+    ? t('policies.match.summary.ignoreCase', { text })
+    : text;
+}
+
+// A whole expression as one line, e.g. `ANY(header x-beta = "1", ALL(client IP in 10.0.0.0/8, NOT(cookie legacy present)))`.
+export function matchExpressionSummary(node, t) {
+  const kind = matchNodeKind(node);
+  if (kind === 'condition') return matchConditionSummary(node.condition, t);
+  if (isMatchGroupKind(kind)) {
+    const inner = matchNodeChildren(node).map((c) => matchExpressionSummary(c, t)).join(', ');
+    return `${t(`policies.match.summary.kinds.${kind}`)}(${inner})`;
+  }
+  return '?';
+}
+
+// Everything an endpoint's request must satisfy beyond path and method: the flat conditions and the
+// expression, joined with AND. Empty string when neither is set. Long text is cut at `max` characters.
+export function endpointMatchSummary(endpoint, t, max = 600) {
+  const e = isPlainObject(endpoint) ? endpoint : {};
+  const parts = arr(e.matchConditions).map((c) => matchConditionSummary(c, t));
+  if (isPlainObject(e.match)) parts.push(matchExpressionSummary(e.match, t));
+  const text = parts.join(` ${t('policies.match.summary.and')} `);
+  return text.length > max ? `${text.substring(0, max - 1)}…` : text;
+}
+
+// Location of the node at `path` for messages, e.g. "Any › 2 › Not": each group's kind, the 1-based position of
+// each entry in an All or Any, and "Condition" for a leaf.
+export function matchNodeLocation(root, path, t) {
+  const label = (node) => {
+    const kind = matchNodeKind(node);
+    return kind ? t(`policies.match.expr.kinds.${kind}`) : '?';
+  };
+  const parts = [label(root)];
+  let node = root;
+  for (const i of path) {
+    const kind = matchNodeKind(node);
+    if (kind === 'all' || kind === 'any') parts.push(String(i + 1));
+    node = matchNodeChildren(node)[i];
+    parts.push(label(node));
+  }
+  return parts.join(' › ');
+}
+
+function validateMatchConditionAt(errors, t, c, where) {
+  const name = String(c.name ?? '').trim();
+  if (matchSourceNeedsName(c.source)) {
+    if (name === '') errors.push(t('policies.v.matchExprName', { where, source: c.source }));
+    else if (c.source === 'Header' && !isToken(name)) errors.push(t('policies.v.matchExprHeaderName', { where, value: name }));
+  }
+  if (!VALUELESS_OPERATORS.includes(c.operator) && (c.value == null || c.value === ''))
+    errors.push(t('policies.v.matchExprValue', { where, op: c.operator }));
+  else if (c.operator === 'Cidr') {
+    const bad = invalidCidrEntries(c.value);
+    if (bad.length > 0) errors.push(t('policies.v.matchExprCidr', { where, value: bad[0] }));
+    else if (cidrListIsBlank(c.value)) errors.push(t('policies.v.matchExprValue', { where, op: c.operator }));
+  } else if (c.operator === 'Regex' && regexNeedsBacktracking(c.value))
+    errors.push(t('policies.v.matchExprRegex', { where }));
+}
+
+// Client-side mirror of the server's InvalidMatchExpression checks. Returns translated messages.
+export function validateMatchExpression(root, t) {
+  const errors = [];
+  if (root == null) return errors;
+  if (!isPlainObject(root)) return [t('policies.v.matchExprNode', { where: '?' })];
+  const stats = matchExpressionStats(root);
+  if (stats.nodes > MAX_MATCH_EXPRESSION_NODES)
+    errors.push(t('policies.v.matchExprNodes', { total: stats.nodes, max: MAX_MATCH_EXPRESSION_NODES }));
+  let depthReported = false;
+  const visit = (node, path) => {
+    const where = matchNodeLocation(root, path, t);
+    if (path.length + 1 > MAX_MATCH_EXPRESSION_DEPTH) {
+      if (!depthReported) errors.push(t('policies.v.matchExprDepth', { where, max: MAX_MATCH_EXPRESSION_DEPTH }));
+      depthReported = true;
+      return;
+    }
+    const kind = matchNodeKind(node);
+    if (kind == null) errors.push(t('policies.v.matchExprNode', { where }));
+    else if (kind === 'condition') validateMatchConditionAt(errors, t, withDefaults(defaultMatchCondition(), node.condition), where);
+    else {
+      const children = matchNodeChildren(node);
+      if (children.length === 0) errors.push(t('policies.v.matchExprEmpty', { where }));
+      children.forEach((c, i) => visit(c, [...path, i]));
+    }
+  };
+  visit(root, []);
+  return errors;
+}
+
 // ---- Endpoint normalization ------------------------------------------------------------------------
 
 // Normalize the policy members of an endpoint record, preserving every other field.
@@ -513,6 +839,7 @@ export function normalizeEndpointPolicies(endpoint) {
     ...clone(e),
     hosts: arr(e.hosts).slice(),
     matchConditions: arr(e.matchConditions).map((c) => withDefaults(defaultMatchCondition(), c)),
+    match: normalizeMatchExpression(e.match),
     headerRules: arr(e.headerRules).map((r) => withDefaults(defaultHeaderRule(), r)),
     rateLimit: withDefaults(defaultRateLimit(), e.rateLimit),
     cors: isPlainObject(e.cors) ? withDefaults(defaultCors(), e.cors) : null,
@@ -607,11 +934,8 @@ export function buildEndpointPayload(form) {
   ENDPOINT_CLIENT_ONLY.forEach((k) => delete p[k]);
 
   p.hosts = p.hosts.map((h) => String(h).trim()).filter(Boolean);
-  p.matchConditions = p.matchConditions.map((c) => ({
-    ...c,
-    name: String(c.name ?? '').trim(),
-    value: VALUELESS_OPERATORS.includes(c.operator) ? (c.value === '' ? null : c.value) : c.value ?? '',
-  }));
+  p.matchConditions = p.matchConditions.map(buildMatchConditionPayload);
+  p.match = p.match == null ? null : buildMatchExpressionPayload(p.match);
   p.headerRules = p.headerRules.map((r) => ({
     ...r,
     name: String(r.name ?? '').trim(),
@@ -961,11 +1285,19 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
   p.matchConditions.forEach((c, i) => {
     const n = i + 1;
     const name = String(c.name ?? '').trim();
-    if (name === '') errors.push(t('policies.v.matchName', { n }));
-    else if (c.source === 'Header' && !isToken(name)) errors.push(t('policies.v.matchHeaderName', { n }));
+    if (matchSourceNeedsName(c.source)) {
+      if (name === '') errors.push(t('policies.v.matchName', { n }));
+      else if (c.source === 'Header' && !isToken(name)) errors.push(t('policies.v.matchHeaderName', { n }));
+    }
     if (!VALUELESS_OPERATORS.includes(c.operator) && (c.value == null || c.value === ''))
       errors.push(t('policies.v.matchValue', { n, op: c.operator }));
+    else if (c.operator === 'Cidr') {
+      const bad = invalidCidrEntries(c.value);
+      if (bad.length > 0) errors.push(t('policies.v.matchCidr', { n, value: bad[0] }));
+      else if (cidrListIsBlank(c.value)) errors.push(t('policies.v.matchValue', { n, op: c.operator }));
+    }
   });
+  errors.push(...validateMatchExpression(p.match, t));
 
   p.headerRules.forEach((r, i) => {
     const n = i + 1;
@@ -1335,6 +1667,7 @@ export function activePolicyBadges(endpoint) {
   if (p.ipFilter.enabled) out.push({ key: 'ipFilter', tone: 'info' });
   if (p.affinity.cookie.enabled || p.affinity.learnFromResponseHeader) out.push({ key: 'affinity', tone: 'neutral' });
   if (p.hosts.length > 0) out.push({ key: 'hosts', tone: 'neutral' });
+  if (p.matchConditions.length > 0 || p.match != null) out.push({ key: 'match', tone: 'neutral' });
   if (p.headerRules.length > 0) out.push({ key: 'headerRules', tone: 'neutral' });
   if (p.history && (!p.history.enabled || Number(p.history.sampleRate) < 1)) out.push({ key: 'history', tone: 'neutral' });
   if (hooksActive(endpoint)) out.push({ key: 'hooks', tone: 'accent' });
@@ -1346,7 +1679,7 @@ export function sectionSummary(form) {
   const p = normalizeEndpointPolicies(form);
   return {
     hosts: p.hosts.length,
-    match: p.matchConditions.length,
+    match: p.matchConditions.length + matchExpressionStats(p.match).leaves,
     headers: p.headerRules.length,
     rateLimit: p.rateLimit.enabled,
     cors: p.cors == null ? null : p.cors.enabled,

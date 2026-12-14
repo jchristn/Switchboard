@@ -1494,7 +1494,8 @@
       "affinity": "已簽署嘅親和性 cookie 令每個客戶端保持喺同一個來源。",
       "hosts": "只有 Host 名稱喺清單內嘅請求先會符合此端點。",
       "headerRules": "標頭規則會新增、設定或移除請求或回應標頭。",
-      "hooks": "嵌入應用程式嘅鉤子睇到呢個端點嘅請求或者 WebSocket 訊息。"
+      "hooks": "嵌入應用程式嘅鉤子睇到呢個端點嘅請求或者 WebSocket 訊息。",
+      "match": "只有同時符合 {{summary}} 嘅請求先會用呢個端點。"
     },
     "colLoadBalancingTip": "用嚟為每個請求揀選來源嘅負載平衡模式。將游標移到數值上可睇其作用。",
     "colActionsTip": "查看、管理路由、查看 JSON、編輯或刪除端點。",
@@ -2372,7 +2373,7 @@
       "tip": "此端點回應嘅主機名稱：確切名稱（api.example.com）、開頭萬用符（*.example.com），或者 * 表示任何主機。確切符合優先於萬用符，萬用符優先於不限主機嘅端點。留空則服務所有主機。"
     },
     "match": {
-      "help": "請求要符合所有條件，先會配對到呢個端點嘅路由。",
+      "help": "除咗路徑同方法之外，請求要用呢個端點嘅路由仲要符合嘅條件。清單入面每個條件都要成立。如果要「或」同「非」邏輯，就喺下面建立配對表達式；兩樣都設定咗嘅話，請求要兩樣都符合。",
       "source": "來源",
       "name": "名稱",
       "operator": "運算子",
@@ -2384,7 +2385,11 @@
       "sources": {
         "Header": "標頭",
         "Query": "查詢",
-        "Cookie": "Cookie"
+        "Cookie": "Cookie",
+        "Method": "方法",
+        "Path": "路徑",
+        "Host": "主機",
+        "ClientIp": "用戶端 IP"
       },
       "operators": {
         "Equals": "等於",
@@ -2395,15 +2400,20 @@
         "Suffix": "結尾係",
         "Contains": "包含",
         "Regex": "正規表示式",
-        "In": "喺清單入面"
+        "In": "喺清單入面",
+        "Cidr": "喺 IP 範圍入面"
       },
-      "sourceTip": "要檢查請求嘅邊一部分：標頭、查詢字串參數或 cookie。",
+      "sourceTip": "要檢查請求邊個部分：標頭、查詢參數或者 Cookie（要填名稱），或者方法、路徑、主機或者用戶端 IP 位址（唔使名稱）。",
       "sourceTips": {
         "Header": "檢查請求標頭（名稱不分大小寫）。",
         "Query": "檢查查詢字串參數。",
-        "Cookie": "檢查請求 cookie。"
+        "Cookie": "檢查請求 cookie。",
+        "Method": "大寫嘅請求方法，例如 GET。唔使名稱。",
+        "Path": "唔包查詢字串嘅請求路徑，例如 /api/users。唔使名稱。",
+        "Host": "請求嘅主機名稱，細階、唔包連接埠。唔使名稱。",
+        "ClientIp": "套用咗受信任代理嘅轉發標頭之後嘅用戶端 IP 位址。唔使名稱；通常同「喺 IP 範圍入面」一齊用。"
       },
-      "nameTip": "要檢查嘅標頭、查詢參數或 cookie 名稱，例如 X-Api-Version。必填。",
+      "nameTip": "要檢查嘅標頭、查詢參數或者 Cookie 嘅名稱，例如 X-Api-Version。呢啲來源一定要填。",
       "operatorTip": "請求值同「值」嘅比較方式。端點上所有條件都必須成立，其路由先會符合。",
       "operatorTips": {
         "Equals": "值剛好等於「值」時符合。",
@@ -2413,14 +2423,91 @@
         "Prefix": "值以「值」開頭時符合。",
         "Suffix": "值以「值」結尾時符合。",
         "Contains": "值任何位置包含「值」時符合。",
-        "Regex": "值符合「值」中嘅 .NET 正規表示式時符合。評估限制為 100 毫秒；逾時視為不符合。",
-        "In": "值等於「值」中以逗號分隔嘅其中一項時符合。"
+        "Regex": "當個值符合「值」入面嘅 .NET 正規表示式就會配對。喺清單入面，計算限時 100 毫秒，逾時當唔配對。喺配對表達式入面，模式由非回溯引擎執行，所以唔准用反向參照、前後查看、原子群組同條件分支。",
+        "In": "值等於「值」中以逗號分隔嘅其中一項時符合。",
+        "Cidr": "當個值係「值」入面用逗號分隔嘅其中一個位址或者 CIDR 範圍入面嘅 IP 位址，就會配對，例如 10.0.0.0/8, 2001:db8::/32。通常同用戶端 IP 一齊用。"
       },
-      "valueTip": "要比較嘅值。Regex 為 .NET 正規表示式；In 為以逗號分隔嘅清單。",
+      "valueTip": "用嚟比較嘅值。Regex 係 .NET 正規表示式；「喺清單入面」係逗號分隔嘅清單；「喺 IP 範圍入面」係逗號分隔嘅 IP 位址或者 CIDR 範圍。",
       "valueUnusedTip": "不使用：Present 同 Absent 只檢查屬性是否存在。",
-      "ignoreCaseTip": "比較時唔理會字母大小寫（適用於 Equals、Not equals、Starts with、Ends with、Contains、Regex 同 In）。預設關閉。",
-      "addRowTip": "新增另一個條件。所有條件都必須成立；有條件嘅端點會先於冇條件嘅端點被嘗試。",
-      "removeTip": "刪除此比對條件。端點之後會符合請求，而唔理此屬性。"
+      "ignoreCaseTip": "比較嗰陣唔理大細階（適用於等於、唔等於、開頭係、結尾係、包含、正規表示式同喺清單入面；唔適用於喺 IP 範圍入面）。預設關閉。",
+      "addRowTip": "喺清單加多個條件。所有條件都要成立；有條件或者配對表達式嘅端點會比冇嘅端點早啲試。",
+      "removeTip": "刪除此比對條件。端點之後會符合請求，而唔理此屬性。",
+      "flatTitle": "條件（全部都要成立）",
+      "flatTitleTip": "簡單清單：每個條件都要成立。如果仲設定咗配對表達式，清單同表達式都要成立。",
+      "nameUnusedTip": "唔使用：方法、路徑、主機同用戶端 IP 直接讀取屬性，冇名稱。",
+      "valueHintCidr": "位址或者 CIDR 範圍，用逗號分隔",
+      "summary": {
+        "sources": {
+          "Header": "標頭",
+          "Query": "查詢",
+          "Cookie": "Cookie",
+          "Method": "方法",
+          "Path": "路徑",
+          "Host": "主機",
+          "ClientIp": "用戶端 IP"
+        },
+        "operators": {
+          "Equals": "=",
+          "NotEquals": "≠",
+          "Present": "存在",
+          "Absent": "唔存在",
+          "Prefix": "開頭係",
+          "Suffix": "結尾係",
+          "Contains": "包含",
+          "Regex": "符合",
+          "In": "屬於",
+          "Cidr": "屬於"
+        },
+        "kinds": {
+          "all": "全部",
+          "any": "任一",
+          "not": "非"
+        },
+        "leaf": "{{subject}} {{op}} {{value}}",
+        "leafNoValue": "{{subject}} {{op}}",
+        "ignoreCase": "{{text}}（唔理大細階）",
+        "and": "同"
+      },
+      "expr": {
+        "title": "配對表達式",
+        "titleTip": "由「全部」、「任一」同「非」群組組成嘅可選條件樹，用嚟表達簡單清單做唔到嘅「或」同「非」邏輯。",
+        "help": "用「全部」（每項都成立）、「任一」（最少一項成立）同「非」（入面嗰項唔成立）組合條件。如果上面清單都有條件，請求要同時符合清單同表達式。最多 {{depth}} 層，總共 {{nodes}} 項。",
+        "none": "冇配對表達式。",
+        "create": "建立配對表達式",
+        "createTip": "用一個包含一個條件嘅「全部」群組開始表達式。可以將群組轉做「任一」或者「非」，再加條件或者巢狀群組。",
+        "removeAll": "移除表達式",
+        "removeAllTip": "刪除成個配對表達式。上面嘅條件清單會保留。",
+        "summaryLabel": "意思係：",
+        "summaryTip": "成個表達式寫成一行，同伺服器計算嘅方式一樣。",
+        "kind": "群組類型",
+        "kinds": {
+          "all": "全部",
+          "any": "任一",
+          "not": "非",
+          "condition": "條件"
+        },
+        "kindTips": {
+          "all": "全部：每項都成立先成立（與）。",
+          "any": "任一：最少一項成立就成立（或）。",
+          "not": "非：將佢唯一嗰項取反，嗰項唔成立就成立。將有幾項嘅群組轉做「非」，嗰啲項會保留喺一個巢狀群組入面：「任一」嘅「非」即係一項都唔成立。"
+        },
+        "kindHelp": {
+          "all": "每項都要成立。",
+          "any": "最少一項要成立。",
+          "not": "嗰項一定唔可以成立。"
+        },
+        "addCondition": "新增條件",
+        "addConditionTip": "喺呢個群組加一個條件。",
+        "addGroup": "新增群組",
+        "addGroupTip": "喺呢個群組加一個巢狀群組。新群組係包含一個條件嘅「任一」。",
+        "depthLimitTip": "表達式最多可以有 {{max}} 層。",
+        "removeGroup": "移除群組",
+        "removeGroupTip": "刪除呢個群組同入面所有嘢。",
+        "removeConditionTip": "喺群組度刪除呢個條件。",
+        "emptyGroup": "呢個群組冇項目。請加條件或者群組。",
+        "emptyNot": "「非」需要一項。請加條件或者群組。",
+        "unknownNode": "呢項唔係條件亦唔係群組，冇得儲存。請移除佢。"
+      }
     },
     "headers": {
       "help": "新增、設定或者移除傳去來源伺服器嘅請求標頭，同埋傳返俾用戶端嘅回應標頭。規則會按次序執行。",
@@ -2839,7 +2926,8 @@
       "compression": "壓縮",
       "cache": "快取",
       "history": "歷史記錄",
-      "hooks": "鉤子"
+      "hooks": "鉤子",
+      "match": "配對條件"
     },
     "origin": {
       "healthRules": "健康檢查規則",
@@ -3162,7 +3250,17 @@
       "learnedRefreshInterval": "有效期更新間隔 ({{value}}) 一定要細過學習條目有效期 ({{ttl}}) 嘅一半。",
       "responseModeRuleType": "回應模式規則 {{n}}：'{{value}}' 唔係 type/subtype、type/* 或者 */*（唔帶參數）。",
       "responseModeRuleMode": "回應模式規則 {{n}}：請揀 HeadersOnly、Buffered、EventStream 或者 Stream。",
-      "responseModeRulesTooMany": "回應模式規則最多 {{max}} 條。"
+      "responseModeRulesTooMany": "回應模式規則最多 {{max}} 條。",
+      "matchCidr": "配對條件 {{n}}：「{{value}}」唔係 IP 位址亦唔係 CIDR 範圍。",
+      "matchExprNode": "配對表達式（{{where}}）：每項一定要啱啱好係「全部」、「任一」、「非」或者條件其中之一。",
+      "matchExprEmpty": "配對表達式（{{where}}）：群組冇項目。",
+      "matchExprDepth": "配對表達式（{{where}}）：巢狀超過 {{max}} 層。",
+      "matchExprNodes": "配對表達式有 {{total}} 項；最多准 {{max}} 項。",
+      "matchExprName": "配對表達式（{{where}}）：{{source}} 條件要有名稱。",
+      "matchExprHeaderName": "配對表達式（{{where}}）：「{{value}}」唔係有效嘅標頭名稱。",
+      "matchExprValue": "配對表達式（{{where}}）：運算子 {{op}} 要有值。",
+      "matchExprCidr": "配對表達式（{{where}}）：「{{value}}」唔係 IP 位址亦唔係 CIDR 範圍。",
+      "matchExprRegex": "配對表達式（{{where}}）：正規表示式用咗反向參照、前後查看、原子群組或者條件分支，配對表達式唔支援呢啲。"
     },
     "showTip": "以純文字顯示密鑰，方便你核對。請確保冇人睇到你嘅螢幕。",
     "hideTip": "再次遮蔽密鑰。",
@@ -3190,7 +3288,7 @@
     },
     "sectionTips": {
       "hosts": "將此端點限於特定 Host 名稱，例如 api.example.com 或 *.example.com。留空則服務所有主機。",
-      "match": "除路徑同方法之外，請求要使用此端點必須符合嘅額外標頭、查詢或 cookie 條件。",
+      "match": "除咗路徑同方法，請求要用呢個端點仲要符合嘅額外條件：標頭、查詢、Cookie、方法、路徑、主機或者用戶端 IP，用清單（全部要成立）同可選嘅「全部 / 任一 / 非」表達式表示。",
       "headers": "喺發送到來源嘅請求，或者傳回客戶端嘅回應上，新增、設定或移除標頭。",
       "rateLimit": "按客戶端嘅 token bucket 限制。超過限制嘅請求會收到 429 Too Many Requests 同 Retry-After。",
       "cors": "令其他網站上嘅瀏覽器應用程式可呼叫此端點嘅跨來源標頭。預設套用「設定」嘅全域 CORS 策略。",
@@ -3222,7 +3320,8 @@
       "compression": "對傳送咗相符 Accept-Encoding 標頭嘅客戶端壓縮回應，或者喺已壓縮嘅請求主體到達源站之前將佢解碼。",
       "cache": "回應快取已開啟：重複嘅 GET 同 HEAD 請求可以由快取答覆（X-Cache: HIT）。",
       "history": "呢個端點嘅請求歷史記錄已經抽樣或者已經關閉。",
-      "hooks": "嵌入 Switchboard 嘅應用程式嘅決策鉤子或者 WebSocket 攔截器喺呢個端點上運行。"
+      "hooks": "嵌入 Switchboard 嘅應用程式嘅決策鉤子或者 WebSocket 攔截器喺呢個端點上運行。",
+      "match": "請求仲要符合：{{summary}}"
     },
     "cache": {
       "help": "快取會跟從來源嘅標頭：Cache-Control、Expires、ETag、Last-Modified 同 Vary 決定儲存咩同儲存幾耐。no-store、private、Set-Cookie 同 Vary: * 嘅回應永遠唔會儲存。呢個端點嘅每個回應都會帶 X-Cache（HIT、MISS、REVALIDATED 或者 BYPASS）。",

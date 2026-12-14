@@ -1494,7 +1494,8 @@
       "affinity": "Una cookie de afinidad firmada mantiene a cada cliente en el mismo origen.",
       "hosts": "Solo las solicitudes para los nombres de Host indicados coinciden con este endpoint.",
       "headerRules": "Las reglas de encabezados agregan, establecen o eliminan encabezados de solicitud o de respuesta.",
-      "hooks": "Los hooks de la aplicación integradora ven las solicitudes o los mensajes WebSocket de este endpoint."
+      "hooks": "Los hooks de la aplicación integradora ven las solicitudes o los mensajes WebSocket de este endpoint.",
+      "match": "Solo las solicitudes que también cumplen {{summary}} usan este endpoint."
     },
     "colLoadBalancingTip": "Modo de balanceo de carga usado para elegir un origen en cada solicitud. Pase el cursor sobre un valor para ver qué hace.",
     "colActionsTip": "Ver, administrar rutas, ver JSON, editar o eliminar el endpoint.",
@@ -2378,7 +2379,7 @@
       "tip": "Nombres de host para los que responde este endpoint: un nombre exacto (api.example.com), un comodín inicial (*.example.com) o * para cualquier host. Las coincidencias exactas prevalecen sobre los comodines, y estos sobre los endpoints independientes del host. Vacío atiende todos los hosts."
     },
     "match": {
-      "help": "Todas las condiciones deben cumplirse para que una solicitud coincida con las rutas de este endpoint.",
+      "help": "Condiciones que una solicitud debe cumplir, además de la ruta y el método, para usar las rutas de este endpoint. Debe cumplirse cada condición de la lista. Para lógica O y NO, cree una expresión de coincidencia abajo; si ambas están definidas, la solicitud debe cumplir las dos.",
       "source": "Origen",
       "name": "Nombre",
       "operator": "Operador",
@@ -2390,7 +2391,11 @@
       "sources": {
         "Header": "Encabezado",
         "Query": "Consulta",
-        "Cookie": "Cookie"
+        "Cookie": "Cookie",
+        "Method": "Método",
+        "Path": "Ruta",
+        "Host": "Host",
+        "ClientIp": "IP del cliente"
       },
       "operators": {
         "Equals": "Igual a",
@@ -2401,15 +2406,20 @@
         "Suffix": "Termina en",
         "Contains": "Contiene",
         "Regex": "Regex",
-        "In": "En la lista"
+        "In": "En la lista",
+        "Cidr": "En rango IP"
       },
-      "sourceTip": "Qué parte de la solicitud inspeccionar: un encabezado, un parámetro de la cadena de consulta o una cookie.",
+      "sourceTip": "Qué parte de la solicitud inspeccionar: un encabezado, un parámetro de consulta o una cookie (requieren nombre), o el método, la ruta, el host o la dirección IP del cliente (sin nombre).",
       "sourceTips": {
         "Header": "Inspecciona un encabezado de solicitud (los nombres no distinguen mayúsculas de minúsculas).",
         "Query": "Inspecciona un parámetro de la cadena de consulta.",
-        "Cookie": "Inspecciona una cookie de la solicitud."
+        "Cookie": "Inspecciona una cookie de la solicitud.",
+        "Method": "El método de la solicitud en mayúsculas, por ejemplo GET. Sin nombre.",
+        "Path": "La ruta de la solicitud sin la cadena de consulta, por ejemplo /api/users. Sin nombre.",
+        "Host": "El nombre de host solicitado en minúsculas, sin el puerto. Sin nombre.",
+        "ClientIp": "La dirección IP del cliente, tras aplicar los encabezados de reenvío de los proxies de confianza. Sin nombre; se suele usar con En rango IP."
       },
-      "nameTip": "Nombre del encabezado, parámetro de consulta o cookie que se inspeccionará, por ejemplo X-Api-Version. Obligatorio.",
+      "nameTip": "Nombre del encabezado, parámetro de consulta o cookie que se inspecciona, por ejemplo X-Api-Version. Obligatorio para esos orígenes.",
       "operatorTip": "Cómo se compara el valor de la solicitud con Valor. Todas las condiciones del endpoint deben cumplirse para que coincidan sus rutas.",
       "operatorTips": {
         "Equals": "Coincide cuando el valor es exactamente Valor.",
@@ -2419,14 +2429,91 @@
         "Prefix": "Coincide cuando el valor empieza por Valor.",
         "Suffix": "Coincide cuando el valor termina en Valor.",
         "Contains": "Coincide cuando el valor contiene Valor en cualquier posición.",
-        "Regex": "Coincide cuando el valor cumple la expresión regular de .NET indicada en Valor. La evaluación se limita a 100 ms; un tiempo de espera agotado cuenta como no coincidencia.",
-        "In": "Coincide cuando el valor es igual a una de las entradas separadas por comas de Valor."
+        "Regex": "Coincide cuando el valor cumple la expresión regular .NET de Valor. En la lista, la evaluación se limita a 100 ms y un tiempo agotado cuenta como no coincidencia. En una expresión de coincidencia el patrón se ejecuta en el motor sin retroceso, así que no se permiten referencias inversas, búsquedas hacia delante o atrás, grupos atómicos ni condicionales.",
+        "In": "Coincide cuando el valor es igual a una de las entradas separadas por comas de Valor.",
+        "Cidr": "Coincide cuando el valor es una dirección IP dentro de alguna de las direcciones o rangos CIDR separados por comas de Valor, por ejemplo 10.0.0.0/8, 2001:db8::/32. Se suele usar con IP del cliente."
       },
-      "valueTip": "Valor con el que se compara. Para Regex, una expresión regular de .NET; para In, una lista separada por comas.",
+      "valueTip": "Valor de comparación. Para Regex, una expresión regular .NET; para En la lista, una lista separada por comas; para En rango IP, direcciones IP o rangos CIDR separados por comas.",
       "valueUnusedTip": "No se usa: Present y Absent solo comprueban si el atributo existe.",
-      "ignoreCaseTip": "Compara sin distinguir mayúsculas de minúsculas (para Equals, Not equals, Starts with, Ends with, Contains, Regex e In). Desactivado de forma predeterminada.",
-      "addRowTip": "Agrega otra condición. Todas las condiciones deben cumplirse; los endpoints con condiciones se prueban antes que los que no las tienen.",
-      "removeTip": "Elimina esta condición de coincidencia. El endpoint coincidirá entonces con las solicitudes con independencia de este atributo."
+      "ignoreCaseTip": "Comparar sin distinguir mayúsculas y minúsculas (para Igual a, Distinto de, Empieza por, Termina en, Contiene, Regex y En la lista; no para En rango IP). Desactivado de forma predeterminada.",
+      "addRowTip": "Agregar otra condición a la lista. Deben cumplirse todas; los endpoints con condiciones o expresión de coincidencia se prueban antes que los que no las tienen.",
+      "removeTip": "Elimina esta condición de coincidencia. El endpoint coincidirá entonces con las solicitudes con independencia de este atributo.",
+      "flatTitle": "Condiciones (deben cumplirse todas)",
+      "flatTitleTip": "Una lista simple: debe cumplirse cada condición. Si también hay una expresión de coincidencia, deben cumplirse la lista y la expresión.",
+      "nameUnusedTip": "No se usa: Método, Ruta, Host e IP del cliente leen el atributo directamente y no llevan nombre.",
+      "valueHintCidr": "Direcciones o rangos CIDR, separados por comas",
+      "summary": {
+        "sources": {
+          "Header": "encabezado",
+          "Query": "consulta",
+          "Cookie": "cookie",
+          "Method": "método",
+          "Path": "ruta",
+          "Host": "host",
+          "ClientIp": "IP del cliente"
+        },
+        "operators": {
+          "Equals": "=",
+          "NotEquals": "≠",
+          "Present": "presente",
+          "Absent": "ausente",
+          "Prefix": "empieza por",
+          "Suffix": "termina en",
+          "Contains": "contiene",
+          "Regex": "coincide con",
+          "In": "en",
+          "Cidr": "en"
+        },
+        "kinds": {
+          "all": "TODAS",
+          "any": "ALGUNA",
+          "not": "NO"
+        },
+        "leaf": "{{subject}} {{op}} {{value}}",
+        "leafNoValue": "{{subject}} {{op}}",
+        "ignoreCase": "{{text}} (sin distinguir mayúsculas)",
+        "and": "Y"
+      },
+      "expr": {
+        "title": "Expresión de coincidencia",
+        "titleTip": "Un árbol opcional de grupos Todas, Alguna y No sobre condiciones, para la lógica O y NO que la lista simple no puede expresar.",
+        "help": "Combine condiciones con Todas (se cumple cada entrada), Alguna (se cumple al menos una) y No (su entrada no se cumple). Si la lista de arriba también tiene condiciones, la solicitud debe cumplir la lista y la expresión. Como máximo {{depth}} niveles y {{nodes}} entradas en total.",
+        "none": "Sin expresión de coincidencia.",
+        "create": "Crear expresión de coincidencia",
+        "createTip": "Empezar una expresión con un grupo Todas que contiene una condición. Cambie el grupo a Alguna o No, y agregue condiciones o grupos anidados.",
+        "removeAll": "Quitar expresión",
+        "removeAllTip": "Eliminar toda la expresión de coincidencia. La lista de condiciones de arriba se conserva.",
+        "summaryLabel": "Se lee:",
+        "summaryTip": "La expresión completa en una línea, tal como la evalúa el servidor.",
+        "kind": "Tipo de grupo",
+        "kinds": {
+          "all": "Todas",
+          "any": "Alguna",
+          "not": "No",
+          "condition": "Condición"
+        },
+        "kindTips": {
+          "all": "Todas: se cumple cuando se cumple cada entrada (Y).",
+          "any": "Alguna: se cumple cuando se cumple al menos una entrada (O).",
+          "not": "No: niega su única entrada; se cumple cuando la entrada no se cumple. Un grupo con varias entradas cambiado a No las conserva en un grupo anidado: No de Alguna significa ninguna de ellas."
+        },
+        "kindHelp": {
+          "all": "Debe cumplirse cada entrada.",
+          "any": "Debe cumplirse al menos una entrada.",
+          "not": "La entrada no debe cumplirse."
+        },
+        "addCondition": "Agregar condición",
+        "addConditionTip": "Agregar una condición a este grupo.",
+        "addGroup": "Agregar grupo",
+        "addGroupTip": "Agregar un grupo anidado a este grupo. Empieza como Alguna con una condición.",
+        "depthLimitTip": "Una expresión puede tener como máximo {{max}} niveles de profundidad.",
+        "removeGroup": "Quitar grupo",
+        "removeGroupTip": "Eliminar este grupo y todo su contenido.",
+        "removeConditionTip": "Eliminar esta condición de su grupo.",
+        "emptyGroup": "Este grupo no tiene entradas. Agregue una condición o un grupo.",
+        "emptyNot": "No necesita una entrada. Agregue una condición o un grupo.",
+        "unknownNode": "Esta entrada no es una condición ni un grupo y no se puede guardar. Quítela."
+      }
     },
     "headers": {
       "help": "Agrega, establece o quita los encabezados de solicitud enviados a los servidores de origen y los encabezados de respuesta devueltos a los clientes. Las reglas se ejecutan en orden.",
@@ -2845,7 +2932,8 @@
       "compression": "Compresión",
       "cache": "Caché",
       "history": "Historial",
-      "hooks": "Hooks"
+      "hooks": "Hooks",
+      "match": "Condiciones"
     },
     "origin": {
       "healthRules": "Reglas de comprobación de estado",
@@ -3168,7 +3256,17 @@
       "learnedRefreshInterval": "El intervalo de renovación de la vida ({{value}}) debe ser menor que la mitad de la vida de las entradas aprendidas ({{ttl}}).",
       "responseModeRuleType": "Regla de modo de respuesta {{n}}: '{{value}}' no es type/subtype, type/* ni */* (sin parámetros).",
       "responseModeRuleMode": "Regla de modo de respuesta {{n}}: elija HeadersOnly, Buffered, EventStream o Stream.",
-      "responseModeRulesTooMany": "Se permiten como máximo {{max}} reglas de modo de respuesta."
+      "responseModeRulesTooMany": "Se permiten como máximo {{max}} reglas de modo de respuesta.",
+      "matchCidr": "Condición de coincidencia {{n}}: \"{{value}}\" no es una dirección IP ni un rango CIDR.",
+      "matchExprNode": "Expresión de coincidencia en {{where}}: cada entrada debe ser exactamente una de Todas, Alguna, No o una condición.",
+      "matchExprEmpty": "Expresión de coincidencia en {{where}}: el grupo no tiene entradas.",
+      "matchExprDepth": "Expresión de coincidencia en {{where}}: anidada a más de {{max}} niveles.",
+      "matchExprNodes": "La expresión de coincidencia tiene {{total}} entradas; se permiten como máximo {{max}}.",
+      "matchExprName": "Expresión de coincidencia en {{where}}: una condición {{source}} necesita un nombre.",
+      "matchExprHeaderName": "Expresión de coincidencia en {{where}}: \"{{value}}\" no es un nombre de encabezado válido.",
+      "matchExprValue": "Expresión de coincidencia en {{where}}: el operador {{op}} requiere un valor.",
+      "matchExprCidr": "Expresión de coincidencia en {{where}}: \"{{value}}\" no es una dirección IP ni un rango CIDR.",
+      "matchExprRegex": "Expresión de coincidencia en {{where}}: la expresión regular usa una referencia inversa, una búsqueda hacia delante o atrás, un grupo atómico o una condicional, que las expresiones de coincidencia no admiten."
     },
     "showTip": "Muestra el secreto como texto sin formato para que pueda verificarlo. Asegúrese de que nadie pueda ver su pantalla.",
     "hideTip": "Vuelve a enmascarar el secreto.",
@@ -3196,7 +3294,7 @@
     },
     "sectionTips": {
       "hosts": "Restringe este endpoint a nombres de Host concretos, por ejemplo api.example.com o *.example.com. Vacío atiende todos los hosts.",
-      "match": "Condiciones adicionales de encabezado, consulta o cookie que una solicitud debe cumplir, además de la ruta y el método, para usar este endpoint.",
+      "match": "Condiciones adicionales que una solicitud debe cumplir, además de la ruta y el método, para usar este endpoint: encabezado, consulta, cookie, método, ruta, host o IP del cliente, como lista (deben cumplirse todas) y una expresión Todas / Alguna / No opcional.",
       "headers": "Agrega, establece o elimina encabezados en la solicitud enviada al origen o en la respuesta devuelta al cliente.",
       "rateLimit": "Límite de token bucket por cliente. Las solicitudes que superan el límite reciben 429 Too Many Requests con Retry-After.",
       "cors": "Encabezados entre orígenes que permiten que las aplicaciones de navegador de otros sitios llamen a este endpoint. De forma predeterminada se aplica la política CORS global de Configuración.",
@@ -3228,7 +3326,8 @@
       "compression": "Las respuestas se comprimen para los clientes que envían un encabezado Accept-Encoding compatible, o los cuerpos de solicitud comprimidos se decodifican antes de llegar al origen.",
       "cache": "El almacenamiento en caché de respuestas está activado: las solicitudes GET y HEAD repetidas pueden responderse desde la caché (X-Cache: HIT).",
       "history": "El historial de solicitudes se muestrea o está desactivado para este endpoint.",
-      "hooks": "Un hook de decisión o un interceptor de WebSocket de la aplicación que integra Switchboard se ejecuta en este endpoint."
+      "hooks": "Un hook de decisión o un interceptor de WebSocket de la aplicación que integra Switchboard se ejecuta en este endpoint.",
+      "match": "Las solicitudes también deben cumplir: {{summary}}"
     },
     "cache": {
       "help": "Las respuestas en caché siguen los encabezados del origen: Cache-Control, Expires, ETag, Last-Modified y Vary deciden qué se almacena y durante cuánto tiempo. Las respuestas con no-store, private, Set-Cookie o Vary: * nunca se almacenan. Todas las respuestas de este endpoint incluyen X-Cache (HIT, MISS, REVALIDATED o BYPASS).",

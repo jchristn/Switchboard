@@ -158,6 +158,116 @@
   grid-template-columns: 110px minmax(0, 1fr) 130px minmax(0, 1fr) auto auto;
 }
 
+/* Composable match expression: a tree of All / Any / Not groups, each indented under a colored rule. */
+.pol-mexpr {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+  margin-block-start: var(--spacing-2);
+  padding-block-start: var(--spacing-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.pol-mexpr__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.pol-mexpr__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-2);
+  padding: var(--spacing-2) var(--spacing-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+.pol-mexpr__summary-label {
+  color: var(--color-text-secondary);
+  font-weight: 600;
+}
+
+/* The summary is a technical expression: keep it left-to-right in RTL layouts. */
+.pol-mexpr__summary code {
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+.pol-mexpr__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  padding: var(--spacing-2);
+  border: 1px solid var(--color-border);
+  border-inline-start: 3px solid var(--color-primary);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-primary);
+}
+
+.pol-mexpr__group--any {
+  border-inline-start-color: var(--color-info);
+}
+
+.pol-mexpr__group--not {
+  border-inline-start-color: var(--color-warning);
+}
+
+.pol-mexpr__group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.pol-mexpr__kind-help {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.pol-mexpr__remove {
+  margin-inline-start: auto;
+}
+
+.pol-mexpr__children {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  padding-inline-start: var(--spacing-4);
+  border-inline-start: 1px dashed var(--color-border-hover);
+  margin-inline-start: var(--spacing-1);
+}
+
+.pol-mexpr__children > .pol-muted {
+  margin: 0;
+}
+
+.pol-mexpr__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+/* Deeply nested conditions have less room: let their fields wrap instead of squeezing. */
+.pol-mexpr__children .pol-mexpr__children .pol-row--match {
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+}
+
+.pol-mexpr__unknown {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
 .pol-row--header {
   grid-template-columns: 110px 100px minmax(0, 1fr) minmax(0, 1.5fr) auto;
 }

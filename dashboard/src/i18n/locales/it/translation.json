@@ -1494,7 +1494,8 @@
       "affinity": "Un cookie di affinità firmato mantiene ogni client sulla stessa origine.",
       "hosts": "Solo le richieste per i nomi Host elencati corrispondono a questo endpoint.",
       "headerRules": "Le regole sugli header aggiungono, impostano o rimuovono header di richiesta o di risposta.",
-      "hooks": "Gli hook dell'applicazione ospitante vedono le richieste o i messaggi WebSocket di questo endpoint."
+      "hooks": "Gli hook dell'applicazione ospitante vedono le richieste o i messaggi WebSocket di questo endpoint.",
+      "match": "Solo le richieste che soddisfano anche {{summary}} usano questo endpoint."
     },
     "colLoadBalancingTip": "Modalità di bilanciamento del carico usata per scegliere un'origine per ogni richiesta. Passa il puntatore su un valore per vedere cosa fa.",
     "colActionsTip": "Visualizza, gestisci le route, visualizza JSON, modifica o elimina l'endpoint.",
@@ -2378,7 +2379,7 @@
       "tip": "Nomi host a cui risponde questo endpoint: un nome esatto (api.example.com), un carattere jolly iniziale (*.example.com) oppure * per qualsiasi host. Le corrispondenze esatte prevalgono sui caratteri jolly, che prevalgono sugli endpoint indifferenti all'host. Vuoto serve ogni host."
     },
     "match": {
-      "help": "Tutte le condizioni devono essere soddisfatte perché una richiesta corrisponda alle route di questo endpoint.",
+      "help": "Condizioni che una richiesta deve soddisfare, oltre a percorso e metodo, per usare le route di questo endpoint. Ogni condizione dell'elenco deve essere soddisfatta. Per la logica O e NON, crea un'espressione di corrispondenza qui sotto; se sono impostate entrambe, la richiesta deve soddisfarle entrambe.",
       "source": "Sorgente",
       "name": "Nome",
       "operator": "Operatore",
@@ -2390,7 +2391,11 @@
       "sources": {
         "Header": "Header",
         "Query": "Query",
-        "Cookie": "Cookie"
+        "Cookie": "Cookie",
+        "Method": "Metodo",
+        "Path": "Percorso",
+        "Host": "Host",
+        "ClientIp": "IP del client"
       },
       "operators": {
         "Equals": "Uguale a",
@@ -2401,15 +2406,20 @@
         "Suffix": "Termina con",
         "Contains": "Contiene",
         "Regex": "Regex",
-        "In": "In elenco"
+        "In": "In elenco",
+        "Cidr": "Nell'intervallo IP"
       },
-      "sourceTip": "Quale parte della richiesta esaminare: un header, un parametro della query string o un cookie.",
+      "sourceTip": "Quale parte della richiesta esaminare: un header, un parametro di query o un cookie (richiedono un nome), oppure il metodo, il percorso, l'host o l'indirizzo IP del client (senza nome).",
       "sourceTips": {
         "Header": "Esamina un header della richiesta (i nomi non distinguono maiuscole e minuscole).",
         "Query": "Esamina un parametro della query string.",
-        "Cookie": "Esamina un cookie della richiesta."
+        "Cookie": "Esamina un cookie della richiesta.",
+        "Method": "Il metodo della richiesta in maiuscolo, ad esempio GET. Senza nome.",
+        "Path": "Il percorso della richiesta senza la query string, ad esempio /api/users. Senza nome.",
+        "Host": "Il nome host richiesto in minuscolo, senza porta. Senza nome.",
+        "ClientIp": "L'indirizzo IP del client, dopo l'applicazione degli header di inoltro dei proxy attendibili. Senza nome; di solito si usa con Nell'intervallo IP."
       },
-      "nameTip": "Nome dell'header, del parametro di query o del cookie da esaminare, ad esempio X-Api-Version. Obbligatorio.",
+      "nameTip": "Nome dell'header, del parametro di query o del cookie da esaminare, ad esempio X-Api-Version. Obbligatorio per queste sorgenti.",
       "operatorTip": "Come il valore della richiesta viene confrontato con Valore. Tutte le condizioni dell'endpoint devono essere soddisfatte perché le sue route corrispondano.",
       "operatorTips": {
         "Equals": "Corrisponde quando il valore è esattamente Valore.",
@@ -2419,14 +2429,91 @@
         "Prefix": "Corrisponde quando il valore inizia con Valore.",
         "Suffix": "Corrisponde quando il valore termina con Valore.",
         "Contains": "Corrisponde quando il valore contiene Valore in qualsiasi posizione.",
-        "Regex": "Corrisponde quando il valore corrisponde all'espressione regolare .NET in Valore. La valutazione è limitata a 100 ms; un timeout conta come nessuna corrispondenza.",
-        "In": "Corrisponde quando il valore è uguale a una delle voci separate da virgole in Valore."
+        "Regex": "Corrisponde quando il valore soddisfa l'espressione regolare .NET in Valore. Nell'elenco la valutazione è limitata a 100 ms e un timeout vale come mancata corrispondenza. In un'espressione di corrispondenza il pattern usa il motore senza backtracking, quindi non sono ammessi backreference, lookaround, gruppi atomici e condizionali.",
+        "In": "Corrisponde quando il valore è uguale a una delle voci separate da virgole in Valore.",
+        "Cidr": "Corrisponde quando il valore è un indirizzo IP compreso in uno degli indirizzi o intervalli CIDR separati da virgole in Valore, ad esempio 10.0.0.0/8, 2001:db8::/32. Di solito si usa con IP del client."
       },
-      "valueTip": "Valore con cui confrontare. Per Regex, un'espressione regolare .NET; per In elenco, un elenco separato da virgole.",
+      "valueTip": "Valore da confrontare. Per Regex, un'espressione regolare .NET; per In elenco, un elenco separato da virgole; per Nell'intervallo IP, indirizzi IP o intervalli CIDR separati da virgole.",
       "valueUnusedTip": "Non usato: Presente e Assente verificano soltanto se l'attributo esiste.",
-      "ignoreCaseTip": "Confronta senza distinguere maiuscole e minuscole (per Uguale a, Diverso da, Inizia con, Termina con, Contiene, Regex e In elenco). Disattivato per impostazione predefinita.",
-      "addRowTip": "Aggiunge un'altra condizione. Tutte le condizioni devono essere soddisfatte; gli endpoint con condizioni vengono provati prima di quelli senza.",
-      "removeTip": "Elimina questa condizione di corrispondenza. L'endpoint corrisponderà quindi alle richieste indipendentemente da questo attributo."
+      "ignoreCaseTip": "Confronta senza distinguere maiuscole e minuscole (per Uguale a, Diverso da, Inizia con, Termina con, Contiene, Regex e In elenco; non per Nell'intervallo IP). Disattivato per impostazione predefinita.",
+      "addRowTip": "Aggiungi un'altra condizione all'elenco. Tutte le condizioni devono valere; gli endpoint con condizioni o con un'espressione di corrispondenza vengono provati prima di quelli senza.",
+      "removeTip": "Elimina questa condizione di corrispondenza. L'endpoint corrisponderà quindi alle richieste indipendentemente da questo attributo.",
+      "flatTitle": "Condizioni (devono valere tutte)",
+      "flatTitleTip": "Un elenco semplice: ogni condizione deve valere. Se è impostata anche un'espressione di corrispondenza, devono valere sia l'elenco sia l'espressione.",
+      "nameUnusedTip": "Non usato: Metodo, Percorso, Host e IP del client leggono l'attributo direttamente e non hanno un nome.",
+      "valueHintCidr": "Indirizzi o intervalli CIDR, separati da virgole",
+      "summary": {
+        "sources": {
+          "Header": "header",
+          "Query": "query",
+          "Cookie": "cookie",
+          "Method": "metodo",
+          "Path": "percorso",
+          "Host": "host",
+          "ClientIp": "IP del client"
+        },
+        "operators": {
+          "Equals": "=",
+          "NotEquals": "≠",
+          "Present": "presente",
+          "Absent": "assente",
+          "Prefix": "inizia con",
+          "Suffix": "termina con",
+          "Contains": "contiene",
+          "Regex": "corrisponde a",
+          "In": "in",
+          "Cidr": "in"
+        },
+        "kinds": {
+          "all": "TUTTE",
+          "any": "QUALSIASI",
+          "not": "NON"
+        },
+        "leaf": "{{subject}} {{op}} {{value}}",
+        "leafNoValue": "{{subject}} {{op}}",
+        "ignoreCase": "{{text}} (senza distinzione maiuscole)",
+        "and": "E"
+      },
+      "expr": {
+        "title": "Espressione di corrispondenza",
+        "titleTip": "Un albero facoltativo di gruppi Tutte, Almeno una e Non sulle condizioni, per la logica O e NON che l'elenco semplice non può esprimere.",
+        "help": "Combina le condizioni con Tutte (ogni voce vale), Almeno una (vale almeno una voce) e Non (la sua voce non vale). Se anche l'elenco qui sopra ha condizioni, la richiesta deve soddisfare l'elenco e l'espressione. Al massimo {{depth}} livelli e {{nodes}} voci in totale.",
+        "none": "Nessuna espressione di corrispondenza.",
+        "create": "Crea espressione di corrispondenza",
+        "createTip": "Inizia un'espressione con un gruppo Tutte che contiene una condizione. Passa il gruppo ad Almeno una o Non, e aggiungi condizioni o gruppi annidati.",
+        "removeAll": "Rimuovi espressione",
+        "removeAllTip": "Elimina l'intera espressione di corrispondenza. L'elenco di condizioni qui sopra resta invariato.",
+        "summaryLabel": "Si legge:",
+        "summaryTip": "L'intera espressione su una riga, come la valuta il server.",
+        "kind": "Tipo di gruppo",
+        "kinds": {
+          "all": "Tutte",
+          "any": "Almeno una",
+          "not": "Non",
+          "condition": "Condizione"
+        },
+        "kindTips": {
+          "all": "Tutte: vale quando vale ogni voce (E).",
+          "any": "Almeno una: vale quando vale almeno una voce (O).",
+          "not": "Non: nega la sua unica voce, quindi vale quando la voce non vale. Un gruppo con più voci passato a Non le conserva in un gruppo annidato: Non di Almeno una significa nessuna di esse."
+        },
+        "kindHelp": {
+          "all": "Ogni voce deve valere.",
+          "any": "Almeno una voce deve valere.",
+          "not": "La voce non deve valere."
+        },
+        "addCondition": "Aggiungi condizione",
+        "addConditionTip": "Aggiungi una condizione a questo gruppo.",
+        "addGroup": "Aggiungi gruppo",
+        "addGroupTip": "Aggiungi un gruppo annidato a questo gruppo. Parte come Almeno una con una condizione.",
+        "depthLimitTip": "Un'espressione può avere al massimo {{max}} livelli di profondità.",
+        "removeGroup": "Rimuovi gruppo",
+        "removeGroupTip": "Elimina questo gruppo e tutto il suo contenuto.",
+        "removeConditionTip": "Elimina questa condizione dal suo gruppo.",
+        "emptyGroup": "Questo gruppo non ha voci. Aggiungi una condizione o un gruppo.",
+        "emptyNot": "Non richiede una voce. Aggiungi una condizione o un gruppo.",
+        "unknownNode": "Questa voce non è una condizione né un gruppo e non può essere salvata. Rimuovila."
+      }
     },
     "headers": {
       "help": "Aggiungi, imposta o rimuovi header di richiesta inviati alle origini e header di risposta restituiti ai client. Le regole vengono eseguite in ordine.",
@@ -2845,7 +2932,8 @@
       "compression": "Compressione",
       "cache": "Cache",
       "history": "Cronologia",
-      "hooks": "Hook"
+      "hooks": "Hook",
+      "match": "Condizioni"
     },
     "origin": {
       "healthRules": "Regole dell'health check",
@@ -3168,7 +3256,17 @@
       "learnedRefreshInterval": "L’intervallo di rinnovo della durata ({{value}}) deve essere inferiore alla metà della durata delle voci apprese ({{ttl}}).",
       "responseModeRuleType": "Regola della modalità di risposta {{n}}: '{{value}}' non è type/subtype, type/* o */* (senza parametri).",
       "responseModeRuleMode": "Regola della modalità di risposta {{n}}: scegli HeadersOnly, Buffered, EventStream o Stream.",
-      "responseModeRulesTooMany": "Sono consentite al massimo {{max}} regole della modalità di risposta."
+      "responseModeRulesTooMany": "Sono consentite al massimo {{max}} regole della modalità di risposta.",
+      "matchCidr": "Condizione di corrispondenza {{n}}: \"{{value}}\" non è un indirizzo IP né un intervallo CIDR.",
+      "matchExprNode": "Espressione di corrispondenza in {{where}}: ogni voce deve essere esattamente una tra Tutte, Almeno una, Non o una condizione.",
+      "matchExprEmpty": "Espressione di corrispondenza in {{where}}: il gruppo non ha voci.",
+      "matchExprDepth": "Espressione di corrispondenza in {{where}}: annidata oltre {{max}} livelli.",
+      "matchExprNodes": "L'espressione di corrispondenza ha {{total}} voci; ne sono ammesse al massimo {{max}}.",
+      "matchExprName": "Espressione di corrispondenza in {{where}}: una condizione {{source}} richiede un nome.",
+      "matchExprHeaderName": "Espressione di corrispondenza in {{where}}: \"{{value}}\" non è un nome di header valido.",
+      "matchExprValue": "Espressione di corrispondenza in {{where}}: l'operatore {{op}} richiede un valore.",
+      "matchExprCidr": "Espressione di corrispondenza in {{where}}: \"{{value}}\" non è un indirizzo IP né un intervallo CIDR.",
+      "matchExprRegex": "Espressione di corrispondenza in {{where}}: l'espressione regolare usa un backreference, un lookaround, un gruppo atomico o un condizionale, che le espressioni di corrispondenza non supportano."
     },
     "showTip": "Mostra il secret in chiaro per poterlo controllare. Assicurati che nessuno possa vedere il tuo schermo.",
     "hideTip": "Maschera di nuovo il secret.",
@@ -3196,7 +3294,7 @@
     },
     "sectionTips": {
       "hosts": "Limita questo endpoint a specifici nomi Host, ad esempio api.example.com o *.example.com. Vuoto serve ogni host.",
-      "match": "Condizioni aggiuntive su header, query o cookie che una richiesta deve soddisfare, oltre a percorso e metodo, per usare questo endpoint.",
+      "match": "Condizioni aggiuntive che una richiesta deve soddisfare, oltre a percorso e metodo, per usare questo endpoint: header, query, cookie, metodo, percorso, host o IP del client, come elenco (devono valere tutte) e un'espressione facoltativa Tutte / Almeno una / Non.",
       "headers": "Aggiungi, imposta o rimuovi header nella richiesta inviata all'origine o nella risposta restituita al client.",
       "rateLimit": "Limite token bucket per client. Le richieste oltre il limite ricevono 429 Too Many Requests con Retry-After.",
       "cors": "Header cross-origin che consentono alle app browser di altri siti di chiamare questo endpoint. Per impostazione predefinita si applica la policy CORS globale delle Impostazioni.",
@@ -3228,7 +3326,8 @@
       "compression": "Le risposte vengono compresse per i client che inviano un'intestazione Accept-Encoding compatibile, oppure i corpi delle richieste compressi vengono decodificati prima di raggiungere l'origine.",
       "cache": "Il caching delle risposte è attivo: le richieste GET e HEAD ripetute possono essere servite dalla cache (X-Cache: HIT).",
       "history": "La cronologia delle richieste è campionata o disattivata per questo endpoint.",
-      "hooks": "Un hook di decisione o un intercettore WebSocket dell'applicazione che incorpora Switchboard viene eseguito su questo endpoint."
+      "hooks": "Un hook di decisione o un intercettore WebSocket dell'applicazione che incorpora Switchboard viene eseguito su questo endpoint.",
+      "match": "Le richieste devono anche soddisfare: {{summary}}"
     },
     "cache": {
       "help": "Le risposte in cache seguono gli header dell'origine: Cache-Control, Expires, ETag, Last-Modified e Vary decidono cosa viene memorizzato e per quanto tempo. Le risposte con no-store, private, Set-Cookie o Vary: * non vengono mai memorizzate. Ogni risposta di questo endpoint include X-Cache (HIT, MISS, REVALIDATED o BYPASS).",
