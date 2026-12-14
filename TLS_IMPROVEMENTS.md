@@ -11,6 +11,62 @@ Scoring:
   large change across subsystems.
 - **Total**: Value + Simplicity. Ties are ordered by Value.
 
+## Status
+
+Built in **v7.4.0** (branch `v7.4.0-standalone-improvements`): every item that could be done by itself. The rest need
+to be done together for real value (see Grouping below).
+
+| # | Item | Status |
+|---|---|---|
+| 1 | Forward authentication | ✅ Done in 7.4.0 |
+| 2 | On-demand TLS | ⏳ Not started (group A) |
+| 3 | DNS-01 challenges and wildcard certificates | ✅ Done in 7.4.0 |
+| 4 | Access log and history redaction | ✅ Done in 7.4.0 |
+| 5 | Hash-based load balancing | ✅ Done in 7.4.0 (with `FirstAvailable`) |
+| 6 | Static response and redirect endpoints | ⏳ Not started (group B) |
+| 7 | Native Prometheus scrape endpoint | ✅ Done in 7.4.0 |
+| 8 | HTTP Basic authentication | ✅ Done in 7.4.0 |
+| 9 | OCSP stapling and certificate lifecycle hardening | 🟡 Partly done in 7.4.0: ACME Renewal Information and revocation-triggered renewal; OCSP stapling blocked on Watson |
+| 10 | DNS SRV discovery and hold-until-available | ✅ Done in 7.4.0 |
+| 11 | Command-line quick proxy and config validation | ✅ Done in 7.4.0 |
+| 12 | Origin response interception | ⏳ Not started (group B) |
+| 13 | Composable match expressions | ✅ Done in 7.4.0 |
+| 14 | Internal certificate authority | ⏳ Not started (group A) |
+
+## Grouping
+
+**Can be done by themselves** (all built in 7.4.0): 1, 3, 4, 5, 7, 8, 9, 10, 11, 13.
+
+**Need to be done with others for real value:**
+
+- **Group A, certificates per host name: items 2 and 14.** Both need a shared foundation that is not an item of its
+  own: certificates stored per host name instead of one certificate for at most 100 names, the certificate chosen by
+  SNI during the handshake (likely a Watson change: an SNI selection callback, async for on-demand issuance), and an
+  issuer abstraction (ACME, internal, or both by rule). On-demand TLS (2) is what makes the foundation worth building;
+  the internal CA (14) reuses it. Follow with the remaining part of item 9 once many certificates exist.
+- **Group B, endpoint actions: items 6 then 12.** Item 6 (static responses and redirects) is useful alone; item 12's
+  replacement actions are item 6's actions, so build 6 first and 12 on top of it.
+
+## What is left
+
+1. Group A: per-host-name certificate storage, SNI certificate selection in Watson, issuer abstraction, then on-demand
+   TLS (2) and the internal CA (14).
+2. Group B: static response and redirect endpoints (6), then origin response interception (12).
+3. OCSP stapling (rest of 9): needs Watson to accept a caller-built `SslStreamCertificateContext` (or an online
+   stapling flag) in `SslSettings`; Watson's internal `ServerCertificateProvider` builds the context with
+   `offline: true` and only when a chain is set. Low priority now that Let's Encrypt has ended OCSP.
+4. Follow-ups noted while building 7.4.0:
+   - DNS-01 providers Cloudflare and Route 53 are tested against recorded request and response shapes only, not the
+     live APIs; Azure DNS is not built in (use the webhook or an `IDnsProvider`).
+   - `Acme.UseRenewalInfo` defaults to false (off-by-default rule for a minor release); consider turning it on by
+     default in a later release.
+   - TCP connections do not wait for an origin (`WaitForOriginMs` is HTTP only); SRV weights are ignored by
+     `RoundRobin`, `Random`, `FirstAvailable`, and `LatencyBased`.
+   - Redaction does not cover TCP session history, management history (masked separately), or the completion
+     summaries and hook contexts given to embedding applications.
+   - Forward authentication cannot target a configured origin (URL only) and has no fail-open option.
+   - The management OpenAPI document lists `GET /metrics` even when the Prometheus endpoint is off.
+
 ## Summary
 
 | # | Item | Description | Value | Simplicity | Total |
@@ -35,6 +91,8 @@ Scoring:
 ## 1. Forward authentication
 
 **Value 8 · Simplicity 7 · Total 15**
+
+**Status:** ✅ Done in 7.4.0 (`Authentication.ForwardAuth`).
 
 **What.** A new endpoint authentication mode. For each request, Switchboard sends a subrequest (method, path,
 selected headers, client IP) to a configured auth URL. A `2xx` answer lets the request through, and configured
@@ -63,6 +121,8 @@ only a URL; whether a failing auth service fails closed (default) or can be conf
 ## 2. On-demand TLS
 
 **Value 9 · Simplicity 5 · Total 14**
+
+**Status:** ⏳ Not started; group A.
 
 **What.** When a TLS handshake arrives for a host name that has no certificate, Switchboard asks a configured
 check whether the name is allowed, obtains a certificate for it through ACME during the handshake, stores it, and
@@ -95,6 +155,8 @@ thousands of certificates.
 
 **Value 9 · Simplicity 5 · Total 14**
 
+**Status:** ✅ Done in 7.4.0 (`Acme.ChallengeType`, `Acme.Dns`; Cloudflare, Route 53, RFC 2136, webhook, `IDnsProvider`). Azure DNS not built in.
+
 **What.** Answer ACME challenges by publishing a `_acme-challenge` TXT record through a DNS provider's API. This
 allows wildcard names (`*.example.com`) and certificates for hosts that are not reachable from the internet on
 port 80.
@@ -124,6 +186,8 @@ packages to keep Core's dependencies small.
 
 **Value 7 · Simplicity 7 · Total 14**
 
+**Status:** ✅ Done in 7.4.0 (`RequestHistory.Redaction`, `History.Redaction`). No new default rules: credential headers were already stored as `[redacted]`.
+
 **What.** Rules applied before request data is written to request history, logs, and OpenTelemetry: delete a
 field, replace it with a hash, mask an IP address to a prefix (for example `/24` or `/64`), or replace a regex
 match.
@@ -146,6 +210,8 @@ personal data never reach storage, and that client IPs are truncated.
 ## 5. Hash-based load balancing
 
 **Value 6 · Simplicity 8 · Total 14**
+
+**Status:** ✅ Done in 7.4.0 (`Hash` with `LoadBalancingKey`, and `FirstAvailable`; HTTP and TCP).
 
 **What.** New load-balancing modes that pick an origin by hashing a request attribute: client IP, URI, a query
 parameter, a header, or a cookie. Also a "first available" mode that always prefers the first healthy origin in
@@ -170,6 +236,8 @@ gives simple active/passive failover without priority tiers.
 
 **Value 6 · Simplicity 8 · Total 14**
 
+**Status:** ⏳ Not started; group B (build before item 12).
+
 **What.** An endpoint type that needs no origin: it answers with a configured status, headers, and body (templated
 like error templates), or with a redirect (`301`, `302`, `307`, `308`) to a templated URL.
 
@@ -190,6 +258,8 @@ apex-to-`www` redirects without running an origin for them.
 ## 7. Native Prometheus scrape endpoint
 
 **Value 5 · Simplicity 8 · Total 13**
+
+**Status:** ✅ Done in 7.4.0 (`Telemetry.Metrics.Prometheus`, in-house exporter, no new dependency).
 
 **What.** An optional `/metrics` endpoint on the management listener (or a separate port) that serves the existing
 OpenTelemetry metrics in Prometheus text format.
@@ -213,6 +283,8 @@ adapter that formats a collected metrics snapshot may be simpler.
 
 **Value 4 · Simplicity 9 · Total 13**
 
+**Status:** ✅ Done in 7.4.0 (`Authentication.Basic`, `POST /auth/basic/hash`).
+
 **What.** An endpoint authentication mode that accepts `Authorization: Basic` with user names and passwords hashed
 with a modern algorithm (bcrypt, scrypt, or PBKDF2).
 
@@ -232,6 +304,8 @@ built-in authentication modes.
 ## 9. OCSP stapling and certificate lifecycle hardening
 
 **Value 7 · Simplicity 5 · Total 12**
+
+**Status:** 🟡 Partly done in 7.4.0: ACME Renewal Information (`Acme.UseRenewalInfo`) with revocation-triggered renewal and `replaces`. OCSP stapling is blocked on Watson (see What is left).
 
 **What.** Staple OCSP responses to TLS handshakes, cache them (in the database, shared by instances), keep serving a
 valid cached response through responder outages, renew using ACME Renewal Information (ARI) when the CA offers it,
@@ -258,6 +332,8 @@ shared lifecycle.
 
 **Value 6 · Simplicity 6 · Total 12**
 
+**Status:** ✅ Done in 7.4.0 (`Connection.Srv`, `RetryPolicy.WaitForOriginMs`). Hold-until-available is HTTP only.
+
 **What.** (a) An origin can name a DNS SRV record; Switchboard expands it into one origin instance per target and
 port, honoring priority and weight, and refreshes it on the record's TTL. (b) An endpoint option to hold a request
 for up to a configured time while no origin is available, retrying selection, instead of failing at once.
@@ -281,6 +357,8 @@ do not retry.
 
 **Value 4 · Simplicity 8 · Total 12**
 
+**Status:** ✅ Done in 7.4.0 (`proxy`, `validate`, `help`, `--version`; `SwitchboardSettingsValidator`).
+
 **What.** `switchboard proxy --from :8080 --to http://localhost:3000` starts a gateway with one endpoint and one
 origin and no settings file. `switchboard validate sb.json` loads and validates a settings file, prints errors and
 warnings, and exits with a status code.
@@ -299,6 +377,8 @@ warnings, and exits with a status code.
 ## 12. Origin response interception
 
 **Value 6 · Simplicity 5 · Total 11**
+
+**Status:** ⏳ Not started; group B (after item 6).
 
 **What.** Rules that match an origin's response (status code or range, header presence or value) and replace it:
 with an error template, a static response, a redirect, or a request to another origin or endpoint.
@@ -320,6 +400,8 @@ turn an origin's `404` into a fallback page, or send an `X-Accel-Redirect`-style
 
 **Value 6 · Simplicity 5 · Total 11**
 
+**Status:** ✅ Done in 7.4.0 (`Match`, plus `Method`, `Path`, `Host`, `ClientIp` sources and the `Cidr` operator).
+
 **What.** Group existing match conditions (host, path, method, header, query, cookie, client IP) with AND, OR, and
 NOT, and allow regular expression values.
 
@@ -340,6 +422,8 @@ scripting language, which Switchboard deliberately does not ship.
 ## 14. Internal certificate authority
 
 **Value 5 · Simplicity 4 · Total 9**
+
+**Status:** ⏳ Not started; group A.
 
 **What.** Switchboard creates and keeps a private root and intermediate CA, issues certificates for `localhost`,
 private IPs, and internal names without any external service, and optionally serves an ACME directory so internal
