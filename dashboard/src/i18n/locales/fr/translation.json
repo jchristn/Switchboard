@@ -3526,7 +3526,7 @@
       "patternTip": "Expression régulière à rechercher dans la valeur. Laissez vide pour remplacer la valeur entière.",
       "patternHint": "Les références arrière et les assertions avant/arrière ne sont pas prises en charge.",
       "replacement": "Remplacement",
-      "replacementTip": "Texte écrit à la place de chaque correspondance. Vide supprime la correspondance.",
+      "replacementTip": "Texte écrit à la place de chaque correspondance. Laissé vide, [redacted] est écrit.",
       "ipv4Prefix": "Longueur de préfixe IPv4",
       "ipv4PrefixTip": "Bits d’une adresse IPv4 à conserver, de 0 à 32.",
       "ipv6Prefix": "Longueur de préfixe IPv6",

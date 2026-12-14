@@ -3523,7 +3523,7 @@
       "patternTip": "Regular expression to find in the value. Leave it empty to replace the whole value.",
       "patternHint": "Backreferences and lookarounds are not supported.",
       "replacement": "Replacement",
-      "replacementTip": "Text written in place of each match. Empty removes the match.",
+      "replacementTip": "Text written in place of each match. Left empty, [redacted] is written.",
       "ipv4Prefix": "IPv4 prefix length",
       "ipv4PrefixTip": "Bits of an IPv4 address to keep, from 0 to 32.",
       "ipv6Prefix": "IPv6 prefix length",

@@ -3523,7 +3523,7 @@
       "patternTip": "Regulärer Ausdruck, der im Wert gesucht wird. Leer lassen, um den ganzen Wert zu ersetzen.",
       "patternHint": "Rückverweise und Lookarounds werden nicht unterstützt.",
       "replacement": "Ersetzung",
-      "replacementTip": "Text, der anstelle jedes Treffers geschrieben wird. Leer entfernt den Treffer.",
+      "replacementTip": "Text, der anstelle jedes Treffers geschrieben wird. Leer wird [redacted] geschrieben.",
       "ipv4Prefix": "IPv4-Präfixlänge",
       "ipv4PrefixTip": "Bits einer IPv4-Adresse, die erhalten bleiben, von 0 bis 32.",
       "ipv6Prefix": "IPv6-Präfixlänge",

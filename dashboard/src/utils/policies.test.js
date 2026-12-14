@@ -998,7 +998,8 @@ describe('request history redaction (7.4.0)', () => {
 
   it('keeps an endpoint without History.Redaction unchanged and sends cleaned rules', () => {
     const plain = normalizeEndpointPolicies({ history: { enabled: true, sampleRate: 1, alwaysRecordErrors: true } });
-    expect(plain.history.redaction).toBeNull();
+    expect(plain.history.redaction).toBeUndefined();
+    expect(buildEndpointPayload({ history: { enabled: true } }).history).not.toHaveProperty('redaction');
     const payload = buildEndpointPayload({
       history: { redaction: { rules: [{ target: 'ClientIp', action: 'Mask', name: 'x' }], replaceGlobalRules: true } },
     });

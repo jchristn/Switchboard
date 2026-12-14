@@ -638,11 +638,14 @@ export function normalizeEndpointPolicies(endpoint) {
   };
 }
 
-// A history policy with defaults; Redaction stays null (no endpoint rules) unless the record carries it.
+// A history policy with defaults. Redaction (7.4.0) is filled in only when the record carries it, so a policy without
+// endpoint rules is sent back exactly as before.
 function normalizeHistory(value) {
   const h = withDefaults(defaultHistory(), value);
-  h.redaction = isPlainObject(value.redaction) ? withDefaults(defaultHistoryRedaction(), value.redaction) : null;
-  if (h.redaction) h.redaction.rules = arr(h.redaction.rules).map((r) => withDefaults(defaultRedactionRule(), r));
+  if (isPlainObject(value.redaction)) {
+    h.redaction = withDefaults(defaultHistoryRedaction(), value.redaction);
+    h.redaction.rules = arr(h.redaction.rules).map((r) => withDefaults(defaultRedactionRule(), r));
+  }
   return h;
 }
 

@@ -3520,7 +3520,7 @@
       "patternTip": "Ungkapan nalar untuk dicari dalam nilai. Biarkan kosong untuk menggantikan keseluruhan nilai.",
       "patternHint": "Rujukan belakang dan lookaround tidak disokong.",
       "replacement": "Penggantian",
-      "replacementTip": "Teks yang ditulis di tempat setiap padanan. Kosong membuang padanan.",
+      "replacementTip": "Teks yang ditulis di tempat setiap padanan. Jika dibiarkan kosong, [redacted] ditulis.",
       "ipv4Prefix": "Panjang awalan IPv4",
       "ipv4PrefixTip": "Bit alamat IPv4 yang disimpan, dari 0 hingga 32.",
       "ipv6Prefix": "Panjang awalan IPv6",

@@ -104,7 +104,7 @@ export default function RedactionRulesEditor({ rules, onChange, readOnly = false
                   mono
                   readOnly={readOnly}
                   placeholder="[redacted]"
-                  onChange={(v) => update(i, { replacement: v })}
+                  onChange={(v) => update(i, { replacement: v === '' ? null : v })}
                 />
               )}
               {r.action === 'Mask' && (

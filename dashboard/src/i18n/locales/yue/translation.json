@@ -3520,7 +3520,7 @@
       "patternTip": "喺值入面搵嘅正規表達式。留空就替換成個值。",
       "patternHint": "唔支援反向參照同環視。",
       "replacement": "替換文字",
-      "replacementTip": "寫喺每個符合位置嘅文字。留空就刪除符合嘅內容。",
+      "replacementTip": "寫喺每個符合位置嘅文字。留空就會寫 [redacted]。",
       "ipv4Prefix": "IPv4 前綴長度",
       "ipv4PrefixTip": "要保留嘅 IPv4 地址位元數，0 至 32。",
       "ipv6Prefix": "IPv6 前綴長度",

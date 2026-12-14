@@ -3520,7 +3520,7 @@
       "patternTip": "在值中查找的正则表达式。留空则替换整个值。",
       "patternHint": "不支持反向引用和环视。",
       "replacement": "替换文本",
-      "replacementTip": "写在每个匹配位置的文本。留空则删除匹配内容。",
+      "replacementTip": "写在每个匹配位置的文本。留空则写入 [redacted]。",
       "ipv4Prefix": "IPv4 前缀长度",
       "ipv4PrefixTip": "要保留的 IPv4 地址位数，0 到 32。",
       "ipv6Prefix": "IPv6 前缀长度",

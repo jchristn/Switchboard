@@ -3520,7 +3520,7 @@
       "patternTip": "値の中で検索する正規表現。空にすると値全体を置き換えます。",
       "patternHint": "後方参照と先読み・後読みはサポートされません。",
       "replacement": "置換文字列",
-      "replacementTip": "一致した各箇所の代わりに書き込むテキスト。空にすると一致箇所を削除します。",
+      "replacementTip": "一致した各箇所の代わりに書き込むテキスト。空の場合は [redacted] が書き込まれます。",
       "ipv4Prefix": "IPv4 プレフィックス長",
       "ipv4PrefixTip": "残す IPv4 アドレスのビット数 (0 から 32)。",
       "ipv6Prefix": "IPv6 プレフィックス長",

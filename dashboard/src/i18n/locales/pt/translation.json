@@ -3526,7 +3526,7 @@
       "patternTip": "Expressão regular a procurar no valor. Deixe vazio para substituir o valor inteiro.",
       "patternHint": "Referências retroativas e lookarounds não são suportados.",
       "replacement": "Substituição",
-      "replacementTip": "Texto escrito no lugar de cada correspondência. Vazio remove a correspondência.",
+      "replacementTip": "Texto escrito no lugar de cada correspondência. Se ficar vazio, é escrito [redacted].",
       "ipv4Prefix": "Comprimento do prefixo IPv4",
       "ipv4PrefixTip": "Bits de um endereço IPv4 a manter, de 0 a 32.",
       "ipv6Prefix": "Comprimento do prefixo IPv6",
