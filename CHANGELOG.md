@@ -2,7 +2,98 @@
 
 ## Current Version
 
-v7.3.1
+v7.4.0
+
+### Changes in v7.4.0
+
+Unreleased (2026-12-14; the NuGet package and Docker images are not published yet). Gateway, observability, load
+balancing, and automatic TLS features, all off by default: a settings file, management API client, dashboard, or
+embedding application from v7.3.x keeps working, and a configuration that uses none of the new settings behaves as in
+v7.3.1 (the `Compat` suite runs unchanged). One nullable database column, `request_history.redactions`, is added at
+startup on SQLite and PostgreSQL. See [Upgrading from v7.3.x to v7.4.0](docs/MIGRATION.md#upgrading-from-v73x-to-v740)
+and the plan in `TLS_IMPROVEMENTS.md`.
+
+#### New features
+
+- **HTTP Basic authentication** (`Authentication.Basic`): users with PBKDF2-SHA256 password hashes (no plaintext
+  field), a realm challenge, constant-time verification with a bounded in-memory cache, and `Authorization` stripped
+  before forwarding by default (`StripFromRequest`). `POST /_sb/v1.0/auth/basic/hash` hashes a password; the
+  dashboard's Authentication tab hashes through it and stores only the hash.
+- **Forward authentication** (`Authentication.ForwardAuth`): a subrequest to an external service (for example
+  Authelia, oauth2-proxy, or Authentik) with an allow-list of client headers and `X-Forwarded-Method`, `-Proto`,
+  `-Host`, `-Uri`, and `-For`. A `2xx` lets the request through and copies the listed headers to the origin (client
+  copies are always removed, so they cannot be forged; `IdentityHeader` sets the identity for rate limits and
+  history); any other answer is relayed to the client; an unreachable service is `503` and a timeout `504` (fail
+  closed). Optional short success cache keyed by a header or cookie, pooled connections, and origin-style TLS
+  settings.
+- Built-in authentication is tried in the order API key, JWT, Basic, forward authentication; the first success
+  authenticates. Metrics `switchboard_forward_auth_total` and `switchboard_forward_auth_duration_seconds`; auth
+  failure reasons `denied`, `timeout`, and `unavailable`; analytics counters `AuthFailuresBasic`,
+  `AuthFailuresForwardAuth`, and `ForwardAuthSubrequests`.
+- **Composable match expressions** (`Match` on endpoints): `All`, `Any`, and `Not` groups over conditions, up to 8
+  levels and 128 nodes, combined with the existing `MatchConditions` list by AND. Validation code
+  `InvalidMatchExpression`. New condition sources `Method`, `Path`, `Host`, and `ClientIp`, and the operator `Cidr`.
+  Regular expressions run on the non-backtracking engine when the pattern allows it; patterns that need backtracking
+  keep working in `MatchConditions` with the 100 ms timeout and are rejected inside `Match`.
+- **Request history redaction**: `RequestHistory.Redaction` (global rules and a masked `HashKey`) and `Redaction` on
+  endpoint and HTTP listener `History` policies (`Rules`, `ReplaceGlobalRules`). Rules delete, hash (keyed
+  HMAC-SHA256, `hmac:` prefix), mask (IPv4 and IPv6 prefixes), or replace (non-backtracking regular expression)
+  request and response headers, query parameters, the client address, the path, and bodies before a record is
+  stored. The same rules apply to the slow request list, the analytics client breakdown, gateway log lines, and
+  spans. Records list what changed in `Redactions`. Validation codes `RequestHistoryRedactionInvalid` and
+  `ListenerHistoryRedactionInvalid`.
+- **Native Prometheus scrape endpoint**: `Telemetry.Metrics.Prometheus` (`Enable` false, `Path` `/metrics`,
+  `RequireAuthentication` true) serves every Switchboard and Watson metric in the Prometheus text format 0.0.4 on the
+  management listener, without an OpenTelemetry Collector and whether or not OTLP export is on. Names and labels
+  match the Collector's Prometheus exporter, so the bundled Grafana dashboards work against either source. Also
+  `SwitchboardDaemon.GetPrometheusMetrics()`, validation codes `PrometheusPathInvalid`, `PrometheusPathConflict`, and
+  `PrometheusManagementDisabled`, and a commented scrape job in `Docker/telemetry/prometheus.yaml`.
+- **Hash load balancing** (`LoadBalancingMode` `Hash`): a weighted rendezvous hash of a request key from the new
+  endpoint field `LoadBalancingKey` (`KeySource`, `KeyName`, `Fallback`; default client IP with a `RoundRobin`
+  fallback). Stable across instances with no shared state; only the keys of an origin that leaves move. New key
+  source `Path`. Also on TCP endpoints, hashing the client address.
+- **First available load balancing** (`LoadBalancingMode` `FirstAvailable`): active-passive in list order, for HTTP and
+  TCP endpoints.
+- **DNS SRV discovery** (origin `Connection.Srv`): one instance per SRV target address and port
+  (`origin@address:port`), each with its own health checks, ejection, and drain; SRV priority becomes failover tiers
+  and SRV weight becomes weights; refresh follows the record TTL within `MinRefreshSeconds` and `MaxRefreshSeconds`.
+  An in-house DNS client (UDP, TCP for truncated answers) uses the host's resolvers or `Srv.Resolvers`. Works for HTTP
+  and TCP origins. Health status fields `SrvTarget`, `SrvPriority`, and `SrvWeight`.
+- **Waiting for an origin**: `RetryPolicy.WaitForOriginMs` (default 0, off) and `WaitForOriginPollMs` hold a request
+  while no origin is available, up to the endpoint `TimeoutMs`, instead of answering `502` or `503` at once; never
+  after a request body has been sent. Metrics `switchboard_origin_waits_total` and
+  `switchboard_origin_wait_duration_seconds`; analytics counters `OriginWaits` and `OriginWaitTimeouts`.
+- **DNS-01 challenges and wildcard certificates** for automatic TLS (`Acme.ChallengeType` `Dns01`, `Acme.Dns`).
+  Built-in DNS providers: Cloudflare, AWS Route 53 (SigV4, no AWS SDK), RFC 2136 dynamic update with TSIG, and a
+  generic webhook; embedding applications can supply an `IDnsProvider` through `SwitchboardHostOptions.DnsProvider`.
+  The challenge waits until the records are visible on the zone's authoritative name servers (or configured
+  resolvers) and follows `_acme-challenge` CNAME delegation. Provider secrets are masked in `GET /settings`.
+- **ACME Renewal Information** (RFC 9773, `Acme.UseRenewalInfo`, default false): renew inside the ACME service's
+  suggested window, at once when it signals a revoked certificate, and name the replaced certificate in the new
+  order. Instances sharing a database renew once. `GET /acme` reports the challenge type, DNS provider,
+  `RenewalInfo`, and `NextRenewalReason`.
+- **Server command line**: `switchboard proxy --from :8000 --to http://host:port [--to ...] [--management[=port]]
+  [--lb mode]` runs a reverse proxy with health checks and no settings file (in-memory database);
+  `switchboard validate [path] [--json]` checks a settings file without binding ports and exits 0 (valid), 1
+  (errors), or 2 (unreadable file or bad usage); also `--help`, `help <topic>`, and `--version`. The new public
+  `SwitchboardSettingsValidator.Validate` runs the same checks in process.
+- **Dashboard**: Basic and forward authentication in the endpoint Authentication tab (passwords hashed by the server),
+  a nested match expression editor with a readable summary, redaction rule editors and "Redacted" badges in request
+  details, Prometheus settings, the Hash and First available modes with a key editor, SRV discovery and wait-for-origin
+  fields, DNS-01 provider settings with the renewal information toggle, and the new ACME status rows. Strings in all
+  14 languages. Version 7.4.0.
+- Postman examples and requests for every new route and policy field.
+
+#### Notes
+
+- New enum values were appended (`LoadBalancingMode`, `RequestKeySourceEnum`, match condition sources and
+  operators); clients that switch over them should handle the new values.
+- `IEndpointPolicies` has new members (`Match`, `LoadBalancingKey`); a class outside Switchboard that implements it
+  must add them.
+- When several instances share a database, upgrade them all before using `Hash`, `FirstAvailable`, or the other new
+  settings: a 7.3.x instance does not know them.
+- OCSP stapling is not available: Watson's TLS layer builds the certificate context offline. Revocation is handled
+  through renewal information.
 
 ### Changes in v7.3.1
 

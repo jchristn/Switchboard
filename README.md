@@ -35,6 +35,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 
 - [Why Switchboard](#why-switchboard)
 - [Quick Start](#quick-start)
+- [New in v7.4.0](#new-in-v740)
 - [New in v7.3.0](#new-in-v730)
 - [New in v7.2.2](#new-in-v722)
 - [New in v7.2.0](#new-in-v720)
@@ -51,7 +52,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - [Usage Examples](#usage-examples)
   - [Integrated (Library)](#integrated-library)
   - [Embedding](#embedding)
-  - [Standalone Server](#standalone-server)
+  - [Standalone Server](#standalone-server) ([command line](#command-line))
   - [Docker](#docker)
 - [Configuration](#configuration)
   - [Listeners](#listeners)
@@ -74,11 +75,14 @@ no enterprise edition, and no feature held back: everything in this README, incl
   - [CORS](#cors)
   - [Built-in API Key Authentication](#built-in-api-key-authentication)
   - [JWT Validation](#jwt-validation)
+  - [HTTP Basic Authentication](#http-basic-authentication)
+  - [Forward Authentication](#forward-authentication)
   - [IP Allow and Deny Lists](#ip-allow-and-deny-lists)
   - [Session Affinity and Pinning](#session-affinity-and-pinning)
   - [Retries and Timeouts](#retries-and-timeouts)
   - [Response Compression](#response-compression)
   - [Maintenance Mode and Error Templates](#maintenance-mode-and-error-templates)
+  - [Request History Redaction](#request-history-redaction)
   - [Origin Health Checks and Connections](#origin-health-checks-and-connections)
   - [HTTP/2, HTTP/3, and mTLS](#http2-http3-and-mtls)
   - [Automatic TLS (ACME / Let's Encrypt)](#automatic-tls-acme--lets-encrypt)
@@ -114,11 +118,11 @@ Switchboard includes them, and when no setting expresses what you need, a hook c
 
 | Area | What is built in |
 |---|---|
-| Gateway and policies | Routing by path pattern (`/users/{id}`, `/api/{*rest}`), host name, and header, query, or cookie conditions; API keys (static or scoped credentials) and JWT validation (HMAC or JWKS); per-client rate limits; CORS; IP allow and deny lists; header rules with templates; URL rewriting; maintenance mode and templated error bodies ([POLICIES.md](docs/POLICIES.md)) |
-| Traffic and resilience | Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based (EWMA) balancing with priority tiers, weighted canary, sticky sessions, signed affinity cookies, and pinning rules; active health checks and passive ejection; retries with backoff, jitter, `Retry-After`, and a retry budget; connect, header, and idle timeouts; origin drain; HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, server-sent events, and gRPC ([LOAD_BALANCING.md](docs/LOAD_BALANCING.md)) |
+| Gateway and policies | Routing by path pattern (`/users/{id}`, `/api/{*rest}`), host name, and header, query, cookie, method, path, or client IP range conditions combined with All, Any, and Not; API keys (static or scoped credentials), JWT validation (HMAC or JWKS), HTTP Basic, and forward authentication to an external service; per-client rate limits; CORS; IP allow and deny lists; header rules with templates; URL rewriting; maintenance mode and templated error bodies ([POLICIES.md](docs/POLICIES.md)) |
+| Traffic and resilience | Round-robin, random, least-connections, power-of-two-choices, weighted, latency-based (EWMA), hash by request key, and first-available balancing, origins discovered from DNS SRV records, and waiting briefly for an origin, with priority tiers, weighted canary, sticky sessions, signed affinity cookies, and pinning rules; active health checks and passive ejection; retries with backoff, jitter, `Retry-After`, and a retry budget; connect, header, and idle timeouts; origin drain; HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, server-sent events, and gRPC ([LOAD_BALANCING.md](docs/LOAD_BALANCING.md)) |
 | L4 TCP | TCP listeners and endpoints for Redis, databases, MQTT, or any TCP protocol, with half-close, connection limits, idle and lifetime limits, IP filters, draining, PROXY protocol v2 to origins and from a load balancer in front, SNI capture, and a history row per connection ([TCP Proxy](#tcp-proxy)) |
 | Caching and shared state | RFC 9111 response cache per endpoint (revalidation, `Vary`, stale-while-revalidate, stale-if-error, miss coalescing, purge API) in memory, Redis, or PepperX; rate limits and learned affinity (for example `MCP-Session-Id`) shared across instances ([CACHING.md](docs/CACHING.md), [REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)) |
-| Security and TLS | TLS and mTLS per listener; certificates from Let's Encrypt or any ACME service, issued and renewed automatically; origin TLS with a private CA, server name, and client certificates; trusted proxies for forwarded headers; secrets masked in API responses ([Automatic TLS](#automatic-tls-acme--lets-encrypt)) |
+| Security and TLS | TLS and mTLS per listener; certificates from Let's Encrypt or any ACME service, issued and renewed automatically (HTTP-01 or DNS-01 with wildcard names, and ACME Renewal Information); origin TLS with a private CA, server name, and client certificates; trusted proxies for forwarded headers; secrets masked in API responses ([Automatic TLS](#automatic-tls-acme--lets-encrypt)) |
 | Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
 | Operations and dashboard | Management REST API with an OpenAPI document and Swagger UI; React dashboard in 14 languages (Arabic and Persian right to left) with dark mode, a setup wizard, and an API explorer; configuration in a JSON file and in SQLite or PostgreSQL, with API and dashboard changes applied live; liveness and readiness probes, instance drain, and graceful shutdown; several instances on one database ([DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md), [HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md)) |
 | Embedding and extensibility | The NuGet package with an explicit lifecycle (`SwitchboardHostOptions`, `StartAsync`, `StopAsync`) and configuration built in code; a decision hook that can allow, deny, answer, or rewrite each request and read small bodies; request body filters that inspect or refuse uploads as they stream; response and server-sent event transforms; WebSocket message interception; TCP session handlers; completion callbacks for metering and audit; origin drain from code ([EMBEDDING.md](docs/EMBEDDING.md)) |
@@ -224,7 +228,7 @@ From another terminal, `curl http://localhost:8000/_sb/health` answers `200`. Ad
 dotnet add package SwitchboardApplicationProxy
 ```
 
-Use version 7.2.2 or later (7.3.1 for request body filters); the 7.2.0 package contains the 7.1.0 assembly.
+Use version 7.2.2 or later (7.3.1 for request body filters, 7.4.0 for the features in [New in v7.4.0](#new-in-v740)); the 7.2.0 package contains the 7.1.0 assembly.
 
 [Integrated (Library)](#integrated-library) shows a complete program. To see every hook working first, run the
 sample gateway from a clone (`cd src/SampleGateway && dotnet run`): it brings its own origins and prints a `curl`,
@@ -237,6 +241,40 @@ dashboard connection use port 9000. If another program already serves one of the
 
 Upgrading a v6 installation? Read [docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md) first: a v6 `sb.json`
 with endpoints needs a `Listeners` section before v7 will start.
+
+---
+
+## New in v7.4.0
+
+Gateway, observability, load balancing, and automatic TLS features. Everything is off by default; nothing needs to
+change when upgrading ([MIGRATION.md](docs/MIGRATION.md#upgrading-from-v73x-to-v740)).
+
+- **Forward authentication**: put Authelia, oauth2-proxy, Authentik, or your own service in front of any endpoint for
+  single sign-on. Switchboard asks the service before proxying, passes its identity headers to the origin (client
+  copies are removed so they cannot be forged), and relays its login redirects ([details](#forward-authentication)).
+- **HTTP Basic authentication**: protect staging sites and internal tools with users and PBKDF2-hashed passwords,
+  hashed for you by the management API and the dashboard ([details](#http-basic-authentication)).
+- **Match expressions**: route on `Any`, `All`, and `Not` groups, for example "header `X-Beta: 1`, or a client in
+  `10.0.0.0/8` without the `legacy` cookie", with new method, path, host, and client IP range conditions
+  ([details](docs/POLICIES.md#match)).
+- **Request history redaction**: delete, hash, mask, or rewrite headers, query values, client addresses, paths, and
+  bodies before they are stored, globally or per endpoint; slow requests, client breakdowns, logs, and spans follow
+  the same rules ([details](#request-history-redaction)).
+- **Prometheus without a Collector**: scrape `/metrics` on the management port, with the metric names the bundled
+  Grafana dashboards use ([details](#scraping-switchboard-directly-prometheus)).
+- **Hash and first-available load balancing**: keep each tenant, user, or path on the same origin across instances
+  with no shared state, moving only the keys of an origin that leaves; or route active-passive in list order. Both
+  work on TCP endpoints too ([details](docs/LOAD_BALANCING.md#hash-load-balancing)).
+- **DNS SRV discovery and waiting for an origin**: build an origin's instances from SRV records (priority as failover
+  tiers, weight as weights, health checked per instance), and hold requests for a few seconds while no origin is
+  available instead of failing them with `502` ([details](docs/LOAD_BALANCING.md#origins-discovered-from-dns-srv)).
+- **Wildcard certificates with DNS-01**: Cloudflare, Route 53, RFC 2136, a webhook, or your own `IDnsProvider` when
+  embedding, with no extra dependencies; and ACME Renewal Information, so certificates renew when the CA suggests and
+  are replaced at once when revoked ([details](#automatic-tls-acme--lets-encrypt)).
+- **`switchboard proxy` and `switchboard validate`**: a working reverse proxy from one command with no settings file,
+  and an offline check of `sb.json` for CI with readable or JSON output ([details](#command-line)).
+
+See the [changelog](CHANGELOG.md) for every setting, metric, and validation code.
 
 ---
 
@@ -415,18 +453,18 @@ field by field in **[POLICIES.md](docs/POLICIES.md)**. v6.0.1 fixed large reques
 ## Key Features
 
 - ✅ **Intelligent Load Balancing**: Round-robin, random, least-connections, power-of-two-choices, weighted, latency-based (EWMA), hash by any request key (weighted rendezvous), and first-available, with origins discovered from DNS SRV records, holding requests briefly until an origin is available, priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](docs/LOAD_BALANCING.md))
-- ✅ **Observability**: OpenTelemetry metrics + traces over OTLP, with a bundled Prometheus/Tempo/Loki/Grafana stack ([details](#observability))
+- ✅ **Observability**: OpenTelemetry metrics + traces over OTLP, a native Prometheus scrape endpoint, and a bundled Prometheus/Tempo/Loki/Grafana stack ([details](#observability))
 - ✅ **Automatic Health Checks**: Continuous monitoring with configurable thresholds, expected status codes, body match, custom headers, `Host`, and port
 - ✅ **Response Caching**: RFC 9111 caching per endpoint with revalidation, `Vary`, stale serving, miss coalescing, and a purge API, in memory, Redis, or PepperX ([details](docs/CACHING.md))
 - ✅ **Rate Limiting**: Per-client token buckets (by IP, header, identity, and more), limits shared across instances through Redis or [PepperX](https://github.com/jchristn/pepperx) ([setup](docs/REDIS_AND_PEPPERX.md)), and per-origin concurrency limits
 - ✅ **Listeners**: Any number of HTTP listeners, each with its own port, TLS, and protocols, and a separate management listener ([details](#listeners))
 - ✅ **TCP Proxy**: Layer 4 relay with half-close, connection limits, IP filters, draining, and PROXY protocol v2 to origins and from a load balancer in front ([details](#tcp-proxy))
 - ✅ **Analytics**: Traffic, latency, errors, and connections per listener, endpoint, and origin, stored in the database ([details](docs/ANALYTICS.md))
-- ✅ **Authentication**: Built-in API keys and JWT validation (HMAC or JWKS), or callback-based auth/authz, with context forwarding
+- ✅ **Authentication**: Built-in API keys, JWT validation (HMAC or JWKS), HTTP Basic, and forward authentication to an external service (Authelia, oauth2-proxy, Authentik), or callback-based auth/authz, with context forwarding
 - ✅ **Access Control**: Per-endpoint IP allow and deny lists, trusted proxies, and configurable CORS
 - ✅ **URL Rewriting**: Transform URLs before proxying to backends
 - ✅ **Protocol Support**: HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, server-sent events
-- ✅ **Smart Routing**: Parameterized URLs (`/users/{id}`), catch-all routes (`/api/{*rest}`), host names, and header/query/cookie conditions ([details](#route-patterns-and-catch-all-routes))
+- ✅ **Smart Routing**: Parameterized URLs (`/users/{id}`), catch-all routes (`/api/{*rest}`), host names, and header/query/cookie/method/path/client IP conditions combined with All, Any, and Not ([details](#route-patterns-and-catch-all-routes))
 - ✅ **Header Management**: Add, set, and remove request and response headers with template variables; forwarded headers; blocked headers
 - ✅ **Maintenance and Error Pages**: Per-endpoint maintenance mode and templated error bodies ([details](docs/POLICIES.md))
 - ✅ **Logging**: Built-in syslog integration with multiple severity levels
@@ -436,7 +474,7 @@ field by field in **[POLICIES.md](docs/POLICIES.md)**. v6.0.1 fixed large reques
 - ✅ **Management API**: RESTful API for runtime configuration changes
 - ✅ **Web Dashboard**: React-based UI for configuration and monitoring
 - ✅ **Database Backend**: Store config in SQLite (the default) or PostgreSQL
-- ✅ **Request History**: Track and analyze requests with searchable history, plus TCP session and management API history
+- ✅ **Request History**: Track and analyze requests with searchable history and redaction rules, plus TCP session and management API history
 
 ---
 
@@ -460,6 +498,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 | Per-client rate limiting | ✅ [5] | ✅ | ✅ | ✅ | ✅ | ⚠️ [6] | ✅ | ✅ [7] |
 | API key authentication | ✅ | ⚠️ [8] | ⚠️ [9] | ⚠️ [8] | ✅ [24] | ⚠️ [8] | ✅ | ⚠️ [7] |
 | JWT validation | ✅ | ⚠️ [1] | ⚠️ [9] | ✅ | ✅ | ⚠️ [6] | ✅ | ✅ [7] |
+| Forward authentication to an external service | ✅ | ✅ | ✅ | ⚠️ [8] | ✅ | ✅ | ⚠️ [8] | ⚠️ [7] |
 | IP allow and deny lists | ✅ | ✅ | ⚠️ [10] | ✅ | ✅ | ✅ | ✅ | ⚠️ [7] |
 | CORS policies | ✅ | ⚠️ [8] | ✅ | ⚠️ [8] | ✅ | ⚠️ [8] | ✅ | ✅ [7] |
 | Request and response header rewriting | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -526,7 +565,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 
 This table reflects the publicly documented capabilities of each project as of late 2026 and is meant as a
 starting point. Check each project's documentation for your version. Switchboard's own column lists only
-what ships in v7.2.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
+what ships in v7.4.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
 
 ---
 
@@ -590,16 +629,16 @@ Switchboard provides:
 
 ## What It Doesn't Do
 
-Switchboard is **intentionally lightweight**. As of v7.2.0 it does not include:
+Switchboard is **intentionally lightweight**. As of v7.4.0 it does not include:
 
 - ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](docs/POLICIES.md#grpc-proxying))
 - ❌ Body transformation from the settings file: the standalone server passes bodies through unchanged (headers and URLs can be rewritten). An application that embeds Switchboard can rewrite or filter request bodies (also while they stream), responses, server-sent events, and streamed bodies chunk by chunk or line by line in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
 - ❌ Traffic mirroring or shadowing
-- ❌ Wildcard certificates and DNS-01 validation for automatic TLS (HTTP-01 certificates for exact host names are built in)
-- ❌ Service discovery through Consul, Kubernetes, or DNS SRV records: origins are configured explicitly. An origin can expand its host name into one instance per A or AAAA address (`Connection.ExpandAddresses`)
+- ❌ OCSP stapling (Watson's TLS layer does not staple; automatic TLS handles revocation through ACME Renewal Information)
+- ❌ Service discovery through Consul or the Kubernetes API: origins are configured explicitly. An origin can expand its host name into one instance per A or AAAA address (`Connection.ExpandAddresses`) or discover its instances from DNS SRV records (`Connection.Srv`)
 - ❌ A web application firewall or bot detection (an embedding application's decision hook can read request bodies up to 256 MiB and refuse requests, but no rules ship with Switchboard)
 - ❌ A plugin or scripting system (extend Switchboard in .NET code when embedding it; see [EMBEDDING.md](docs/EMBEDDING.md))
-- ❌ OAuth flows or token issuance (Switchboard validates JWTs; it does not issue them)
+- ❌ OAuth flows or token issuance (Switchboard validates JWTs and can delegate sign-in to an identity proxy through forward authentication; it does not issue tokens)
 - ❌ GraphQL federation or service mesh control planes
 - ❌ UDP proxying (TCP is proxied; see [TCP Proxy](#tcp-proxy)), and TLS termination or SNI routing on TCP listeners (TCP bytes are relayed unchanged)
 
@@ -629,10 +668,10 @@ Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v7.2.0
+docker pull jchristn77/switchboard:v7.4.0
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v7.2.0
+docker pull jchristn77/switchboard-ui:v7.4.0
 ```
 
 Docker images:
@@ -940,7 +979,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.3.1
+Switchboard Server v7.4.0
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/
@@ -1197,7 +1236,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v7.2.0
+  jchristn77/switchboard:v7.4.0
 ```
 
 #### Container Health Check

@@ -413,22 +413,75 @@ somewhere else, or that already holds DNS credentials in its own secret store, i
 `Acme.Dns.Provider`, and `PUT /settings` then does not require a provider in the settings. `GET /acme` reports it
 as `host:{Name}`.
 
+<!-- example: dns-provider -->
 ```csharp
-public sealed class MyDnsProvider : IDnsProvider
+private readonly HttpClient _Http;
+
+/// <summary>
+/// Create the provider.
+/// </summary>
+/// <param name="api">Base URL of the DNS API, for example <c>https://dns.corp.example/v1/</c>.</param>
+/// <param name="apiToken">Bearer token for the DNS API, from the host's own secret store.</param>
+public CorpDnsProvider(Uri api, string apiToken)
 {
-    public string Name => "corp-dns";
-
-    // recordName is the full name without the trailing dot, for example "_acme-challenge.example.com"
-    // (a wildcard and its base name share it). Add the value beside any others already there.
-    public Task CreateTxtRecordAsync(string recordName, string value, CancellationToken token = default)
-        => CorpDns.AddTxtAsync(recordName, value, token);
-
-    // Remove only this value; a missing record is not an error.
-    public Task DeleteTxtRecordAsync(string recordName, string value, CancellationToken token = default)
-        => CorpDns.RemoveTxtAsync(recordName, value, token);
+    ArgumentNullException.ThrowIfNull(api);
+    ArgumentException.ThrowIfNullOrEmpty(apiToken);
+    _Http = new HttpClient { BaseAddress = api, Timeout = TimeSpan.FromSeconds(30) };
+    _Http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", apiToken);
 }
 
-SwitchboardDaemon daemon = new SwitchboardDaemon(settings, new SwitchboardHostOptions { DnsProvider = new MyDnsProvider() });
+/// <summary>
+/// Name shown in logs and in <c>GET /acme</c> (as <c>host:corp-dns</c>).
+/// </summary>
+public string Name => "corp-dns";
+
+/// <summary>
+/// Add the value beside any others already at the name (a wildcard and its base name share one name).
+/// </summary>
+/// <param name="recordName">Full name without the trailing dot, for example <c>_acme-challenge.example.com</c>.</param>
+/// <param name="value">TXT value.</param>
+/// <param name="token">Cancellation token.</param>
+/// <returns>Task.</returns>
+public async Task CreateTxtRecordAsync(string recordName, string value, CancellationToken token = default)
+{
+    using HttpResponseMessage response = await _Http.PostAsJsonAsync("txt", new { name = recordName, value }, token).ConfigureAwait(false);
+    if (!response.IsSuccessStatusCode)
+        throw new DnsProviderException("corp-dns refused the TXT record for " + recordName, (int)response.StatusCode);
+}
+
+/// <summary>
+/// Remove only this value; a value that is already gone is not an error.
+/// </summary>
+/// <param name="recordName">Record name, as given to <see cref="CreateTxtRecordAsync"/>.</param>
+/// <param name="value">TXT value.</param>
+/// <param name="token">Cancellation token.</param>
+/// <returns>Task.</returns>
+public async Task DeleteTxtRecordAsync(string recordName, string value, CancellationToken token = default)
+{
+    using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Delete, "txt")
+    {
+        Content = JsonContent.Create(new { name = recordName, value })
+    };
+    using HttpResponseMessage response = await _Http.SendAsync(request, token).ConfigureAwait(false);
+    if (!response.IsSuccessStatusCode && (int)response.StatusCode != 404)
+        throw new DnsProviderException("corp-dns did not remove the TXT record for " + recordName, (int)response.StatusCode);
+}
+```
+
+Pass it in the host options (the daemon never disposes it; dispose it after the daemon stops):
+
+<!-- example: dns-provider-host -->
+```csharp
+/// <summary>
+/// Host options that use this provider for every DNS-01 challenge, in place of <c>Acme.Dns.Provider</c>.
+/// </summary>
+/// <param name="api">Base URL of the DNS API.</param>
+/// <param name="apiToken">Bearer token for the DNS API.</param>
+/// <returns>Host options for <see cref="SwitchboardDaemon"/>.</returns>
+public static SwitchboardHostOptions HostOptions(Uri api, string apiToken)
+{
+    return new SwitchboardHostOptions { DnsProvider = new CorpDnsProvider(api, apiToken) };
+}
 ```
 
 The provider must be thread safe (renewals and several instances may add values for the same name at once) and

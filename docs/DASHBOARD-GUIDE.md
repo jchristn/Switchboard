@@ -29,7 +29,7 @@ This starts:
 - **Switchboard Server** at `http://localhost:8000` (gateway) and `http://localhost:9000` (management API)
 - **Web Dashboard** at `http://localhost:3000`
 
-The images are `jchristn77/switchboard:v7.2.0` and `jchristn77/switchboard-ui:v7.2.0`, as named in the compose files.
+The images are `jchristn77/switchboard:v7.4.0` and `jchristn77/switchboard-ui:v7.4.0`, as named in the compose files.
 
 Stop the services:
 

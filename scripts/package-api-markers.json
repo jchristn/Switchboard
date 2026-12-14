@@ -15,5 +15,19 @@
     "T:Switchboard.Core.GatewayRequestBodyFilterStream",
     "P:Switchboard.Core.SwitchboardCallbacks.RequestBodyFilters",
     "P:Switchboard.Core.GatewayDecision.RequestBodyFilterMode"
+  ],
+  "7.4.0": [
+    "T:Switchboard.Core.Policies.BasicAuthSettings",
+    "T:Switchboard.Core.Policies.ForwardAuthSettings",
+    "T:Switchboard.Core.Policies.MatchExpression",
+    "T:Switchboard.Core.Policies.HistoryRedactionPolicy",
+    "T:Switchboard.Core.Settings.PrometheusSettings",
+    "T:Switchboard.Core.Policies.LoadBalancingKeyPolicy",
+    "T:Switchboard.Core.Policies.OriginSrvSettings",
+    "T:Switchboard.Core.Acme.IDnsProvider",
+    "T:Switchboard.Core.SwitchboardSettingsValidator",
+    "F:Switchboard.Core.LoadBalancingMode.Hash",
+    "P:Switchboard.Core.SwitchboardHostOptions.DnsProvider",
+    "P:Switchboard.Core.Settings.AcmeSettings.UseRenewalInfo"
   ]
 }

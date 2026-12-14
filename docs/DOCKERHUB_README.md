@@ -26,6 +26,21 @@ standalone binary, or as these containers.
 
 ## What's inside
 
+New in v7.4.0:
+
+- Forward authentication to an external service (Authelia, oauth2-proxy, Authentik) and HTTP Basic authentication
+  with hashed passwords, per endpoint.
+- Match expressions: route on All, Any, and Not groups, with method, path, host, and client IP range conditions.
+- Request history redaction: delete, hash, mask, or rewrite headers, query values, client addresses, paths, and
+  bodies before they are stored.
+- A Prometheus scrape endpoint on the management port (`/metrics`), no Collector needed.
+- Hash and first-available load balancing, origins discovered from DNS SRV records, and holding requests briefly
+  while no origin is available.
+- Wildcard certificates through ACME DNS-01 (Cloudflare, Route 53, RFC 2136, or a webhook) and ACME Renewal
+  Information.
+- `proxy` and `validate` commands in the server: a reverse proxy from one command, and an offline settings check.
+- Everything new is off until configured, and nothing needs to change when upgrading.
+
 New in v7.2.0:
 
 - Several replicas behind a load balancer keep stateful sessions on their origin: an embedding application can
@@ -129,7 +144,7 @@ Run the server on its own:
 ```bash
 docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
-  jchristn77/switchboard:v7.2.0
+  jchristn77/switchboard:v7.4.0
 ```
 
 Port 8000 is the gateway (the HTTP listener in `Listeners.Http`). Port 9000 is the management API, OpenAPI,
@@ -215,6 +230,7 @@ so adding or changing one needs a restart.
 
 ## Tags
 
+- `v7.4.0`: forward and Basic authentication, match expressions, history redaction, a Prometheus endpoint, hash and first-available load balancing, DNS SRV discovery, waiting for an origin, DNS-01 wildcard certificates, ACME Renewal Information, and the `proxy` and `validate` commands
 - `v7.2.0`: shared session affinity across replicas from a host-supplied store, one drain deadline including WebSockets, response mode by content type and streamed transforms, larger inspection limits with a memory budget, 250 ms health checks
 - `v7.1.0`: hooks and lifecycle for applications that embed the library, inbound PROXY protocol v2 on TCP listeners, request history tags, and a `HEAD` fix
 - `v7.0.1`: fix release (the first start no longer prints the default password and bearer token to standard output)

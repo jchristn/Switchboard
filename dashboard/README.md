@@ -55,7 +55,7 @@ which lists horizontal page scrolling, a pager that is not above its table, and 
 To build the Docker image (nginx serving `dist/`):
 
 ```bash
-docker build -t jchristn77/switchboard-ui:v7.2.0 .
+docker build -t jchristn77/switchboard-ui:v7.4.0 .
 ```
 
 The dev server proxies the management API, so point a Switchboard server's management listener at `localhost:9000` (the default `Management.Port`; or
