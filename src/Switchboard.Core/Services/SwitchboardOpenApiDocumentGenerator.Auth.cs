@@ -4,7 +4,8 @@ namespace Switchboard.Core.Services
     using System.Collections.Generic;
 
     /// <summary>
-    /// OpenAPI descriptions of the management sign-in, session, password, and credential token reveal routes.
+    /// OpenAPI descriptions of the management sign-in, session, password, credential token reveal, and HTTP Basic password
+    /// hash routes.
     /// </summary>
     public partial class SwitchboardOpenApiDocumentGenerator
     {
@@ -28,6 +29,18 @@ namespace Switchboard.Core.Services
                 ["CredentialGUID"] = Prop("string", null, format: "uuid"),
                 ["BearerToken"] = Prop("string", "The credential's bearer token in plain text."),
                 ["RevealedUtc"] = Prop("string", null, format: "date-time")
+            });
+
+            schemas["BasicPasswordHashRequest"] = Obj(new Dictionary<string, object>
+            {
+                ["Password"] = Prop("string", "Password to hash, 8 to 256 characters.", format: "password")
+            }, "Password");
+
+            schemas["BasicPasswordHashResponse"] = Obj(new Dictionary<string, object>
+            {
+                ["PasswordHash"] = Prop("string", "pbkdf2-sha256$<iterations>$<salt base64>$<hash base64>, for Authentication.Basic.Users[].PasswordHash."),
+                ["Algorithm"] = Prop("string", "Always pbkdf2-sha256."),
+                ["Iterations"] = Prop("integer", "PBKDF2 iterations used.")
             });
 
             schemas["SetPasswordRequest"] = Obj(new Dictionary<string, object>
@@ -186,6 +199,26 @@ namespace Switchboard.Core.Services
                         ["409"] = "The token cannot be recovered (created before encryption, or the secret encryption key changed)"
                     },
                     guidParameter: true)
+            };
+
+            paths[basePath + "/auth/basic/hash"] = new Dictionary<string, object>
+            {
+                ["post"] = Operation(
+                    "Endpoints",
+                    "Hash a password for HTTP Basic authentication",
+                    "Hashes a password with PBKDF2-HMAC-SHA256 and a new random salt for an endpoint's Authentication.Basic.Users[].PasswordHash (7.4.0). "
+                        + "Nothing is stored; the password is never logged, and management history masks it. Requires write access.",
+                    secured: true,
+                    requestSchema: "BasicPasswordHashRequest",
+                    successCode: "200",
+                    successDescription: "The password hash",
+                    successSchema: "BasicPasswordHashResponse",
+                    errors: new Dictionary<string, string>
+                    {
+                        ["400"] = "Missing body, or the password does not meet the policy (8 to 256 characters)",
+                        ["401"] = "Unauthorized",
+                        ["403"] = "Read-only credential, or PasswordChangeRequired"
+                    })
             };
 
             if (paths.TryGetValue(basePath + "/me", out object me)

@@ -422,6 +422,8 @@ export const VIEW_KPIS = {
       apiKey: counter(params, 'AuthFailuresApiKey'),
       jwt: counter(params, 'AuthFailuresJwt'),
       callback: counter(params, 'AuthFailuresCallback'),
+      basic: counter(params, 'AuthFailuresBasic'),
+      forwardAuth: counter(params, 'AuthFailuresForwardAuth'),
       compressed: counter(params, 'ResponsesCompressed'),
     }),
     tiles: [
@@ -437,8 +439,12 @@ export const VIEW_KPIS = {
       },
       {
         key: 'authFailures',
-        requests: ['apiKey', 'jwt', 'callback'],
-        read: (r, x) => ({ value: x.f.count(sum([counterTotal(r.apiKey), counterTotal(r.jwt), counterTotal(r.callback)])) }),
+        requests: ['apiKey', 'jwt', 'callback', 'basic', 'forwardAuth'],
+        read: (r, x) => ({
+          value: x.f.count(
+            sum([counterTotal(r.apiKey), counterTotal(r.jwt), counterTotal(r.callback), counterTotal(r.basic), counterTotal(r.forwardAuth)]),
+          ),
+        }),
       },
       { key: 'compressed', request: 'compressed', read: (r, x) => ({ value: x.f.count(counterTotal(r.compressed)) }) },
     ],

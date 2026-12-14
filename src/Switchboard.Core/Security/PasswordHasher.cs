@@ -69,13 +69,38 @@ namespace Switchboard.Core.Security
         /// <exception cref="ArgumentNullException">Thrown when password is null.</exception>
         public static string Hash(string password)
         {
+            return Hash(password, DefaultIterations);
+        }
+
+        /// <summary>
+        /// Hash a password with a given number of iterations and a new random salt (7.4.0).
+        /// </summary>
+        /// <param name="password">Password.</param>
+        /// <param name="iterations">Iterations. Minimum is 1. Maximum is <see cref="MaximumIterations"/>.</param>
+        /// <returns>Encoded hash.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when password is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when iterations is out of range.</exception>
+        public static string Hash(string password, int iterations)
+        {
             ArgumentNullException.ThrowIfNull(password);
+            if (iterations < 1 || iterations > MaximumIterations) throw new ArgumentOutOfRangeException(nameof(iterations));
             byte[] salt = RandomNumberGenerator.GetBytes(SaltBytes);
-            byte[] hash = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, DefaultIterations, HashAlgorithmName.SHA256, HashBytes);
+            byte[] hash = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, iterations, HashAlgorithmName.SHA256, HashBytes);
             return FormatPrefix
-                + DefaultIterations.ToString(CultureInfo.InvariantCulture) + "$"
+                + iterations.ToString(CultureInfo.InvariantCulture) + "$"
                 + Convert.ToBase64String(salt) + "$"
                 + Convert.ToBase64String(hash);
+        }
+
+        /// <summary>
+        /// Check that an encoded hash is in the format <see cref="Verify"/> reads, without verifying a password (7.4.0):
+        /// the prefix, iterations from 1 to <see cref="MaximumIterations"/>, and a non-empty Base64 salt and hash.
+        /// </summary>
+        /// <param name="encoded">Encoded hash; may be null.</param>
+        /// <returns>True when well formed.</returns>
+        public static bool IsWellFormed(string? encoded)
+        {
+            return TryParse(encoded, out _, out _, out _);
         }
 
         /// <summary>
@@ -86,27 +111,8 @@ namespace Switchboard.Core.Security
         /// <returns>True when the password matches; false for a null password, a missing or malformed hash, or a mismatch.</returns>
         public static bool Verify(string? password, string? encoded)
         {
-            if (password == null || String.IsNullOrEmpty(encoded)) return false;
-            if (!encoded.StartsWith(FormatPrefix, StringComparison.Ordinal)) return false;
-
-            string[] parts = encoded.Split('$');
-            if (parts.Length != 4) return false;
-            if (!Int32.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out int iterations)) return false;
-            if (iterations < 1 || iterations > MaximumIterations) return false;
-
-            byte[] salt;
-            byte[] expected;
-            try
-            {
-                salt = Convert.FromBase64String(parts[2]);
-                expected = Convert.FromBase64String(parts[3]);
-            }
-            catch (FormatException)
-            {
-                return false;
-            }
-
-            if (salt.Length == 0 || expected.Length == 0) return false;
+            if (password == null) return false;
+            if (!TryParse(encoded, out int iterations, out byte[] salt, out byte[] expected)) return false;
             byte[] actual = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, iterations, HashAlgorithmName.SHA256, expected.Length);
             return CryptographicOperations.FixedTimeEquals(actual, expected);
         }
@@ -147,6 +153,36 @@ namespace Switchboard.Core.Security
         {
             if (a == null || b == null) return false;
             return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
+        }
+
+        #endregion
+
+        #region Private-Methods
+
+        private static bool TryParse(string? encoded, out int iterations, out byte[] salt, out byte[] expected)
+        {
+            iterations = 0;
+            salt = Array.Empty<byte>();
+            expected = Array.Empty<byte>();
+            if (String.IsNullOrEmpty(encoded)) return false;
+            if (!encoded.StartsWith(FormatPrefix, StringComparison.Ordinal)) return false;
+
+            string[] parts = encoded.Split('$');
+            if (parts.Length != 4) return false;
+            if (!Int32.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out iterations)) return false;
+            if (iterations < 1 || iterations > MaximumIterations) return false;
+
+            try
+            {
+                salt = Convert.FromBase64String(parts[2]);
+                expected = Convert.FromBase64String(parts[3]);
+            }
+            catch (FormatException)
+            {
+                return false;
+            }
+
+            return salt.Length > 0 && expected.Length > 0;
         }
 
         #endregion

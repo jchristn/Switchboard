@@ -22,7 +22,8 @@ namespace Switchboard.Core.Policies
         public string? Identity { get; set; } = null;
 
         /// <summary>
-        /// Method that succeeded: <c>ApiKey</c>, <c>Credential</c>, or <c>Jwt</c>. Null on failure.
+        /// Method that succeeded: <c>ApiKey</c>, <c>Credential</c>, <c>Jwt</c>, <c>Basic</c>, or <c>ForwardAuth</c>. Null on
+        /// failure.
         /// </summary>
         public string? Method { get; set; } = null;
 

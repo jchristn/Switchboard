@@ -161,9 +161,45 @@ export const defaultJwt = () => ({
   allowedAlgorithms: [],
 });
 
+export const defaultBasicUser = () => ({ username: '', passwordHash: '', active: true });
+
+export const defaultBasic = () => ({
+  enabled: false,
+  realm: 'Switchboard',
+  users: [],
+  stripFromRequest: true,
+});
+
+export const defaultForwardAuthTls = () => ({
+  validateCertificate: true,
+  trustedCaCertificateFile: null,
+  serverName: null,
+  clientCertificateFile: null,
+  clientKeyFile: null,
+});
+
+export const FORWARD_AUTH_METHODS = ['GET', 'HEAD', 'POST'];
+
+export const defaultForwardAuth = () => ({
+  enabled: false,
+  url: null,
+  method: 'GET',
+  requestHeaders: ['Authorization', 'Cookie'],
+  responseHeaders: [],
+  identityHeader: null,
+  timeoutMs: 5000,
+  cacheTtlSeconds: 0,
+  cacheKeyHeader: null,
+  cacheKeyCookie: null,
+  cacheMaxEntries: 10000,
+  tls: defaultForwardAuthTls(),
+});
+
 export const defaultAuthentication = () => ({
   apiKey: defaultApiKey(),
   jwt: defaultJwt(),
+  basic: defaultBasic(),
+  forwardAuth: defaultForwardAuth(),
   invokeCallback: false,
 });
 
@@ -369,6 +405,9 @@ export const RANGES = {
   'affinity.learnedRefreshIntervalSeconds': [0, 302400],
   'authentication.jwt.clockSkewSeconds': [0, 3600],
   'authentication.jwt.jwksRefreshSeconds': [30, 86400],
+  'authentication.forwardAuth.timeoutMs': [100, 60000],
+  'authentication.forwardAuth.cacheTtlSeconds': [0, 3600],
+  'authentication.forwardAuth.cacheMaxEntries': [1, 1000000],
   'maintenance.statusCode': [200, 599],
   'maintenance.retryAfterSeconds': [0, 86400],
   'retryPolicy.backoffBaseMs': [0, 60000],
@@ -407,6 +446,9 @@ const NUMBER_DEFAULTS = {
   'affinity.learnedRefreshIntervalSeconds': 0,
   'authentication.jwt.clockSkewSeconds': 60,
   'authentication.jwt.jwksRefreshSeconds': 3600,
+  'authentication.forwardAuth.timeoutMs': 5000,
+  'authentication.forwardAuth.cacheTtlSeconds': 0,
+  'authentication.forwardAuth.cacheMaxEntries': 10000,
   'maintenance.statusCode': 503,
   'maintenance.retryAfterSeconds': 0,
   'retryPolicy.backoffBaseMs': 0,
@@ -835,6 +877,9 @@ export function normalizeEndpointPolicies(endpoint) {
   auth.apiKey.keys = arr(auth.apiKey.keys).map((k) => withDefaults(defaultStaticKey(), k));
   auth.jwt.requiredClaims = { ...obj(auth.jwt.requiredClaims) };
   auth.jwt.forwardClaims = { ...obj(auth.jwt.forwardClaims) };
+  auth.basic.users = arr(auth.basic.users).map((u) => withDefaults(defaultBasicUser(), u));
+  auth.forwardAuth.requestHeaders = arr(auth.forwardAuth.requestHeaders).slice();
+  auth.forwardAuth.responseHeaders = arr(auth.forwardAuth.responseHeaders).slice();
   return {
     ...clone(e),
     hosts: arr(e.hosts).slice(),
@@ -961,6 +1006,27 @@ export function buildEndpointPayload(form) {
   jwt.jwksUrl = blankToNull(jwt.jwksUrl);
   jwt.signingKey = blankToNull(jwt.signingKey, false);
   jwt.identityClaim = String(jwt.identityClaim ?? '').trim() || 'sub';
+  const basic = p.authentication.basic;
+  basic.realm = String(basic.realm ?? '').trim() || 'Switchboard';
+  basic.users = basic.users.map((u) => ({
+    ...u,
+    username: String(u.username ?? '').trim(),
+    passwordHash: String(u.passwordHash ?? '').trim(),
+    active: u.active !== false,
+  }));
+  const fa = p.authentication.forwardAuth;
+  fa.url = blankToNull(fa.url);
+  fa.method = String(fa.method ?? '').trim().toUpperCase() || 'GET';
+  fa.requestHeaders = fa.requestHeaders.map((h) => String(h).trim()).filter(Boolean);
+  fa.responseHeaders = fa.responseHeaders.map((h) => String(h).trim()).filter(Boolean);
+  fa.identityHeader = blankToNull(fa.identityHeader);
+  fa.cacheKeyHeader = blankToNull(fa.cacheKeyHeader);
+  fa.cacheKeyCookie = blankToNull(fa.cacheKeyCookie);
+  fa.tls.validateCertificate = fa.tls.validateCertificate !== false;
+  fa.tls.trustedCaCertificateFile = blankToNull(fa.tls.trustedCaCertificateFile);
+  fa.tls.serverName = blankToNull(fa.tls.serverName);
+  fa.tls.clientCertificateFile = blankToNull(fa.tls.clientCertificateFile);
+  fa.tls.clientKeyFile = blankToNull(fa.tls.clientKeyFile);
 
   p.maintenance.body = blankToNull(p.maintenance.body, false);
   p.compression.contentTypes = p.compression.contentTypes.map((c) => String(c).trim().toLowerCase()).filter(Boolean);
@@ -1367,6 +1433,63 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
     checkRange(errors, t, t('policies.auth.jwksRefreshSeconds'), jwt.jwksRefreshSeconds, 'authentication.jwt.jwksRefreshSeconds');
   }
 
+  const basic = p.authentication.basic;
+  if (basic.enabled) {
+    const realm = String(basic.realm ?? '');
+    if (realm.length > BASIC_MAX_REALM) errors.push(t('policies.v.basicRealmLong', { max: BASIC_MAX_REALM }));
+    // eslint-disable-next-line no-control-regex
+    if (/["\\\u0000-\u001f\u007f]/.test(realm)) errors.push(t('policies.v.basicRealmChars'));
+    if (basic.users.length === 0) errors.push(t('policies.v.basicNoUsers'));
+    if (basic.users.length > BASIC_MAX_USERS) errors.push(t('policies.v.basicTooMany', { max: BASIC_MAX_USERS }));
+    const seen = new Set();
+    basic.users.forEach((u, i) => {
+      const n = i + 1;
+      const name = String(u.username ?? '').trim();
+      if (name === '') errors.push(t('policies.v.basicUsername', { n }));
+      // eslint-disable-next-line no-control-regex
+      else if (name.length > 256 || /[:\u0000-\u001f\u007f]/.test(name)) errors.push(t('policies.v.basicUsernameChars', { n }));
+      else if (seen.has(name)) errors.push(t('policies.v.basicUsernameDuplicate', { n, name }));
+      else seen.add(name);
+      const hash = String(u.passwordHash ?? '').trim();
+      if (hash === '') errors.push(t('policies.v.basicHashMissing', { n }));
+      else if (!isBasicPasswordHash(hash)) errors.push(t('policies.v.basicHashFormat', { n }));
+    });
+  }
+
+  const fa = p.authentication.forwardAuth;
+  if (fa.enabled) {
+    const url = fa.url == null ? '' : String(fa.url).trim();
+    if (url === '') errors.push(t('policies.v.forwardAuthUrlMissing'));
+    else if (!isHttpUrl(url) || hasUserInfo(url)) errors.push(t('policies.v.forwardAuthUrl'));
+    if (!FORWARD_AUTH_METHODS.includes(String(fa.method ?? '').trim().toUpperCase())) errors.push(t('policies.v.forwardAuthMethod'));
+    arr(fa.requestHeaders).forEach((h) => {
+      if (!isToken(String(h).trim())) errors.push(t('policies.v.forwardAuthRequestHeader', { value: h }));
+    });
+    arr(fa.responseHeaders).forEach((h) => {
+      const name = String(h).trim();
+      if (!isToken(name)) errors.push(t('policies.v.forwardAuthResponseHeader', { value: h }));
+      else if (isProtectedHeader(name) || name.toLowerCase() === 'host') errors.push(t('policies.v.forwardAuthResponseProtected', { value: h }));
+    });
+    if (arr(fa.requestHeaders).length > FORWARD_AUTH_MAX_HEADERS || arr(fa.responseHeaders).length > FORWARD_AUTH_MAX_HEADERS)
+      errors.push(t('policies.v.forwardAuthTooManyHeaders', { max: FORWARD_AUTH_MAX_HEADERS }));
+    const optionalToken = (value, key) => {
+      if (value != null && String(value).trim() !== '' && !isToken(String(value).trim())) errors.push(t(key, { value }));
+    };
+    optionalToken(fa.identityHeader, 'policies.v.forwardAuthIdentityHeader');
+    optionalToken(fa.cacheKeyHeader, 'policies.v.forwardAuthCacheKeyHeader');
+    optionalToken(fa.cacheKeyCookie, 'policies.v.forwardAuthCacheKeyCookie');
+    const ttl = Number(fa.cacheTtlSeconds);
+    const blank = (v) => v == null || String(v).trim() === '';
+    if (Number.isFinite(ttl) && ttl > 0 && blank(fa.cacheKeyHeader) && blank(fa.cacheKeyCookie)) errors.push(t('policies.v.forwardAuthCacheKey'));
+    checkRange(errors, t, t('policies.auth.forwardAuthTimeoutMs'), fa.timeoutMs, 'authentication.forwardAuth.timeoutMs');
+    checkRange(errors, t, t('policies.auth.forwardAuthCacheTtlSeconds'), fa.cacheTtlSeconds, 'authentication.forwardAuth.cacheTtlSeconds');
+    checkRange(errors, t, t('policies.auth.forwardAuthCacheMaxEntries'), fa.cacheMaxEntries, 'authentication.forwardAuth.cacheMaxEntries');
+    const tls = fa.tls || {};
+    const serverName = tls.serverName == null ? '' : String(tls.serverName).trim();
+    if (serverName !== '' && /[ /:]/.test(serverName)) errors.push(t('policies.v.forwardAuthTlsServerName'));
+    if (!blank(tls.clientKeyFile) && blank(tls.clientCertificateFile)) errors.push(t('policies.v.forwardAuthTlsClientKey'));
+  }
+
   p.ipFilter.cidrs.forEach((c) => {
     if (!isValidCidr(c)) errors.push(t('policies.v.cidr', { value: c }));
   });
@@ -1646,6 +1769,39 @@ export function validateAnalyticsSettings(settings, t) {
   return errors;
 }
 
+// ---- Authentication helpers (7.4.0) ----------------------------------------------------------------
+
+export const BASIC_MAX_USERS = 256;
+export const BASIC_MAX_REALM = 128;
+export const FORWARD_AUTH_MAX_HEADERS = 64;
+
+// A PBKDF2 password hash as Switchboard writes it: pbkdf2-sha256$<iterations>$<salt base64>$<hash base64>.
+export function isBasicPasswordHash(value) {
+  const parts = String(value ?? '').trim().split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2-sha256') return false;
+  if (!/^[0-9]+$/.test(parts[1])) return false;
+  const iterations = Number(parts[1]);
+  if (iterations < 1 || iterations > 10000000) return false;
+  const b64 = /^[A-Za-z0-9+/]+={0,2}$/;
+  return parts[2].length > 0 && parts[3].length > 0 && parts[2].length % 4 === 0 && parts[3].length % 4 === 0 && b64.test(parts[2]) && b64.test(parts[3]);
+}
+
+// Short form of a password hash for display: algorithm, iterations, and the first characters of the hash.
+export function shortPasswordHash(value) {
+  const parts = String(value ?? '').split('$');
+  if (parts.length !== 4) return '';
+  return parts[0] + '$' + parts[1] + '$…' + parts[3].slice(0, 8);
+}
+
+function hasUserInfo(url) {
+  try {
+    const u = new URL(url);
+    return u.username !== '' || u.password !== '';
+  } catch {
+    return false;
+  }
+}
+
 // ---- Summary badges --------------------------------------------------------------------------------
 
 // Active policies of an endpoint as [{ key, tone }] for list/detail badges. Label key: policies.badges.<key>.
@@ -1658,6 +1814,8 @@ export function activePolicyBadges(endpoint) {
   if (ak && jwt) out.push({ key: 'auth', tone: 'success' });
   else if (ak) out.push({ key: 'apiKey', tone: 'success' });
   else if (jwt) out.push({ key: 'jwt', tone: 'success' });
+  if (p.authentication.basic.enabled) out.push({ key: 'basicAuth', tone: 'success' });
+  if (p.authentication.forwardAuth.enabled) out.push({ key: 'forwardAuth', tone: 'success' });
   if (p.rateLimit.enabled) out.push({ key: 'rateLimit', tone: 'info' });
   if (p.compression.enabled || p.compression.decompressRequests) out.push({ key: 'compression', tone: 'info' });
   if (p.cache.enabled) out.push({ key: 'cache', tone: 'info' });
@@ -1684,7 +1842,11 @@ export function sectionSummary(form) {
     rateLimit: p.rateLimit.enabled,
     cors: p.cors == null ? null : p.cors.enabled,
     affinity: !!p.affinity.keySource || p.affinity.cookie.enabled || !!p.affinity.learnFromResponseHeader,
-    auth: p.authentication.apiKey.enabled || p.authentication.jwt.enabled,
+    auth:
+      p.authentication.apiKey.enabled ||
+      p.authentication.jwt.enabled ||
+      p.authentication.basic.enabled ||
+      p.authentication.forwardAuth.enabled,
     ipFilter: p.ipFilter.enabled,
     maintenance: p.maintenance.enabled,
     retry: !deepEqual(p.retryPolicy, { ...p.retryPolicy, ...defaultRetryPolicy() }),

@@ -682,6 +682,12 @@ export class ApiClient {
     return this.post(`/credentials/${guid}/reveal`);
   }
 
+  // ---- HTTP Basic authentication (7.4.0) ----
+  /** Hash a password for an endpoint's Basic users. Resolves to { passwordHash, algorithm, iterations }; nothing is stored. */
+  hashBasicPassword(password) {
+    return this.post('/auth/basic/hash', { password });
+  }
+
   // ---- Listeners (read-only, from the settings file) ----
   // Ordering by name or creation both sort by listener Id; search matches Id, Address, or Type.
   enumerateListeners(query = {}) {

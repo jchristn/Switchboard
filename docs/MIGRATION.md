@@ -34,9 +34,10 @@ upgrading across several versions, start with the oldest section that applies an
 ## Upgrading from v7.3.x to v7.4.0
 
 No action is required. Settings files, the management API, the dashboard, and embedding code from v7.3.x keep
-working, and a configuration that uses none of the new settings behaves as before. There are no database changes.
+working: every new setting is off by default, and a configuration that uses none of them behaves as before. There
+are no database changes.
 
-Composable match expressions:
+### Composable match expressions
 
 - Endpoints have a new optional `Match` (default `null`): `All`, `Any`, and `Not` groups over conditions. It is
   combined with `MatchConditions` by AND, and an endpoint with only `Match` counts as having conditions for route
@@ -52,7 +53,7 @@ Composable match expressions:
   it (Switchboard's own `ApiEndpoint`, `ApiEndpointConfig`, and `EndpointPolicySet` do).
 - `POST /config/validate` reports expression problems with the new code `InvalidMatchExpression`.
 
-Standalone server command line:
+### Standalone server command line
 
 - `Switchboard.Server` keeps its behavior with no arguments and with `--settings=<path>`. New: `proxy` (a quick
   proxy with no settings file), `validate` (check a settings file and exit 0, 1, or 2), `help`, and `--version`.
@@ -61,6 +62,27 @@ Standalone server command line:
   code 1 instead of an unhandled exception. See [README.md, Command line](../README.md#command-line).
 - The Docker image's entry point is unchanged.
 - Embedding applications can run the same checks as `validate` with `SwitchboardSettingsValidator.Validate(settings)`.
+
+### HTTP Basic and forward authentication
+
+Endpoint `Authentication` gains two modes, `Basic` and `ForwardAuth` ([POLICIES.md](POLICIES.md#authentication)).
+Both are disabled in existing configurations, and endpoints that enable neither keep the 7.3 behavior exactly. When
+you enable them:
+
+- Built-in methods are tried in the order `ApiKey`, `Jwt`, `Basic`, `ForwardAuth`; the first success
+  authenticates. `ForwardAuth` is asked only when the others failed, and when it is asked its answer is the
+  response (a relayed denial, `503` when the service is unreachable, `504` on a timeout) instead of Switchboard's own
+  `401`.
+- `AnyBuiltInEnabled` is true when `Basic` or `ForwardAuth` is enabled, so the `AuthenticateAndAuthorize` callback
+  then runs only with `InvokeCallback`, as for API keys and JWT.
+- `Basic` users carry `PasswordHash` values only: hash passwords with `POST /_sb/v1.0/auth/basic/hash` or the
+  dashboard. The format is the one management user passwords use, so an existing hash can be reused.
+- `switchboard_auth_failures_total` can carry the schemes `Basic` and `ForwardAuth` (joined with `+` with the others,
+  for example `ApiKey+Jwt+ForwardAuth`) and the reasons `denied`, `timeout`, and `unavailable`. New metrics:
+  `switchboard_forward_auth_total` and `switchboard_forward_auth_duration_seconds`. New analytics counters:
+  `AuthFailuresBasic`, `AuthFailuresForwardAuth`, and `ForwardAuthSubrequests`.
+- Endpoint JSON from `GET /endpoints` now includes `Authentication.Basic` and `Authentication.ForwardAuth` (with
+  their defaults). Clients that round-trip the object need no change.
 
 ---
 

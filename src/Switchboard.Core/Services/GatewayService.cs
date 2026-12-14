@@ -165,6 +165,23 @@
         }
 
         /// <summary>
+        /// HTTP Basic authentication (7.4.0): the verification cache. Exposed for diagnostics and tests.
+        /// </summary>
+        public BasicAuthenticator BasicAuthenticator
+        {
+            get => _Basic;
+        }
+
+        /// <summary>
+        /// Forward authentication (7.4.0): the subrequest client pool and the success cache. Exposed for diagnostics and
+        /// tests.
+        /// </summary>
+        public ForwardAuthenticator ForwardAuthenticator
+        {
+            get => _ForwardAuth;
+        }
+
+        /// <summary>
         /// Pooled HTTP clients used to reach origins. Exposed for diagnostics and tests.
         /// </summary>
         public OriginHttpClientCache HttpClients
@@ -206,6 +223,8 @@
         private string _AnalyticsInstanceId = null;
         private ListenerAliasMap _ListenerAliases = new ListenerAliasMap();
         private readonly JwtAuthenticator _Jwt = new JwtAuthenticator();
+        private readonly BasicAuthenticator _Basic = new BasicAuthenticator();
+        private readonly ForwardAuthenticator _ForwardAuth = new ForwardAuthenticator();
         private Func<string, CancellationToken, Task<Credential>> _CredentialLookup = null;
         private CachedCredentialLookup _CachedCredentials = null;
         private readonly ConcurrentDictionary<string, IpAddressMatcher> _IpMatchers = new ConcurrentDictionary<string, IpAddressMatcher>(StringComparer.Ordinal);
@@ -285,6 +304,7 @@
                     StopWebSocketDrainTimer();
                     _HttpClients.Dispose();
                     _Jwt.Dispose();
+                    _ForwardAuth.Dispose();
                     _Random = null;
                     _Serializer = null;
                     _Logging = null;
@@ -1291,12 +1311,18 @@
 
             if (policy.AnyBuiltInEnabled)
             {
+                // Built-in methods in order: API key, JWT, Basic (7.4.0), forward authentication (7.4.0). The first success
+                // authenticates; forward authentication is a network call, so it comes last and runs only when the others
+                // did not succeed. Endpoints without the 7.4.0 methods behave exactly as before.
                 AuthenticationOutcome success = null;
                 List<string> reasons = new List<string>();
                 string challenge = null;
+                string basicChallenge = null;
                 bool expired = false;
                 string apiKeyCode = null;
                 string jwtCode = null;
+                string basicCode = null;
+                ForwardAuthResult forward = null;
 
                 if (policy.ApiKey.Enabled)
                 {
@@ -1327,17 +1353,65 @@
                     }
                 }
 
+                if (success == null && policy.Basic.Enabled)
+                {
+                    AuthenticationOutcome basic = _Basic.Authenticate(facts, policy.Basic);
+                    if (basic.Success)
+                    {
+                        success = basic;
+                        facts.StripAuthorization = policy.Basic.StripFromRequest;
+                    }
+                    else
+                    {
+                        reasons.Add(basic.FailureReason);
+                        basicChallenge = basic.Challenge;
+                        basicCode = basic.FailureCode;
+                    }
+                }
+
+                if (success == null && policy.ForwardAuth.Enabled)
+                {
+                    forward = await RunForwardAuthAsync(ctx, facts, endpoint, policy.ForwardAuth).ConfigureAwait(false);
+                    if (forward.Outcome == ForwardAuthOutcomeEnum.Allowed)
+                    {
+                        success = AuthenticationOutcome.Succeed(forward.Identity, "ForwardAuth");
+                        facts.ForwardAuthHeaders = forward.CopyHeaders;
+                    }
+                    else
+                    {
+                        reasons.Add(ForwardAuthFailureReason(forward));
+                    }
+                }
+
                 if (success == null)
                 {
-                    string methods = (policy.ApiKey.Enabled ? "ApiKey" : "") + (policy.ApiKey.Enabled && policy.Jwt.Enabled ? "+" : "") + (policy.Jwt.Enabled ? "Jwt" : "");
+                    string methods = AuthSchemeLabel(policy);
                     string reason = String.Join(" ", reasons.Where(r => !String.IsNullOrEmpty(r)));
                     _Logging.Warn(_Header + "built-in authentication failed for " + ctx.Request.Method.ToString() + " " + ctx.Request.Url.RawWithoutQuery + " on endpoint " + endpoint.Identifier + ": " + reason);
-                    SwitchboardTelemetry.RecordAuthFailure(endpoint.Identifier, methods, CombineAuthFailureCodes(apiKeyCode, jwtCode));
                     if (policy.ApiKey.Enabled) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AuthFailuresApiKey, facts, endpoint.Identifier);
                     if (policy.Jwt.Enabled) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AuthFailuresJwt, facts, endpoint.Identifier);
+                    if (policy.Basic.Enabled) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AuthFailuresBasic, facts, endpoint.Identifier);
+                    if (policy.ForwardAuth.Enabled) CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.AuthFailuresForwardAuth, facts, endpoint.Identifier);
 
+                    if (forward != null)
+                    {
+                        // The forward authentication service was asked last, so its answer is the response: a denial is
+                        // relayed as the service sent it (a login redirect, a 401 with its challenge), and a service that
+                        // cannot be reached fails closed.
+                        SwitchboardTelemetry.RecordAuthFailure(endpoint.Identifier, methods, ForwardAuthFailureCode(forward));
+                        if (forward.Outcome == ForwardAuthOutcomeEnum.Denied)
+                            await SendForwardAuthDenialAsync(ctx, facts, endpoint, forward, captureContext).ConfigureAwait(false);
+                        else if (forward.Outcome == ForwardAuthOutcomeEnum.TimedOut)
+                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.GatewayTimeout, "The authentication service did not answer in time", captureContext, captureMessage: "Forward authentication timed out", policy: TelemetryLabels.Policy.Auth).ConfigureAwait(false);
+                        else
+                            await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "The authentication service is unavailable", captureContext, captureMessage: "Forward authentication service unavailable", policy: TelemetryLabels.Policy.Auth).ConfigureAwait(false);
+                        return null;
+                    }
+
+                    SwitchboardTelemetry.RecordAuthFailure(endpoint.Identifier, methods, CombineAuthFailureCodes(apiKeyCode, jwtCode, basicCode));
                     NameValueCollection extra = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
                     if (!String.IsNullOrEmpty(challenge)) extra.Add("WWW-Authenticate", challenge);
+                    if (!String.IsNullOrEmpty(basicChallenge)) extra.Add("WWW-Authenticate", basicChallenge);
                     await SendErrorAsync(ctx, facts, endpoint, expired ? ApiErrorEnum.TokenExpired : ApiErrorEnum.AuthenticationFailed, reason, captureContext, extra, policy: TelemetryLabels.Policy.Auth).ConfigureAwait(false);
                     return null;
                 }
@@ -1410,11 +1484,115 @@
         // Combine the per-scheme failure codes into one bounded reason. "missing" from one scheme says little
         // when the other scheme saw a credential, so the more specific code wins; JWT is preferred because it
         // determines the response (challenge, TokenExpired).
-        private static string CombineAuthFailureCodes(string apiKeyCode, string jwtCode)
+        private static string CombineAuthFailureCodes(string apiKeyCode, string jwtCode, string basicCode = null)
         {
             if (jwtCode != null && jwtCode != TelemetryLabels.AuthReason.Missing) return jwtCode;
+            if (basicCode != null && basicCode != TelemetryLabels.AuthReason.Missing) return basicCode;
             if (apiKeyCode != null && apiKeyCode != TelemetryLabels.AuthReason.Missing) return apiKeyCode;
-            return jwtCode ?? apiKeyCode ?? TelemetryLabels.AuthReason.Invalid;
+            return jwtCode ?? basicCode ?? apiKeyCode ?? TelemetryLabels.AuthReason.Invalid;
+        }
+
+        // The scheme label of switchboard_auth_failures_total: the enabled built-in methods in evaluation order, joined
+        // with '+' (ApiKey, Jwt, and ApiKey+Jwt as before 7.4.0).
+        private static string AuthSchemeLabel(EndpointAuthenticationPolicy policy)
+        {
+            List<string> parts = new List<string>(4);
+            if (policy.ApiKey.Enabled) parts.Add("ApiKey");
+            if (policy.Jwt.Enabled) parts.Add("Jwt");
+            if (policy.Basic.Enabled) parts.Add("Basic");
+            if (policy.ForwardAuth.Enabled) parts.Add("ForwardAuth");
+            return String.Join("+", parts);
+        }
+
+        // 7.4.0: one forward authentication check, with its telemetry and analytics. The subrequest runs under the
+        // client's token, so a client that goes away cancels it.
+        private async Task<ForwardAuthResult> RunForwardAuthAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, ForwardAuthSettings settings)
+        {
+            ForwardAuthResult result = await _ForwardAuth.AuthenticateAsync(facts, ctx.Request.Url?.RawWithQuery, settings, endpoint.Identifier, ctx.Token).ConfigureAwait(false);
+            if (result.FromCache)
+            {
+                SwitchboardTelemetry.RecordForwardAuth(endpoint.Identifier, TelemetryLabels.ForwardAuthOutcome.Cached, null);
+                return result;
+            }
+
+            CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.ForwardAuthSubrequests, facts, endpoint.Identifier);
+            string outcome = result.Outcome switch
+            {
+                ForwardAuthOutcomeEnum.Allowed => TelemetryLabels.ForwardAuthOutcome.Allowed,
+                ForwardAuthOutcomeEnum.Denied => TelemetryLabels.ForwardAuthOutcome.Denied,
+                ForwardAuthOutcomeEnum.TimedOut => TelemetryLabels.ForwardAuthOutcome.Timeout,
+                _ => TelemetryLabels.ForwardAuthOutcome.Unavailable
+            };
+            SwitchboardTelemetry.RecordForwardAuth(endpoint.Identifier, outcome, result.Duration.TotalSeconds);
+            if (result.Outcome == ForwardAuthOutcomeEnum.Unavailable || result.Outcome == ForwardAuthOutcomeEnum.TimedOut)
+                _Logging.Warn(_Header + "forward authentication for endpoint " + endpoint.Identifier + " request " + facts.RequestId + " failed: " + outcome + (result.Error != null ? " (" + result.Error + ")" : ""));
+            return result;
+        }
+
+        private static string ForwardAuthFailureReason(ForwardAuthResult result)
+        {
+            switch (result.Outcome)
+            {
+                case ForwardAuthOutcomeEnum.Denied:
+                    return "Forward authentication denied the request (" + result.StatusCode.ToString(CultureInfo.InvariantCulture) + ").";
+                case ForwardAuthOutcomeEnum.TimedOut:
+                    return "Forward authentication timed out.";
+                default:
+                    return "Forward authentication service unavailable.";
+            }
+        }
+
+        private static string ForwardAuthFailureCode(ForwardAuthResult result)
+        {
+            switch (result.Outcome)
+            {
+                case ForwardAuthOutcomeEnum.Denied:
+                    return TelemetryLabels.AuthReason.Denied;
+                case ForwardAuthOutcomeEnum.TimedOut:
+                    return TelemetryLabels.AuthReason.Timeout;
+                default:
+                    return TelemetryLabels.AuthReason.Unavailable;
+            }
+        }
+
+        // 7.4.0: relay a forward authentication denial: the service's status, body (bounded), and its Content-Type,
+        // Location, WWW-Authenticate, Set-Cookie, and Retry-After headers, with the request ID, CORS, and response
+        // header rules like any response Switchboard produces. gRPC clients get a Trailers-Only error instead.
+        private async Task SendForwardAuthDenialAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, ForwardAuthResult result, RequestCaptureContext captureContext)
+        {
+            if (ctx.Response.ResponseSent) return;
+
+            string message = "Forward authentication denied (" + result.StatusCode.ToString(CultureInfo.InvariantCulture) + ")";
+            if (IsGrpcRequest(ctx) || result.StatusCode < 300 || result.StatusCode > 599)
+            {
+                await SendErrorAsync(ctx, facts, endpoint, result.StatusCode == 403 ? ApiErrorEnum.Forbidden : ApiErrorEnum.AuthenticationFailed, "The authentication service denied the request", captureContext, captureMessage: message, statusOverride: result.StatusCode >= 400 && result.StatusCode <= 599 ? result.StatusCode : 0, policy: TelemetryLabels.Policy.Auth).ConfigureAwait(false);
+                return;
+            }
+
+            RecordGatewayResponse(ctx, facts, endpoint, result.StatusCode, TelemetryLabels.Policy.Auth);
+
+            NameValueCollection headers = new NameValueCollection(StringComparer.InvariantCultureIgnoreCase);
+            headers.Add(Constants.RequestIdHeader, facts.RequestId);
+            foreach (string name in result.RelayHeaders.AllKeys)
+            {
+                if (name == null || name.Equals("Content-Type", StringComparison.OrdinalIgnoreCase)) continue;
+                string[] values = result.RelayHeaders.GetValues(name);
+                if (values == null) continue;
+                foreach (string value in values) headers.Add(name, value);
+            }
+            ApplyResponseDecorations(headers, facts, endpoint, null);
+
+            ctx.Response.StatusCode = result.StatusCode;
+            string contentType = result.RelayHeaders.GetValues("Content-Type")?.FirstOrDefault();
+            if (!String.IsNullOrEmpty(contentType)) ctx.Response.ContentType = contentType;
+            ctx.Response.Headers = headers;
+            await ctx.Response.Send(result.Body).ConfigureAwait(false);
+
+            if (captureContext != null)
+            {
+                captureContext.StatusCode = result.StatusCode;
+                captureContext.ErrorMessage = message;
+            }
         }
 
         // Record a response the gateway produced itself: the rejection counter (status, endpoint, policy), a
@@ -1612,6 +1790,12 @@
             ApiKeyAuthSettings apiKey = endpoint.Authentication.ApiKey;
             bool stripApiKey = apiKey.Enabled && apiKey.StripFromRequest;
 
+            // 7.4.0: headers the forward authentication service vouches for are never taken from the client, on every
+            // request to the endpoint (whichever method authenticated it); the service's values are set below.
+            ForwardAuthSettings forwardAuth = endpoint.Authentication.ForwardAuth;
+            HashSet<string> forwardAuthOwned = forwardAuth.Enabled ? ForwardAuthenticator.ProtectedRequestHeaders(forwardAuth) : null;
+            bool stripAuthorization = facts != null && facts.StripAuthorization;
+
             if (ctx.Request.Headers != null)
             {
                 foreach (string key in ctx.Request.Headers.AllKeys)
@@ -1621,6 +1805,8 @@
                     if (IsManagedForwardingHeader(key, fwd, facts)) continue;
                     if (stripApiKey && key.Equals(apiKey.HeaderName, StringComparison.OrdinalIgnoreCase)) continue;
                     if (endpoint.IncludeAuthContextHeader && key.Equals(AuthContextHeaderName(endpoint), StringComparison.OrdinalIgnoreCase)) continue;
+                    if (forwardAuthOwned != null && forwardAuthOwned.Contains(key.Trim())) continue;
+                    if (stripAuthorization && key.Equals("Authorization", StringComparison.OrdinalIgnoreCase)) continue;
                     outgoing.Add(key, ctx.Request.Headers.Get(key));
                 }
             }
@@ -1635,6 +1821,20 @@
                     outgoing.Remove(mapping.Value);
                     if (authResult?.Claims != null && authResult.Claims.TryGetValue(mapping.Key, out string claimValue))
                         outgoing.Set(mapping.Value, claimValue.Replace("\r", "").Replace("\n", ""));
+                }
+            }
+
+            // 7.4.0: headers copied from the forward authentication service's 2xx answer (ResponseHeaders).
+            NameValueCollection forwardAuthHeaders = facts?.ForwardAuthHeaders;
+            if (forwardAuthHeaders != null)
+            {
+                foreach (string name in forwardAuthHeaders.AllKeys)
+                {
+                    if (name == null || !ShouldForwardRequestHeader(name, endpoint)) continue;
+                    outgoing.Remove(name);
+                    string[] values = forwardAuthHeaders.GetValues(name);
+                    if (values == null) continue;
+                    foreach (string value in values) outgoing.Add(name, value);
                 }
             }
 

@@ -856,6 +856,7 @@ function EndpointsView() {
                 form={form}
                 setForm={setForm}
                 boundOrigins={editingGuid ? formBoundOrigins : null}
+                apiClient={apiClient}
               />
             )}
             <div className="ep-form-messages">
@@ -1000,6 +1001,7 @@ function EndpointsView() {
                     setForm={setSettingsForm}
                     readOnly={!detailEditable}
                     boundOrigins={boundOrigins}
+                    apiClient={apiClient}
                   />
                 )}
                 <ValidationList title={t('policies.validationTitle')} errors={settingsErrors} />

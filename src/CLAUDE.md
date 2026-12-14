@@ -277,7 +277,7 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
 
 - Endpoint policy surface: `IEndpointPolicies` (implemented by `ApiEndpoint` and `ApiEndpointConfig`):
   `Hosts`, `MatchConditions`, `Match` (7.4.0), `HeaderRules`, `RateLimit`, `Cors` (null inherits `SwitchboardSettings.Cors`),
-  `Affinity`, `Authentication` (`ApiKey`, `Jwt`, `InvokeCallback`), `IpFilter`, `Maintenance`, `RetryPolicy`,
+  `Affinity`, `Authentication` (`ApiKey`, `Jwt`, `Basic`, `ForwardAuth`, `InvokeCallback`), `IpFilter`, `Maintenance`, `RetryPolicy`,
   `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` (null inherits; resolved by
   `HistoryPolicyResolver.Resolve(endpoint, listenerDefault)`). Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`).
 - Copying between runtime and config objects goes through `PolicyCloner`; persistence serializes the whole
@@ -298,7 +298,8 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
 - Evaluators are stateless static classes (`HostMatcher`, `MatchConditionEvaluator`, `MatchExpressionEvaluator`, `HeaderRuleApplier`,
   `HeaderTemplate`, `CorsEvaluator`, `ClientAddressResolver`, `IpAddressMatcher`, `RequestKeyResolver`,
   `RendezvousHasher`, `ErrorResponseRenderer`, `HealthProbeEvaluator`, `ApiKeyAuthenticator`). Stateful,
-  thread-safe services: `RateLimiter`, `RetryBudget`, `JwtAuthenticator` (JWKS cache), `CachedCredentialLookup`,
+  thread-safe services: `RateLimiter`, `RetryBudget`, `JwtAuthenticator` (JWKS cache), `BasicAuthenticator`
+  (verification cache), `ForwardAuthenticator` (subrequest pools, success cache), `CachedCredentialLookup`,
   `OriginHttpClientCache` (pooled `SocketsHttpHandler` per origin, no redirects, no cookies), `AffinityCookieCodec`.
   `OriginTls` applies origin `Connection.Tls` (validation, private CA, server name, client certificate) to the
   proxy handler, the health check handler, and WebSocket tunnels; `ServerName` is also sent as `Host`, because
@@ -820,12 +821,36 @@ Two independent limits:
 ### Authentication/Authorization
 
 Built-in API key (`ApiKeyAuthenticator`, static keys or credential-store credentials scoped by
-`ApiKeyEndpoints`) and JWT (`JwtAuthenticator`, HMAC or JWKS) authentication per endpoint, tried in that order
-for routes in the `Authenticated` group. When neither is enabled, the `AuthenticateAndAuthorize` callback in
+`ApiKeyEndpoints`), JWT (`JwtAuthenticator`, HMAC or JWKS), HTTP Basic (7.4.0, `BasicAuthenticator`), and forward
+authentication (7.4.0, `ForwardAuthenticator`) per endpoint, tried in that order for routes in the `Authenticated`
+group (`GatewayService.AuthenticateAsync`); the first success wins. When none is enabled
+(`EndpointAuthenticationPolicy.AnyBuiltInEnabled`), the `AuthenticateAndAuthorize` callback in
 `SwitchboardCallbacks` decides, as before; with `InvokeCallback` it runs after built-in authentication too.
 `AuthContext.Identity`/`Method`/`Claims` carry the result. Credentials with non-empty `ApiKeyEndpoints` are
 gateway-only (the management API rejects them); credential/user changes through the management API call
 `ManagementService.CredentialsChanged` → `GatewayService.ClearCredentialCache()`.
+- Basic: `Users[]` with `PasswordHash` in the `PasswordHasher` format (`pbkdf2-sha256$iter$salt$hash`, the same as
+  management users; `PasswordHasher.IsWellFormed` for validation). `BasicAuthenticator` caches results (success and
+  failure) under an HMAC (random per-instance key) of user, password, and stored hash, bounded by
+  `CacheMaxEntries` (emptied when full); unknown users cost a `VerifyDummy`. Failures carry
+  `BasicAuthenticator.Challenge(realm)`; with JWT also enabled the 401 carries both challenges. A Basic success with
+  `StripFromRequest` sets the internal `RequestFacts.StripAuthorization`, read by `BuildOutgoingHeaders`.
+  `POST /auth/basic/hash` (`ManagementService.Auth.cs`, write access) returns `BasicAuthenticator.HashPassword`.
+- Forward auth: `ForwardAuthenticator.AuthenticateAsync` (from `GatewayService.RunForwardAuthAsync`) builds the
+  subrequest (`BuildRequest`: allow-listed `RequestHeaders`, then `X-Forwarded-Method/Proto/Host/Uri/For` and
+  `x-sb-request-id` from the facts) and sends it through a pooled client per scheme, authority, `OriginTls.Key`, and
+  timeout (`OriginHttpClientCache.CreateHandler`, so no redirects and no cookies). `2xx` → `Allowed` with
+  `CopyHeaders` (`SelectCopiedHeaders`; `IsCopyable` refuses hop-by-hop, framing, and Host) stored on the internal
+  `RequestFacts.ForwardAuthHeaders` and set by `BuildOutgoingHeaders` after the client copy loop, which drops every
+  `ProtectedRequestHeaders` name (copied headers and `IdentityHeader`) on every request to the endpoint. Other
+  statuses → `Denied`, relayed by `SendForwardAuthDenialAsync` (status, body up to 64 KiB, `RelayedResponseHeaders`;
+  gRPC gets `SendErrorAsync`). Timeout → 504, unreachable → 503 (fail closed, policy `auth`). The success cache is
+  keyed by endpoint, URL, and a SHA-256 of `CacheKeyHeader`/`CacheKeyCookie`. Telemetry
+  `switchboard_forward_auth_total`, `switchboard_forward_auth_duration_seconds`, auth failure reasons `denied`,
+  `timeout`, `unavailable`; analytics `AuthFailuresBasic`, `AuthFailuresForwardAuth`, `ForwardAuthSubrequests`.
+  `SecretRedactor` treats an enabled `CacheKeyHeader` as a credential.
+- Tests: `V74Unit_BasicAuth`, `V74Unit_ForwardAuth`, `V74Int_BasicAuth`, `V74Int_ForwardAuth`
+  (`Suites/V74AuthenticationSuites*.cs`; the auth service is a `ScriptedOrigin`).
 
 ### Request Flow
 
@@ -847,8 +872,10 @@ gateway-only (the management API rejects them); credential/user changes through 
 4. **IP Filter** → 403 `Forbidden`
 5. **Maintenance** → `Maintenance.StatusCode` (default 503) with optional templated body and `Retry-After`
 6. **BlockHttp10** → 505
-7. **Authentication** (authenticated routes): API key, then JWT, then optional callback; or the callback alone.
-   Failure → 401 `AuthenticationFailed` / `TokenExpired` (with `WWW-Authenticate` for JWT); a callback result with
+7. **Authentication** (authenticated routes): API key, then JWT, then Basic, then forward auth (7.4.0), then the
+   optional callback; or the callback alone. Failure → 401 `AuthenticationFailed` / `TokenExpired` (with
+   `WWW-Authenticate` for JWT and Basic); with forward auth enabled its answer instead (relayed denial, 503
+   unreachable, 504 timeout); a callback result with
    authentication Success and authorization Denied → 403 `Forbidden` only with `Callbacks.LegacyDenialStatus`
    `DistinguishForbidden` (default `AlwaysUnauthorized` keeps the OR semantics)
 7a. **Decision hook** (v7.1.0, `GatewayService.DecisionHook.cs`): when the endpoint's `Hooks.DecisionHandler` names a
@@ -900,7 +927,8 @@ gateway-only (the management API rejects them); credential/user changes through 
     `HttpClient` (`OriginHttpClientCache`) directly, not RestWrapper: `HttpRequestMessage` with the version from
     `OriginProtocolSelector` (origin `Connection.Protocol`), `HttpCompletionOption.ResponseHeadersRead`, chunked
     client uploads and bodies over `Constants.BufferedBodyLimit` streamed through `ClientBodyContent`. Outgoing headers: `X-Forwarded-*` (client values replaced),
-    `Forwarded` stripped from untrusted peers, API key stripped, JWT claims forwarded, request `HeaderRules`, then the
+    `Forwarded` stripped from untrusted peers, API key stripped, `Authorization` stripped after Basic, forward-auth
+    headers (client copies dropped, the service's values set), JWT claims forwarded, request `HeaderRules`, then the
     decision's `RemoveHeaders`/`SetHeaders` (`ApplyDecisionHeaders`; blocked headers win either way). The path and query
     come from `BuildOriginPathAndQuery`: `RewriteUrls`, then the decision's `RewritePath`/`RewriteQuery`. Timeouts → 504 `GatewayTimeout` (`connect`, `response_headers`); idle timeout aborts
     a stream. No successful origin → 502
@@ -1115,7 +1143,7 @@ Configuration files follow this structure:
       "RateLimit": { "Enabled": false },
       "Cors": null,                    // null inherits the global Cors
       "Affinity": { "KeySource": null, "Cookie": { "Enabled": false } },
-      "Authentication": { "ApiKey": { "Enabled": false }, "Jwt": { "Enabled": false }, "InvokeCallback": false },
+      "Authentication": { "ApiKey": { "Enabled": false }, "Jwt": { "Enabled": false }, "Basic": { "Enabled": false }, "ForwardAuth": { "Enabled": false }, "InvokeCallback": false },
       "IpFilter": { "Enabled": false, "Mode": "Allow", "Cidrs": [] },
       "Maintenance": { "Enabled": false },
       "RetryPolicy": { "RetryOnStatusCodes": [] },
@@ -1180,8 +1208,8 @@ Switchboard returns structured error responses using `ApiErrorResponse`:
 - **413 Payload Too Large**: Request body over `MaxRequestBodySize`
 - **429 Too Many Requests**: Endpoint per-client rate limit, or the origin's concurrency threshold
 - **502 Bad Gateway**: No origin available, or every attempt failed
-- **503 Service Unavailable**: Endpoint in maintenance (status configurable), or a `Reject` pinning rule's origin is unavailable
-- **504 Gateway Timeout**: Connect or response-headers timeout on the last attempt
+- **503 Service Unavailable**: Endpoint in maintenance (status configurable), a `Reject` pinning rule's origin is unavailable, or the forward authentication service is unreachable
+- **504 Gateway Timeout**: Connect or response-headers timeout on the last attempt, or the forward authentication service timed out
 - **505 HTTP Version Not Supported**: HTTP/1.0 blocked (if configured)
 
 Bodies can be replaced per status with `SwitchboardSettings.ErrorResponses` (`ErrorResponseRenderer`).

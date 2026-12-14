@@ -298,6 +298,13 @@ describe('PolicyBadges', () => {
     expect(screen.getByText('Maintenance')).toHaveClass('sb-badge--warning');
   });
 
+  it('renders Basic and forward authentication badges', () => {
+    const { container } = render(<PolicyBadges endpoint={{ authentication: { basic: { enabled: true }, forwardAuth: { enabled: true } } }} />);
+    expect([...container.querySelectorAll('[data-policy]')].map((b) => b.dataset.policy)).toEqual(['basicAuth', 'forwardAuth']);
+    expect(screen.getByText('Basic auth')).toHaveClass('sb-badge--success');
+    expect(screen.getByText('Forward auth')).toHaveClass('sb-badge--success');
+  });
+
   it('renders the empty label or nothing', () => {
     const { container, rerender } = render(<PolicyBadges endpoint={{}} />);
     expect(container).toBeEmptyDOMElement();

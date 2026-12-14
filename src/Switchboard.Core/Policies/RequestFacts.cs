@@ -200,6 +200,18 @@ namespace Switchboard.Core.Policies
         /// </summary>
         internal RequestBodyFilterPlan? RequestBodyFilter;
 
+        /// <summary>
+        /// Headers copied from a forward authentication service's 2xx answer onto the origin request (7.4.0), or null when
+        /// forward authentication did not authenticate the request.
+        /// </summary>
+        internal System.Collections.Specialized.NameValueCollection? ForwardAuthHeaders;
+
+        /// <summary>
+        /// True when HTTP Basic authentication authenticated the request and its <c>StripFromRequest</c> is on, so the
+        /// <c>Authorization</c> header is not forwarded to the origin (7.4.0).
+        /// </summary>
+        internal bool StripAuthorization;
+
         #endregion
 
         #region Private-Members

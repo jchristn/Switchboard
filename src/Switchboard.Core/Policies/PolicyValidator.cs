@@ -79,6 +79,21 @@ namespace Switchboard.Core.Policies
         public const int MaxJwtListEntries = 64;
 
         /// <summary>
+        /// Maximum entries in <c>Authentication.Basic.Users</c> (7.4.0).
+        /// </summary>
+        public const int MaxBasicUsers = 256;
+
+        /// <summary>
+        /// Maximum entries in each forward authentication header list (<c>RequestHeaders</c>, <c>ResponseHeaders</c>; 7.4.0).
+        /// </summary>
+        public const int MaxForwardAuthHeaders = 64;
+
+        /// <summary>
+        /// Longest <c>Authentication.Basic.Realm</c>: 128 characters (7.4.0).
+        /// </summary>
+        public const int MaxBasicRealmLength = 128;
+
+        /// <summary>
         /// Maximum entries in <c>RetryPolicy.RetryOnStatusCodes</c>.
         /// </summary>
         public const int MaxRetryStatusCodes = 64;
@@ -168,6 +183,9 @@ namespace Switchboard.Core.Policies
             CheckCount(errors, "Authentication.Jwt.ValidAudiences", policies.Authentication.Jwt.ValidAudiences.Count, MaxJwtListEntries);
             CheckCount(errors, "Authentication.Jwt.AllowedAlgorithms", policies.Authentication.Jwt.AllowedAlgorithms.Count, MaxJwtListEntries);
             CheckCount(errors, "Authentication.Jwt.ForwardClaims", policies.Authentication.Jwt.ForwardClaims.Count, MaxJwtListEntries);
+            CheckCount(errors, "Authentication.Basic.Users", policies.Authentication.Basic.Users.Count, MaxBasicUsers);
+            CheckCount(errors, "Authentication.ForwardAuth.RequestHeaders", policies.Authentication.ForwardAuth.RequestHeaders.Count, MaxForwardAuthHeaders);
+            CheckCount(errors, "Authentication.ForwardAuth.ResponseHeaders", policies.Authentication.ForwardAuth.ResponseHeaders.Count, MaxForwardAuthHeaders);
             CheckCount(errors, "RetryPolicy.RetryOnStatusCodes", policies.RetryPolicy.RetryOnStatusCodes.Count, MaxRetryStatusCodes);
             CheckCount(errors, "IpFilter.Cidrs", policies.IpFilter.Cidrs.Count, MaxCidrs);
             CheckCount(errors, "Compression.ContentTypes", policies.Compression.ContentTypes.Count, MaxCompressionContentTypes);
@@ -258,6 +276,9 @@ namespace Switchboard.Core.Policies
                     else if (HeaderRuleApplier.IsProtected(fc.Value)) errors.Add("JWT forwarded claim '" + fc.Key + "' targets a protected header.");
                 }
             }
+
+            ValidateBasic(errors, policies.Authentication.Basic);
+            ValidateForwardAuth(errors, policies.Authentication.ForwardAuth);
 
             foreach (string cidr in policies.IpFilter.Cidrs)
             {
@@ -576,6 +597,78 @@ namespace Switchboard.Core.Policies
             if (sub == "*") return true;
             if (sub.StartsWith("*+", StringComparison.Ordinal)) return sub.Length > 2 && IsToken(sub.Substring(2)) && !sub.Substring(2).Contains('*');
             return IsToken(sub) && !sub.Contains('*');
+        }
+
+        #endregion
+
+        #region Private-Methods-Authentication
+
+        private static void ValidateBasic(List<string> errors, BasicAuthSettings basic)
+        {
+            if (!basic.Enabled) return;
+
+            string realm = basic.Realm;
+            if (realm.Length > MaxBasicRealmLength) errors.Add("Basic authentication Realm must be at most " + MaxBasicRealmLength + " characters.");
+            if (realm.Any(c => c == '"' || c == '\\' || Char.IsControl(c))) errors.Add("Basic authentication Realm must not contain double quotes, backslashes, or control characters.");
+            if (basic.Users.Count == 0) errors.Add("Basic authentication is enabled but no users are configured.");
+
+            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < basic.Users.Count; i++)
+            {
+                BasicAuthUser? u = basic.Users[i];
+                if (u == null) { errors.Add("Basic user " + (i + 1) + " is empty."); continue; }
+                string label = "Basic user " + (i + 1) + " ('" + u.Username + "')";
+                if (u.Username.Length == 0) errors.Add("Basic user " + (i + 1) + " needs a Username.");
+                else if (u.Username.Length > 256) errors.Add(label + " Username must be at most 256 characters.");
+                else if (u.Username.Contains(':') || u.Username.Any(Char.IsControl)) errors.Add(label + " Username must not contain a colon or control characters.");
+                else if (!seen.Add(u.Username)) errors.Add(label + " is a duplicate; user names must be unique.");
+                if (u.PasswordHash.Length == 0) errors.Add(label + " needs a PasswordHash; make one with POST /auth/basic/hash.");
+                else if (!Switchboard.Core.Security.PasswordHasher.IsWellFormed(u.PasswordHash))
+                    errors.Add(label + " PasswordHash is not a pbkdf2-sha256$<iterations>$<salt>$<hash> string; make one with POST /auth/basic/hash.");
+            }
+        }
+
+        private static void ValidateForwardAuth(List<string> errors, ForwardAuthSettings fa)
+        {
+            if (!fa.Enabled) return;
+
+            if (fa.Url == null) errors.Add("Forward authentication requires Url.");
+            else if (!ForwardAuthenticator.TryParseUrl(fa.Url, out _)) errors.Add("Forward authentication Url must be an absolute http or https URL without user information.");
+
+            if (fa.Method != "GET" && fa.Method != "HEAD" && fa.Method != "POST")
+                errors.Add("Forward authentication Method must be GET, HEAD, or POST.");
+
+            foreach (string name in fa.RequestHeaders)
+            {
+                if (!IsToken(name?.Trim())) errors.Add("Forward authentication request header '" + name + "' is not a valid header name.");
+            }
+
+            foreach (string name in fa.ResponseHeaders)
+            {
+                string? n = name?.Trim();
+                if (!IsToken(n)) errors.Add("Forward authentication response header '" + name + "' is not a valid header name.");
+                else if (!ForwardAuthenticator.IsCopyable(n)) errors.Add("Forward authentication response header '" + name + "' targets a protected header (hop-by-hop, framing, or Host).");
+            }
+
+            if (fa.IdentityHeader != null && !IsToken(fa.IdentityHeader))
+                errors.Add("Forward authentication IdentityHeader '" + fa.IdentityHeader + "' is not a valid header name.");
+            if (fa.CacheKeyHeader != null && !IsToken(fa.CacheKeyHeader))
+                errors.Add("Forward authentication CacheKeyHeader '" + fa.CacheKeyHeader + "' is not a valid header name.");
+            if (fa.CacheKeyCookie != null && !IsToken(fa.CacheKeyCookie))
+                errors.Add("Forward authentication CacheKeyCookie '" + fa.CacheKeyCookie + "' is not a valid cookie name.");
+            if (fa.CacheTtlSeconds > 0 && fa.CacheKeyHeader == null && fa.CacheKeyCookie == null)
+                errors.Add("Forward authentication CacheTtlSeconds requires CacheKeyHeader or CacheKeyCookie, the credential that keys the cache.");
+
+            OriginTlsSettings tls = fa.Tls;
+            if (tls.ServerName != null && (tls.ServerName.Contains(' ') || tls.ServerName.Contains('/') || tls.ServerName.Contains(':')))
+                errors.Add("Forward authentication Tls ServerName must be a host name.");
+            if (tls.ClientKeyFile != null && tls.ClientCertificateFile == null)
+                errors.Add("Forward authentication Tls ClientKeyFile requires ClientCertificateFile.");
+            if (ForwardAuthenticator.TryParseUrl(fa.Url, out Uri? url) && url != null && url.Scheme == Uri.UriSchemeHttps)
+            {
+                string? fileProblem = OriginTls.Check(tls);
+                if (fileProblem != null) errors.Add("Forward authentication Tls: " + fileProblem);
+            }
         }
 
         #endregion

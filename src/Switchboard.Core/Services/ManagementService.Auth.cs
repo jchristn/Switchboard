@@ -71,6 +71,9 @@ namespace Switchboard.Core.Services
 
             // Credential token reveal (administrators)
             webserver.Routes.PreAuthentication.Parameter.Add(HttpMethod.POST, basePath + "/credentials/{guid}/reveal", RevealCredentialAsync);
+
+            // 7.4.0: hash a password for an endpoint's HTTP Basic users (anyone who may change endpoints)
+            webserver.Routes.PreAuthentication.Static.Add(HttpMethod.POST, basePath + "/auth/basic/hash", HashBasicPasswordAsync);
         }
 
         #endregion
@@ -357,6 +360,31 @@ namespace Switchboard.Core.Services
                     CredentialGUID = credential.GUID,
                     BearerToken = token,
                     RevealedUtc = DateTime.UtcNow
+                }).ConfigureAwait(false);
+            }
+            catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
+        }
+
+        private async Task HashBasicPasswordAsync(HttpContextBase ctx)
+        {
+            try
+            {
+                if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
+                if (!HasWriteAccess(ctx)) { await SendForbidden(ctx, "Read-only credentials cannot hash passwords").ConfigureAwait(false); return; }
+
+                BasicPasswordHashRequest? body = await ReadBody<BasicPasswordHashRequest>(ctx).ConfigureAwait(false);
+                if (body == null) { await SendBadRequest(ctx, "Send a JSON body with Password.").ConfigureAwait(false); return; }
+
+                string? problem = PasswordHasher.ValidatePolicy(body.Password);
+                if (problem != null) { await SendBadRequest(ctx, problem).ConfigureAwait(false); return; }
+
+                string hash = BasicAuthenticator.HashPassword(body.Password!);
+                AddNoStoreHeaders(ctx);
+                await SendOk(ctx, new BasicPasswordHashResponse
+                {
+                    PasswordHash = hash,
+                    Algorithm = "pbkdf2-sha256",
+                    Iterations = PasswordHasher.DefaultIterations
                 }).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }

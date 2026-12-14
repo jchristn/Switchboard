@@ -48,6 +48,9 @@ import {
   validateMatchExpression,
   defaultHeaderRule,
   defaultStaticKey,
+  FORWARD_AUTH_METHODS,
+  isBasicPasswordHash,
+  shortPasswordHash,
   defaultPinningRule,
   defaultResponseModeRule,
   normalizeEndpointPolicies,
@@ -95,7 +98,7 @@ const JWT_ALGORITHMS = ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'P
 // Editor for every v6 endpoint policy. `form` is the whole endpoint object (camelCase); `setForm` is a
 // React state setter, called with updater functions so rapid edits never race. `boundOrigins` is the
 // list of origin identifiers bound to the endpoint (null when unknown, e.g. while creating).
-export default function EndpointPolicyEditor({ form, setForm, readOnly = false, boundOrigins = null, initialSection = 'hosts' }) {
+export default function EndpointPolicyEditor({ form, setForm, readOnly = false, boundOrigins = null, initialSection = 'hosts', apiClient = null }) {
   const { t } = useTranslation();
   const [section, setSection] = useState(initialSection);
   const p = normalizeEndpointPolicies(form);
@@ -147,7 +150,7 @@ export default function EndpointPolicyEditor({ form, setForm, readOnly = false, 
         {section === 'rateLimit' && <RateLimitSection {...shared} />}
         {section === 'cors' && <EndpointCorsSection {...shared} />}
         {section === 'affinity' && <AffinitySection {...shared} />}
-        {section === 'auth' && <AuthSection {...shared} />}
+        {section === 'auth' && <AuthSection {...shared} apiClient={apiClient} />}
         {section === 'ipFilter' && <IpFilterSection {...shared} />}
         {section === 'maintenance' && <MaintenanceSection {...shared} />}
         {section === 'retry' && <RetrySection {...shared} />}
@@ -168,6 +171,7 @@ EndpointPolicyEditor.propTypes = {
   readOnly: PropTypes.bool,
   boundOrigins: PropTypes.arrayOf(PropTypes.string),
   initialSection: PropTypes.oneOf(ENDPOINT_POLICY_SECTIONS),
+  apiClient: PropTypes.object,
 };
 
 const sectionPropTypes = {
@@ -791,7 +795,7 @@ function AffinitySection({ p, set, readOnly, t }) {
 AffinitySection.propTypes = sectionPropTypes;
 
 // ---- Authentication ----
-function AuthSection({ p, set, readOnly, t }) {
+function AuthSection({ p, set, readOnly, t, apiClient }) {
   const ak = p.authentication.apiKey;
   const jwt = p.authentication.jwt;
   const keys = ak.keys;
@@ -799,6 +803,7 @@ function AuthSection({ p, set, readOnly, t }) {
   return (
     <>
       <Help>{t('policies.auth.help')}</Help>
+      <Help>{t('policies.auth.orderHelp')}</Help>
       <fieldset className="pol-fieldset">
         <legend className="form-label" title={t('policies.auth.apiKeyTip')}>
           {t('policies.auth.apiKey')}
@@ -930,6 +935,9 @@ function AuthSection({ p, set, readOnly, t }) {
         />
       </fieldset>
 
+      <BasicAuthFields p={p} set={set} readOnly={readOnly} t={t} apiClient={apiClient} />
+      <ForwardAuthFields p={p} set={set} readOnly={readOnly} t={t} />
+
       <CheckboxField
         label={t('policies.auth.invokeCallback')}
         tip={t('policies.auth.invokeCallbackTip')}
@@ -940,7 +948,224 @@ function AuthSection({ p, set, readOnly, t }) {
     </>
   );
 }
-AuthSection.propTypes = sectionPropTypes;
+AuthSection.propTypes = { ...sectionPropTypes, apiClient: PropTypes.object };
+
+// HTTP Basic users (7.4.0). Passwords are typed into the adder, hashed by the management API, and only the hash
+// goes into the policy; the typed password lives in this component's state until the hash comes back.
+function BasicAuthFields({ p, set, readOnly, t, apiClient }) {
+  const basic = p.authentication.basic;
+  const users = basic.users;
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const updateUser = (i, patch) => set('authentication.basic.users', users.map((u, j) => (j === i ? { ...u, ...patch } : u)));
+
+  const hashAndAdd = async () => {
+    const name = username.trim();
+    setError(null);
+    if (name === '') {
+      setError(t('policies.auth.basicUsernameRequired'));
+      return;
+    }
+    if (password.length < 8 || password.length > 256) {
+      setError(t('policies.auth.basicPasswordPolicy'));
+      return;
+    }
+    if (!apiClient || typeof apiClient.hashBasicPassword !== 'function') {
+      setError(t('policies.auth.basicHashUnavailable'));
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await apiClient.hashBasicPassword(password);
+      const hash = result?.passwordHash ?? result?.PasswordHash;
+      if (!hash) throw new Error(t('policies.auth.basicHashUnavailable'));
+      const existing = users.findIndex((u) => u.username === name);
+      if (existing >= 0) updateUser(existing, { passwordHash: hash });
+      else set('authentication.basic.users', [...users, { username: name, passwordHash: hash, active: true }]);
+      setUsername('');
+      setPassword('');
+    } catch (e) {
+      setError(e?.message || t('policies.auth.basicHashUnavailable'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <fieldset className="pol-fieldset">
+      <legend className="form-label" title={t('policies.auth.basicTip')}>
+        {t('policies.auth.basic')}
+      </legend>
+      <CheckboxField label={t('policies.auth.basicEnabled')} tip={t('policies.auth.basicEnabledTip')} checked={basic.enabled} readOnly={readOnly} onChange={(v) => set('authentication.basic.enabled', v)} />
+      <div className="pol-grid">
+        <TextField label={t('policies.auth.basicRealm')} tip={t('policies.auth.basicRealmTip')} value={basic.realm} readOnly={readOnly} onChange={(v) => set('authentication.basic.realm', v)} />
+      </div>
+      <div className="pol-subhead" title={t('policies.auth.basicUsersTip')}>
+        {t('policies.auth.basicUsers')}
+      </div>
+      {users.length === 0 && <p className="pol-muted">{t('policies.empty')}</p>}
+      {users.map((u, i) => {
+        const valid = isBasicPasswordHash(u.passwordHash);
+        return (
+          <div className="pol-row pol-row--key" key={i} data-testid={`basic-user-row-${i}`}>
+            <TextField label={t('policies.auth.basicUsername')} tip={t('policies.auth.basicUsernameTip')} value={u.username} readOnly={readOnly} onChange={(v) => updateUser(i, { username: v })} />
+            <div className="form-group pol-field">
+              <span className="form-label" title={t('policies.auth.basicHashTip')}>
+                {t('policies.auth.basicHash')}
+              </span>
+              <span className="pol-mono" title={u.passwordHash} data-testid={`basic-user-hash-${i}`}>
+                {valid ? shortPasswordHash(u.passwordHash) : u.passwordHash ? u.passwordHash.slice(0, 16) + '…' : ''}
+              </span>{' '}
+              <Badge tone={valid ? 'success' : 'danger'} title={valid ? t('policies.auth.basicHashValidTip') : t('policies.auth.basicHashInvalidTip')}>
+                {valid ? t('policies.auth.basicHashValid') : t('policies.auth.basicHashInvalid')}
+              </Badge>
+            </div>
+            <CheckboxField label={t('policies.auth.keyActive')} tip={t('policies.auth.basicActiveTip')} checked={u.active} readOnly={readOnly} onChange={(v) => updateUser(i, { active: v })} />
+            <RowActions index={i} count={users.length} readOnly={readOnly} removeTip={t('policies.auth.basicRemoveTip')} onRemove={(idx) => set('authentication.basic.users', users.filter((_, j) => j !== idx))} />
+          </div>
+        );
+      })}
+      {!readOnly && (
+        <div className="pol-row" data-testid="basic-user-adder">
+          <TextField label={t('policies.auth.basicUsername')} tip={t('policies.auth.basicUsernameTip')} value={username} onChange={setUsername} />
+          <SecretField label={t('policies.auth.basicPassword')} tip={t('policies.auth.basicPasswordTip')} hint={t('policies.auth.basicPasswordHint')} value={password} onChange={setPassword} />
+          <button type="button" className="btn btn-secondary btn-sm" title={t('policies.auth.basicHashAddTip')} disabled={busy} onClick={hashAndAdd}>
+            <Icons.Plus size={14} />
+            {t('policies.auth.basicHashAdd')}
+          </button>
+        </div>
+      )}
+      {error && (
+        <p className="pol-error" role="alert">
+          {error}
+        </p>
+      )}
+      <CheckboxField label={t('policies.auth.basicStrip')} tip={t('policies.auth.basicStripTip')} checked={basic.stripFromRequest} readOnly={readOnly} onChange={(v) => set('authentication.basic.stripFromRequest', v)} />
+    </fieldset>
+  );
+}
+BasicAuthFields.propTypes = { ...sectionPropTypes, apiClient: PropTypes.object };
+
+// Forward authentication (7.4.0): a subrequest to an external service decides.
+function ForwardAuthFields({ p, set, readOnly, t }) {
+  const fa = p.authentication.forwardAuth;
+  const tls = fa.tls;
+  return (
+    <fieldset className="pol-fieldset">
+      <legend className="form-label" title={t('policies.auth.forwardAuthTip')}>
+        {t('policies.auth.forwardAuth')}
+      </legend>
+      <CheckboxField label={t('policies.auth.forwardAuthEnabled')} tip={t('policies.auth.forwardAuthEnabledTip')} checked={fa.enabled} readOnly={readOnly} onChange={(v) => set('authentication.forwardAuth.enabled', v)} />
+      <div className="pol-grid">
+        <TextField
+          label={t('policies.auth.forwardAuthUrl')}
+          tip={t('policies.auth.forwardAuthUrlTip')}
+          value={fa.url}
+          mono
+          placeholder="http://auth.internal:9091/api/verify"
+          readOnly={readOnly}
+          onChange={(v) => set('authentication.forwardAuth.url', v)}
+        />
+        <SelectField
+          label={t('policies.auth.forwardAuthMethod')}
+          tip={t('policies.auth.forwardAuthMethodTip')}
+          value={fa.method}
+          options={FORWARD_AUTH_METHODS.map((m) => ({ value: m, label: m }))}
+          readOnly={readOnly}
+          onChange={(v) => set('authentication.forwardAuth.method', v)}
+        />
+        <NumberField
+          label={t('policies.auth.forwardAuthTimeoutMs')}
+          tip={t('policies.auth.forwardAuthTimeoutMsTip')}
+          value={fa.timeoutMs}
+          range={RANGES['authentication.forwardAuth.timeoutMs']}
+          readOnly={readOnly}
+          onChange={(v) => set('authentication.forwardAuth.timeoutMs', v)}
+        />
+        <TextField
+          label={t('policies.auth.forwardAuthIdentityHeader')}
+          tip={t('policies.auth.forwardAuthIdentityHeaderTip')}
+          value={fa.identityHeader}
+          mono
+          placeholder="Remote-User"
+          readOnly={readOnly}
+          onChange={(v) => set('authentication.forwardAuth.identityHeader', v)}
+        />
+      </div>
+      <StringListEditor
+        label={t('policies.auth.forwardAuthRequestHeaders')}
+        tip={t('policies.auth.forwardAuthRequestHeadersTip')}
+        values={fa.requestHeaders}
+        readOnly={readOnly}
+        onChange={(v) => set('authentication.forwardAuth.requestHeaders', v)}
+      />
+      <StringListEditor
+        label={t('policies.auth.forwardAuthResponseHeaders')}
+        tip={t('policies.auth.forwardAuthResponseHeadersTip')}
+        hint={t('policies.auth.forwardAuthResponseHeadersHint')}
+        values={fa.responseHeaders}
+        readOnly={readOnly}
+        onChange={(v) => set('authentication.forwardAuth.responseHeaders', v)}
+      />
+      <div className="pol-subhead" title={t('policies.auth.forwardAuthCacheTip')}>
+        {t('policies.auth.forwardAuthCache')}
+      </div>
+      <div className="pol-grid">
+        <NumberField
+          label={t('policies.auth.forwardAuthCacheTtlSeconds')}
+          tip={t('policies.auth.forwardAuthCacheTtlSecondsTip')}
+          value={fa.cacheTtlSeconds}
+          range={RANGES['authentication.forwardAuth.cacheTtlSeconds']}
+          readOnly={readOnly}
+          onChange={(v) => set('authentication.forwardAuth.cacheTtlSeconds', v)}
+        />
+        <TextField
+          label={t('policies.auth.forwardAuthCacheKeyHeader')}
+          tip={t('policies.auth.forwardAuthCacheKeyHeaderTip')}
+          value={fa.cacheKeyHeader}
+          mono
+          readOnly={readOnly}
+          onChange={(v) => set('authentication.forwardAuth.cacheKeyHeader', v)}
+        />
+        <TextField
+          label={t('policies.auth.forwardAuthCacheKeyCookie')}
+          tip={t('policies.auth.forwardAuthCacheKeyCookieTip')}
+          value={fa.cacheKeyCookie}
+          mono
+          readOnly={readOnly}
+          onChange={(v) => set('authentication.forwardAuth.cacheKeyCookie', v)}
+        />
+        <NumberField
+          label={t('policies.auth.forwardAuthCacheMaxEntries')}
+          tip={t('policies.auth.forwardAuthCacheMaxEntriesTip')}
+          value={fa.cacheMaxEntries}
+          range={RANGES['authentication.forwardAuth.cacheMaxEntries']}
+          readOnly={readOnly}
+          onChange={(v) => set('authentication.forwardAuth.cacheMaxEntries', v)}
+        />
+      </div>
+      <div className="pol-subhead" title={t('policies.auth.forwardAuthTlsTip')}>
+        {t('policies.auth.forwardAuthTls')}
+      </div>
+      <CheckboxField
+        label={t('policies.auth.forwardAuthTlsValidate')}
+        tip={t('policies.auth.forwardAuthTlsValidateTip')}
+        checked={tls.validateCertificate}
+        readOnly={readOnly}
+        onChange={(v) => set('authentication.forwardAuth.tls.validateCertificate', v)}
+      />
+      <div className="pol-grid">
+        <TextField label={t('policies.auth.forwardAuthTlsCa')} tip={t('policies.auth.forwardAuthTlsCaTip')} value={tls.trustedCaCertificateFile} mono readOnly={readOnly} onChange={(v) => set('authentication.forwardAuth.tls.trustedCaCertificateFile', v)} />
+        <TextField label={t('policies.auth.forwardAuthTlsServerName')} tip={t('policies.auth.forwardAuthTlsServerNameTip')} value={tls.serverName} mono readOnly={readOnly} onChange={(v) => set('authentication.forwardAuth.tls.serverName', v)} />
+        <TextField label={t('policies.auth.forwardAuthTlsClientCert')} tip={t('policies.auth.forwardAuthTlsClientCertTip')} value={tls.clientCertificateFile} mono readOnly={readOnly} onChange={(v) => set('authentication.forwardAuth.tls.clientCertificateFile', v)} />
+        <TextField label={t('policies.auth.forwardAuthTlsClientKey')} tip={t('policies.auth.forwardAuthTlsClientKeyTip')} value={tls.clientKeyFile} mono readOnly={readOnly} onChange={(v) => set('authentication.forwardAuth.tls.clientKeyFile', v)} />
+      </div>
+    </fieldset>
+  );
+}
+ForwardAuthFields.propTypes = sectionPropTypes;
 
 // ---- IP filter ----
 function IpFilterSection({ p, set, readOnly, t }) {

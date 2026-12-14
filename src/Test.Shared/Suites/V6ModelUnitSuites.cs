@@ -1285,7 +1285,7 @@ namespace Test.Shared
                     Type[] expected = new[]
                     {
                         typeof(HeaderRule), typeof(RateLimitPolicy), typeof(CorsPolicy), typeof(AffinityCookieSettings), typeof(AffinityPolicy),
-                        typeof(StaticApiKey), typeof(ApiKeyAuthSettings), typeof(JwtAuthSettings), typeof(EndpointAuthenticationPolicy),
+                        typeof(StaticApiKey), typeof(ApiKeyAuthSettings), typeof(JwtAuthSettings), typeof(BasicAuthUser), typeof(BasicAuthSettings), typeof(ForwardAuthSettings), typeof(EndpointAuthenticationPolicy),
                         typeof(IpFilterPolicy), typeof(MatchCondition), typeof(MatchExpression), typeof(MaintenancePolicy), typeof(RetryPolicy), typeof(TimeoutPolicy), typeof(CompressionPolicy), typeof(CachePolicy),
                         typeof(PinningRule), typeof(HistoryPolicy), typeof(EndpointHooksPolicy), typeof(ErrorResponseTemplate), typeof(ForwardingSettings), typeof(HealthCheckRules), typeof(OriginConnectionSettings), typeof(OriginTlsSettings)
                     };

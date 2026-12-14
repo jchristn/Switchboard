@@ -180,6 +180,8 @@ namespace Test.Shared
                 suites.AddRange(V74MatchExpressionSuites.Integration);
                 suites.AddRange(V74CliSuites.Unit);
                 suites.AddRange(V74CliSuites.Integration);
+                suites.AddRange(V74AuthenticationSuites.Unit);
+                suites.AddRange(V74AuthenticationSuites.Integration);
                 return suites;
             }
         }
@@ -267,6 +269,7 @@ namespace Test.Shared
                     .Concat(V73RequestBodyFilterSuites.Unit)
                     .Concat(V74MatchExpressionSuites.Unit)
                     .Concat(V74CliSuites.Unit)
+                    .Concat(V74AuthenticationSuites.Unit)
                     .ToList();
             }
         }
