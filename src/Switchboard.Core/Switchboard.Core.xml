@@ -28657,6 +28657,12 @@
             for administrators only; read-only credentials are refused.
             </summary>
             <summary>
+            The native Prometheus scrape endpoint (v7.4.0): <c>GET {Telemetry.Metrics.Prometheus.Path}</c> on the management
+            listener, at the root rather than under <c>Management.BasePath</c>. Answers the text exposition format 0.0.4.
+            With <c>RequireAuthentication</c> (the default) it takes any management bearer token, read-only credentials
+            included, and answers 401 without one. Scrapes are not recorded in management history.
+            </summary>
+            <summary>
             Management API reporting of host-supplied shared state stores (7.2.0): the settings view names them as
             <c>host:&lt;Name&gt;</c>, explains that <c>SharedState</c> settings do not apply while one is in use, and
             <c>POST /config/validate</c> judges <c>SharedStateNotShared</c> by the effective stores.
@@ -28961,6 +28967,18 @@
             </summary>
             <param name="ctx">HTTP context.</param>
             <returns>Task.</returns>
+        </member>
+        <member name="P:Switchboard.Core.Services.ManagementService.PrometheusPath">
+            <summary>
+            Path the Prometheus scrape endpoint is served at, set by the daemon before <see cref="M:Switchboard.Core.Services.ManagementService.InitializeRoutes(WatsonWebserver.Webserver,System.String,System.Func{WatsonWebserver.Core.HttpContextBase,System.Threading.Tasks.Task},System.Boolean,System.Boolean)"/> when
+            it is enabled and valid; null serves nothing (the path is then a 404 like any unknown path).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ManagementService.PrometheusScrape">
+            <summary>
+            Returns the scrape text (see <see cref="M:Switchboard.Core.Services.TelemetryService.ScrapePrometheus"/>); null text answers 503. Set by
+            the daemon with <see cref="P:Switchboard.Core.Services.ManagementService.PrometheusPath"/>.
+            </summary>
         </member>
         <member name="P:Switchboard.Core.Services.ManagementService.HostSharedStateStoreName">
             <summary>
@@ -30033,6 +30051,9 @@
             OpenAPI descriptions of the management API history routes.
             </summary>
             <summary>
+            OpenAPI description of the native Prometheus scrape endpoint (v7.4.0).
+            </summary>
+            <summary>
             OpenAPI descriptions of the slow request routes (v7, F8).
             </summary>
             <summary>
@@ -30300,16 +30321,28 @@
         </member>
         <member name="T:Switchboard.Core.Services.TelemetryService">
             <summary>
-            Owns the OpenTelemetry metric and trace providers for the process. Constructed only when
-            <see cref="P:Switchboard.Core.Settings.TelemetrySettings.Enable"/> is true; wires the shared
+            Owns the OpenTelemetry metric and trace providers for the process. Constructed when
+            <see cref="P:Switchboard.Core.Settings.TelemetrySettings.Enable"/> is true or the Prometheus scrape endpoint
+            (<see cref="P:Switchboard.Core.Settings.TelemetryMetricsSettings.Prometheus"/>) is enabled; wires the shared
             <see cref="F:Switchboard.Core.Telemetry.SwitchboardTelemetry.Meter"/> and <see cref="F:Switchboard.Core.Telemetry.SwitchboardTelemetry.ActivitySource"/> to an
-            OTLP exporter so metrics and traces flow to the configured collector.
+            OTLP exporter so metrics and traces flow to the configured collector (only while <see cref="P:Switchboard.Core.Settings.TelemetrySettings.Enable"/>
+            is true), and to the Prometheus pull reader when that is enabled, on one meter provider with the same views.
             </summary>
             <remarks>
             Logs are collected out-of-process by the OpenTelemetry Collector's filelog receiver tailing the
             Switchboard log files, so no in-process log provider is created here. Thread safety: this type is
             constructed once during daemon startup and disposed once during shutdown.
             </remarks>
+        </member>
+        <member name="P:Switchboard.Core.Services.TelemetryService.ExportsOtlpMetrics">
+            <summary>
+            True while metrics are exported over OTLP.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.TelemetryService.PrometheusEnabled">
+            <summary>
+            True while the Prometheus pull reader collects metrics (<see cref="M:Switchboard.Core.Services.TelemetryService.ScrapePrometheus"/> returns text).
+            </summary>
         </member>
         <member name="M:Switchboard.Core.Services.TelemetryService.#ctor(Switchboard.Core.Settings.TelemetrySettings,Switchboard.Core.SwitchboardSettings,SyslogLogging.LoggingModule)">
             <summary>
@@ -30319,6 +30352,12 @@
             <param name="rootSettings">Root settings whose origins/endpoints back the observable gauges; may not be null.</param>
             <param name="logging">Logging module; may not be null.</param>
             <exception cref="T:System.ArgumentNullException">Thrown when a required argument is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Services.TelemetryService.ScrapePrometheus">
+            <summary>
+            Collect every metric now and render it in Prometheus text exposition format 0.0.4.
+            </summary>
+            <returns>The text, or null when the Prometheus reader is not enabled or the service is disposed.</returns>
         </member>
         <member name="M:Switchboard.Core.Services.TelemetryService.Dispose">
             <summary>
@@ -32141,6 +32180,102 @@
             Instantiate.
             </summary>
         </member>
+        <member name="T:Switchboard.Core.Settings.PrometheusSettings">
+            <summary>
+            Native Prometheus scrape endpoint (v7.4.0): serves the metrics Switchboard records (its own instruments and the
+            Watson web server's) in the Prometheus text exposition format 0.0.4 on the management listener, with no
+            OpenTelemetry Collector in between. Independent of OTLP export: it works whether or not <c>Telemetry.Enable</c> and
+            <c>Telemetry.Metrics.Enable</c> are on. <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Enable"/> and <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Path"/> are read when the daemon
+            starts (restart required); <see cref="P:Switchboard.Core.Settings.PrometheusSettings.RequireAuthentication"/> is read per scrape. Not thread-safe for writes.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettings.DefaultPath">
+            <summary>
+            Default <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Path"/>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettings.MaxPathLength">
+            <summary>
+            Longest allowed <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Path"/>, in characters.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.PrometheusSettings.Enable">
+            <summary>
+            Serve the scrape endpoint on the management listener. Requires <c>Management.Enable</c>. Restart required.
+            Default is false.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.PrometheusSettings.Path">
+            <summary>
+            Path of the scrape endpoint on the management listener, at the root (not under <c>Management.BasePath</c>), so
+            Prometheus' default <c>metrics_path</c> works. Must start with <c>/</c> and must not be a path the management
+            listener already serves (anything under <c>/_sb/</c> or <c>Management.BasePath</c>, <c>/openapi.json</c>,
+            <c>/swagger</c>, or the gateway OpenAPI paths). Surrounding spaces are removed; null or empty is the default.
+            Restart required. Default is <c>/metrics</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.PrometheusSettings.RequireAuthentication">
+            <summary>
+            Require a management bearer token (the admin token, a sign-in session, or a user's credential, read-only
+            credentials included; gateway-only API keys are refused) on every scrape, as for any management read. While
+            <c>Management.RequireAuthentication</c> is false the management API is open and so is the scrape endpoint.
+            False serves the metrics to anyone who can reach the management listener. Applies immediately.
+            Default is true.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.PrometheusSettings.#ctor">
+            <summary>
+            Instantiate with the defaults: disabled, <c>/metrics</c>, authentication required.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.PrometheusSettingsValidator">
+            <summary>
+            Rules for <see cref="T:Switchboard.Core.Settings.PrometheusSettings"/> (v7.4.0), one code per rule. Checked at startup (an error is logged and
+            the endpoint is not served; startup continues), by <c>PUT /settings</c> (an error refuses the update with 400),
+            and by <c>POST /config/validate</c>. Nothing is checked while <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Enable"/> is false.
+            Stateless and thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettingsValidator.CodePathInvalid">
+            <summary>
+            Error: <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Path"/> does not start with <c>/</c>, is longer than
+            <see cref="F:Switchboard.Core.Settings.PrometheusSettings.MaxPathLength"/>, or contains whitespace, a control character, <c>?</c>,
+            <c>#</c>, <c>{</c>, <c>}</c>, or <c>*</c>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettingsValidator.CodePathConflict">
+            <summary>
+            Error: <see cref="P:Switchboard.Core.Settings.PrometheusSettings.Path"/> is a path the management listener already serves: anything under
+            <c>/_sb/</c> or <c>Management.BasePath</c>, <c>/openapi.json</c>, <c>/swagger</c>, or the gateway OpenAPI
+            document or Swagger UI path.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettingsValidator.CodeManagementDisabled">
+            <summary>
+            Warning: the scrape endpoint is enabled but <c>Management.Enable</c> is false, so there is no management
+            listener to serve it.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettingsValidator.PathField">
+            <summary>
+            Field reported for the path rules.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.PrometheusSettingsValidator.EnableField">
+            <summary>
+            Field reported for the enable rule.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.PrometheusSettingsValidator.Validate(Switchboard.Core.Settings.TelemetrySettings,Switchboard.Core.Settings.ManagementSettings,Switchboard.Core.Settings.OpenApiDocumentSettings)">
+            <summary>
+            Validate the Prometheus settings against the management listener they are served on.
+            </summary>
+            <param name="telemetry">Telemetry settings; null is the defaults (disabled, nothing reported).</param>
+            <param name="management">Management settings; null is the defaults.</param>
+            <param name="openApi">Gateway OpenAPI settings, whose document and Swagger UI paths are also served on the
+            management listener; null skips those paths.</param>
+            <returns>Errors and warnings, as listener issues of the management listener. Never null.</returns>
+        </member>
         <member name="T:Switchboard.Core.Settings.RedisCacheSettings">
             <summary>
             Connection to the Redis server (or any server that speaks the Redis protocol, such as PepperX's RESP port)
@@ -32790,13 +32925,14 @@
         <member name="T:Switchboard.Core.Settings.TelemetryMetricsSettings">
             <summary>
             Settings that control OpenTelemetry metric collection and export.
-            Metrics are exported over OTLP to the configured collector; the collector is responsible for
-            exposing the Prometheus scrape surface.
+            Metrics are exported over OTLP to the configured collector, and since v7.4.0 can also be scraped directly in
+            Prometheus text format from the management listener (<see cref="P:Switchboard.Core.Settings.TelemetryMetricsSettings.Prometheus"/>).
             </summary>
         </member>
         <member name="P:Switchboard.Core.Settings.TelemetryMetricsSettings.Enable">
             <summary>
-            Enable or disable metric collection and export.
+            Enable or disable metric export over OTLP (only while <c>Telemetry.Enable</c> is true). The Prometheus scrape
+            endpoint (<see cref="P:Switchboard.Core.Settings.TelemetryMetricsSettings.Prometheus"/>) does not depend on it.
             Default is true.
             </summary>
         </member>
@@ -32805,6 +32941,11 @@
             Interval, in milliseconds, at which collected metrics are exported over OTLP.
             Default is 60000 (60 seconds).
             Minimum is 1000 (1 second), maximum is 300000 (5 minutes).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.TelemetryMetricsSettings.Prometheus">
+            <summary>
+            Native Prometheus scrape endpoint on the management listener (v7.4.0). Null sets the defaults (disabled).
             </summary>
         </member>
         <member name="M:Switchboard.Core.Settings.TelemetryMetricsSettings.#ctor">
@@ -34347,6 +34488,15 @@
             startup is described through the running listener it was renamed from (<see cref="P:Switchboard.Core.Models.ListenerInfo.RenamedFrom"/>).
             </summary>
             <returns>Listeners. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.SwitchboardDaemon.GetPrometheusMetrics">
+            <summary>
+            Collect every metric now and render it in Prometheus text exposition format 0.0.4 (v7.4.0), the same text the
+            management listener serves at <c>Telemetry.Metrics.Prometheus.Path</c>. Lets an embedding application expose
+            the metrics on its own server. Thread-safe; scrapes are serialized.
+            </summary>
+            <returns>The text, or null when <c>Telemetry.Metrics.Prometheus.Enable</c> was false at start, before the start
+            step, and after disposal.</returns>
         </member>
         <member name="M:Switchboard.Core.SwitchboardDaemon.GetWebSocketConnections(System.String)">
             <summary>
@@ -36957,6 +37107,125 @@
             Build a snapshot of the given origin list.
             </summary>
             <param name="origins">Origins; null builds an empty snapshot.</param>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.PrometheusMetricExporter">
+            <summary>
+            Pull exporter behind <see cref="T:Switchboard.Core.Telemetry.PrometheusMetricReader"/> (v7.4.0): renders the batch of metrics one collection
+            hands it as Prometheus text exposition format 0.0.4. Counters are <c>counter</c>, up-down counters and gauges are
+            <c>gauge</c> (the OpenTelemetry Collector also exports non-monotonic sums as gauges), and histograms are
+            <c>histogram</c> with cumulative <c>_bucket{le}</c> series ending in <c>+Inf</c>, then <c>_sum</c> and
+            <c>_count</c>. Every sample carries the resource labels (<c>service_name</c>, <c>service_version</c>,
+            <c>service_instance_id</c>), as the Collector's <c>resource_to_telemetry_conversion</c> adds them. Instruments
+            whose names sanitize to the same metric name are written as one family. Exponential histograms are not used by
+            Switchboard and are skipped. Used only under the reader's lock.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Telemetry.PrometheusMetricExporter.Collect">
+            <summary>
+            Runs one collection; set by the reader (<see cref="T:OpenTelemetry.Metrics.BaseExportingMetricReader"/>), which only collects for a
+            pull-only exporter inside this call.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Telemetry.PrometheusMetricExporter.LastText">
+            <summary>
+            The text of the last export; empty before the first.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusMetricExporter.#ctor(System.Collections.Generic.IEnumerable{System.Collections.Generic.KeyValuePair{System.String,System.String}})">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="resourceLabels">Labels added to every sample, by label name (sanitized here); may be null.</param>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusMetricExporter.Export(OpenTelemetry.Batch{OpenTelemetry.Metrics.Metric}@)">
+            <summary>
+            Render the batch into <see cref="P:Switchboard.Core.Telemetry.PrometheusMetricExporter.LastText"/>.
+            </summary>
+            <param name="batch">Metrics of one collection.</param>
+            <returns>Always <see cref="F:OpenTelemetry.ExportResult.Success"/>.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.PrometheusMetricReader">
+            <summary>
+            The metric reader behind the native Prometheus scrape endpoint (v7.4.0). It is added to the same OpenTelemetry
+            meter provider (and the same views, so the same histogram buckets) as the OTLP exporter, or to a provider of its
+            own when OTLP export is off, and collects only when scraped: <see cref="M:Switchboard.Core.Telemetry.PrometheusMetricReader.Scrape(System.Int32)"/> runs one cumulative collection
+            and returns it as Prometheus text (<see cref="T:Switchboard.Core.Telemetry.PrometheusMetricExporter"/>). No new dependency: it uses the
+            OpenTelemetry SDK's pull-reader support. Scrapes are serialized; thread-safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusMetricReader.#ctor(System.Collections.Generic.IEnumerable{System.Collections.Generic.KeyValuePair{System.String,System.String}})">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="resourceLabels">Labels added to every sample (for example <c>service.name</c>); may be null.</param>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusMetricReader.Scrape(System.Int32)">
+            <summary>
+            Collect every instrument now and render the result.
+            </summary>
+            <param name="timeoutMs">Longest wait for the collection, in milliseconds; <see cref="F:System.Threading.Timeout.Infinite"/> waits
+            as long as it takes.</param>
+            <returns>Prometheus text; empty when nothing has been recorded or the reader is not attached to a provider.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.PrometheusTextFormat">
+            <summary>
+            Pieces of the Prometheus text exposition format 0.0.4 (v7.4.0): metric and label name sanitizing, label value and
+            HELP escaping, and number formatting. Names follow what the OpenTelemetry Collector's Prometheus exporter produces
+            with <c>add_metric_suffixes: false</c> (the setting in <c>Docker/telemetry/otel-collector-config.yaml</c>): every
+            character outside <c>[a-zA-Z0-9_:]</c> becomes <c>_</c> and no <c>_total</c> or unit suffix is added, so the
+            provisioned Grafana dashboards query the same names from either source. Stateless and thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.PrometheusTextFormat.ContentType">
+            <summary>
+            Content type of a scrape response.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.SanitizeMetricName(System.String)">
+            <summary>
+            Turn an instrument name into a Prometheus metric name: characters outside <c>[a-zA-Z0-9_:]</c> become
+            <c>_</c>, and a name that starts with a digit gets a leading <c>_</c>. Null or empty is <c>_</c>.
+            </summary>
+            <param name="name">Instrument name, for example <c>http.server.request.duration</c>.</param>
+            <returns>The metric name, for example <c>http_server_request_duration</c>.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.SanitizeLabelName(System.String)">
+            <summary>
+            Turn an attribute key into a Prometheus label name: characters outside <c>[a-zA-Z0-9_]</c> become <c>_</c>, and
+            a name that starts with a digit gets a leading <c>_</c>. Null or empty is <c>_</c>.
+            </summary>
+            <param name="name">Attribute key, for example <c>service.instance.id</c>.</param>
+            <returns>The label name, for example <c>service_instance_id</c>.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.EscapeLabelValue(System.String)">
+            <summary>
+            Escape a label value: backslash, double quote, and line feed become <c>\\</c>, <c>\"</c>, and <c>\n</c>.
+            </summary>
+            <param name="value">Value; null is empty.</param>
+            <returns>The escaped value, without the surrounding quotes.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.EscapeHelp(System.String)">
+            <summary>
+            Escape HELP text: backslash and line feed become <c>\\</c> and <c>\n</c> (double quotes stay as they are).
+            </summary>
+            <param name="value">Text; null is empty.</param>
+            <returns>The escaped text.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.FormatDouble(System.Double)">
+            <summary>
+            Format a sample value or bucket bound: <c>+Inf</c>, <c>-Inf</c>, <c>NaN</c>, else the shortest round-trip
+            form in the invariant culture.
+            </summary>
+            <param name="value">Value.</param>
+            <returns>Text.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.PrometheusTextFormat.FormatLabelValue(System.Object)">
+            <summary>
+            Format an attribute value as label text: booleans as <c>true</c>/<c>false</c>, numbers in the invariant
+            culture, null as empty.
+            </summary>
+            <param name="value">Attribute value.</param>
+            <returns>Text, not yet escaped.</returns>
         </member>
         <member name="T:Switchboard.Core.Telemetry.RedactingActivityProcessor">
             <summary>

@@ -665,6 +665,18 @@
         }
 
         /// <summary>
+        /// Collect every metric now and render it in Prometheus text exposition format 0.0.4 (v7.4.0), the same text the
+        /// management listener serves at <c>Telemetry.Metrics.Prometheus.Path</c>. Lets an embedding application expose
+        /// the metrics on its own server. Thread-safe; scrapes are serialized.
+        /// </summary>
+        /// <returns>The text, or null when <c>Telemetry.Metrics.Prometheus.Enable</c> was false at start, before the start
+        /// step, and after disposal.</returns>
+        public string GetPrometheusMetrics()
+        {
+            return _TelemetryService?.ScrapePrometheus();
+        }
+
+        /// <summary>
         /// The open WebSocket connections on endpoints with a <c>Hooks.WebSocketInterceptor</c>, oldest first, so the
         /// application can close one (<see cref="IWebSocketConnectionHandle.CloseAsync"/>), for example when a session is
         /// revoked. Byte-relayed tunnels on endpoints without an interceptor are not listed. Thread-safe; the list is a
@@ -1213,14 +1225,18 @@
 
             // Construct telemetry first so the shared meter/activity source have a listening provider
             // before the hot path (health checks, gateway) begins recording measurements.
-            if (_Settings.Telemetry.Enable)
+            // The Prometheus scrape endpoint (v7.4.0) needs the meter provider even when OTLP telemetry is off.
+            if (_Settings.Telemetry.Enable || _Settings.Telemetry.Metrics.Prometheus.Enable)
             {
                 _TelemetryService = new TelemetryService(
                     _Settings.Telemetry,
                     _Settings,
                     _Logging);
 
-                _Logging.Info(_Header + "telemetry enabled");
+                if (_Settings.Telemetry.Enable) _Logging.Info(_Header + "telemetry enabled");
+                if (_Settings.Telemetry.Metrics.Prometheus.Enable && !_Settings.Management.Enable)
+                    _Logging.Warn(_Header + "settings: " + PrometheusSettingsValidator.CodeManagementDisabled
+                        + ": the Prometheus scrape endpoint is enabled but Management.Enable is false; GetPrometheusMetrics still returns the text");
             }
 
             // Started once: a second start step (which StartAsync refuses) would otherwise leave the first probing.
@@ -1618,6 +1634,7 @@
             bool gatewayOwnsSwagger = gatewayOpenApi
                 && _Settings.OpenApi!.EnableSwaggerUi
                 && String.Equals(_Settings.OpenApi.SwaggerUiPath ?? "/swagger", "/swagger", StringComparison.OrdinalIgnoreCase);
+            ConfigurePrometheusRoute();
             _ManagementService.InitializeRoutes(
                 server,
                 serverUrl,
@@ -1778,6 +1795,32 @@
             await ctx.Response.Send(_Serializer.SerializeJson(
                 new ApiErrorResponse(ApiErrorEnum.NotFound, null, "No management route for " + ctx.Request.Method + " " + ctx.Request.Url.RawWithoutQuery + "; proxied traffic is served on the Listeners.Http ports"),
                 false)).ConfigureAwait(false);
+        }
+
+        // The Prometheus scrape route (v7.4.0): served by the management service when enabled at start, its path valid, and
+        // the reader running. Errors are logged and leave the route off; startup continues.
+        private void ConfigurePrometheusRoute()
+        {
+            PrometheusSettings prometheus = _Settings.Telemetry.Metrics.Prometheus;
+            _ManagementService.PrometheusPath = null;
+            _ManagementService.PrometheusScrape = null;
+            if (!prometheus.Enable) return;
+
+            List<ListenerValidationIssue> issues = PrometheusSettingsValidator.Validate(_Settings.Telemetry, _Settings.Management, _Settings.OpenApi);
+            foreach (ListenerValidationIssue issue in issues)
+                _Logging.Warn(_Header + "settings: " + issue.Code + ": " + issue.Message);
+            if (issues.Exists(i => !i.IsWarning))
+            {
+                _Logging.Warn(_Header + "the Prometheus scrape endpoint is not served");
+                return;
+            }
+
+            TelemetryService telemetry = _TelemetryService;
+            if (telemetry == null || !telemetry.PrometheusEnabled) return;
+            _ManagementService.PrometheusPath = prometheus.Path;
+            _ManagementService.PrometheusScrape = () => _TelemetryService?.ScrapePrometheus();
+            _Logging.Info(_Header + "Prometheus metrics served at " + prometheus.Path + " on the management listener"
+                + (prometheus.RequireAuthentication ? " (bearer token required)" : " (no authentication)"));
         }
 
         private async Task ManagementPreRoutingAsync(HttpContextBase ctx)

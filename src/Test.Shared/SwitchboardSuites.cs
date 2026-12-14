@@ -178,6 +178,8 @@ namespace Test.Shared
                 suites.AddRange(V73RequestBodyFilterSuites.Integration);
                 suites.AddRange(V74RedactionSuites.Unit);
                 suites.AddRange(V74RedactionSuites.Integration);
+                suites.AddRange(V74PrometheusSuites.Unit);
+                suites.AddRange(V74PrometheusSuites.Integration);
                 return suites;
             }
         }
@@ -264,6 +266,7 @@ namespace Test.Shared
                     .Concat(V72DrainDeadlineSuites.Unit)
                     .Concat(V73RequestBodyFilterSuites.Unit)
                     .Concat(V74RedactionSuites.Unit)
+                    .Concat(V74PrometheusSuites.Unit)
                     .ToList();
             }
         }

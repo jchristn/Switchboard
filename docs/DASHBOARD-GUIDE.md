@@ -322,7 +322,7 @@ The TCP Sessions tab has the same **Clean up** button for closed sessions.
 
 ### Observability
 
-Shows whether telemetry is enabled, which signals are exported (metrics, traces, logs), the trace sampling ratio and metric export interval, the service name, OTLP endpoint and protocol, and whether trace context is propagated to origins. When you run the Docker Compose stack, it links to Grafana and Prometheus, explains where Loki and Tempo data can be browsed, and lists the Grafana dashboards by folder (Switchboard, Switchboard / HTTP, Switchboard / TCP, Switchboard / Shared), each opening in a new tab. Telemetry is configured under **Settings**.
+Shows whether telemetry is enabled, which signals are exported (metrics, traces, logs), the trace sampling ratio and metric export interval, the service name, OTLP endpoint and protocol, whether trace context is propagated to origins, and the native Prometheus scrape endpoint (its path and whether a scrape needs a token, or Off). When you run the Docker Compose stack, it links to Grafana and Prometheus, explains where Loki and Tempo data can be browsed, and lists the Grafana dashboards by folder (Switchboard, Switchboard / HTTP, Switchboard / TCP, Switchboard / Shared), each opening in a new tab. Telemetry is configured under **Settings**.
 
 ### Origin Servers
 
@@ -678,7 +678,7 @@ Sections:
 - **Response cache store** - Where endpoints with response caching keep their entries: memory, PepperX, or Redis, with the connection fields. Restart required (see [CACHING.md](CACHING.md))
 - **Automatic TLS (ACME)** - Obtain and renew a listener's certificate from Let's Encrypt or another ACME service: directory URL, terms, contact email, host names (at most 100), endpoint host names, renewal window, HTTP-01 port and redirect, key type, and external account binding. Restart required
 - **Shared state store** - Where shared rate limit counters and learned affinity are kept: **Memory** (this instance only), **PepperX (RESP)**, or **Redis**, with the endpoint, password, database, key prefix, and timeout. Instances that share limits and affinity must point at the same server with the same key prefix. Restart required
-- **Telemetry & Observability** - Service name, metrics, traces (sampling ratio, propagation to origins), logs, and the OTLP protocol, endpoint, timeout, and headers
+- **Telemetry & Observability** - Service name, metrics, traces (sampling ratio, propagation to origins), logs, the OTLP protocol, endpoint, timeout, and headers, and (7.4.0) the Prometheus scrape endpoint: on or off and its path (both restart-required) and whether a scrape needs a management token (applies live)
 - **Forwarding** - **Trusted proxies** (addresses or CIDR ranges whose forwarding headers are trusted; empty trusts none), whether to trust `X-Forwarded-*` and `Forwarded` from them, and whether to send `X-Forwarded-For`, `-Proto`, `-Host`, and `-Port` upstream
 - **CORS (global default)** - The CORS policy for endpoints without their own. Disabled by default
 - **Error responses** - Replacement bodies, by status code, for responses Switchboard generates itself (400, 401, 403, 413, 429, 502, 503, 504, 505). Each template has a status, content type, and body, and can use `{status}`, `{error}`, `{message}`, `{description}`, and the request template variables such as `{request_id}`. Responses from origins are never altered

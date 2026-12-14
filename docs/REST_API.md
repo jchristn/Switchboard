@@ -28,6 +28,7 @@ below match exactly what the server sends and accepts.
   - [TCP Endpoints](#tcp-endpoints)
   - [TCP Sessions](#tcp-sessions)
   - [Analytics](#analytics)
+  - [Prometheus Metrics](#prometheus-metrics)
   - [Management History](#management-history)
   - [Listeners](#listeners)
   - [Instance](#instance)
@@ -1505,6 +1506,46 @@ curl -H "Authorization: Bearer sbadmin" \
 
 ---
 
+### Prometheus Metrics
+
+`GET /metrics` (v7.4.0) serves every metric Switchboard records, its own instruments and the Watson web server's, in
+the Prometheus text exposition format 0.0.4 (`Content-Type: text/plain; version=0.0.4; charset=utf-8`). It is on the
+management listener at the root, not under the base path, and only when `Telemetry.Metrics.Prometheus.Enable` was
+true at start (otherwise `404`). The path is `Telemetry.Metrics.Prometheus.Path` (default `/metrics`). OTLP export
+does not need to be on: with `Telemetry.Enable` false the metrics are still collected for this endpoint.
+
+| Status | When |
+|---|---|
+| `200` | The metrics, collected at the moment of the scrape |
+| `401` | `Telemetry.Metrics.Prometheus.RequireAuthentication` (default true) and no valid management bearer token. Any token that can read the management API works, read-only credentials included; gateway-only API keys do not. While `Management.RequireAuthentication` is false the endpoint is open like the rest of the API |
+| `404` | Disabled, or served at another path |
+| `503` | Metrics are not being collected |
+
+Metric names are the ones the Docker stack's OpenTelemetry Collector exports (`add_metric_suffixes: false`): the
+instrument name with every character outside `[a-zA-Z0-9_:]` turned into `_` and no suffix added, so
+`switchboard_requests_total` and `http.server.request.duration` (as `http_server_request_duration_bucket`, `_sum`,
+`_count`) are queried the same way from either source and the provisioned Grafana dashboards work unchanged.
+Counters are `counter`, up-down counters and gauges are `gauge`, histograms are `histogram` with cumulative `le`
+buckets. Every sample carries `service_name`, `service_version`, and `service_instance_id`, as the Collector's
+`resource_to_telemetry_conversion` adds them. Scrapes are not recorded in management history.
+
+```bash
+curl -H "Authorization: Bearer sbadmin" http://localhost:9000/metrics
+```
+
+A Prometheus scrape job (see `Docker/telemetry/prometheus.yaml`):
+
+```yaml
+- job_name: switchboard
+  metrics_path: /metrics
+  authorization:
+    credentials: sbadmin   # any management bearer token; omit with RequireAuthentication false
+  static_configs:
+    - targets: ['switchboard:9000']
+```
+
+---
+
 ### Management History
 
 Calls to the management API, one row each (excluding `ManagementHistory.ExcludePaths`, by default the analytics and
@@ -1689,7 +1730,8 @@ otherwise and ignored when sent back in `PUT /settings`:
 
 The `Telemetry` block configures OpenTelemetry export (see the [Observability](../README.md#observability)
 section of the README). All of its
-fields require a restart except `Telemetry.Traces.PropagateToOrigin` and `Telemetry.GrafanaUrl`, which apply immediately:
+fields require a restart except `Telemetry.Traces.PropagateToOrigin`, `Telemetry.GrafanaUrl`, and
+`Telemetry.Metrics.Prometheus.RequireAuthentication`, which apply immediately:
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -1698,6 +1740,9 @@ fields require a restart except `Telemetry.Traces.PropagateToOrigin` and `Teleme
 | `Telemetry.GrafanaUrl` | string | null | Base URL of the Grafana showing these metrics; the dashboard links the Observability page and each Analytics chart there (null hides the chart links) |
 | `Telemetry.Metrics.Enable` | boolean | true | Export metrics over OTLP |
 | `Telemetry.Metrics.ExportIntervalMs` | integer | 60000 | Metric export interval, ms (1000–300000) |
+| `Telemetry.Metrics.Prometheus.Enable` | boolean | false | Serve the [Prometheus scrape endpoint](#prometheus-metrics) on the management listener (v7.4.0; independent of `Telemetry.Enable`) |
+| `Telemetry.Metrics.Prometheus.Path` | string | `"/metrics"` | Its path at the root of the management listener; must start with `/` and not collide with `/_sb/`, `Management.BasePath`, `/openapi.json`, `/swagger`, or the gateway OpenAPI paths |
+| `Telemetry.Metrics.Prometheus.RequireAuthentication` | boolean | true | Require a management bearer token on scrapes (applies immediately) |
 | `Telemetry.Traces.Enable` | boolean | true | Export one span per proxied request over OTLP |
 | `Telemetry.Traces.SamplingRatio` | number | 1.0 | Fraction of traces to record (0.0–1.0) |
 | `Telemetry.Traces.PropagateToOrigin` | boolean | true | Inject W3C `traceparent`/`tracestate` onto forwarded requests |
@@ -1708,8 +1753,10 @@ fields require a restart except `Telemetry.Traces.PropagateToOrigin` and `Teleme
 | `Telemetry.Otlp.TimeoutMs` | integer | 10000 | OTLP export timeout, ms (1000–120000) |
 | `Telemetry.Otlp.Headers` | string | null | Comma-separated `key=value` export headers (secret; masked) |
 
-Switchboard exposes no metrics port of its own; metrics reach Prometheus through the OpenTelemetry
-Collector's scrape surface.
+Metrics reach Prometheus through the OpenTelemetry Collector's scrape surface, or (v7.4.0) directly from the
+management listener's [Prometheus endpoint](#prometheus-metrics) when `Telemetry.Metrics.Prometheus.Enable` is on.
+`PUT /settings` refuses an invalid or colliding `Telemetry.Metrics.Prometheus.Path` with `400`
+(`PrometheusPathInvalid`, `PrometheusPathConflict`, each in the error context with `field`).
 
 The `Management` block:
 
@@ -2145,6 +2192,9 @@ rest by count); `originCount` is the full count.
 | `ManagementPortConflict` | error | `Management.Port` equals a listener port |
 | `HttpListenersRequired` | error | Endpoints exist but `Listeners.Http` is empty |
 | `ProxyProtocolTrustedProxiesRequired` | error | A TCP listener's `AcceptProxyProtocol` is not `None` but `TrustedProxies` is empty; `field` is `Listeners.Tcp[i].TrustedProxies` |
+| `PrometheusPathInvalid` | error | `Telemetry.Metrics.Prometheus.Enable` is on and its `Path` does not start with `/`, is over 256 characters, or contains whitespace, a control character, `?`, `#`, `{`, `}`, or `*`; `listener` `management`, `field` `Telemetry.Metrics.Prometheus.Path` (v7.4.0). At startup the endpoint is then not served (logged; startup continues) |
+| `PrometheusPathConflict` | error | The Prometheus `Path` is a path the management listener already serves: under `/_sb/` or `Management.BasePath`, `/openapi.json`, `/swagger`, or the gateway OpenAPI document or Swagger UI path (v7.4.0) |
+| `PrometheusManagementDisabled` | warning | The Prometheus endpoint is enabled but `Management.Enable` is false, so no listener serves it; `field` `Telemetry.Metrics.Prometheus.Enable` (v7.4.0) |
 | `ProxyProtocolTrustedProxyInvalid` | error | A `TrustedProxies` entry is not an IPv4 or IPv6 address or CIDR range (`field` `Listeners.Tcp[i].TrustedProxies[j]`), or the list has more than 256 entries (`field` `Listeners.Tcp[i].TrustedProxies`) |
 | `EndpointListenersNotFound` | warning | None of an endpoint's `Listeners` runs on this instance, so it is inactive here; with `endpoint` |
 | `EndpointListenerNotFound` | warning | One of an endpoint's `Listeners` does not run on this instance; with `endpoint` and `listener` |
@@ -2993,4 +3043,7 @@ var credentials = await daemon.Client.Credentials.GetAllAsync();
 
 // Request history
 var history = await daemon.Client.RequestHistory.GetRecentAsync(100);
+
+// Prometheus text, the same as GET /metrics (v7.4.0; null unless Telemetry.Metrics.Prometheus.Enable)
+string metrics = daemon.GetPrometheusMetrics();
 ```

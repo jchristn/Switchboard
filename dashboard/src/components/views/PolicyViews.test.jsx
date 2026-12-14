@@ -677,6 +677,25 @@ describe('SettingsView with v6 settings', () => {
     expect(mocks.app.showSuccess).toHaveBeenCalledWith(expect.stringMatching(/restart/i));
   });
 
+  it('edits the Prometheus scrape endpoint settings (7.4.0)', async () => {
+    const c = client();
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const enable = await screen.findByLabelText('Prometheus scrape endpoint');
+    expect(enable).toHaveAttribute('title', i18n.t('settings.fieldTelemetryPrometheusEnableTip'));
+    expect(enable.closest('.settings-field')).toHaveTextContent('Restart required');
+    expect(enable).not.toBeChecked();
+    fireEvent.click(enable);
+    const path = screen.getByLabelText('Prometheus path');
+    expect(path.closest('.settings-field')).toHaveTextContent('Restart required');
+    type(path, '/ops/metrics');
+    const auth = screen.getByLabelText('Require a token to scrape');
+    expect(auth.closest('.settings-field')).not.toHaveTextContent('Restart required');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].telemetry.metrics.prometheus).toEqual(expect.objectContaining({ enable: true, path: '/ops/metrics' }));
+  }, 20000);
+
   it('shows the instance readiness panel', async () => {
     const c = client();
     c.getInstanceStatus = vi.fn().mockResolvedValue({ state: 'Drained', ready: false, drained: true, changedUtc: '2026-12-07T10:00:00Z' });

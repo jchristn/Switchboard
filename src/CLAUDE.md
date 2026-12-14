@@ -746,6 +746,28 @@ database. `docs/ANALYTICS.md` is the contract (what is recorded, tiers, the REST
   `V7Unit_Storage`, and the matching `V7Int_*` suites (`V7Int_AnalyticsStorage`, `V7Int_AnalyticsRecordPoints`,
   `V7Int_Storage`, ...).
 
+### Prometheus scrape endpoint (7.4.0)
+
+`Telemetry.Metrics.Prometheus` (`Settings/PrometheusSettings`: `Enable` false, `Path` `/metrics`, `RequireAuthentication`
+true). `TelemetryService` is created when `Telemetry.Enable` or `Prometheus.Enable` is on; it builds one meter provider
+(Switchboard's and Watson's meters, the bucket views) with the OTLP exporter only when `Telemetry.Enable` and
+`Metrics.Enable` are on, and `Telemetry/PrometheusMetricReader` (a `BaseExportingMetricReader` over the pull-only
+`PrometheusMetricExporter`, `IPullMetricExporter`: a pull-only reader collects only through the exporter's `Collect`
+delegate) when Prometheus is on; traces only with `Telemetry.Enable`. `Scrape` runs one cumulative collection under a
+lock and renders text format 0.0.4 (`PrometheusTextFormat`): names as the Collector's Prometheus exporter with
+`add_metric_suffixes: false` (non `[a-zA-Z0-9_:]` to `_`, no `_total` or unit suffix added), counters `counter`, up-down
+counters and gauges `gauge`, histograms cumulative `_bucket{le}` plus `_sum`/`_count`, resource labels `service_name`,
+`service_version`, `service_instance_id` on every sample (as `resource_to_telemetry_conversion`), instruments that
+sanitize to one name merged into one family. `SwitchboardDaemon.ConfigurePrometheusRoute` (before
+`ManagementService.InitializeRoutes`) validates with `Settings/PrometheusSettingsValidator` (`PrometheusPathInvalid`,
+`PrometheusPathConflict`, warning `PrometheusManagementDisabled`; errors at startup are logged and leave the route off)
+and sets `ManagementService.PrometheusPath`/`PrometheusScrape`; `ManagementService.Prometheus.cs` registers the root
+route (outside the base path; `scripts/check-api-docs.py` `ROOT_ROUTES` finds it by `InitializePrometheusRoute`),
+answers 401 through `AuthenticateRequest` while `RequireAuthentication` (read live), and `RecordManagementRequestAsync`
+skips it. `PUT /settings` refuses path errors; `ConfigurationValidator` reports all three. `Enable`/`Path` are
+restart-required, `RequireAuthentication` runtime-editable. `SwitchboardDaemon.GetPrometheusMetrics()` returns the same
+text in process. Tests: `V74PrometheusSuites.cs` (`V74Unit_Prometheus`, `V74Int_Prometheus`).
+
 ### History tables and cleanup
 
 Three history tables, each written by a bounded queue and one batched background writer, so the request path never
