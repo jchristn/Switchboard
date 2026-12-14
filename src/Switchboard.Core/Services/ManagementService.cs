@@ -2168,6 +2168,8 @@ namespace Switchboard.Core.Services
 
                 List<string> settingsProblems = PolicyValidator.ValidateGlobal(incoming.Forwarding, incoming.Cors, incoming.ErrorResponses);
                 settingsProblems.AddRange(PolicyValidator.ValidateAcme(incoming.Acme));
+                RestoreAcmeDnsSecrets(incoming.Acme, _SwitchboardSettings.Acme);
+                settingsProblems.AddRange(PolicyValidator.ValidateAcmeDns(incoming.Acme, HostDnsProvider));
 
                 // Listener changes take effect at the next restart, so an invalid set is rejected now rather than at startup,
                 // with the same rules (and, for a replaced list, the same "endpoints but no HTTP listener" check) as startup.
@@ -2401,6 +2403,7 @@ namespace Switchboard.Core.Services
 
             if (view.Acme != null && !String.IsNullOrEmpty(view.Acme.ExternalAccountHmacKey))
                 view.Acme.ExternalAccountHmacKey = MaskValue;
+            MaskAcmeDnsSecrets(view.Acme);
 
             if (view.SharedState != null && !String.IsNullOrEmpty(view.SharedState.Redis.Password))
                 view.SharedState.Redis.Password = MaskValue;

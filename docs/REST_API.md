@@ -1741,7 +1741,9 @@ GET /_sb/v1.0/settings
 
 Returns the full server configuration with secrets (`Database.Password`, `Management.AdminToken`,
 `Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`, `RequestHistory.Redaction.HashKey` (v7.4.0), and the certificate password
-`Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry) masked as `"********"`. The top-level configuration objects
+`Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry, `Acme.ExternalAccountHmacKey`, and
+the DNS-01 provider secrets (v7.4.0) `Acme.Dns.Cloudflare.ApiToken`, `Acme.Dns.Route53.SecretAccessKey`, `Acme.Dns.Route53.SessionToken`,
+`Acme.Dns.Rfc2136.TsigSecret`, and `Acme.Dns.Webhook.BearerToken`) masked as `"********"`. The top-level configuration objects
 are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
 `TcpSessionHistory`, `Analytics`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
 `SharedState`, `HookBuffers`, and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
@@ -2015,7 +2017,10 @@ to run), when `Forwarding.TrustedProxies`
 contains an invalid address or has more than 256 entries, a `Cors` list has more than 128 entries,
 the global `Cors` policy is invalid (for example `*` with `AllowCredentials`), or `ErrorResponses` repeats a
 status code, has more than 200 entries, or uses an unknown template variable, or `Acme.HostNames` has more than
-100 entries (the most names one certificate order takes). Nothing is applied in that case. Listener problems are
+100 entries (the most names one certificate order takes), or the DNS-01 settings are invalid (7.4.0: with
+`Acme.Enable` and `Acme.ChallengeType` `Dns01`, `Acme.Dns.Provider` and the settings that provider needs are
+required unless the host application supplies a provider; resolvers, the webhook URL, the RFC 2136 server, and
+the TSIG key and algorithm must be well formed whatever the challenge type). Nothing is applied in that case. Listener problems are
 also listed in the error's `Context`, one object per problem with the field it concerns, so a client can show each
 at its field:
 
@@ -2144,21 +2149,43 @@ GET /_sb/v1.0/acme
   "NextCheckUtc": "2026-12-05T21:12:41Z",
   "Renewing": false,
   "Renewals": 1,
-  "Failures": 0
+  "Failures": 0,
+  "ChallengeType": "Http01",
+  "UseRenewalInfo": true,
+  "RenewalInfo": {
+    "Supported": true,
+    "WindowStartUtc": "2027-01-29T08:12:39Z",
+    "WindowEndUtc": "2027-01-31T08:12:39Z",
+    "SelectedUtc": "2027-01-30T08:12:39Z",
+    "LastCheckUtc": "2026-12-05T09:12:41Z",
+    "NextCheckUtc": "2026-12-05T15:12:41Z"
+  },
+  "NextRenewalReason": "RenewalInfo"
 }
 ```
 
 `HostNames` are the names being certified (the configured `HostNames` plus endpoint host names when
-`IncludeEndpointHosts` is on); `SkippedHostNames` are configured names HTTP-01 cannot validate (wildcards, IP
-addresses, single-label names such as `localhost`, malformed names). One certificate order takes at most 100
+`IncludeEndpointHosts` is on); `SkippedHostNames` are configured names that cannot be certified (IP
+addresses, single-label names such as `localhost`, malformed names, and wildcards unless `ChallengeType` is
+`Dns01`). One certificate order takes at most 100
 names (Let's Encrypt's limit): the configured `HostNames` go first, then endpoint host names, each in name
 order, and `ExcludedHostNames` are the certifiable names past the 100th, left off the certificate (a warning
 with their count is logged once each time the set changes). Each list is sorted and holds at most 100
 names; `HostNameCount`, `SkippedHostNameCount`, `ExcludedHostNameCount`, and `Certificate.DnsNameCount` are the
 full counts. `Placeholder` is `true` for the temporary self-signed certificate served before
 the first issuance. `LastError` is present when the last attempt failed; the previous certificate keeps
-being served. `Renewals` and `Failures` count this instance's attempts since startup. With automatic TLS off
-the response is only `Enabled: false`, `DirectoryUrl`, and `RenewBeforeDays`.
+being served. `Renewals` and `Failures` count this instance's attempts since startup.
+
+7.4.0 adds: `ChallengeType` (`Http01` or `Dns01`); `DnsProvider` with DNS-01 (`Cloudflare`, `Route53`,
+`Rfc2136`, `Webhook`, or `host:{Name}` for a provider supplied in code; absent when none is configured);
+`UseRenewalInfo`; `RenewalInfo` (an `AcmeRenewalInfoStatus`, present when `UseRenewalInfo` is on and a real
+certificate is served) with the ACME service's suggested window, the time chosen in it, the explanation URL,
+when it was last and will next be fetched, and `LastError` when the last fetch failed (renewal then falls back
+to `RenewBeforeDays`; the served certificate is never affected); and `NextRenewalReason`, why the certificate
+will next be obtained: `NoCertificate`, `RenewBeforeDays`, `RenewalInfo`, `RenewalInfoImmediate` (the window is
+in the past, as for a revoked certificate: renewal is immediate), or `HostNamesChanged`. `RenewalDueUtc` is the
+time chosen in the window when renewal information is in use. With automatic TLS off the response is only
+`Enabled: false`, `DirectoryUrl`, `RenewBeforeDays`, `ChallengeType`, and `UseRenewalInfo`.
 
 #### Renew Now
 
@@ -2292,7 +2319,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `SettingsResponse` | [Get Settings](#get-settings) and [Update Settings](#update-settings) |
 | `CacheStats` | [Get Cache Statistics](#get-cache-statistics) |
 | `CachePurgeRequest` | [Purge Cached Responses](#purge-cached-responses) |
-| `AcmeStatus`, `AcmeCertificateInfo` | [Get Certificate Status](#get-certificate-status) |
+| `AcmeStatus`, `AcmeCertificateInfo`, `AcmeRenewalInfoStatus` | [Get Certificate Status](#get-certificate-status) |
 | `ConfigValidationResult`, `ConfigValidationIssue` | [Configuration Validation](#configuration-validation) |
 | `RestartResponse` | [Restart Server](#restart-server) |
 | `TcpSessionRecord`, `TcpActiveSession`, `TcpSessionStats`, `TcpSessionTimeSeries` | [ANALYTICS.md, TCP sessions](ANALYTICS.md#tcp-sessions) |

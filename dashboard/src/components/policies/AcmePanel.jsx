@@ -6,6 +6,15 @@ import { formatDateTime, formatList, formatNumber } from '../../i18n/formatters'
 import { ACME_MAX_HOST_NAMES } from '../../utils/policies';
 import './policies.css';
 
+// GET /acme NextRenewalReason (7.4.0) to its label.
+const RENEWAL_REASON_KEYS = {
+  NoCertificate: 'policies.acmePanel.reasonNoCertificate',
+  RenewBeforeDays: 'policies.acmePanel.reasonRenewBeforeDays',
+  RenewalInfo: 'policies.acmePanel.reasonRenewalInfo',
+  RenewalInfoImmediate: 'policies.acmePanel.reasonRenewalInfoImmediate',
+  HostNamesChanged: 'policies.acmePanel.reasonHostNamesChanged',
+};
+
 // Automatic TLS status (GET /acme) and renewing on demand (POST /acme/renew). `apiClient` is the management
 // client; `canRenew` is false for read-only callers, who see the status only. A client without the ACME
 // methods, or a server without the routes (404), shows the "not available" note.
@@ -79,13 +88,44 @@ export default function AcmePanel({ apiClient, canRenew = false }) {
       ? formatList([...excluded, t('policies.acmePanel.excludedMore', { count: formatNumber(excludedCount - excluded.length, locale) })], locale)
       : formatList(excluded, locale);
 
+  // DNS-01 and renewal information (7.4.0); a server before 7.4 sends neither, and the rows are left out.
+  const dns01 = status?.challengeType === 'Dns01';
+  const challenge = status?.challengeType
+    ? [
+        [
+          'challengeType',
+          dns01
+            ? t('policies.acmePanel.challengeDns01', { provider: status.dnsProvider || t('policies.acmePanel.noDnsProvider') })
+            : t('policies.settings.acmeChallengeHttp01'),
+        ],
+      ]
+    : [];
+  const ariWindow = status?.renewalInfo?.windowStartUtc && status?.renewalInfo?.windowEndUtc ? status.renewalInfo : null;
+  const ari = ariWindow
+    ? [
+        [
+          'renewalWindow',
+          t('policies.acmePanel.renewalWindowValue', {
+            start: formatDateTime(ariWindow.windowStartUtc, locale),
+            end: formatDateTime(ariWindow.windowEndUtc, locale),
+          }),
+        ],
+      ]
+    : [];
+  const reasonKey = RENEWAL_REASON_KEYS[status?.nextRenewalReason];
+  const reason = reasonKey ? [['renewalReason', t(reasonKey)]] : [];
+  const ariError = status?.renewalInfo?.lastError || null;
+
   const rows = status?.enabled
     ? [
         ['directory', status.directoryUrl || '—'],
+        ...challenge,
         ['hostNames', hostNames.length > 0 ? formatList(hostNames, locale) : t('policies.acmePanel.noHostNames')],
         ['issuer', cert ? (cert.placeholder ? t('policies.acmePanel.placeholder') : cert.issuer) : '—'],
         ['validUntil', cert ? when(cert.notAfterUtc) : '—'],
         ['renewalDue', status.renewalDueUtc ? when(status.renewalDueUtc) : '—'],
+        ...reason,
+        ...ari,
         ['lastSuccess', when(status.lastSuccessUtc)],
         ['nextCheck', when(status.nextCheckUtc)],
         ['renewals', `${formatNumber(status.renewals || 0, locale)} / ${formatNumber(status.failures || 0, locale)}`],
@@ -139,6 +179,11 @@ export default function AcmePanel({ apiClient, canRenew = false }) {
               </div>
             ))}
           </dl>
+          {ariError && (
+            <p className="pol-warning" title={t('policies.acmePanel.renewalInfoErrorTip')}>
+              {t('policies.acmePanel.renewalInfoError', { error: ariError })}
+            </p>
+          )}
           {skipped.length > 0 && (
             <p className="pol-warning" title={t('policies.acmePanel.skippedTip')}>
               {t('policies.acmePanel.skipped', { list: formatList(skipped, locale) })}

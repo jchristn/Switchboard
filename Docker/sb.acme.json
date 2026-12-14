@@ -139,6 +139,7 @@
     "IncludeEndpointHosts": false,
     "HttpChallengePort": 8080,
     "RedirectHttpToHttps": true,
+    "UseRenewalInfo": true,
     "TrustedCaCertificateFile": "./acme/pebble.minica.pem"
   }
 }

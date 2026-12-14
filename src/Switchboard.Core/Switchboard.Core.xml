@@ -87,11 +87,21 @@
             or a temporary self-signed one until the first is issued. A background loop renews it before it expires,
             reissues it when the host names change, and adopts a certificate another instance sharing the database renewed.
             A new certificate takes effect for new connections at once: the listener reads it for every TLS handshake.
+            Domain control is proven with HTTP-01 (<see cref="P:Switchboard.Core.Acme.AcmeCertificateService.ChallengeProvider"/>) or, with <c>Acme.ChallengeType</c>
+            <c>Dns01</c>, DNS-01 through a DNS provider (7.4.0). With <c>Acme.UseRenewalInfo</c> (7.4.0) renewal follows the
+            ACME service's renewal information (ARI), which also replaces a revoked certificate at once.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Acme.AcmeCertificateService.ChallengeProvider">
             <summary>
             The HTTP-01 challenge provider (shared with the challenge listener).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeCertificateService.DnsProvider">
+            <summary>
+            A DNS provider supplied in code for DNS-01 challenges (7.4.0; <c>SwitchboardHostOptions.DnsProvider</c>), used
+            instead of <c>Acme.Dns.Provider</c>. Null (the default) builds the provider from the settings. Read when a
+            certificate is first ordered with DNS-01; the service never disposes it.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Acme.AcmeCertificateService.Analytics">
@@ -147,7 +157,8 @@
             <summary>
             The host names to certify: <see cref="P:Switchboard.Core.Settings.AcmeSettings.HostNames"/>, plus the exact host names endpoints route on
             when <see cref="P:Switchboard.Core.Settings.AcmeSettings.IncludeEndpointHosts"/> is set. Lowercased, without duplicates, sorted.
-            Wildcards, IP addresses, and malformed names are left out (see <see cref="M:Switchboard.Core.Acme.AcmeCertificateService.SkippedHostNames"/>). At most
+            IP addresses, single labels, malformed names, and (with HTTP-01) wildcards are left out (see
+            <see cref="M:Switchboard.Core.Acme.AcmeCertificateService.SkippedHostNames"/>); with DNS-01, wildcard names such as <c>*.example.com</c> are kept. At most
             <see cref="F:Switchboard.Core.Settings.AcmeSettings.MaxHostNames"/> (100) names, the most one order takes: <see cref="P:Switchboard.Core.Settings.AcmeSettings.HostNames"/>
             first, then endpoint host names, each in name order; the rest are in <see cref="M:Switchboard.Core.Acme.AcmeCertificateService.ExcludedHostNames"/>.
             </summary>
@@ -155,7 +166,8 @@
         </member>
         <member name="M:Switchboard.Core.Acme.AcmeCertificateService.SkippedHostNames">
             <summary>
-            Configured names that cannot be certified with HTTP-01 (wildcards, IP addresses, malformed names).
+            Configured names that cannot be certified: IP addresses, single labels, malformed names, and with HTTP-01
+            wildcards (DNS-01 certifies wildcards).
             </summary>
             <returns>Names.</returns>
         </member>
@@ -222,6 +234,27 @@
             <param name="renewBeforeDays">Days before expiry to renew.</param>
             <returns>Due time (UTC).</returns>
         </member>
+        <member name="M:Switchboard.Core.Acme.AcmeCertificateService.EffectiveRenewalDue(System.Security.Cryptography.X509Certificates.X509Certificate2,Switchboard.Core.Acme.AcmeRenewalReasonEnum@)">
+            <summary>
+            When a certificate is due for renewal, taking renewal information into account (7.4.0): with
+            <c>Acme.UseRenewalInfo</c> and a known ARI window for this certificate, the time chosen in it (now, when the
+            window has ended); otherwise <see cref="M:Switchboard.Core.Acme.AcmeCertificateService.RenewalDue(System.Security.Cryptography.X509Certificates.X509Certificate2)"/>.
+            </summary>
+            <param name="cert">Certificate.</param>
+            <param name="reason">Which rule decided.</param>
+            <returns>Due time (UTC).</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.AcmeCertificateService.RefreshRenewalInfoAsync(System.Boolean,System.Threading.CancellationToken)">
+            <summary>
+            Fetch the ACME service's renewal information for the served certificate now (7.4.0), unless the stored copy
+            (shared by every instance) is still current and <paramref name="force"/> is false. Does nothing without
+            <c>Acme.UseRenewalInfo</c> or a real certificate. Failures are recorded in the status, never thrown, and never
+            change the served certificate.
+            </summary>
+            <param name="force">Ask the service even when the stored copy is current.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>True when the certificate is due for renewal now.</returns>
+        </member>
         <member name="M:Switchboard.Core.Acme.AcmeCertificateService.Dispose">
             <inheritdoc />
         </member>
@@ -264,8 +297,8 @@
         </member>
         <member name="T:Switchboard.Core.Acme.AcmeClient">
             <summary>
-            A minimal ACME (RFC 8555) client: directory, nonces, accounts (with external account binding), and ordering a
-            certificate through challenges, finalization, and download. Signed requests that the service rejects with
+            A minimal ACME (RFC 8555) client: directory, nonces, accounts (with external account binding), ordering a
+            certificate through challenges, finalization, and download, and renewal information (ARI, RFC 9773). Signed requests that the service rejects with
             <c>badNonce</c> are retried with a fresh nonce.
             </summary>
         </member>
@@ -308,6 +341,33 @@
             <param name="provider">Challenge provider.</param>
             <param name="token">Cancellation token.</param>
             <returns>The PEM certificate chain, leaf first.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.AcmeClient.OrderCertificateAsync(Switchboard.Core.Acme.AcmeAccount,System.Collections.Generic.IReadOnlyList{System.String},System.Security.Cryptography.AsymmetricAlgorithm,Switchboard.Core.Acme.IAcmeChallengeProvider,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Order a certificate that replaces an earlier one (7.4.0): as the other overload, with the earlier
+            certificate's ARI identifier sent as the order's <c>replaces</c> (RFC 9773 section 5) when the service offers
+            renewal information. When the service refuses the order because of it (for example the certificate was already
+            replaced), the order is placed again without it.
+            </summary>
+            <param name="account">Account.</param>
+            <param name="hostNames">Host names; at least one.</param>
+            <param name="certificateKey">Key for the certificate.</param>
+            <param name="provider">Challenge provider.</param>
+            <param name="replaces">ARI identifier of the certificate being replaced (<see cref="M:Switchboard.Core.Acme.AcmeRenewalInfo.CertificateIdentifier(System.Security.Cryptography.X509Certificates.X509Certificate2)"/>),
+            or null.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The PEM certificate chain, leaf first.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.AcmeClient.GetRenewalInfoAsync(System.Security.Cryptography.X509Certificates.X509Certificate2,System.Threading.CancellationToken)">
+            <summary>
+            Ask the service when to renew a certificate (ACME Renewal Information, RFC 9773). Unauthenticated.
+            </summary>
+            <param name="certificate">Certificate the service issued.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The suggested window, or null when the service does not offer renewal information.</returns>
+            <exception cref="T:Switchboard.Core.Acme.AcmeException">Thrown when the service answers with an error or something other than a
+            renewal window.</exception>
+            <exception cref="T:System.ArgumentException">Thrown when the certificate has no authority key identifier.</exception>
         </member>
         <member name="M:Switchboard.Core.Acme.AcmeClient.Dispose">
             <inheritdoc />
@@ -411,6 +471,144 @@
             <param name="newAccountUrl">The directory's newAccount URL.</param>
             <returns>The flattened JWS.</returns>
         </member>
+        <member name="T:Switchboard.Core.Acme.AcmeRenewalInfo">
+            <summary>
+            ACME Renewal Information (ARI, RFC 9773) for one certificate (7.4.0): the window the ACME service suggests
+            renewing in, and when to ask again.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfo.CertificateId">
+            <summary>
+            The certificate's ARI identifier (<see cref="M:Switchboard.Core.Acme.AcmeRenewalInfo.CertificateIdentifier(System.Security.Cryptography.X509Certificates.X509Certificate2)"/>).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfo.WindowStartUtc">
+            <summary>
+            Start of the suggested renewal window (UTC).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfo.WindowEndUtc">
+            <summary>
+            End of the suggested renewal window (UTC). A window that ends in the past means renew now (for example because
+            the certificate is, or is about to be, revoked).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfo.ExplanationUrl">
+            <summary>
+            A page the service links to explain the window (for example an incident report), or null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfo.RetryAfter">
+            <summary>
+            How long the service asked clients to wait before asking again (its <c>Retry-After</c>), or null when it did
+            not say.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.AcmeRenewalInfo.#ctor(System.String,System.DateTime,System.DateTime,System.String,System.Nullable{System.TimeSpan})">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="certificateId">ARI identifier.</param>
+            <param name="windowStartUtc">Window start (UTC).</param>
+            <param name="windowEndUtc">Window end (UTC).</param>
+            <param name="explanationUrl">Explanation URL, or null.</param>
+            <param name="retryAfter">Retry-After, or null.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.AcmeRenewalInfo.CertificateIdentifier(System.Security.Cryptography.X509Certificates.X509Certificate2)">
+            <summary>
+            The ARI certificate identifier (RFC 9773 section 4.1): base64url of the authority key identifier's
+            <c>keyIdentifier</c>, a dot, and base64url of the serial number's DER value bytes.
+            </summary>
+            <param name="certificate">Certificate.</param>
+            <returns>Identifier.</returns>
+            <exception cref="T:System.ArgumentException">Thrown when the certificate has no authority key identifier.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.AcmeRenewalInfo.SelectRenewalTime(System.DateTime)">
+            <summary>
+            A uniformly random time in the window (RFC 9773 section 4.2), or now when the window has ended.
+            </summary>
+            <param name="nowUtc">Now (UTC).</param>
+            <returns>Time (UTC).</returns>
+        </member>
+        <member name="T:Switchboard.Core.Acme.AcmeRenewalInfoStatus">
+            <summary>
+            ACME Renewal Information for the served certificate, as the management API reports it (7.4.0;
+            <see cref="P:Switchboard.Core.Acme.AcmeStatus.RenewalInfo"/>).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfoStatus.Supported">
+            <summary>
+            True when the ACME service offers renewal information (its directory has <c>renewalInfo</c>); null before the
+            first check.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfoStatus.WindowStartUtc">
+            <summary>
+            Start of the suggested window (UTC), or null when none is known.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfoStatus.WindowEndUtc">
+            <summary>
+            End of the suggested window (UTC), or null when none is known.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfoStatus.SelectedUtc">
+            <summary>
+            The renewal time chosen in the window (UTC), or null when none is known.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfoStatus.ExplanationUrl">
+            <summary>
+            The service's explanation URL for the window, or null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfoStatus.LastCheckUtc">
+            <summary>
+            When the window was last fetched (UTC), or null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfoStatus.NextCheckUtc">
+            <summary>
+            When the service will be asked again (UTC), or null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeRenewalInfoStatus.LastError">
+            <summary>
+            Why the last fetch failed, or null when it succeeded. A failure never affects the served certificate; renewal
+            then falls back to <c>Acme.RenewBeforeDays</c>.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Acme.AcmeRenewalReasonEnum">
+            <summary>
+            Why the next certificate will be obtained when it is (7.4.0; <see cref="P:Switchboard.Core.Acme.AcmeStatus.NextRenewalReason"/>).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.AcmeRenewalReasonEnum.NoCertificate">
+            <summary>
+            No certificate has been issued yet (the placeholder is served): one is obtained at the next check.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.AcmeRenewalReasonEnum.RenewBeforeDays">
+            <summary>
+            Renewal at <c>Acme.RenewBeforeDays</c> before expiry (or with a third of the lifetime left).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.AcmeRenewalReasonEnum.RenewalInfo">
+            <summary>
+            Renewal at the time chosen in the window the ACME service suggested (ARI).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.AcmeRenewalReasonEnum.RenewalInfoImmediate">
+            <summary>
+            The ACME service's renewal window is in the past: renew now. Services announce a revoked certificate (or one
+            about to be revoked) this way.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.AcmeRenewalReasonEnum.HostNamesChanged">
+            <summary>
+            The certificate does not cover the host names wanted now: it is reissued at the next check.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Acme.AcmeStatus">
             <summary>
             Automatic TLS status, as the management API reports it.
@@ -440,7 +638,8 @@
         </member>
         <member name="P:Switchboard.Core.Acme.AcmeStatus.SkippedHostNames">
             <summary>
-            Configured names that cannot be certified with HTTP-01 (wildcards, IP addresses, malformed names), sorted,
+            Configured names that cannot be certified (with HTTP-01: wildcards; always: IP addresses, single labels, malformed
+            names), sorted,
             capped at <see cref="F:Switchboard.Core.Acme.AcmeStatus.MaxListedNames"/> (100); <see cref="P:Switchboard.Core.Acme.AcmeStatus.SkippedHostNameCount"/> is the full count. Never null.
             </summary>
         </member>
@@ -473,7 +672,8 @@
         </member>
         <member name="P:Switchboard.Core.Acme.AcmeStatus.RenewalDueUtc">
             <summary>
-            When the served certificate is due for renewal (UTC), or null for a placeholder.
+            When the served certificate is due for renewal (UTC), or null for a placeholder: the time chosen in the ARI window
+            when renewal information is in use and known, else <see cref="P:Switchboard.Core.Acme.AcmeStatus.RenewBeforeDays"/> before expiry.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Acme.AcmeStatus.LastAttemptUtc">
@@ -514,6 +714,33 @@
         <member name="P:Switchboard.Core.Acme.AcmeStatus.Failures">
             <summary>
             Failed attempts by this instance since startup.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStatus.ChallengeType">
+            <summary>
+            How control of the names is proven (7.4.0): <c>Acme.ChallengeType</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStatus.DnsProvider">
+            <summary>
+            The DNS provider for DNS-01 (7.4.0): <c>Cloudflare</c>, <c>Route53</c>, <c>Rfc2136</c>, <c>Webhook</c>, or
+            <c>host:{Name}</c> for one supplied in code; null with HTTP-01 or when none is configured.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStatus.UseRenewalInfo">
+            <summary>
+            True when <c>Acme.UseRenewalInfo</c> is set (7.4.0).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStatus.RenewalInfo">
+            <summary>
+            ACME Renewal Information for the served certificate (7.4.0), or null when <see cref="P:Switchboard.Core.Acme.AcmeStatus.UseRenewalInfo"/> is off
+            or no certificate has been issued.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStatus.NextRenewalReason">
+            <summary>
+            Why the certificate will next be obtained (7.4.0); <see cref="P:Switchboard.Core.Acme.AcmeStatus.RenewalDueUtc"/> says when.
             </summary>
         </member>
         <member name="F:Switchboard.Core.Acme.AcmeStatus.MaxListedNames">
@@ -575,7 +802,7 @@
         </member>
         <member name="T:Switchboard.Core.Acme.AcmeStore">
             <summary>
-            Keeps the ACME account, the certificate, and pending HTTP-01 challenges in the database
+            Keeps the ACME account, the certificate, its renewal information, and pending HTTP-01 challenges in the database
             (<see cref="T:Switchboard.Core.Models.AcmeRecord"/>), so every instance sharing it, and a replacement container, uses the same ones. The
             account key and the certificate's PKCS#12 (with its private key) are encrypted with the secret encryption key.
             </summary>
@@ -583,6 +810,12 @@
         <member name="F:Switchboard.Core.Acme.AcmeStore.CertificateId">
             <summary>
             Identifier of the certificate record.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.AcmeStore.RenewalInfoId">
+            <summary>
+            Identifier of the renewal information record (7.4.0): the ARI window of the stored certificate and the renewal
+            time chosen in it, shared by every instance.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Acme.AcmeStore.#ctor(Switchboard.Core.Client.Interfaces.IAcmeRecordMethods,Switchboard.Core.Security.TokenCipher)">
@@ -629,6 +862,21 @@
             Write the certificate.
             </summary>
             <param name="certificate">Certificate.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>Task.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.AcmeStore.ReadRenewalInfoAsync(System.Threading.CancellationToken)">
+            <summary>
+            Read the stored renewal information (7.4.0).
+            </summary>
+            <param name="token">Cancellation token.</param>
+            <returns>The record, or null when there is none or it cannot be read.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.AcmeStore.WriteRenewalInfoAsync(Switchboard.Core.Acme.AcmeStoredRenewalInfo,System.Threading.CancellationToken)">
+            <summary>
+            Write the renewal information (7.4.0). It holds no secrets and is stored as is.
+            </summary>
+            <param name="info">Renewal information.</param>
             <param name="token">Cancellation token.</param>
             <returns>Task.</returns>
         </member>
@@ -716,6 +964,1047 @@
             <param name="pfx">PKCS#12 bytes.</param>
             <param name="issuedUtc">Issued (UTC).</param>
         </member>
+        <member name="T:Switchboard.Core.Acme.AcmeStoredRenewalInfo">
+            <summary>
+            Renewal information as stored in the database (7.4.0): the ARI window of one certificate and the renewal time
+            chosen in it, so every instance sharing the database renews at the same time and asks the ACME service no more
+            often than it allows.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStoredRenewalInfo.CertificateId">
+            <summary>
+            ARI identifier of the certificate (<see cref="M:Switchboard.Core.Acme.AcmeRenewalInfo.CertificateIdentifier(System.Security.Cryptography.X509Certificates.X509Certificate2)"/>).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStoredRenewalInfo.WindowStartUtc">
+            <summary>
+            Start of the suggested window (UTC).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStoredRenewalInfo.WindowEndUtc">
+            <summary>
+            End of the suggested window (UTC).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStoredRenewalInfo.RenewAtUtc">
+            <summary>
+            The renewal time chosen in the window (UTC).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStoredRenewalInfo.ExplanationUrl">
+            <summary>
+            The service's explanation URL, or null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStoredRenewalInfo.CheckedUtc">
+            <summary>
+            When the window was last fetched (UTC).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.AcmeStoredRenewalInfo.NextCheckUtc">
+            <summary>
+            When to ask the service again (UTC), from its <c>Retry-After</c>.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.AwsSigV4Signature">
+            <summary>
+            The pieces of an AWS Signature Version 4 signature, kept for tests and diagnostics.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.AwsSigV4Signature.CanonicalRequest">
+            <summary>
+            The canonical request.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.AwsSigV4Signature.StringToSign">
+            <summary>
+            The string to sign.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.AwsSigV4Signature.SignedHeaders">
+            <summary>
+            The signed header names, semicolon separated.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.AwsSigV4Signature.Signature">
+            <summary>
+            The signature (lowercase hex).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.AwsSigV4Signature.Authorization">
+            <summary>
+            The <c>Authorization</c> header value.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.AwsSigV4Signature.#ctor(System.String,System.String,System.String,System.String,System.String)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="canonicalRequest">Canonical request.</param>
+            <param name="stringToSign">String to sign.</param>
+            <param name="signedHeaders">Signed headers.</param>
+            <param name="signature">Signature.</param>
+            <param name="authorization">Authorization header value.</param>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.AwsSigV4Signer">
+            <summary>
+            AWS Signature Version 4 (header signing), implemented in house so Route 53 needs no AWS SDK. Follows the
+            published algorithm: canonical request, string to sign, derived signing key, HMAC-SHA256 signature.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.AwsSigV4Signer.EmptyPayloadHash">
+            <summary>
+            SHA-256 of an empty body (hex).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.AwsSigV4Signer.Compute(System.String,System.String,System.Collections.Generic.IEnumerable{System.Collections.Generic.KeyValuePair{System.String,System.String}},System.Collections.Generic.IEnumerable{System.Collections.Generic.KeyValuePair{System.String,System.String}},System.String,System.String,System.String,System.String,System.String,System.DateTime)">
+            <summary>
+            Compute a signature.
+            </summary>
+            <param name="method">HTTP method.</param>
+            <param name="path">Absolute path, not yet encoded (each segment is encoded here).</param>
+            <param name="query">Query parameters (names and values not yet encoded), or null.</param>
+            <param name="headers">Headers to sign, with <c>host</c> and <c>x-amz-date</c> (and <c>x-amz-security-token</c>
+            for temporary credentials). Names are lowercased and values trimmed here.</param>
+            <param name="payloadHash">Hex SHA-256 of the body.</param>
+            <param name="accessKeyId">Access key ID.</param>
+            <param name="secretAccessKey">Secret access key.</param>
+            <param name="region">Region.</param>
+            <param name="service">Service (for example <c>route53</c>).</param>
+            <param name="timestampUtc">Signing time (UTC; must match <c>x-amz-date</c>).</param>
+            <returns>The signature and its pieces.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.AwsSigV4Signer.SigningKey(System.String,System.String,System.String,System.String)">
+            <summary>
+            The signing key: HMAC chain of the date, region, service, and <c>aws4_request</c> under <c>AWS4{secret}</c>.
+            </summary>
+            <param name="secretAccessKey">Secret access key.</param>
+            <param name="date">Date (<c>yyyyMMdd</c>).</param>
+            <param name="region">Region.</param>
+            <param name="service">Service.</param>
+            <returns>Key.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.AwsSigV4Signer.Sign(System.Net.Http.HttpRequestMessage,System.Byte[],System.String,System.String,System.String,System.String,System.String,System.DateTime)">
+            <summary>
+            Sign a request in place: sets <c>x-amz-date</c>, <c>x-amz-security-token</c> when a session token is given,
+            and <c>Authorization</c>. The request URI must be absolute.
+            </summary>
+            <param name="request">Request.</param>
+            <param name="body">Body bytes (empty for none).</param>
+            <param name="accessKeyId">Access key ID.</param>
+            <param name="secretAccessKey">Secret access key.</param>
+            <param name="sessionToken">Session token, or null.</param>
+            <param name="region">Region.</param>
+            <param name="service">Service.</param>
+            <param name="timestampUtc">Signing time (UTC).</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.AwsSigV4Signer.Encode(System.String)">
+            <summary>
+            Percent-encode per RFC 3986: unreserved characters stay, everything else is <c>%XX</c> of its UTF-8 bytes.
+            </summary>
+            <param name="value">Value.</param>
+            <returns>Encoded value.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.CloudflareDnsProvider">
+            <summary>
+            Publishes DNS-01 challenge records through Cloudflare's API (v4) with an API token. Each value is its own TXT
+            record, so several can sit at one name; the zone is <see cref="P:Switchboard.Core.Settings.AcmeCloudflareSettings.ZoneId"/> or found by
+            name. Thread safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.CloudflareDnsProvider.Name">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.CloudflareDnsProvider.#ctor(Switchboard.Core.Settings.AcmeCloudflareSettings,System.Int32,System.Int32,SyslogLogging.LoggingModule,System.Net.Http.HttpMessageHandler)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="settings">Cloudflare settings.</param>
+            <param name="ttlSeconds">Record TTL.</param>
+            <param name="timeoutMs">Request timeout.</param>
+            <param name="logging">Logging module; may be null.</param>
+            <param name="handler">HTTP handler, for tests; null builds one.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.CloudflareDnsProvider.CreateTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.CloudflareDnsProvider.DeleteTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.CloudflareDnsProvider.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsClient">
+            <summary>
+            Sends DNS messages to one server: UDP first, and TCP when the answer is truncated (or for a message too large for
+            UDP). Answers whose ID does not match are ignored. Thread safe: every exchange uses its own socket.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsClient.TimeoutMs">
+            <summary>
+            Timeout of each attempt, in milliseconds.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsClient.#ctor(System.Int32)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="timeoutMs">Timeout of each attempt, in milliseconds (at least 100).</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsClient.NewId">
+            <summary>
+            A random message ID.
+            </summary>
+            <returns>ID.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsClient.QueryAsync(System.Net.IPEndPoint,System.String,Switchboard.Core.Acme.Dns.DnsRecordTypeEnum,System.Boolean,System.Threading.CancellationToken)">
+            <summary>
+            Ask a server for one name and type.
+            </summary>
+            <param name="server">Server.</param>
+            <param name="name">Name.</param>
+            <param name="type">Type.</param>
+            <param name="recursionDesired">Set RD.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The parsed answer.</returns>
+            <exception cref="T:Switchboard.Core.Acme.Dns.DnsQueryException">Thrown when the server does not answer or the answer is malformed.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsClient.ExchangeAsync(System.Net.IPEndPoint,System.Byte[],System.Threading.CancellationToken)">
+            <summary>
+            Send a message and return the answer with the same ID.
+            </summary>
+            <param name="server">Server.</param>
+            <param name="request">Message bytes (the first two are the ID).</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The answer's bytes.</returns>
+            <exception cref="T:Switchboard.Core.Acme.Dns.DnsQueryException">Thrown when the server does not answer.</exception>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsMessage">
+            <summary>
+            A parsed DNS message (RFC 1035 section 4.1), and the queries the ACME DNS-01 code sends. Parsing follows name
+            compression and decodes TXT, CNAME, NS, SOA, A, and AAAA data; other records keep their raw data.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsMessage.RcodeNoError">
+            <summary>
+            Response code: no error.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsMessage.RcodeNameError">
+            <summary>
+            Response code: the name does not exist.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsMessage.OpcodeQuery">
+            <summary>
+            Opcode of a standard query.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsMessage.OpcodeUpdate">
+            <summary>
+            Opcode of a dynamic update (RFC 2136).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.Id">
+            <summary>
+            Message ID.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.Flags">
+            <summary>
+            The flags word (QR, opcode, AA, TC, RD, RA, Z, rcode).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.IsResponse">
+            <summary>
+            True for a response.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.Opcode">
+            <summary>
+            Opcode.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.Authoritative">
+            <summary>
+            True when the answer is authoritative.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.Truncated">
+            <summary>
+            True when the message was truncated (retry over TCP).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.Rcode">
+            <summary>
+            Response code (the low four bits; the TSIG error is separate).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.Questions">
+            <summary>
+            Question names and types.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.Answers">
+            <summary>
+            Answer section (in an update, the prerequisite section).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.Authorities">
+            <summary>
+            Authority section (in an update, the update section).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsMessage.Additionals">
+            <summary>
+            Additional section.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsMessage.BuildQuery(System.UInt16,System.String,Switchboard.Core.Acme.Dns.DnsRecordTypeEnum,System.Boolean)">
+            <summary>
+            Build a standard query for one name and type.
+            </summary>
+            <param name="id">Message ID.</param>
+            <param name="name">Name.</param>
+            <param name="type">Type.</param>
+            <param name="recursionDesired">Set RD (ask a recursive resolver); clear it to ask an authoritative server.</param>
+            <returns>Message bytes.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsMessage.Parse(System.Byte[])">
+            <summary>
+            Parse a message.
+            </summary>
+            <param name="data">Message bytes.</param>
+            <returns>The message.</returns>
+            <exception cref="T:System.FormatException">Thrown when the bytes are not a well-formed DNS message.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsMessage.ReadUInt16(System.Byte[],System.Int32)">
+            <summary>
+            Read a 16-bit big-endian integer.
+            </summary>
+            <param name="data">Bytes.</param>
+            <param name="offset">Offset.</param>
+            <returns>Value.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsMessage.ReadName(System.Byte[],System.Int32@)">
+            <summary>
+            Read a possibly compressed name starting at <paramref name="offset"/> and advance past it.
+            </summary>
+            <param name="data">Message bytes.</param>
+            <param name="offset">Offset; advanced past the name.</param>
+            <returns>Name without the trailing dot; empty for the root.</returns>
+            <exception cref="T:System.FormatException">Thrown for a malformed name or a pointer loop.</exception>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsPropagationChecker">
+            <summary>
+            Waits until DNS-01 challenge records are visible before the ACME service is asked to validate them, and follows
+            CNAME delegation of <c>_acme-challenge</c> names. Asks the configured resolvers (<see cref="P:Switchboard.Core.Settings.AcmeDnsSettings.Resolvers"/>,
+            recursion desired), or else the zone's authoritative name servers (found through the system's resolvers) directly.
+            Thread safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsPropagationChecker.SystemResolvers">
+            <summary>
+            The resolvers used to find zones, name servers, and CNAMEs when none are configured. Defaults to the system's;
+            tests replace it.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsPropagationChecker.#ctor(Switchboard.Core.Settings.AcmeDnsSettings,SyslogLogging.LoggingModule)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="settings">DNS-01 settings.</param>
+            <param name="logging">Logging module; may be null.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsPropagationChecker.ResolveRecordNameAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            The name to publish the TXT record at: <paramref name="recordName"/>, or the end of the CNAME chain that starts
+            there when <see cref="P:Switchboard.Core.Settings.AcmeDnsSettings.FollowCname"/> is set.
+            </summary>
+            <param name="recordName">The <c>_acme-challenge</c> name.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>Name, without the trailing dot.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsPropagationChecker.WaitAsync(System.Collections.Generic.IReadOnlyDictionary{System.String,System.Collections.Generic.HashSet{System.String}},System.Threading.CancellationToken)">
+            <summary>
+            Wait until every name answers with all of its values on every server checked, or the propagation timeout
+            passes. Never throws for DNS failures: a server that does not answer simply has not caught up yet.
+            </summary>
+            <param name="expected">Record names and the values each must hold.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>True when all were seen; false when the timeout passed first (a warning is logged) or the check is
+            skipped or impossible.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsPropagationChecker.FindZoneAsync(System.Collections.Generic.List{System.Net.IPEndPoint},System.String,System.Boolean,System.Threading.CancellationToken)">
+            <summary>
+            The zone that contains a name, from the SOA record the given servers answer with (in the answer or the
+            authority section).
+            </summary>
+            <param name="servers">Servers to ask.</param>
+            <param name="name">Name.</param>
+            <param name="recursionDesired">Set RD.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>Zone name without the trailing dot, or null when no server says.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsProviderFactory">
+            <summary>
+            Builds the DNS provider <c>Acme.Dns.Provider</c> names.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsProviderFactory.Create(Switchboard.Core.Settings.AcmeDnsSettings,SyslogLogging.LoggingModule)">
+            <summary>
+            Build the configured provider.
+            </summary>
+            <param name="settings">DNS-01 settings.</param>
+            <param name="logging">Logging module; may be null.</param>
+            <returns>The provider, or null for <see cref="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.None"/>.</returns>
+            <exception cref="T:Switchboard.Core.Acme.DnsProviderException">Thrown when the provider's settings are incomplete.</exception>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsProviderHttp">
+            <summary>
+            The HTTP client the built-in DNS providers share the code of: no redirects, a timeout per request, and transport
+            failures turned into <see cref="T:Switchboard.Core.Acme.DnsProviderException"/>. Thread safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsProviderHttp.#ctor(System.String,System.Int32,System.Net.Http.HttpMessageHandler)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="provider">Provider name, for messages.</param>
+            <param name="timeoutMs">Timeout of each request, in milliseconds.</param>
+            <param name="handler">Handler, for tests; null builds one.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsProviderHttp.SendAsync(System.Net.Http.HttpRequestMessage,System.Threading.CancellationToken)">
+            <summary>
+            Send a request and read the whole answer.
+            </summary>
+            <param name="request">Request; disposed.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The status and body.</returns>
+            <exception cref="T:Switchboard.Core.Acme.DnsProviderException">Thrown when the API cannot be reached or does not answer in time.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsProviderHttp.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsProviderHttp.Excerpt(System.String)">
+            <summary>
+            The first characters of an answer body, for an error message.
+            </summary>
+            <param name="body">Body.</param>
+            <returns>At most 300 characters.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsProviderHttpResponse">
+            <summary>
+            A DNS provider API's answer.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsProviderHttpResponse.StatusCode">
+            <summary>
+            HTTP status.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsProviderHttpResponse.Body">
+            <summary>
+            Body.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsProviderHttpResponse.IsSuccess">
+            <summary>
+            True for 2xx.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsProviderHttpResponse.#ctor(System.Int32,System.String)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="statusCode">Status.</param>
+            <param name="body">Body.</param>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsQueryException">
+            <summary>
+            A DNS query or update failed: the server did not answer, the answer was malformed, or it refused.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsQueryException.#ctor(System.String,System.Exception)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="message">Message.</param>
+            <param name="inner">Inner exception, or null.</param>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsRecord">
+            <summary>
+            One resource record from a DNS message: the owner name, type, class, TTL, and the record data, raw and (for the
+            types the ACME code reads) decoded.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsRecord.Name">
+            <summary>
+            Owner name, without the trailing dot, as it appears in the message.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsRecord.Type">
+            <summary>
+            Record type.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsRecord.Class">
+            <summary>
+            Record class (1 is IN).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsRecord.Ttl">
+            <summary>
+            Time to live, in seconds.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsRecord.Data">
+            <summary>
+            The record data as it appears on the wire (names inside it may be compressed; use the decoded members).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsRecord.Strings">
+            <summary>
+            TXT: the character strings, in order. Empty for other types.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsRecord.Target">
+            <summary>
+            CNAME and NS: the target name; SOA: the primary name server. Null for other types.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsRecord.Address">
+            <summary>
+            A and AAAA: the address. Null for other types.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsRecord.Text">
+            <summary>
+            TXT: the character strings joined, as a long TXT value is split into 255-byte strings.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsRecord.#ctor(System.String,System.UInt16,System.UInt16,System.UInt32,System.Byte[],System.Collections.Generic.List{System.String},System.String,System.Net.IPAddress)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="name">Owner name.</param>
+            <param name="type">Type.</param>
+            <param name="recordClass">Class.</param>
+            <param name="ttl">TTL.</param>
+            <param name="data">Raw data.</param>
+            <param name="strings">TXT strings, or null.</param>
+            <param name="target">Target name, or null.</param>
+            <param name="address">Address, or null.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsRecord.ToString">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsRecordTypeEnum">
+            <summary>
+            DNS resource record types the ACME DNS-01 code reads or writes (RFC 1035 and successors).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsRecordTypeEnum.A">
+            <summary>
+            IPv4 address.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsRecordTypeEnum.NS">
+            <summary>
+            Name server.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsRecordTypeEnum.CNAME">
+            <summary>
+            Canonical name (alias).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsRecordTypeEnum.SOA">
+            <summary>
+            Start of authority.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsRecordTypeEnum.TXT">
+            <summary>
+            Text strings.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsRecordTypeEnum.AAAA">
+            <summary>
+            IPv6 address.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsRecordTypeEnum.OPT">
+            <summary>
+            EDNS(0) pseudo-record.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsRecordTypeEnum.TSIG">
+            <summary>
+            Transaction signature (RFC 8945).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsRecordTypeEnum.ANY">
+            <summary>
+            Any type (also the class ANY in TSIG and deletes).
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsServerAddress">
+            <summary>
+            A name server given as <c>host</c> or <c>host:port</c> (IPv6 in brackets, or bare without a port).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsServerAddress.Host">
+            <summary>
+            Host name or IP address.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsServerAddress.Port">
+            <summary>
+            Port (53 unless given).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsServerAddress.#ctor(System.String,System.Int32)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="host">Host.</param>
+            <param name="port">Port.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsServerAddress.TryParse(System.String,Switchboard.Core.Acme.Dns.DnsServerAddress@)">
+            <summary>
+            Parse <c>host</c>, <c>host:port</c>, <c>[v6]</c>, <c>[v6]:port</c>, or a bare IPv6 address.
+            </summary>
+            <param name="text">Text.</param>
+            <param name="address">The address, or null.</param>
+            <returns>True when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsServerAddress.ResolveAsync(System.Threading.CancellationToken)">
+            <summary>
+            The endpoints to send queries to: the address itself, or every address the host name resolves to.
+            </summary>
+            <param name="token">Cancellation token.</param>
+            <returns>Endpoints; empty when the name does not resolve.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsServerAddress.SystemResolvers">
+            <summary>
+            The resolvers the operating system uses, from the network interfaces that are up (IPv4 first).
+            </summary>
+            <returns>Endpoints on port 53; empty when none are known.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsServerAddress.ToString">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsTsig">
+            <summary>
+            Transaction signatures (TSIG, RFC 8945) with HMAC-SHA256 or HMAC-SHA512: signing a request and verifying the
+            server's signed answer to it.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsTsig.DefaultFudge">
+            <summary>
+            Default fudge (allowed clock difference), in seconds.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsTsig.BadSig">
+            <summary>
+            TSIG error: bad signature.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsTsig.BadKey">
+            <summary>
+            TSIG error: unknown key.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsTsig.BadTime">
+            <summary>
+            TSIG error: time outside the fudge.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsTsig.IsSupported(System.String)">
+            <summary>
+            True for a supported algorithm name (<c>hmac-sha256</c>, <c>hmac-sha512</c>, with or without the trailing dot).
+            </summary>
+            <param name="algorithm">Algorithm name.</param>
+            <returns>True when supported.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsTsig.Mac(System.String,System.Byte[],System.Byte[])">
+            <summary>
+            Compute the MAC.
+            </summary>
+            <param name="algorithm">Algorithm name.</param>
+            <param name="secret">Key.</param>
+            <param name="data">Data.</param>
+            <returns>MAC.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsTsig.Variables(System.String,System.String,System.Int64,System.UInt16,System.UInt16,System.Byte[])">
+            <summary>
+            The TSIG variables (section 4.3.3) appended to the message for the MAC.
+            </summary>
+            <param name="keyName">Key name.</param>
+            <param name="algorithm">Algorithm name.</param>
+            <param name="timeSigned">Seconds since the epoch.</param>
+            <param name="fudge">Fudge.</param>
+            <param name="error">Error.</param>
+            <param name="otherData">Other data.</param>
+            <returns>Bytes.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsTsig.Sign(System.Byte[],System.String,System.String,System.Byte[],System.Int64,System.Byte[]@,System.UInt16)">
+            <summary>
+            Sign a message: append a TSIG record to its additional section.
+            </summary>
+            <param name="message">Unsigned message.</param>
+            <param name="keyName">Key name.</param>
+            <param name="algorithm">Algorithm name.</param>
+            <param name="secret">Key.</param>
+            <param name="timeSigned">Seconds since the epoch.</param>
+            <param name="mac">The MAC, needed to verify the answer.</param>
+            <param name="fudge">Fudge, in seconds.</param>
+            <returns>The signed message.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsTsig.VerifyResponse(System.Byte[],System.Byte[],System.String,System.String,System.Byte[])">
+            <summary>
+            Verify the TSIG on an answer to a signed request (section 5.3): the last additional record must be a TSIG
+            with the same key and algorithm, no error, and a MAC over the request MAC, the answer without its TSIG, and the
+            TSIG variables.
+            </summary>
+            <param name="response">Answer bytes.</param>
+            <param name="requestMac">MAC of the request.</param>
+            <param name="keyName">Key name.</param>
+            <param name="algorithm">Algorithm name.</param>
+            <param name="secret">Key.</param>
+            <returns>Null when it verifies, else why not.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsTsig.ErrorName(System.Int32)">
+            <summary>
+            The name of a TSIG error code.
+            </summary>
+            <param name="error">Code.</param>
+            <returns>Name.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsUpdateMessage">
+            <summary>
+            RFC 2136 dynamic update messages that add or delete one TXT record (the value given, leaving the other values of
+            the record set alone).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsUpdateMessage.ClassIn">
+            <summary>
+            Class IN.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsUpdateMessage.ClassNone">
+            <summary>
+            Class NONE (RFC 2136 section 2.5.4: delete an RR from an RRset).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.Dns.DnsUpdateMessage.ClassAny">
+            <summary>
+            Class ANY.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsUpdateMessage.BuildAdd(System.UInt16,System.String,System.String,System.String,System.UInt32)">
+            <summary>
+            An update that adds the TXT value at the name (section 2.5.1).
+            </summary>
+            <param name="id">Message ID.</param>
+            <param name="zone">Zone.</param>
+            <param name="name">Record name (inside the zone).</param>
+            <param name="value">TXT value (at most 255 bytes).</param>
+            <param name="ttl">TTL, in seconds.</param>
+            <returns>Message bytes (unsigned).</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsUpdateMessage.BuildDelete(System.UInt16,System.String,System.String,System.String)">
+            <summary>
+            An update that deletes the TXT value at the name (section 2.5.4); other values stay.
+            </summary>
+            <param name="id">Message ID.</param>
+            <param name="zone">Zone.</param>
+            <param name="name">Record name.</param>
+            <param name="value">TXT value.</param>
+            <returns>Message bytes (unsigned).</returns>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.DnsWireWriter">
+            <summary>
+            Writes DNS wire format (RFC 1035 section 4): big-endian integers, names as uncompressed label sequences, and
+            character strings. Not thread safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.DnsWireWriter.Length">
+            <summary>
+            Bytes written so far.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsWireWriter.WriteUInt16(System.UInt16)">
+            <summary>
+            Write a 16-bit integer.
+            </summary>
+            <param name="value">Value.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsWireWriter.WriteUInt32(System.UInt32)">
+            <summary>
+            Write a 32-bit integer.
+            </summary>
+            <param name="value">Value.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsWireWriter.WriteUInt48(System.Int64)">
+            <summary>
+            Write a 48-bit integer (the TSIG time).
+            </summary>
+            <param name="value">Value; only the low 48 bits are written.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsWireWriter.WriteBytes(System.Byte[])">
+            <summary>
+            Write raw bytes.
+            </summary>
+            <param name="data">Bytes.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsWireWriter.WriteName(System.String,System.Boolean)">
+            <summary>
+            Write a domain name as labels, uncompressed, ending with the root label. A trailing dot is optional; an empty
+            name or "." is the root.
+            </summary>
+            <param name="name">Name.</param>
+            <param name="lowercase">Lowercase the labels (the canonical form TSIG signs).</param>
+            <exception cref="T:System.ArgumentException">Thrown for an empty label or a label over 63 bytes, or a name over 255 bytes.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsWireWriter.WriteCharacterString(System.String)">
+            <summary>
+            Write one character string (a length byte and up to 255 bytes of UTF-8).
+            </summary>
+            <param name="text">Text.</param>
+            <exception cref="T:System.ArgumentException">Thrown when the text is over 255 bytes.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsWireWriter.PatchUInt16(System.Int32,System.UInt16)">
+            <summary>
+            Overwrite a 16-bit integer written earlier.
+            </summary>
+            <param name="offset">Offset of the integer.</param>
+            <param name="value">Value.</param>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsWireWriter.ToArray">
+            <summary>
+            The bytes written.
+            </summary>
+            <returns>A copy of the buffer.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.DnsWireWriter.EncodeName(System.String,System.Boolean)">
+            <summary>
+            A domain name in wire format (uncompressed).
+            </summary>
+            <param name="name">Name.</param>
+            <param name="lowercase">Lowercase the labels.</param>
+            <returns>Bytes.</returns>
+            <exception cref="T:System.ArgumentException">Thrown for an invalid name.</exception>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.Rfc2136DnsProvider">
+            <summary>
+            Publishes DNS-01 challenge records with RFC 2136 dynamic updates sent to the primary name server, signed with TSIG
+            (RFC 8945, HMAC-SHA256 or HMAC-SHA512) when a key is configured; the server's signed answer is verified. An add
+            leaves other values at the name; a delete removes only the value given. Thread safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.Rfc2136DnsProvider.Name">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.Rfc2136DnsProvider.UtcNow">
+            <summary>
+            The clock used for TSIG times; tests replace it.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.Rfc2136DnsProvider.#ctor(Switchboard.Core.Settings.AcmeRfc2136Settings,System.Int32,System.Int32,SyslogLogging.LoggingModule)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="settings">RFC 2136 settings.</param>
+            <param name="ttlSeconds">Record TTL.</param>
+            <param name="timeoutMs">Timeout of each exchange.</param>
+            <param name="logging">Logging module; may be null.</param>
+            <exception cref="T:Switchboard.Core.Acme.DnsProviderException">Thrown when the server, key, or algorithm is invalid.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.Rfc2136DnsProvider.CreateTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.Rfc2136DnsProvider.DeleteTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.Rfc2136DnsProvider.RcodeName(System.Int32)">
+            <summary>
+            The name of a DNS response code.
+            </summary>
+            <param name="rcode">Code.</param>
+            <returns>Name.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.Route53DnsProvider">
+            <summary>
+            Publishes DNS-01 challenge records in Amazon Route 53 through its REST API, signed with AWS Signature Version 4.
+            Route 53 keeps one record set per name and type, so a value is added to (and removed from) the set that is
+            there: the set is read, changed, and written back with <c>UPSERT</c> (or <c>DELETE</c> for the last value), then
+            the change is awaited until <c>INSYNC</c>. Thread safe: changes are serialized.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.Route53DnsProvider.Name">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.Route53DnsProvider.UtcNow">
+            <summary>
+            The clock used for signing; tests replace it.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.Route53DnsProvider.ChangeTimeout">
+            <summary>
+            How long to wait for a change to be <c>INSYNC</c>. Default is the propagation timeout given at construction.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.Route53DnsProvider.ChangePollInterval">
+            <summary>
+            The pause between change status checks. Default is 2 seconds.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.Route53DnsProvider.#ctor(Switchboard.Core.Settings.AcmeRoute53Settings,System.Int32,System.Int32,System.Int32,SyslogLogging.LoggingModule,System.Net.Http.HttpMessageHandler)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="settings">Route 53 settings.</param>
+            <param name="ttlSeconds">Record TTL.</param>
+            <param name="timeoutMs">Request timeout.</param>
+            <param name="changeTimeoutSeconds">How long to wait for a change to be in sync.</param>
+            <param name="logging">Logging module; may be null.</param>
+            <param name="handler">HTTP handler, for tests; null builds one.</param>
+            <exception cref="T:Switchboard.Core.Acme.DnsProviderException">Thrown when no credentials are configured or in the environment.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.Route53DnsProvider.CreateTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.Route53DnsProvider.DeleteTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.Route53DnsProvider.ChangeBatchXml(System.String,System.String,System.Int64,System.Collections.Generic.IEnumerable{System.String})">
+            <summary>
+            The <c>ChangeResourceRecordSets</c> request body for one change.
+            </summary>
+            <param name="action"><c>UPSERT</c> or <c>DELETE</c>.</param>
+            <param name="recordName">Record name.</param>
+            <param name="ttl">TTL.</param>
+            <param name="values">TXT values (unquoted).</param>
+            <returns>XML.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.Route53DnsProvider.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.Acme.Dns.WebhookDnsProvider">
+            <summary>
+            Publishes DNS-01 challenge records through an HTTP service of the operator's: POST
+            <c>{"fqdn":"_acme-challenge.example.com.","value":"..."}</c> to <c>{Url}/present</c> and <c>{Url}/cleanup</c>
+            (lego's <c>httpreq</c> format), with an optional bearer token. Any 2xx answer is success. Thread safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.Dns.WebhookDnsProvider.Name">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.WebhookDnsProvider.#ctor(Switchboard.Core.Settings.AcmeWebhookSettings,System.Int32,SyslogLogging.LoggingModule,System.Net.Http.HttpMessageHandler)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="settings">Webhook settings.</param>
+            <param name="timeoutMs">Request timeout.</param>
+            <param name="logging">Logging module; may be null.</param>
+            <param name="handler">HTTP handler, for tests; null builds one.</param>
+            <exception cref="T:Switchboard.Core.Acme.DnsProviderException">Thrown when the URL is missing or not absolute HTTP(S).</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.WebhookDnsProvider.IsValidUrl(System.String)">
+            <summary>
+            True for an absolute http or https URL.
+            </summary>
+            <param name="url">URL.</param>
+            <returns>True when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.WebhookDnsProvider.CreateTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.WebhookDnsProvider.DeleteTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.Dns.WebhookDnsProvider.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.Acme.DnsChallengeProvider">
+            <summary>
+            Answers DNS-01 challenges (7.4.0): publishes the TXT record <c>_acme-challenge.{name}</c> (or the target of a
+            CNAME there) through an <see cref="T:Switchboard.Core.Acme.IDnsProvider"/>, waits until the records are visible on the name servers
+            (<see cref="T:Switchboard.Core.Settings.AcmeDnsSettings"/>), and removes them afterwards. Needed for wildcard names. Thread safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Acme.DnsChallengeProvider.RecordLabel">
+            <summary>
+            The label prepended to a name for its challenge record.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.DnsChallengeProvider.ChallengeType">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Acme.DnsChallengeProvider.DnsProvider">
+            <summary>
+            The DNS provider that changes the records.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.DnsChallengeProvider.#ctor(Switchboard.Core.Acme.IDnsProvider,Switchboard.Core.Settings.AcmeDnsSettings,SyslogLogging.LoggingModule)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="dnsProvider">The DNS provider.</param>
+            <param name="settings">DNS-01 settings (propagation check, CNAME following); null uses the defaults.</param>
+            <param name="logging">Logging module; may be null.</param>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="dnsProvider"/> is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.DnsChallengeProvider.TxtValue(System.String)">
+            <summary>
+            The TXT value for a key authorization: base64url (no padding) of its SHA-256 (RFC 8555 section 8.4).
+            </summary>
+            <param name="keyAuthorization">Key authorization.</param>
+            <returns>43 characters.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.DnsChallengeProvider.RecordName(System.String)">
+            <summary>
+            The challenge record name for a host name: <c>_acme-challenge.{name}</c>, lowercased, without a wildcard label
+            or trailing dot (a wildcard is validated at the name it covers).
+            </summary>
+            <param name="hostName">Host name (as in the authorization, or with a leading <c>*.</c>).</param>
+            <returns>Record name.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.DnsChallengeProvider.PresentAsync(System.String,System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Acme.DnsChallengeProvider.WaitUntilReadyAsync(System.Threading.CancellationToken)">
+            <summary>
+            Wait until every record presented and not yet cleaned up is visible on the name servers, or the propagation
+            timeout passes (then the ACME service is asked anyway, with a warning logged).
+            </summary>
+            <param name="cancellationToken">Cancellation token.</param>
+            <returns>Task.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.DnsChallengeProvider.CleanupAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.Acme.DnsProviderException">
+            <summary>
+            A DNS provider could not publish or remove an ACME DNS-01 challenge record (7.4.0). The message says why and never
+            contains credentials.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Acme.DnsProviderException.StatusCode">
+            <summary>
+            HTTP status of the provider API's answer, or 0 when the failure was not an HTTP answer.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.DnsProviderException.#ctor(System.String,System.Int32,System.Exception)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="message">Message.</param>
+            <param name="statusCode">HTTP status, or 0.</param>
+            <param name="inner">Inner exception, or null.</param>
+        </member>
         <member name="T:Switchboard.Core.Acme.HttpChallengeProvider">
             <summary>
             Answers HTTP-01 challenges: the ACME service fetches <c>http://{host}/.well-known/acme-challenge/{token}</c> and
@@ -754,8 +2043,9 @@
         <member name="T:Switchboard.Core.Acme.IAcmeChallengeProvider">
             <summary>
             Proves control of a host name to the ACME service by publishing a challenge response. HTTP-01
-            (<see cref="T:Switchboard.Core.Acme.HttpChallengeProvider"/>) is built in; a DNS-01 provider (needed for wildcard names) would
-            implement this interface too.
+            (<see cref="T:Switchboard.Core.Acme.HttpChallengeProvider"/>) and DNS-01 (<see cref="T:Switchboard.Core.Acme.DnsChallengeProvider"/>, needed for wildcard names)
+            are built in. For one order, <see cref="T:Switchboard.Core.Acme.AcmeClient"/> presents every pending challenge, calls
+            <see cref="M:Switchboard.Core.Acme.IAcmeChallengeProvider.WaitUntilReadyAsync(System.Threading.CancellationToken)"/> once, asks the service to validate them, and cleans each up afterwards.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Acme.IAcmeChallengeProvider.ChallengeType">
@@ -780,6 +2070,55 @@
             <param name="hostName">Host name.</param>
             <param name="token">Challenge token.</param>
             <param name="cancellationToken">Cancellation token.</param>
+            <returns>Task.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.IAcmeChallengeProvider.WaitUntilReadyAsync(System.Threading.CancellationToken)">
+            <summary>
+            Wait until every response presented so far can be seen by the ACME service (7.4.0), before it is asked to
+            validate them. The default returns at once; DNS-01 waits for the records to propagate.
+            </summary>
+            <param name="cancellationToken">Cancellation token.</param>
+            <returns>Task.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Acme.IDnsProvider">
+            <summary>
+            Publishes and removes the TXT records that answer ACME DNS-01 challenges (7.4.0). Switchboard ships Cloudflare,
+            Route 53, RFC 2136, and webhook providers (<c>Acme.Dns.Provider</c>); an application that embeds Switchboard can
+            supply its own through <c>SwitchboardHostOptions.DnsProvider</c>, which is then used instead of the setting.
+            </summary>
+            <remarks>
+            One name can hold several challenge values at once (a certificate for <c>example.com</c> and <c>*.example.com</c>
+            validates both through <c>_acme-challenge.example.com</c>, and two instances sharing a database may renew at the
+            same time), so <see cref="M:Switchboard.Core.Acme.IDnsProvider.CreateTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)"/> must add the value beside any others at the name, and
+            <see cref="M:Switchboard.Core.Acme.IDnsProvider.DeleteTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)"/> must remove only the value given. Implementations must be thread safe. Throw
+            <see cref="T:Switchboard.Core.Acme.DnsProviderException"/> (or any exception) when a change fails; the message is logged and reported in
+            <c>GET /acme</c> as the last error, so it must not contain credentials.
+            </remarks>
+        </member>
+        <member name="P:Switchboard.Core.Acme.IDnsProvider.Name">
+            <summary>
+            A short name for logs and the management API (for example <c>Cloudflare</c>).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Acme.IDnsProvider.CreateTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Add a TXT record with the value at the name. Return once the provider accepted the change; Switchboard then
+            waits for it to be visible in DNS before asking the ACME service to validate.
+            </summary>
+            <param name="recordName">Fully qualified record name without the trailing dot, lowercase (for example
+            <c>_acme-challenge.example.com</c>, or the target of a CNAME at that name).</param>
+            <param name="value">The TXT value (43 base64url characters).</param>
+            <param name="token">Cancellation token.</param>
+            <returns>Task.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Acme.IDnsProvider.DeleteTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Remove the TXT value at the name, leaving other values there. Called once the challenge is finished, whether
+            it was validated or not; removing a value that is not there must succeed.
+            </summary>
+            <param name="recordName">Record name, as given to <see cref="M:Switchboard.Core.Acme.IDnsProvider.CreateTxtRecordAsync(System.String,System.String,System.Threading.CancellationToken)"/>.</param>
+            <param name="value">The TXT value.</param>
+            <param name="token">Cancellation token.</param>
             <returns>Task.</returns>
         </member>
         <member name="T:Switchboard.Core.Analytics.AnalyticsBucketHistogram">
@@ -25350,6 +26689,16 @@
             <param name="acme">ACME settings; may be null.</param>
             <returns>Error messages; empty when valid.</returns>
         </member>
+        <member name="M:Switchboard.Core.Policies.PolicyValidator.ValidateAcmeDns(Switchboard.Core.Settings.AcmeSettings,System.Boolean)">
+            <summary>
+            Validate the DNS-01 settings (7.4.0). With <c>Acme.ChallengeType</c> <c>Dns01</c> on an enabled ACME, a provider
+            is required (unless the host supplies one) with the settings it needs. Whatever the challenge type, the formats
+            that are set are checked: resolvers, the webhook URL, the RFC 2136 server, TSIG key, and algorithm.
+            </summary>
+            <param name="acme">ACME settings; may be null.</param>
+            <param name="hostProvider">True when the host supplies a DNS provider in code.</param>
+            <returns>Error messages; empty when valid.</returns>
+        </member>
         <member name="M:Switchboard.Core.Policies.PolicyValidator.ValidateCredential(System.Collections.Generic.IReadOnlyCollection{System.String})">
             <summary>
             Validate the embedded lists of a credential: <c>ApiKeyEndpoints</c> holds at most
@@ -30125,6 +31474,12 @@
             renew route answers 409.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Services.ManagementService.HostDnsProvider">
+            <summary>
+            True when the host supplies a DNS provider in code (<c>SwitchboardHostOptions.DnsProvider</c>), so
+            <c>PUT /settings</c> does not require <c>Acme.Dns.Provider</c> for DNS-01 (7.4.0).
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Services.ManagementService.Analytics">
             <summary>
             Answers the analytics routes. Null when analytics is not available (a management service hosted without a
@@ -32236,6 +33591,175 @@
             <param name="onBytes">Called with the direction (true for client to origin) and count of every read; may be null.</param>
             <returns>Task.</returns>
         </member>
+        <member name="T:Switchboard.Core.Settings.AcmeChallengeTypeEnum">
+            <summary>
+            How Switchboard proves control of host names to the ACME service (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.AcmeChallengeTypeEnum.Http01">
+            <summary>
+            HTTP-01: the ACME service fetches a token over plain HTTP on port 80. Exact host names only. The default.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.AcmeChallengeTypeEnum.Dns01">
+            <summary>
+            DNS-01: a TXT record at <c>_acme-challenge.{name}</c> is published through a DNS provider
+            (<c>Acme.Dns</c>). Allows wildcard names (<c>*.example.com</c>) and hosts not reachable on port 80.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.AcmeCloudflareSettings">
+            <summary>
+            Cloudflare DNS for ACME DNS-01 challenges (<c>Acme.Dns.Provider</c> <see cref="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Cloudflare"/>).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.AcmeCloudflareSettings.DefaultApiUrl">
+            <summary>
+            Cloudflare's API base URL.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeCloudflareSettings.ApiToken">
+            <summary>
+            API token with the <c>Zone:DNS:Edit</c> permission for the zones of the certified names (and
+            <c>Zone:Zone:Read</c> when <see cref="P:Switchboard.Core.Settings.AcmeCloudflareSettings.ZoneId"/> is not set). Secret: masked by the management API. Required.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeCloudflareSettings.ZoneId">
+            <summary>
+            The zone's identifier. Optional: when null, the zone is found by name (the longest zone that contains the
+            record name), which needs <c>Zone:Zone:Read</c>. Set it when every name is in one zone.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeCloudflareSettings.ApiUrl">
+            <summary>
+            API base URL. Default is <see cref="F:Switchboard.Core.Settings.AcmeCloudflareSettings.DefaultApiUrl"/>; change it only for a proxy or for tests.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.AcmeCloudflareSettings.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.AcmeDnsProviderEnum">
+            <summary>
+            The DNS provider that publishes ACME DNS-01 challenge records (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.None">
+            <summary>
+            None configured. DNS-01 then needs a provider supplied in code (<c>SwitchboardHostOptions.DnsProvider</c>).
+            The default.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Cloudflare">
+            <summary>
+            Cloudflare DNS, through its API with an API token (<c>Acme.Dns.Cloudflare</c>).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Route53">
+            <summary>
+            Amazon Route 53, through its API with an access key (<c>Acme.Dns.Route53</c>).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Rfc2136">
+            <summary>
+            RFC 2136 dynamic DNS update, optionally signed with TSIG (<c>Acme.Dns.Rfc2136</c>): BIND, Knot, PowerDNS,
+            Windows DNS, and other servers that accept updates.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Webhook">
+            <summary>
+            An HTTP service of your own that changes the records (<c>Acme.Dns.Webhook</c>): Switchboard POSTs the record
+            name and value to <c>{Url}/present</c> and <c>{Url}/cleanup</c>.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.AcmeDnsSettings">
+            <summary>
+            DNS-01 challenges (7.4.0), used when <see cref="P:Switchboard.Core.Settings.AcmeSettings.ChallengeType"/> is
+            <see cref="F:Switchboard.Core.Settings.AcmeChallengeTypeEnum.Dns01"/>: the provider that publishes <c>_acme-challenge</c> TXT records, and how
+            Switchboard waits for them to be visible before it asks the ACME service to validate.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.Provider">
+            <summary>
+            The DNS provider. Default is <see cref="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.None"/>, which needs a provider supplied in code
+            (<c>SwitchboardHostOptions.DnsProvider</c>) for DNS-01.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.Cloudflare">
+            <summary>
+            Cloudflare settings, used with <see cref="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Cloudflare"/>. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.Route53">
+            <summary>
+            Route 53 settings, used with <see cref="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Route53"/>. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.Rfc2136">
+            <summary>
+            RFC 2136 settings, used with <see cref="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Rfc2136"/>. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.Webhook">
+            <summary>
+            Webhook settings, used with <see cref="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Webhook"/>. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.RecordTtlSeconds">
+            <summary>
+            TTL of the challenge records, in seconds. Default is 60. Minimum is 1. Maximum is 86,400. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.PropagationTimeoutSeconds">
+            <summary>
+            Longest wait for the records to be visible on every name server checked, in seconds. When it passes, the ACME
+            service is asked to validate anyway (and a warning is logged). Default is 120. Minimum is 0 (do not wait).
+            Maximum is 3,600. Values are clamped. A DNS-01 order may take this much longer than
+            <see cref="P:Switchboard.Core.Settings.AcmeSettings.OrderTimeoutSeconds"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.PropagationPollSeconds">
+            <summary>
+            How often the name servers are asked again while waiting, in seconds. Default is 5. Minimum is 1. Maximum is
+            300. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.SkipPropagationCheck">
+            <summary>
+            Skip the propagation check and ask the ACME service to validate as soon as the provider accepted the records.
+            Default is false.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.Resolvers">
+            <summary>
+            Name servers to check the records on, as <c>host</c> or <c>host:port</c> (port 53 by default; IPv6 in
+            brackets). Each is asked with recursion desired, and every one must answer with the values. Empty (the
+            default): the zone's authoritative name servers are found through the system's resolvers and asked directly.
+            At most 10 entries. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.FollowCname">
+            <summary>
+            Follow a CNAME at <c>_acme-challenge.{name}</c> and publish the TXT record at its target, so the challenge
+            can be delegated to another zone (for example one the provider's credentials are limited to). Default is true.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeDnsSettings.RequestTimeoutMs">
+            <summary>
+            Timeout for each request to the DNS provider's API, and for each DNS query, in milliseconds. Default is
+            15,000. Minimum is 1,000. Maximum is 120,000. Values are clamped.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.AcmeDnsSettings.MaxResolvers">
+            <summary>
+            The most entries <see cref="P:Switchboard.Core.Settings.AcmeDnsSettings.Resolvers"/> holds.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.AcmeDnsSettings.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Settings.AcmeKeyTypeEnum">
             <summary>
             Key type for certificates obtained with ACME.
@@ -32251,12 +33775,104 @@
             RSA 2048-bit, for very old clients.
             </summary>
         </member>
+        <member name="T:Switchboard.Core.Settings.AcmeRfc2136Settings">
+            <summary>
+            RFC 2136 dynamic DNS update for ACME DNS-01 challenges (<c>Acme.Dns.Provider</c>
+            <see cref="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Rfc2136"/>), signed with a TSIG key (RFC 8945) when one is set.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRfc2136Settings.Server">
+            <summary>
+            The primary name server that accepts updates, as <c>host</c> or <c>host:port</c> (IPv6 in brackets:
+            <c>[2001:db8::1]:53</c>). The port defaults to 53. Required.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRfc2136Settings.Zone">
+            <summary>
+            The zone to update (for example <c>example.com</c>). Optional: when null, it is found by asking
+            <see cref="P:Switchboard.Core.Settings.AcmeRfc2136Settings.Server"/> for the record name's SOA.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRfc2136Settings.TsigKeyName">
+            <summary>
+            TSIG key name, as configured on the server (for example <c>acme-update</c>). Null sends unsigned updates,
+            which only a server that allows updates by address accepts.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRfc2136Settings.TsigSecret">
+            <summary>
+            TSIG key secret, base64 (as <c>tsig-keygen</c> prints it). Secret: masked by the management API.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRfc2136Settings.TsigAlgorithm">
+            <summary>
+            TSIG algorithm: <c>hmac-sha256</c> (the default) or <c>hmac-sha512</c>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.AcmeRfc2136Settings.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.AcmeRoute53Settings">
+            <summary>
+            Amazon Route 53 for ACME DNS-01 challenges (<c>Acme.Dns.Provider</c> <see cref="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Route53"/>).
+            Requests are signed with AWS Signature Version 4.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.AcmeRoute53Settings.DefaultEndpoint">
+            <summary>
+            Route 53's API endpoint.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRoute53Settings.AccessKeyId">
+            <summary>
+            Access key ID. When null, the <c>AWS_ACCESS_KEY_ID</c> environment variable is used.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRoute53Settings.SecretAccessKey">
+            <summary>
+            Secret access key. Secret: masked by the management API. When null, the <c>AWS_SECRET_ACCESS_KEY</c>
+            environment variable is used. The key needs <c>route53:ChangeResourceRecordSets</c>,
+            <c>route53:ListResourceRecordSets</c>, and <c>route53:GetChange</c> (plus <c>route53:ListHostedZones</c>
+            when <see cref="P:Switchboard.Core.Settings.AcmeRoute53Settings.HostedZoneId"/> is not set).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRoute53Settings.SessionToken">
+            <summary>
+            Session token for temporary credentials. Secret: masked by the management API. When null and the access
+            key came from the environment, the <c>AWS_SESSION_TOKEN</c> environment variable is used.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRoute53Settings.HostedZoneId">
+            <summary>
+            Hosted zone ID (for example <c>Z0123456789ABCDEFGHIJ</c>). Optional: when null, the public hosted zone with
+            the longest name that contains the record name is used.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRoute53Settings.Region">
+            <summary>
+            Signing region. Route 53 is a global service signed in <c>us-east-1</c> (the default); use
+            <c>cn-northwest-1</c> or a GovCloud region with the matching <see cref="P:Switchboard.Core.Settings.AcmeRoute53Settings.Endpoint"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeRoute53Settings.Endpoint">
+            <summary>
+            API endpoint. Default is <see cref="F:Switchboard.Core.Settings.AcmeRoute53Settings.DefaultEndpoint"/>; change it for another partition or for tests.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.AcmeRoute53Settings.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Settings.AcmeSettings">
             <summary>
             Automatic TLS certificates from an ACME service (Let's Encrypt by default). When enabled, Switchboard obtains
             one certificate covering every configured host name, serves it on the TLS listener, stores it (encrypted with
             <c>Management.SecretEncryptionKey</c>) in the database, and renews it before it expires. Domain ownership is
-            proven with the HTTP-01 challenge, answered by a plain HTTP listener on <see cref="P:Switchboard.Core.Settings.AcmeSettings.HttpChallengePort"/>.
+            proven with the HTTP-01 challenge, answered by a plain HTTP listener on <see cref="P:Switchboard.Core.Settings.AcmeSettings.HttpChallengePort"/>, or with
+            the DNS-01 challenge through a DNS provider (<see cref="P:Switchboard.Core.Settings.AcmeSettings.ChallengeType"/>, <see cref="P:Switchboard.Core.Settings.AcmeSettings.Dns"/>).
             Changes require a restart.
             </summary>
         </member>
@@ -32300,8 +33916,9 @@
         </member>
         <member name="P:Switchboard.Core.Settings.AcmeSettings.HostNames">
             <summary>
-            Host names to put on the certificate. Exact names only; wildcards need the DNS-01 challenge, which is not
-            supported, and are ignored with a warning. At most <see cref="F:Switchboard.Core.Settings.AcmeSettings.MaxHostNames"/> (100) entries, validated by
+            Host names to put on the certificate. With the HTTP-01 challenge (the default), exact names only: wildcards
+            are ignored with a warning. With <see cref="P:Switchboard.Core.Settings.AcmeSettings.ChallengeType"/> <see cref="F:Switchboard.Core.Settings.AcmeChallengeTypeEnum.Dns01"/>, wildcard
+            names (<c>*.example.com</c>) are certified too. At most <see cref="F:Switchboard.Core.Settings.AcmeSettings.MaxHostNames"/> (100) entries, validated by
             <c>PUT /settings</c> and at startup; these names come first in the order, before endpoint host names. Never null.
             </summary>
         </member>
@@ -32386,7 +34003,53 @@
             Default is 180. Minimum is 10. Maximum is 3,600. Values are clamped.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Settings.AcmeSettings.ChallengeType">
+            <summary>
+            How control of the host names is proven (7.4.0). Default is <see cref="F:Switchboard.Core.Settings.AcmeChallengeTypeEnum.Http01"/>.
+            <see cref="F:Switchboard.Core.Settings.AcmeChallengeTypeEnum.Dns01"/> publishes TXT records through <see cref="P:Switchboard.Core.Settings.AcmeSettings.Dns"/> and allows wildcard
+            names.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeSettings.Dns">
+            <summary>
+            DNS-01 settings (7.4.0): the DNS provider, its credentials, and the propagation check. Used only when
+            <see cref="P:Switchboard.Core.Settings.AcmeSettings.ChallengeType"/> is <see cref="F:Switchboard.Core.Settings.AcmeChallengeTypeEnum.Dns01"/>. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeSettings.UseRenewalInfo">
+            <summary>
+            Use ACME Renewal Information (ARI, RFC 9773) when the ACME service offers it (7.4.0): ask the service when to
+            renew each certificate, renew at a random time inside the window it suggests (at once when the window is in
+            the past, which is how a service announces a revoked or soon-revoked certificate), and mark the new order as
+            the replacement of the old certificate. Without ARI from the service, renewal falls back to
+            <see cref="P:Switchboard.Core.Settings.AcmeSettings.RenewBeforeDays"/>. Default is false.
+            </summary>
+        </member>
         <member name="M:Switchboard.Core.Settings.AcmeSettings.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.AcmeWebhookSettings">
+            <summary>
+            An HTTP service of your own that publishes ACME DNS-01 challenge records (<c>Acme.Dns.Provider</c>
+            <see cref="F:Switchboard.Core.Settings.AcmeDnsProviderEnum.Webhook"/>). Switchboard POSTs <c>{"fqdn":"_acme-challenge.example.com.","value":"..."}</c>
+            to <c>{Url}/present</c> before validation and to <c>{Url}/cleanup</c> afterwards (the format of lego's
+            <c>httpreq</c> provider); any 2xx answer is success.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeWebhookSettings.Url">
+            <summary>
+            Base URL (absolute <c>http</c> or <c>https</c>); <c>/present</c> and <c>/cleanup</c> are appended. Required.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.AcmeWebhookSettings.BearerToken">
+            <summary>
+            Bearer token sent as <c>Authorization: Bearer {token}</c>, or null to send none. Secret: masked by the
+            management API.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.AcmeWebhookSettings.#ctor">
             <summary>
             Instantiate.
             </summary>
@@ -36243,6 +37906,14 @@
             failure. Applies only to <see cref="P:Switchboard.Core.SwitchboardHostOptions.SharedStateStore"/> and <see cref="P:Switchboard.Core.SwitchboardHostOptions.LearnedAffinityStore"/>; the built-in
             remote stores keep their own <c>TimeoutMs</c>. Default is 500. Minimum is 50. Maximum is 60000. Values are
             clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.SwitchboardHostOptions.DnsProvider">
+            <summary>
+            A DNS provider supplied by the host for ACME DNS-01 challenges (7.4.0), used instead of the provider named by
+            <c>Acme.Dns.Provider</c> when <c>Acme.ChallengeType</c> is <c>Dns01</c>. Null (the default) builds the provider
+            from the settings. The daemon never disposes it; it must stay usable until <c>StopAsync</c> or <c>Dispose</c>
+            returns. The management API reports it as <c>host:&lt;Name&gt;</c>.
             </summary>
         </member>
         <member name="M:Switchboard.Core.SwitchboardHostOptions.#ctor">

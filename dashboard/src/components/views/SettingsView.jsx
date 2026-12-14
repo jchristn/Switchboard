@@ -57,6 +57,10 @@ const META_KEYS = [
 // server to keep the currently stored value.
 const SECRET_MASK = '********';
 
+// Field visibility for the DNS-01 settings (7.4.0): `showWhen(draft)` hides a field that does not apply.
+const isDns01 = (draft) => draft?.acme?.challengeType === 'Dns01';
+const dnsProviderIs = (provider) => (draft) => isDns01(draft) && draft?.acme?.dns?.provider === provider;
+
 // Section + field registry. Field `path` is the camelCase dotted location of the
 // value in the settings tree; `restartPath` (defaults to `path`) is what we match
 // against the server's restartRequiredSettings metadata.
@@ -265,6 +269,65 @@ const SECTIONS = [
       { path: 'acme.externalAccountKeyId', restartAlways: true, labelKey: 'policies.settings.acmeEabKeyId', tipKey: 'policies.settings.acmeEabKeyIdTip', type: 'text' },
       { path: 'acme.externalAccountHmacKey', restartAlways: true, labelKey: 'policies.settings.acmeEabHmacKey', tipKey: 'policies.settings.acmeEabHmacKeyTip', type: 'password', secret: true },
       { path: 'acme.trustedCaCertificateFile', restartAlways: true, labelKey: 'policies.settings.acmeTrustedCa', tipKey: 'policies.settings.acmeTrustedCaTip', type: 'text', placeholder: '/certs/private-ca.pem' },
+      { path: 'acme.useRenewalInfo', restartAlways: true, labelKey: 'policies.settings.acmeUseRenewalInfo', tipKey: 'policies.settings.acmeUseRenewalInfoTip', type: 'toggle' },
+      // DNS-01 (7.4.0): the provider fields show only for the challenge type and provider that use them.
+      {
+        path: 'acme.challengeType',
+        restartAlways: true,
+        labelKey: 'policies.settings.acmeChallengeType',
+        tipKey: 'policies.settings.acmeChallengeTypeTip',
+        type: 'select',
+        options: [
+          { value: 'Http01', labelKey: 'policies.settings.acmeChallengeHttp01', tipKey: 'policies.settings.acmeChallengeHttp01Tip' },
+          { value: 'Dns01', labelKey: 'policies.settings.acmeChallengeDns01', tipKey: 'policies.settings.acmeChallengeDns01Tip' },
+        ],
+      },
+      {
+        path: 'acme.dns.provider',
+        restartAlways: true,
+        showWhen: isDns01,
+        labelKey: 'policies.settings.acmeDnsProvider',
+        tipKey: 'policies.settings.acmeDnsProviderTip',
+        type: 'select',
+        options: [
+          { value: 'None', labelKey: 'policies.settings.acmeDnsNone', tipKey: 'policies.settings.acmeDnsNoneTip' },
+          { value: 'Cloudflare', labelKey: 'policies.settings.acmeDnsCloudflare', tipKey: 'policies.settings.acmeDnsCloudflareTip' },
+          { value: 'Route53', labelKey: 'policies.settings.acmeDnsRoute53', tipKey: 'policies.settings.acmeDnsRoute53Tip' },
+          { value: 'Rfc2136', labelKey: 'policies.settings.acmeDnsRfc2136', tipKey: 'policies.settings.acmeDnsRfc2136Tip' },
+          { value: 'Webhook', labelKey: 'policies.settings.acmeDnsWebhook', tipKey: 'policies.settings.acmeDnsWebhookTip' },
+        ],
+      },
+      { path: 'acme.dns.cloudflare.apiToken', restartAlways: true, showWhen: dnsProviderIs('Cloudflare'), labelKey: 'policies.settings.acmeCloudflareApiToken', tipKey: 'policies.settings.acmeCloudflareApiTokenTip', type: 'password', secret: true },
+      { path: 'acme.dns.cloudflare.zoneId', restartAlways: true, showWhen: dnsProviderIs('Cloudflare'), labelKey: 'policies.settings.acmeCloudflareZoneId', tipKey: 'policies.settings.acmeCloudflareZoneIdTip', type: 'text' },
+      { path: 'acme.dns.route53.accessKeyId', restartAlways: true, showWhen: dnsProviderIs('Route53'), labelKey: 'policies.settings.acmeRoute53AccessKeyId', tipKey: 'policies.settings.acmeRoute53AccessKeyIdTip', type: 'text' },
+      { path: 'acme.dns.route53.secretAccessKey', restartAlways: true, showWhen: dnsProviderIs('Route53'), labelKey: 'policies.settings.acmeRoute53SecretAccessKey', tipKey: 'policies.settings.acmeRoute53SecretAccessKeyTip', type: 'password', secret: true },
+      { path: 'acme.dns.route53.sessionToken', restartAlways: true, showWhen: dnsProviderIs('Route53'), labelKey: 'policies.settings.acmeRoute53SessionToken', tipKey: 'policies.settings.acmeRoute53SessionTokenTip', type: 'password', secret: true },
+      { path: 'acme.dns.route53.hostedZoneId', restartAlways: true, showWhen: dnsProviderIs('Route53'), labelKey: 'policies.settings.acmeRoute53HostedZoneId', tipKey: 'policies.settings.acmeRoute53HostedZoneIdTip', type: 'text' },
+      { path: 'acme.dns.route53.region', restartAlways: true, showWhen: dnsProviderIs('Route53'), labelKey: 'policies.settings.acmeRoute53Region', tipKey: 'policies.settings.acmeRoute53RegionTip', type: 'text', placeholder: 'us-east-1' },
+      { path: 'acme.dns.rfc2136.server', restartAlways: true, showWhen: dnsProviderIs('Rfc2136'), labelKey: 'policies.settings.acmeRfc2136Server', tipKey: 'policies.settings.acmeRfc2136ServerTip', type: 'text', placeholder: 'ns1.example.com:53' },
+      { path: 'acme.dns.rfc2136.zone', restartAlways: true, showWhen: dnsProviderIs('Rfc2136'), labelKey: 'policies.settings.acmeRfc2136Zone', tipKey: 'policies.settings.acmeRfc2136ZoneTip', type: 'text', placeholder: 'example.com' },
+      { path: 'acme.dns.rfc2136.tsigKeyName', restartAlways: true, showWhen: dnsProviderIs('Rfc2136'), labelKey: 'policies.settings.acmeRfc2136TsigKeyName', tipKey: 'policies.settings.acmeRfc2136TsigKeyNameTip', type: 'text' },
+      { path: 'acme.dns.rfc2136.tsigSecret', restartAlways: true, showWhen: dnsProviderIs('Rfc2136'), labelKey: 'policies.settings.acmeRfc2136TsigSecret', tipKey: 'policies.settings.acmeRfc2136TsigSecretTip', type: 'password', secret: true },
+      {
+        path: 'acme.dns.rfc2136.tsigAlgorithm',
+        restartAlways: true,
+        showWhen: dnsProviderIs('Rfc2136'),
+        labelKey: 'policies.settings.acmeRfc2136TsigAlgorithm',
+        tipKey: 'policies.settings.acmeRfc2136TsigAlgorithmTip',
+        type: 'select',
+        options: [
+          { value: 'hmac-sha256', labelKey: 'policies.settings.acmeTsigSha256' },
+          { value: 'hmac-sha512', labelKey: 'policies.settings.acmeTsigSha512' },
+        ],
+      },
+      { path: 'acme.dns.webhook.url', restartAlways: true, showWhen: dnsProviderIs('Webhook'), labelKey: 'policies.settings.acmeWebhookUrl', tipKey: 'policies.settings.acmeWebhookUrlTip', type: 'text', placeholder: 'https://dns-automation.example.com/acme' },
+      { path: 'acme.dns.webhook.bearerToken', restartAlways: true, showWhen: dnsProviderIs('Webhook'), labelKey: 'policies.settings.acmeWebhookBearerToken', tipKey: 'policies.settings.acmeWebhookBearerTokenTip', type: 'password', secret: true },
+      { path: 'acme.dns.resolvers', restartAlways: true, showWhen: isDns01, labelKey: 'policies.settings.acmeDnsResolvers', tipKey: 'policies.settings.acmeDnsResolversTip', type: 'list', placeholder: '1.1.1.1, 8.8.8.8:53' },
+      { path: 'acme.dns.propagationTimeoutSeconds', restartAlways: true, showWhen: isDns01, labelKey: 'policies.settings.acmeDnsPropagationTimeout', tipKey: 'policies.settings.acmeDnsPropagationTimeoutTip', type: 'number', min: 0, max: 3600 },
+      { path: 'acme.dns.propagationPollSeconds', restartAlways: true, showWhen: isDns01, labelKey: 'policies.settings.acmeDnsPropagationPoll', tipKey: 'policies.settings.acmeDnsPropagationPollTip', type: 'number', min: 1, max: 300 },
+      { path: 'acme.dns.recordTtlSeconds', restartAlways: true, showWhen: isDns01, labelKey: 'policies.settings.acmeDnsRecordTtl', tipKey: 'policies.settings.acmeDnsRecordTtlTip', type: 'number', min: 1, max: 86400 },
+      { path: 'acme.dns.skipPropagationCheck', restartAlways: true, showWhen: isDns01, labelKey: 'policies.settings.acmeDnsSkipPropagation', tipKey: 'policies.settings.acmeDnsSkipPropagationTip', type: 'toggle' },
+      { path: 'acme.dns.followCname', restartAlways: true, showWhen: isDns01, labelKey: 'policies.settings.acmeDnsFollowCname', tipKey: 'policies.settings.acmeDnsFollowCnameTip', type: 'toggle' },
     ],
   },
   {
@@ -750,7 +813,7 @@ function SettingsView() {
         {SECTIONS.map((section) => (
           <SettingsSection key={section.key} id={section.key} title={t(section.titleKey)} tip={t(section.tipKey)}>
             <div className="settings-fields">
-              {section.fields.map((field) => (
+              {section.fields.filter((field) => !field.showWhen || field.showWhen(draft)).map((field) => (
                 <SettingField
                   key={field.path}
                   field={field}

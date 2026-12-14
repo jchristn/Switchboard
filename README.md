@@ -2344,18 +2344,20 @@ with its own `PfxCertificateFile` keeps it. Plain-HTTP listeners answer HTTP-01 
 
 How it works:
 
-- **Validation is HTTP-01.** The ACME service fetches `http://{host}/.well-known/acme-challenge/{token}`
+- **Validation is HTTP-01 by default.** The ACME service fetches `http://{host}/.well-known/acme-challenge/{token}`
   on **port 80**, so every name must resolve to this server and port 80 must reach it. Switchboard runs a
   small plain-HTTP listener on `HttpChallengePort` (default 80) for this; every other request to it is
-  redirected to HTTPS (`RedirectHttpToHttps`, default on) or answered with 404.
+  redirected to HTTPS (`RedirectHttpToHttps`, default on) or answered with 404. With
+  `"ChallengeType": "Dns01"` validation uses DNS instead (see [DNS-01 and wildcard certificates](#dns-01-and-wildcard-certificates)).
 - **Which names.** `HostNames`, plus the exact host names your endpoints route on when
   `IncludeEndpointHosts` is on (the default). All names go on one certificate. Wildcards (`*.example.com`)
-  and IP addresses need other challenge types, and no ACME service issues for single-label names such as
-  `localhost`; all of these are skipped, with a warning in the status. One certificate takes at most 100 names
+  need DNS-01 and are skipped with HTTP-01; IP addresses are always skipped, and no ACME service issues for
+  single-label names such as `localhost`; skipped names come with a warning in the status. One certificate takes at most 100 names
   (Let's Encrypt's limit): `HostNames` (at most 100) come first, then endpoint host names in name order, and
   any past the 100th are left off with a warning and listed in `GET /acme` as `ExcludedHostNames`.
 - **Renewal.** A certificate is renewed `RenewBeforeDays` (default 30) before it expires, or with a third of its
-  lifetime left if that is sooner. The check runs every `CheckIntervalSeconds` (default 12 hours), and again
+  lifetime left if that is sooner. With `UseRenewalInfo` the ACME service's suggested window is used instead
+  (see [Renewal information](#renewal-information-ari-and-revocation)). The check runs every `CheckIntervalSeconds` (default 12 hours), and again
   soon after endpoint host names change. A failed attempt is retried after `RetryAfterFailureSeconds`
   (default 10 minutes) and the current certificate keeps being served. New certificates are used by new
   connections immediately, without a restart.
@@ -2401,13 +2403,81 @@ Status and renewing on demand are in the management API (`GET /_sb/v1.0/acme`,
 | `ExternalAccountKeyId`, `ExternalAccountHmacKey` | none | External account binding; the HMAC key is masked by the management API |
 | `TrustedCaCertificateFile` | none | Extra CAs for the ACME service's HTTPS |
 | `RequestTimeoutMs` | `30000` | Per request to the ACME service |
-| `OrderTimeoutSeconds` | `180` | Whole order, from new order to download |
+| `OrderTimeoutSeconds` | `180` | Whole order, from new order to download (DNS-01 adds `Dns.PropagationTimeoutSeconds`) |
+| `ChallengeType` | `Http01` | `Http01` or `Dns01` (7.4.0) |
+| `Dns` | provider `None` | DNS-01 provider and propagation settings (7.4.0), below |
+| `UseRenewalInfo` | `false` | Renew in the window the ACME service suggests (ARI, 7.4.0) |
 
 Changes to `Acme` take effect after a restart. The account and the certificate need the database's secret
 key, so `Acme.Enable` generates one when none is configured, as the management API does.
 
 The certificate is served with the intermediates from the ACME service's chain (leaf first, root never sent),
 so clients that trust only the root can validate it. A full-chain `PfxCertificateFile` is served the same way.
+
+#### DNS-01 and wildcard certificates
+
+With `"ChallengeType": "Dns01"` (7.4.0), Switchboard proves control of each name by publishing a TXT record at
+`_acme-challenge.{name}` through a DNS provider, waits until the record is visible, and then asks for
+validation. Port 80 does not need to be reachable, and wildcard names such as `*.example.com` can be
+certified (a wildcard and its base name share one record name; both values are published side by side).
+
+```json
+"Acme": {
+  "Enable": true,
+  "AcceptTermsOfService": true,
+  "ChallengeType": "Dns01",
+  "HostNames": [ "*.example.com", "example.com" ],
+  "Dns": {
+    "Provider": "Cloudflare",
+    "Cloudflare": { "ApiToken": "..." }
+  }
+}
+```
+
+| Provider | Settings | Notes |
+|---|---|---|
+| `Cloudflare` | `Cloudflare.ApiToken`, optional `ZoneId`, `ApiUrl` | Token needs Zone DNS Edit (and Zone Read unless `ZoneId` is set). TTL is at least 60 |
+| `Route53` | `Route53.AccessKeyId`, `SecretAccessKey`, optional `SessionToken`, `HostedZoneId`, `Region` (`us-east-1`), `Endpoint` | Signed with AWS Signature Version 4 (no AWS SDK). Without keys the `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_SESSION_TOKEN` environment variables are used. Needs `route53:ListHostedZones`, `ListResourceRecordSets`, `ChangeResourceRecordSets`, `GetChange` |
+| `Rfc2136` | `Rfc2136.Server` (`host` or `host:port`), optional `Zone`, `TsigKeyName`, `TsigSecret` (base64), `TsigAlgorithm` (`hmac-sha256` or `hmac-sha512`) | Dynamic update (BIND, Knot, PowerDNS, Windows DNS with unsigned updates), signed with TSIG |
+| `Webhook` | `Webhook.Url`, optional `BearerToken` | POSTs `{"fqdn":"_acme-challenge.example.com.","value":"..."}` to `{Url}/present` and `{Url}/cleanup` (the format of lego's `httpreq` provider) |
+
+An application that embeds Switchboard can supply its own provider instead: implement
+`Switchboard.Core.Acme.IDnsProvider` and set `SwitchboardHostOptions.DnsProvider` (see
+[EMBEDDING.md](docs/EMBEDDING.md)).
+
+| `Dns` setting | Default | Notes |
+|---|---|---|
+| `Provider` | `None` | `Cloudflare`, `Route53`, `Rfc2136`, or `Webhook` |
+| `RecordTtlSeconds` | `60` | 1 to 86400 |
+| `PropagationTimeoutSeconds` | `120` | 0 to 3600; how long to wait for the record to be visible before asking for validation anyway |
+| `PropagationPollSeconds` | `5` | 1 to 300 |
+| `SkipPropagationCheck` | `false` | Ask for validation as soon as the record is written |
+| `Resolvers` | `[]` | Name servers to check (`host` or `host:port`, at most 10); empty asks the zone's authoritative name servers directly |
+| `FollowCname` | `true` | When `_acme-challenge.{name}` is a CNAME (delegated validation), publish at its target |
+| `RequestTimeoutMs` | `15000` | Per request to the DNS provider |
+
+Provider secrets (`ApiToken`, `SecretAccessKey`, `SessionToken`, `TsigSecret`, `BearerToken`) are masked in
+`GET /settings` and kept when a masked value is sent back, like the other secrets; in `sb.json` they are stored
+as written, so protect the file (or use the Route 53 environment variables). Each record is removed after
+validation. The propagation check uses UDP with TCP fallback and never fails an order by itself: after the
+timeout a warning is logged and validation is requested anyway. With DNS-01 the plain-HTTP listener is started
+only for `RedirectHttpToHttps`.
+
+#### Renewal information (ARI) and revocation
+
+With `"UseRenewalInfo": true` (7.4.0), Switchboard asks the ACME service when to renew each certificate
+(ACME Renewal Information, RFC 9773; Let's Encrypt and Pebble offer it). It renews at a random time inside the
+suggested window, asks again when the service's `Retry-After` allows (by default every 6 hours), and names the
+certificate it replaces in the new order. A window that is already in the past means "replace now": the
+service signals revoked certificates (or ones about to be revoked) this way, and Switchboard renews at once.
+The window and the time chosen in it are stored in the database, so instances that share it renew once, at the
+same time. When the service offers no renewal information, or it cannot be fetched, renewal falls back to
+`RenewBeforeDays`; a failure never affects the certificate being served. `GET /acme` reports the window
+(`RenewalInfo`) and why the next renewal happens (`NextRenewalReason`).
+
+OCSP stapling is not available: the TLS layer (Watson 8) builds the certificate context offline, so
+the runtime cannot fetch and staple OCSP responses. Let's Encrypt has also stopped running OCSP responders;
+revocation is detected through renewal information instead.
 
 ---
 

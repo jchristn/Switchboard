@@ -151,6 +151,22 @@ Things to know:
 - New metrics: `switchboard_origin_waits_total` and `switchboard_origin_wait_duration_seconds`. New analytics counters:
   `OriginWaits` and `OriginWaitTimeouts`. SRV lookups count in the existing `switchboard_dns_resolutions_total`.
 
+### ACME DNS-01, wildcard certificates, and renewal information
+
+- `Acme.ChallengeType` (default `Http01`) and the `Acme.Dns` block are new. With `Dns01`, wildcard names in
+  `Acme.HostNames` and endpoint `Hosts` are certified instead of being skipped. Choose a provider in
+  `Acme.Dns.Provider` (`Cloudflare`, `Route53`, `Rfc2136`, `Webhook`) or supply one in code with
+  `SwitchboardHostOptions.DnsProvider`. `PUT /settings` refuses DNS-01 on an enabled ACME without a provider.
+- `Acme.UseRenewalInfo` (default `false`) turns on ACME Renewal Information (RFC 9773): renewal in the window the
+  ACME service suggests, and at once when the service signals a revoked certificate. Turning it on is recommended
+  with Let's Encrypt.
+- `GET /acme` has new members (`ChallengeType`, `DnsProvider`, `UseRenewalInfo`, `RenewalInfo`,
+  `NextRenewalReason`); existing members are unchanged. A client that rejects unknown members must accept them.
+- The DNS provider secrets are masked in `GET /settings` like the other secrets; in `sb.json` they are stored as
+  written.
+- One new database record (`renewal-info`) is written to the ACME table when renewal information is on; no schema
+  change.
+
 ---
 
 ## Upgrading from v7.3.0 to v7.3.1

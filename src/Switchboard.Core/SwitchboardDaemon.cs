@@ -422,7 +422,8 @@
                 SettingsFilePath = options.SettingsFilePath,
                 SharedStateStore = options.SharedStateStore,
                 LearnedAffinityStore = options.LearnedAffinityStore,
-                SharedStateStoreTimeoutMs = options.SharedStateStoreTimeoutMs
+                SharedStateStoreTimeoutMs = options.SharedStateStoreTimeoutMs,
+                DnsProvider = options.DnsProvider
             };
             _HistoryCleanupPacer.PressureSource = HistoryWriterQueueFill;
 
@@ -1311,6 +1312,8 @@
                 _Logging.Warn(_Header + "settings: " + problem);
             foreach (string problem in PolicyValidator.ValidateAcme(_Settings.Acme))
                 _Logging.Warn(_Header + "settings: " + problem + " The first " + AcmeSettings.MaxHostNames + " in name order go into the certificate order.");
+            foreach (string problem in PolicyValidator.ValidateAcmeDns(_Settings.Acme, _Options.DnsProvider != null))
+                _Logging.Warn(_Header + "settings: " + problem);
 
             WarnHistoryRedaction();
 
@@ -1352,6 +1355,7 @@
                     _ManagementService.SettingsFileDisabled = _Options.SettingsFilePath == null;
                     _ManagementService.ResponseCache = _ResponseCache;
                     _ManagementService.HostSharedStateStoreName = Switchboard.Core.SharedState.HostSharedStateStore.DisplayName(_Options.SharedStateStore);
+                    _ManagementService.HostDnsProvider = _Options.DnsProvider != null;
                     _ManagementService.HostLearnedAffinityStoreName = Switchboard.Core.SharedState.HostSharedStateStore.DisplayName(_Options.LearnedAffinityStore ?? _Options.SharedStateStore);
                     _ManagementService.SharedStateSharing = EffectiveSharedStateSharing;
                     _ManagementService.AnalyticsRecorder = _AnalyticsRecorder;
@@ -1395,6 +1399,7 @@
                     _Logging.Info(_Header + "ACME is enabled; listener '" + l.Id + "' keeps its own Ssl.PfxCertificateFile");
                 _AcmeService = new AcmeCertificateService(_Settings, new AcmeStore(_Client.AcmeRecords, _Client.TokenCipher), _Logging);
                 _AcmeService.Analytics = _AnalyticsRecorder;
+                _AcmeService.DnsProvider = _Options.DnsProvider;
                 await _AcmeService.InitializeAsync(token).ConfigureAwait(false);
                 if (_ManagementService != null) _ManagementService.Acme = _AcmeService;
             }
@@ -1653,6 +1658,12 @@
             // A gateway listener (or the management listener) without TLS on the challenge port already answers
             // challenges; a second socket there would fail to bind.
             int challengePort = _Settings.Acme.HttpChallengePort;
+            // With DNS-01 (7.4.0) the listener answers no challenges; it is started only for its redirect to HTTPS.
+            if (_Settings.Acme.ChallengeType == AcmeChallengeTypeEnum.Dns01 && !_Settings.Acme.RedirectHttpToHttps)
+            {
+                _Logging.Info(_Header + "ACME uses DNS-01 and RedirectHttpToHttps is off; no HTTP-01 listener started");
+                return;
+            }
             bool covered = _Listeners.Any(l => !l.Settings.Ssl.Enable && l.Settings.Port == challengePort)
                 || (_ManagementWebserverSettings != null && !_ManagementWebserverSettings.Ssl.Enable && _ManagementWebserverSettings.Port == challengePort);
             if (covered)
@@ -1674,7 +1685,10 @@
             }
             catch (Exception e)
             {
-                _Logging.Warn(_Header + "could not start the ACME HTTP-01 listener on port " + _Settings.Acme.HttpChallengePort + " (" + e.Message + "); certificates cannot be validated until it can bind");
+                if (_Settings.Acme.ChallengeType == AcmeChallengeTypeEnum.Dns01)
+                    _Logging.Warn(_Header + "could not start the ACME HTTP listener on port " + _Settings.Acme.HttpChallengePort + " (" + e.Message + "); certificates are validated with DNS-01, but plain HTTP is not redirected to HTTPS");
+                else
+                    _Logging.Warn(_Header + "could not start the ACME HTTP-01 listener on port " + _Settings.Acme.HttpChallengePort + " (" + e.Message + "); certificates cannot be validated until it can bind");
             }
         }
 

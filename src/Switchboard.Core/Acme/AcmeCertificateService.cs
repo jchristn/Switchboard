@@ -20,6 +20,9 @@ namespace Switchboard.Core.Acme
     /// or a temporary self-signed one until the first is issued. A background loop renews it before it expires,
     /// reissues it when the host names change, and adopts a certificate another instance sharing the database renewed.
     /// A new certificate takes effect for new connections at once: the listener reads it for every TLS handshake.
+    /// Domain control is proven with HTTP-01 (<see cref="ChallengeProvider"/>) or, with <c>Acme.ChallengeType</c>
+    /// <c>Dns01</c>, DNS-01 through a DNS provider (7.4.0). With <c>Acme.UseRenewalInfo</c> (7.4.0) renewal follows the
+    /// ACME service's renewal information (ARI), which also replaces a revoked certificate at once.
     /// </summary>
     public sealed class AcmeCertificateService : IDisposable
     {
@@ -29,6 +32,13 @@ namespace Switchboard.Core.Acme
         /// The HTTP-01 challenge provider (shared with the challenge listener).
         /// </summary>
         public HttpChallengeProvider ChallengeProvider { get; }
+
+        /// <summary>
+        /// A DNS provider supplied in code for DNS-01 challenges (7.4.0; <c>SwitchboardHostOptions.DnsProvider</c>), used
+        /// instead of <c>Acme.Dns.Provider</c>. Null (the default) builds the provider from the settings. Read when a
+        /// certificate is first ordered with DNS-01; the service never disposes it.
+        /// </summary>
+        public IDnsProvider? DnsProvider { get; set; } = null;
 
         /// <summary>
         /// Analytics recorder for the named counters this service counts (ANALYTICS.md, Counters); null counts nothing.
@@ -81,6 +91,13 @@ namespace Switchboard.Core.Acme
         private long _Failures;
         private bool _Disposed;
         private string _ExcludedWarned = "";
+        private DnsChallengeProvider? _DnsChallenges;
+        private IDisposable? _OwnedDnsProvider;
+        private AcmeStoredRenewalInfo? _RenewalInfo;
+        private bool? _RenewalInfoSupported;
+        private string? _RenewalInfoError;
+        private DateTime _RenewalInfoNextCheckUtc = DateTime.MinValue;
+        private string? _RenewalInfoCertificateId;
 
         #endregion
 
@@ -160,7 +177,8 @@ namespace Switchboard.Core.Acme
         /// <summary>
         /// The host names to certify: <see cref="AcmeSettings.HostNames"/>, plus the exact host names endpoints route on
         /// when <see cref="AcmeSettings.IncludeEndpointHosts"/> is set. Lowercased, without duplicates, sorted.
-        /// Wildcards, IP addresses, and malformed names are left out (see <see cref="SkippedHostNames"/>). At most
+        /// IP addresses, single labels, malformed names, and (with HTTP-01) wildcards are left out (see
+        /// <see cref="SkippedHostNames"/>); with DNS-01, wildcard names such as <c>*.example.com</c> are kept. At most
         /// <see cref="AcmeSettings.MaxHostNames"/> (100) names, the most one order takes: <see cref="AcmeSettings.HostNames"/>
         /// first, then endpoint host names, each in name order; the rest are in <see cref="ExcludedHostNames"/>.
         /// </summary>
@@ -171,7 +189,8 @@ namespace Switchboard.Core.Acme
         }
 
         /// <summary>
-        /// Configured names that cannot be certified with HTTP-01 (wildcards, IP addresses, malformed names).
+        /// Configured names that cannot be certified: IP addresses, single labels, malformed names, and with HTTP-01
+        /// wildcards (DNS-01 certifies wildcards).
         /// </summary>
         /// <returns>Names.</returns>
         public List<string> SkippedHostNames()
@@ -203,7 +222,14 @@ namespace Switchboard.Core.Acme
                 _Logging?.Warn(_Header + "no listener serves the certificate: set Ssl.Enable on a Listeners.Http entry (without a PfxCertificateFile) to serve it");
             List<string> desired = DesiredHostNames();
             foreach (string skipped in SkippedHostNames())
-                _Logging?.Warn(_Header + "cannot certify " + skipped + " with the HTTP-01 challenge (wildcards and IP addresses need other challenge types); leaving it out");
+            {
+                if (_Acme.ChallengeType == AcmeChallengeTypeEnum.Http01 && IsCertifiable(skipped, true))
+                    _Logging?.Warn(_Header + "cannot certify " + skipped + " with the HTTP-01 challenge (wildcard names need Acme.ChallengeType Dns01); leaving it out");
+                else
+                    _Logging?.Warn(_Header + "cannot certify " + skipped + " (IP addresses, single labels, and malformed names are not certified); leaving it out");
+            }
+            if (_Acme.ChallengeType == AcmeChallengeTypeEnum.Dns01)
+                _Logging?.Info(_Header + "proving control of the names with DNS-01 through " + (DnsProviderLabel() ?? "no DNS provider (set Acme.Dns.Provider)"));
             if (desired.Count == 0)
                 _Logging?.Warn(_Header + "no host names to certify: set Acme.HostNames, or give endpoints Hosts");
 
@@ -319,7 +345,10 @@ namespace Switchboard.Core.Acme
                 SkippedHostNameCount = skipped.Count,
                 ExcludedHostNames = excluded.Take(AcmeStatus.MaxListedNames).ToList(),
                 ExcludedHostNameCount = excluded.Count,
-                RenewBeforeDays = _Acme.RenewBeforeDays
+                RenewBeforeDays = _Acme.RenewBeforeDays,
+                ChallengeType = _Acme.ChallengeType,
+                DnsProvider = _Acme.ChallengeType == AcmeChallengeTypeEnum.Dns01 ? DnsProviderLabel() : null,
+                UseRenewalInfo = _Acme.UseRenewalInfo
             };
             lock (_StateLock)
             {
@@ -347,7 +376,30 @@ namespace Switchboard.Core.Acme
                         SerialNumber = cert.SerialNumber,
                         Placeholder = _CurrentIsPlaceholder
                     };
-                    if (!_CurrentIsPlaceholder) status.RenewalDueUtc = RenewalDue(cert);
+                    if (!_CurrentIsPlaceholder)
+                    {
+                        status.RenewalDueUtc = EffectiveRenewalDue(cert, out AcmeRenewalReasonEnum reason);
+                        status.NextRenewalReason = NamesMatch(cert, desired) ? reason : AcmeRenewalReasonEnum.HostNamesChanged;
+                    }
+                    else
+                    {
+                        status.NextRenewalReason = AcmeRenewalReasonEnum.NoCertificate;
+                    }
+                }
+                if (_Acme.UseRenewalInfo && !_CurrentIsPlaceholder)
+                {
+                    AcmeStoredRenewalInfo? info = _RenewalInfo;
+                    status.RenewalInfo = new AcmeRenewalInfoStatus
+                    {
+                        Supported = _RenewalInfoSupported,
+                        WindowStartUtc = info?.WindowStartUtc,
+                        WindowEndUtc = info?.WindowEndUtc,
+                        SelectedUtc = info?.RenewAtUtc,
+                        ExplanationUrl = info?.ExplanationUrl,
+                        LastCheckUtc = info?.CheckedUtc,
+                        NextCheckUtc = _RenewalInfoNextCheckUtc == DateTime.MinValue ? null : _RenewalInfoNextCheckUtc,
+                        LastError = _RenewalInfoError
+                    };
                 }
             }
             return status;
@@ -380,6 +432,148 @@ namespace Switchboard.Core.Acme
             return notAfterUtc - (before < third ? before : third);
         }
 
+        /// <summary>
+        /// When a certificate is due for renewal, taking renewal information into account (7.4.0): with
+        /// <c>Acme.UseRenewalInfo</c> and a known ARI window for this certificate, the time chosen in it (now, when the
+        /// window has ended); otherwise <see cref="RenewalDue(X509Certificate2)"/>.
+        /// </summary>
+        /// <param name="cert">Certificate.</param>
+        /// <param name="reason">Which rule decided.</param>
+        /// <returns>Due time (UTC).</returns>
+        public DateTime EffectiveRenewalDue(X509Certificate2 cert, out AcmeRenewalReasonEnum reason)
+        {
+            ArgumentNullException.ThrowIfNull(cert);
+            DateTime fallback = RenewalDue(cert);
+            reason = AcmeRenewalReasonEnum.RenewBeforeDays;
+            AcmeStoredRenewalInfo? info;
+            lock (_StateLock) info = _RenewalInfo;
+            if (!_Acme.UseRenewalInfo || info == null) return fallback;
+            string? id = TryCertificateId(cert);
+            if (id == null || !String.Equals(id, info.CertificateId, StringComparison.Ordinal)) return fallback;
+            DateTime notAfter = cert.NotAfter.ToUniversalTime();
+            if (info.RenewAtUtc >= notAfter) return fallback;
+            reason = info.WindowEndUtc <= info.CheckedUtc ? AcmeRenewalReasonEnum.RenewalInfoImmediate : AcmeRenewalReasonEnum.RenewalInfo;
+            return info.RenewAtUtc;
+        }
+
+        /// <summary>
+        /// Fetch the ACME service's renewal information for the served certificate now (7.4.0), unless the stored copy
+        /// (shared by every instance) is still current and <paramref name="force"/> is false. Does nothing without
+        /// <c>Acme.UseRenewalInfo</c> or a real certificate. Failures are recorded in the status, never thrown, and never
+        /// change the served certificate.
+        /// </summary>
+        /// <param name="force">Ask the service even when the stored copy is current.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>True when the certificate is due for renewal now.</returns>
+        public async Task<bool> RefreshRenewalInfoAsync(bool force, CancellationToken token = default)
+        {
+            if (!_Acme.UseRenewalInfo) return false;
+            X509Certificate2? cert;
+            lock (_StateLock) cert = _CurrentIsPlaceholder ? null : _Current;
+            if (cert == null) return false;
+            string? id = TryCertificateId(cert);
+            if (id == null)
+            {
+                lock (_StateLock)
+                {
+                    _RenewalInfoError = "The certificate has no authority key identifier, so the ACME service cannot be asked about it.";
+                    _RenewalInfoNextCheckUtc = DateTime.UtcNow.AddSeconds(_Acme.CheckIntervalSeconds);
+                }
+                return false;
+            }
+            DateTime now = DateTime.UtcNow;
+            try
+            {
+                AcmeStoredRenewalInfo? stored = await _Store.ReadRenewalInfoAsync(token).ConfigureAwait(false);
+                if (!force && stored != null && String.Equals(stored.CertificateId, id, StringComparison.Ordinal) && now < stored.NextCheckUtc)
+                {
+                    lock (_StateLock)
+                    {
+                        _RenewalInfo = stored;
+                        _RenewalInfoSupported = true;
+                        _RenewalInfoCertificateId = id;
+                        _RenewalInfoNextCheckUtc = stored.NextCheckUtc;
+                    }
+                    return now >= stored.RenewAtUtc;
+                }
+
+                AcmeRenewalInfo? info;
+                using (AcmeClient client = _ClientFactory())
+                {
+                    info = await client.GetRenewalInfoAsync(cert, token).ConfigureAwait(false);
+                }
+                if (info == null)
+                {
+                    lock (_StateLock)
+                    {
+                        _RenewalInfoSupported = false;
+                        _RenewalInfo = null;
+                        _RenewalInfoError = null;
+                        _RenewalInfoCertificateId = id;
+                        _RenewalInfoNextCheckUtc = now.AddSeconds(_Acme.CheckIntervalSeconds);
+                    }
+                    return false;
+                }
+
+                // Keep the time chosen earlier (by this or another instance) while it is still inside the same window.
+                DateTime renewAt = stored != null
+                    && String.Equals(stored.CertificateId, id, StringComparison.Ordinal)
+                    && stored.WindowStartUtc == info.WindowStartUtc
+                    && stored.WindowEndUtc == info.WindowEndUtc
+                    && stored.RenewAtUtc >= info.WindowStartUtc
+                    && stored.RenewAtUtc < info.WindowEndUtc
+                        ? stored.RenewAtUtc
+                        : info.SelectRenewalTime(now);
+                TimeSpan retry = info.RetryAfter ?? TimeSpan.FromHours(6);
+                if (retry < TimeSpan.FromMinutes(1)) retry = TimeSpan.FromMinutes(1);
+                if (retry > TimeSpan.FromDays(1)) retry = TimeSpan.FromDays(1);
+                AcmeStoredRenewalInfo record = new AcmeStoredRenewalInfo
+                {
+                    CertificateId = id,
+                    WindowStartUtc = info.WindowStartUtc,
+                    WindowEndUtc = info.WindowEndUtc,
+                    RenewAtUtc = renewAt,
+                    ExplanationUrl = info.ExplanationUrl,
+                    CheckedUtc = now,
+                    NextCheckUtc = now + retry
+                };
+                await _Store.WriteRenewalInfoAsync(record, token).ConfigureAwait(false);
+                lock (_StateLock)
+                {
+                    _RenewalInfo = record;
+                    _RenewalInfoSupported = true;
+                    _RenewalInfoError = null;
+                    _RenewalInfoCertificateId = id;
+                    _RenewalInfoNextCheckUtc = record.NextCheckUtc;
+                }
+                if (info.WindowEndUtc <= now)
+                {
+                    _Logging?.Warn(_Header + "the ACME service asks for the certificate to be replaced now (its renewal window ended "
+                        + info.WindowEndUtc.ToString("u") + "; the certificate may be revoked)" + (info.ExplanationUrl != null ? ": " + info.ExplanationUrl : ""));
+                }
+                else
+                {
+                    _Logging?.Debug(_Header + "renewal window " + info.WindowStartUtc.ToString("u") + " to " + info.WindowEndUtc.ToString("u") + "; renewing at " + renewAt.ToString("u"));
+                }
+                return now >= renewAt;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception e) when (e is AcmeException || e is System.Text.Json.JsonException || e is InvalidOperationException || e is FormatException || e is ArgumentException)
+            {
+                lock (_StateLock)
+                {
+                    _RenewalInfoError = e.Message;
+                    _RenewalInfoCertificateId = id;
+                    _RenewalInfoNextCheckUtc = now.AddSeconds(_Acme.RetryAfterFailureSeconds);
+                }
+                _Logging?.Debug(_Header + "could not fetch renewal information (renewal falls back to Acme.RenewBeforeDays): " + e.Message);
+                return false;
+            }
+        }
+
         /// <inheritdoc />
         public void Dispose()
         {
@@ -394,6 +588,7 @@ namespace Switchboard.Core.Acme
             {
             }
             SwitchboardTelemetry.SetAcmeCertificate(null);
+            _OwnedDnsProvider?.Dispose();
             _Stop.Dispose();
             _Gate.Dispose();
             _WakeSignal.Dispose();
@@ -412,7 +607,17 @@ namespace Switchboard.Core.Acme
                 try
                 {
                     bool namesChanged = !_CurrentIsPlaceholder && _Current != null && !NamesMatch(_Current, DesiredHostNames());
-                    if (DateTime.UtcNow >= nextFull || (namesChanged && !failed))
+                    bool renewalInfoDue = false;
+                    if (_Acme.UseRenewalInfo && !_CurrentIsPlaceholder && !failed)
+                    {
+                        string? currentId;
+                        lock (_StateLock) currentId = _Current != null ? TryCertificateId(_Current) : null;
+                        if (currentId != null && (DateTime.UtcNow >= _RenewalInfoNextCheckUtc || !String.Equals(currentId, _RenewalInfoCertificateId, StringComparison.Ordinal)))
+                            renewalInfoDue = await RefreshRenewalInfoAsync(false, token).ConfigureAwait(false);
+                        else if (_RenewalInfo != null && DateTime.UtcNow >= _RenewalInfo.RenewAtUtc && String.Equals(currentId, _RenewalInfo.CertificateId, StringComparison.Ordinal))
+                            renewalInfoDue = true;
+                    }
+                    if (DateTime.UtcNow >= nextFull || (namesChanged && !failed) || renewalInfoDue)
                     {
                         bool ok = await CheckAsync(false, token).ConfigureAwait(false);
                         string? error;
@@ -463,11 +668,17 @@ namespace Switchboard.Core.Acme
                 string chain;
                 AcmeAccount account = await GetAccountAsync(client, token).ConfigureAwait(false);
                 using AsymmetricAlgorithm key = AcmeCertificates.CreateKey(_Acme.KeyType);
+                IAcmeChallengeProvider challenges = ResolveChallengeProvider();
+                string? replaces = null;
+                if (_Acme.UseRenewalInfo)
+                {
+                    lock (_StateLock) replaces = !_CurrentIsPlaceholder && _Current != null ? TryCertificateId(_Current) : null;
+                }
                 try
                 {
                     try
                     {
-                        chain = await client.OrderCertificateAsync(account, hostNames, key, ChallengeProvider, token).ConfigureAwait(false);
+                        chain = await client.OrderCertificateAsync(account, hostNames, key, challenges, replaces, token).ConfigureAwait(false);
                     }
                     catch (AcmeException e) when (e.ProblemType == "urn:ietf:params:acme:error:accountDoesNotExist" || (e.ProblemType == "urn:ietf:params:acme:error:unauthorized" && e.StatusCode == 401))
                     {
@@ -476,7 +687,7 @@ namespace Switchboard.Core.Acme
                         account.Dispose();
                         account = await client.CreateAccountAsync(token).ConfigureAwait(false);
                         await _Store.WriteAccountAsync(client.DirectoryUrl, account, token).ConfigureAwait(false);
-                        chain = await client.OrderCertificateAsync(account, hostNames, key, ChallengeProvider, token).ConfigureAwait(false);
+                        chain = await client.OrderCertificateAsync(account, hostNames, key, challenges, null, token).ConfigureAwait(false);
                     }
                 }
                 finally
@@ -503,7 +714,7 @@ namespace Switchboard.Core.Acme
             {
                 throw;
             }
-            catch (Exception e) when (e is AcmeException || e is CryptographicException || e is System.Text.Json.JsonException || e is InvalidOperationException || e is FormatException)
+            catch (Exception e) when (e is AcmeException || e is DnsProviderException || e is CryptographicException || e is System.Text.Json.JsonException || e is InvalidOperationException || e is FormatException)
             {
                 lock (_StateLock)
                 {
@@ -575,7 +786,7 @@ namespace Switchboard.Core.Acme
 
             bool usable = String.Equals(stored.DirectoryUrl, _Acme.DirectoryUrl, StringComparison.Ordinal)
                 && loaded.HasPrivateKey
-                && DateTime.UtcNow < RenewalDue(loaded)
+                && DateTime.UtcNow < EffectiveRenewalDue(loaded, out _)
                 && NamesMatch(loaded, desired);
             if (!usable)
             {
@@ -631,6 +842,53 @@ namespace Switchboard.Core.Acme
             SwitchboardTelemetry.SetAcmeCertificate(placeholder ? null : cert.NotAfter.ToUniversalTime());
         }
 
+        private IAcmeChallengeProvider ResolveChallengeProvider()
+        {
+            if (_Acme.ChallengeType != AcmeChallengeTypeEnum.Dns01) return ChallengeProvider;
+            lock (_StateLock)
+            {
+                if (_DnsChallenges != null) return _DnsChallenges;
+            }
+            IDnsProvider? provider = DnsProvider;
+            IDnsProvider? built = null;
+            if (provider == null)
+            {
+                built = Switchboard.Core.Acme.Dns.DnsProviderFactory.Create(_Acme.Dns, _Logging);
+                provider = built ?? throw new DnsProviderException("Acme.ChallengeType is Dns01, but no DNS provider is configured: set Acme.Dns.Provider (Cloudflare, Route53, Rfc2136, or Webhook), or supply one in code with SwitchboardHostOptions.DnsProvider.");
+            }
+            DnsChallengeProvider created = new DnsChallengeProvider(provider, _Acme.Dns, _Logging);
+            lock (_StateLock)
+            {
+                if (_DnsChallenges != null)
+                {
+                    (built as IDisposable)?.Dispose();
+                    return _DnsChallenges;
+                }
+                _DnsChallenges = created;
+                _OwnedDnsProvider = built as IDisposable;
+                return created;
+            }
+        }
+
+        private string? DnsProviderLabel()
+        {
+            IDnsProvider? host = DnsProvider;
+            if (host != null) return "host:" + (String.IsNullOrWhiteSpace(host.Name) ? host.GetType().Name : host.Name);
+            return _Acme.Dns.Provider == AcmeDnsProviderEnum.None ? null : _Acme.Dns.Provider.ToString();
+        }
+
+        private static string? TryCertificateId(X509Certificate2 cert)
+        {
+            try
+            {
+                return AcmeRenewalInfo.CertificateIdentifier(cert);
+            }
+            catch (Exception e) when (e is ArgumentException || e is CryptographicException)
+            {
+                return null;
+            }
+        }
+
         // Acme.HostNames first, then endpoint host names, each group in name order; one order takes at most
         // AcmeSettings.MaxHostNames names, and the rest are excluded (warned about once per change).
         private List<string> CollectHostNames(out List<string> skipped, out List<string> excluded)
@@ -642,7 +900,7 @@ namespace Switchboard.Core.Acme
             {
                 if (String.IsNullOrWhiteSpace(raw)) return;
                 string name = raw.Trim().TrimEnd('.').ToLowerInvariant();
-                if (IsCertifiable(name)) into.Add(name);
+                if (IsCertifiable(name, _Acme.ChallengeType == AcmeChallengeTypeEnum.Dns01)) into.Add(name);
                 else rejected.Add(name);
             }
 
@@ -678,12 +936,13 @@ namespace Switchboard.Core.Acme
                 _Logging?.Warn(_Header + "leaving " + excluded.Count + " host name(s) out of the certificate: one order takes at most " + AcmeSettings.MaxHostNames + " names (Acme.HostNames first, then endpoint host names); GET /acme lists them in ExcludedHostNames");
         }
 
-        // True for a syntactically valid DNS name with at least two labels. Wildcards and IP addresses need other
-        // challenge types, and no ACME service issues for a single label (localhost, intranet): one such name among
-        // endpoint hosts would fail the whole order. Whether the service will issue for the rest (public suffix,
-        // policy) is left to it.
-        private static bool IsCertifiable(string name)
+        // True for a syntactically valid DNS name with at least two labels, or with allowWildcard (DNS-01) a wildcard
+        // "*." in front of one. IP addresses need other challenge types, and no ACME service issues for a single label
+        // (localhost, intranet): one such name among endpoint hosts would fail the whole order. Whether the service
+        // will issue for the rest (public suffix, policy) is left to it.
+        private static bool IsCertifiable(string name, bool allowWildcard)
         {
+            if (allowWildcard && name.StartsWith("*.", StringComparison.Ordinal)) name = name.Substring(2);
             if (name.Length == 0 || name.Length > 253) return false;
             if (!name.Contains('.')) return false;
             if (name.Contains('*')) return false;

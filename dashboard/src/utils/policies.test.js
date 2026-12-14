@@ -50,6 +50,7 @@ import {
   isValidAnalyticsInstanceId,
   ACME_MAX_HOST_NAMES,
   isCertifiableHostName,
+  validateAcmeDnsSettings,
   negotiateEncoding,
   isContentTypePattern,
   isBasicPasswordHash,
@@ -1036,6 +1037,36 @@ describe('cache', () => {
     expect(keysOf(validateAcmeSettings({ renewBeforeDays: 90, httpChallengePort: 0 }, t))).toEqual(['policies.v.range', 'policies.v.range']);
     expect(validateAcmeSettings({ httpsRedirectPort: 0 }, t)).toEqual([]);
     expect(keysOf(validateAcmeSettings({ httpsRedirectPort: 70000 }, t))).toEqual(['policies.v.range']);
+  });
+
+  it('accepts wildcard host names only with DNS-01', () => {
+    expect(isCertifiableHostName('*.example.com', true)).toBe(true);
+    for (const bad of ['*.*.example.com', '*.single', '*example.com', 'a.*.example.com']) expect(isCertifiableHostName(bad, true)).toBe(false);
+    expect(validateAcmeSettings({ challengeType: 'Dns01', hostNames: ['*.example.com', 'example.com'] }, t)).toEqual([]);
+    expect(keysOf(validateAcmeSettings({ challengeType: 'Http01', hostNames: ['*.example.com'] }, t))).toEqual(['policies.v.acmeHostName']);
+    expect(keysOf(validateAcmeSettings({ challengeType: 'Tls01' }, t))).toEqual(['policies.v.acmeChallengeType']);
+  });
+
+  it('validates DNS-01 settings like the server', () => {
+    const on = { enable: true, directoryUrl: 'https://acme.example/dir', acceptTermsOfService: true, challengeType: 'Dns01' };
+    expect(keysOf(validateAcmeSettings({ ...on, dns: { provider: 'None' } }, t))).toEqual(['policies.v.acmeDnsProvider']);
+    expect(keysOf(validateAcmeSettings({ ...on }, t))).toEqual(['policies.v.acmeDnsProvider']);
+    // Nothing is required while ACME is off or HTTP-01 is used.
+    expect(validateAcmeSettings({ ...on, enable: false, dns: { provider: 'None' } }, t)).toEqual([]);
+    expect(validateAcmeSettings({ ...on, challengeType: 'Http01', dns: { provider: 'None' } }, t)).toEqual([]);
+    expect(keysOf(validateAcmeDnsSettings({ provider: 'Cloudflare', cloudflare: { apiToken: '' } }, true, t))).toEqual(['policies.v.acmeDnsRequired']);
+    expect(validateAcmeDnsSettings({ provider: 'Cloudflare', cloudflare: { apiToken: '********' } }, true, t)).toEqual([]);
+    expect(validateAcmeDnsSettings({ provider: 'Route53', route53: {} }, true, t)).toEqual([]);
+    expect(keysOf(validateAcmeDnsSettings({ provider: 'Route53', route53: { accessKeyId: 'AKID' } }, true, t))).toEqual(['policies.v.acmeDnsRequired']);
+    expect(keysOf(validateAcmeDnsSettings({ provider: 'Rfc2136', rfc2136: {} }, true, t))).toEqual(['policies.v.acmeDnsRequired']);
+    expect(keysOf(validateAcmeDnsSettings({ provider: 'Rfc2136', rfc2136: { server: 'ns1.example.com', tsigKeyName: 'k' } }, true, t))).toEqual(['policies.v.acmeDnsTsigPair']);
+    expect(keysOf(validateAcmeDnsSettings({ rfc2136: { tsigAlgorithm: 'hmac-md5' } }, false, t))).toEqual(['policies.v.acmeDnsTsigAlgorithm']);
+    expect(keysOf(validateAcmeDnsSettings({ provider: 'Webhook', webhook: { url: 'ftp://x' } }, true, t))).toEqual(['policies.v.acmeDnsWebhookUrl']);
+    expect(validateAcmeDnsSettings({ provider: 'Webhook', webhook: { url: 'https://hook.example/acme' } }, true, t)).toEqual([]);
+    expect(validateAcmeDnsSettings({ resolvers: ['1.1.1.1', '8.8.8.8:53', '[::1]:5353', '2606:4700::1111', 'ns.example.com'] }, false, t)).toEqual([]);
+    expect(keysOf(validateAcmeDnsSettings({ resolvers: ['bad host'] }, false, t))).toEqual(['policies.v.acmeDnsResolver']);
+    expect(keysOf(validateAcmeDnsSettings({ resolvers: Array.from({ length: 11 }, (_, i) => `10.0.0.${i}`) }, false, t))).toEqual(['policies.v.acmeDnsResolversMax']);
+    expect(keysOf(validateAcmeDnsSettings({ propagationTimeoutSeconds: 3601, propagationPollSeconds: 0, recordTtlSeconds: 86400 }, false, t))).toEqual(['policies.v.range', 'policies.v.range']);
   });
 
   it('validates analytics and TCP session history settings against the server ranges', () => {

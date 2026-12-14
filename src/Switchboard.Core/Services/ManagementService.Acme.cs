@@ -4,6 +4,7 @@ namespace Switchboard.Core.Services
 {
     using System;
     using System.Threading.Tasks;
+    using Switchboard.Core.Settings;
     using WatsonWebserver;
     using WatsonWebserver.Core;
     using Switchboard.Core.Acme;
@@ -20,6 +21,40 @@ namespace Switchboard.Core.Services
         /// renew route answers 409.
         /// </summary>
         public AcmeCertificateService? Acme { get; set; } = null;
+
+        /// <summary>
+        /// True when the host supplies a DNS provider in code (<c>SwitchboardHostOptions.DnsProvider</c>), so
+        /// <c>PUT /settings</c> does not require <c>Acme.Dns.Provider</c> for DNS-01 (7.4.0).
+        /// </summary>
+        internal bool HostDnsProvider { get; set; } = false;
+
+        #endregion
+
+        #region Private-Methods-AcmeSecrets
+
+        // The DNS-01 provider secrets (7.4.0) are masked in GET /settings like the other secrets.
+        private static void MaskAcmeDnsSecrets(AcmeSettings? acme)
+        {
+            if (acme == null) return;
+            AcmeDnsSettings dns = acme.Dns;
+            if (!String.IsNullOrEmpty(dns.Cloudflare.ApiToken)) dns.Cloudflare.ApiToken = MaskValue;
+            if (!String.IsNullOrEmpty(dns.Route53.SecretAccessKey)) dns.Route53.SecretAccessKey = MaskValue;
+            if (!String.IsNullOrEmpty(dns.Route53.SessionToken)) dns.Route53.SessionToken = MaskValue;
+            if (!String.IsNullOrEmpty(dns.Rfc2136.TsigSecret)) dns.Rfc2136.TsigSecret = MaskValue;
+            if (!String.IsNullOrEmpty(dns.Webhook.BearerToken)) dns.Webhook.BearerToken = MaskValue;
+        }
+
+        // A masked secret in a PUT /settings body keeps the stored value (before validation, so it validates the real one).
+        private static void RestoreAcmeDnsSecrets(AcmeSettings incoming, AcmeSettings live)
+        {
+            AcmeDnsSettings i = incoming.Dns;
+            AcmeDnsSettings l = live.Dns;
+            if (String.Equals(i.Cloudflare.ApiToken, MaskValue, StringComparison.Ordinal)) i.Cloudflare.ApiToken = l.Cloudflare.ApiToken;
+            if (String.Equals(i.Route53.SecretAccessKey, MaskValue, StringComparison.Ordinal)) i.Route53.SecretAccessKey = l.Route53.SecretAccessKey;
+            if (String.Equals(i.Route53.SessionToken, MaskValue, StringComparison.Ordinal)) i.Route53.SessionToken = l.Route53.SessionToken;
+            if (String.Equals(i.Rfc2136.TsigSecret, MaskValue, StringComparison.Ordinal)) i.Rfc2136.TsigSecret = l.Rfc2136.TsigSecret;
+            if (String.Equals(i.Webhook.BearerToken, MaskValue, StringComparison.Ordinal)) i.Webhook.BearerToken = l.Webhook.BearerToken;
+        }
 
         #endregion
 
@@ -43,7 +78,9 @@ namespace Switchboard.Core.Services
                     {
                         Enabled = false,
                         DirectoryUrl = _SwitchboardSettings?.Acme.DirectoryUrl,
-                        RenewBeforeDays = _SwitchboardSettings?.Acme.RenewBeforeDays ?? 30
+                        RenewBeforeDays = _SwitchboardSettings?.Acme.RenewBeforeDays ?? 30,
+                        ChallengeType = _SwitchboardSettings?.Acme.ChallengeType ?? AcmeChallengeTypeEnum.Http01,
+                        UseRenewalInfo = _SwitchboardSettings?.Acme.UseRenewalInfo ?? false
                     }).ConfigureAwait(false);
                     return;
                 }

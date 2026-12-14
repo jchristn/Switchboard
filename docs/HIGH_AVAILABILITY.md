@@ -148,6 +148,20 @@ Request history, credentials, users, and ACME certificates live in the database 
 answer an HTTP-01 challenge that another instance requested, and an instance adopts a certificate that another
 one renewed.
 
+With DNS-01 (`Acme.ChallengeType` `Dns01`, 7.4.0) the challenge lives in DNS, which every instance sees, so no
+listener has to answer it. Each instance adds its own TXT value beside any others at the same name and removes only
+its own afterwards, so two instances renewing at once do not disturb each other (a wildcard and its base name share
+a record name the same way). If an instance stops in the middle of an order, its value can stay in the zone; it is
+harmless (the ACME service only looks for the value of a pending challenge) and can be deleted by hand. Every
+instance needs the DNS provider's credentials, or the same `SwitchboardHostOptions.DnsProvider`.
+
+With `Acme.UseRenewalInfo` (7.4.0) the ACME service's renewal window, the random time chosen in it, and when to ask
+again are stored in the database: the first instance to ask stores them, the others read them, so the service is
+asked once per `Retry-After` for the whole cluster and every instance treats the same time as due. As with
+`RenewBeforeDays`, the first instance to renew stores the new certificate and the others adopt it at their next
+check instead of ordering another. A window in the past (for example after a revocation) makes every instance
+consider the certificate due at once; the one that orders first replaces it, and the others adopt the result.
+
 The dashboard talks to one instance's management API (on its own port, 9000 by default). Because
 sign-in sessions are per instance, a dashboard behind a round-robin balancer signs you out whenever a request
 lands on a different instance. Give the dashboard a fixed instance, or put the management port behind
