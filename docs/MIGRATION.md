@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.3.x to v7.4.0](#upgrading-from-v73x-to-v740)
 - [Upgrading from v7.3.0 to v7.3.1](#upgrading-from-v730-to-v731)
 - [Upgrading from v7.2.x to v7.3.0](#upgrading-from-v72x-to-v730)
 - [Upgrading from v7.1.x to v7.2.0](#upgrading-from-v71x-to-v720)
@@ -27,6 +28,31 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.3.x to v7.4.0
+
+Every new feature is off by default; a 7.3.x configuration behaves as before.
+
+**Native Prometheus scrape endpoint.** `Telemetry.Metrics.Prometheus` (`Enable` false, `Path` `/metrics`,
+`RequireAuthentication` true) serves every metric in the Prometheus text format on the management listener, at the
+root (not under `Management.BasePath`). It does not need `Telemetry.Enable` or an OpenTelemetry Collector. To move a
+Prometheus that scrapes the Collector to scraping Switchboard directly:
+
+1. Set `Telemetry.Metrics.Prometheus.Enable` to true and restart (`Enable` and `Path` are restart-required;
+   `RequireAuthentication` applies at once).
+2. Point a scrape job at `<switchboard>:9000/metrics` with a management bearer token (a read-only credential is
+   enough), or set `RequireAuthentication` to false on a management port that only Prometheus reaches.
+3. Remove the Collector job, or keep OTLP export off: scraping both counts every metric twice in dashboards that sum
+   over instances. Metric and label names are the same either way, so the provisioned Grafana dashboards need no
+   change.
+
+`PUT /settings` refuses a `Path` that is invalid or used by the management listener (`PrometheusPathInvalid`,
+`PrometheusPathConflict`); `/config/validate` also warns `PrometheusManagementDisabled` when `Management.Enable` is
+false. The OpenAPI document gains `GET /metrics` (tag `Metrics`), and the Postman collection a `managementUrl`
+variable for it. With the endpoint on, the analytics catalog's `GrafanaUrl` is reported even while OTLP metric export
+is off.
 
 ---
 

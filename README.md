@@ -119,7 +119,7 @@ Switchboard includes them, and when no setting expresses what you need, a hook c
 | L4 TCP | TCP listeners and endpoints for Redis, databases, MQTT, or any TCP protocol, with half-close, connection limits, idle and lifetime limits, IP filters, draining, PROXY protocol v2 to origins and from a load balancer in front, SNI capture, and a history row per connection ([TCP Proxy](#tcp-proxy)) |
 | Caching and shared state | RFC 9111 response cache per endpoint (revalidation, `Vary`, stale-while-revalidate, stale-if-error, miss coalescing, purge API) in memory, Redis, or PepperX; rate limits and learned affinity (for example `MCP-Session-Id`) shared across instances ([CACHING.md](docs/CACHING.md), [REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)) |
 | Security and TLS | TLS and mTLS per listener; certificates from Let's Encrypt or any ACME service, issued and renewed automatically; origin TLS with a private CA, server name, and client certificates; trusted proxies for forwarded headers; secrets masked in API responses ([Automatic TLS](#automatic-tls-acme--lets-encrypt)) |
-| Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
+| Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, an optional native Prometheus `/metrics` endpoint, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
 | Operations and dashboard | Management REST API with an OpenAPI document and Swagger UI; React dashboard in 14 languages (Arabic and Persian right to left) with dark mode, a setup wizard, and an API explorer; configuration in a JSON file and in SQLite or PostgreSQL, with API and dashboard changes applied live; liveness and readiness probes, instance drain, and graceful shutdown; several instances on one database ([DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md), [HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md)) |
 | Embedding and extensibility | The NuGet package with an explicit lifecycle (`SwitchboardHostOptions`, `StartAsync`, `StopAsync`) and configuration built in code; a decision hook that can allow, deny, answer, or rewrite each request and read small bodies; request body filters that inspect or refuse uploads as they stream; response and server-sent event transforms; WebSocket message interception; TCP session handlers; completion callbacks for metering and audit; origin drain from code ([EMBEDDING.md](docs/EMBEDDING.md)) |
 
@@ -2692,8 +2692,29 @@ Set `"GrafanaUrl": "http://localhost:3001"` (your Grafana's address) to give eve
 Grafana* link to the matching dashboard panel, with the chart's time range and filters; without it the links are
 hidden. Most fields require a restart to rewire the exporters; `Traces.PropagateToOrigin` and `GrafanaUrl` apply
 live. The OTLP
-`Headers` value is treated as a secret and masked by the management API. Switchboard exposes no metrics
-port of its own; Prometheus scrapes the Collector.
+`Headers` value is treated as a secret and masked by the management API. In the Docker stack Prometheus scrapes the
+Collector.
+
+### Scraping Switchboard directly (Prometheus)
+
+Since v7.4.0 Switchboard can also serve its metrics itself, for a Prometheus without an OpenTelemetry Collector.
+Turn on `Telemetry.Metrics.Prometheus` (restart required; it does not need `Telemetry.Enable`):
+
+```json
+"Telemetry": {
+  "Metrics": { "Prometheus": { "Enable": true, "Path": "/metrics", "RequireAuthentication": true } }
+}
+```
+
+The management listener then answers `GET /metrics` (port 9000 by default, at the root rather than under the API
+base path) in the Prometheus text format 0.0.4. With `RequireAuthentication` (the default) a scrape needs a
+management bearer token, which can be a read-only credential; set it to false to serve the metrics to anyone who can
+reach the management port. The metric and label names are the ones the Collector exports in the Docker stack
+(`switchboard_requests_total`, `switchboard_request_duration_seconds_bucket`, `http_server_request_duration_bucket`,
+with `service_instance_id` on every series), so the provisioned Grafana dashboards work against either source; scrape
+one or the other, not both. `Docker/telemetry/prometheus.yaml` has a commented scrape job, and
+[REST_API.md](docs/REST_API.md#prometheus-metrics) describes the endpoint. Scrapes are not recorded in management
+history. An embedding application can get the same text with `SwitchboardDaemon.GetPrometheusMetrics()`.
 
 ### Accessing Grafana
 

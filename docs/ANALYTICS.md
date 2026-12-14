@@ -1175,7 +1175,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
 | Field | Type | Meaning |
 |---|---|---|
 | `Enable`, `CaptureClients` | boolean | The current settings |
-| `GrafanaUrl` | string or null | `Telemetry.GrafanaUrl` while `Telemetry.Enable` and `Telemetry.Metrics.Enable` are on, else null. The dashboard links each chart to its Grafana panel when set |
+| `GrafanaUrl` | string or null | `Telemetry.GrafanaUrl` while `Telemetry.Enable` and `Telemetry.Metrics.Enable` are on, or (v7.4.0) `Telemetry.Metrics.Prometheus.Enable` is, else null. The dashboard links each chart to its Grafana panel when set |
 | `InstanceId` | string | The answering instance's id |
 | `Protocols` | string[] | Every protocol value, always all eight, in this order |
 | `Listeners`, `Endpoints`, `TcpEndpoints`, `Origins` | array | Values with records in the window, by `Count` descending, at most 100 each; the configured listeners with no records follow with `Count: 0` while there is room |
@@ -1918,7 +1918,9 @@ They do different jobs and are meant to be used together.
 
 - **OpenTelemetry, Prometheus, and Grafana** are fleet tooling: cumulative instruments scraped every few seconds,
   retention under Prometheus's control, alerting, and correlation with traces and logs. The provisioned Grafana
-  dashboards are organized by protocol (HTTP, TCP, shared).
+  dashboards are organized by protocol (HTTP, TCP, shared). Prometheus reads the instruments through the
+  OpenTelemetry Collector or (v7.4.0) straight from Switchboard's `/metrics` on the management listener
+  (`Telemetry.Metrics.Prometheus`, [REST_API.md](REST_API.md#prometheus-metrics)), under the same names.
 - **Analytics** is built in. It works with no telemetry stack, splits latency into first byte, origin, overhead,
   and connection setup, has per-endpoint and per-origin breakdowns, TCP session history, and slow requests, and
   sits next to request history. No Grafana dashboard reads analytics data, and no existing instrument gains a label.
@@ -1933,7 +1935,8 @@ off; analytics total time ends with the last body byte sent, and analytics split
 So an analytics p99 total is never shorter than the matching telemetry p99, and the gap points at slow clients or
 large bodies.
 
-**The dashboard links the two.** With `Telemetry.GrafanaUrl` set (and telemetry and metrics export on), every
+**The dashboard links the two.** With `Telemetry.GrafanaUrl` set (and telemetry and metrics export on, or the
+native Prometheus endpoint), every
 Analytics chart that has a matching panel in the provisioned dashboards gets an **Open in Grafana** link: the
 panel (`viewPanel`), the same window (a preset range as `now-1h` to `now-30d`, a custom window as epoch
 milliseconds), and the listener, endpoint, TCP endpoint, and origin filters as the dashboard variables. The

@@ -9,3 +9,16 @@ scrape_configs:
     static_configs:
       - targets:
           - otel-collector:8889
+
+  # Native scrape endpoint (v7.4.0): Switchboard serves the same metrics, under the same names, at /metrics on its
+  # management listener when Telemetry.Metrics.Prometheus.Enable is true in sb.json (restart required). Use it in
+  # place of the collector job above (scraping both would count every metric twice in the dashboards). The token is
+  # any management bearer token; drop the authorization block when Telemetry.Metrics.Prometheus.RequireAuthentication
+  # is false.
+  # - job_name: switchboard
+  #   metrics_path: /metrics
+  #   authorization:
+  #     credentials: sbadmin
+  #   static_configs:
+  #     - targets:
+  #         - switchboard:9000
