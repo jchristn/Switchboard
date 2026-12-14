@@ -121,6 +121,7 @@ function ObservabilityView() {
 
   const enabled = Boolean(telemetry?.enable);
   const metrics = telemetry?.metrics ?? {};
+  const prometheus = metrics.prometheus ?? {};
   const traces = telemetry?.traces ?? {};
   const logs = telemetry?.logs ?? {};
   const otlp = telemetry?.otlp ?? {};
@@ -271,6 +272,23 @@ function ObservabilityView() {
               <Badge tone="info" title={t('observability.protocolValueTip')}>
                 {otlp.protocol || 'grpc'}
               </Badge>
+            </dd>
+          </div>
+          <div className="obs-detail__row" data-testid="obs-prometheus">
+            <dt title={t('observability.prometheusScrapeTip')}>{t('observability.prometheusScrape')}</dt>
+            <dd title={t('observability.prometheusScrapeTip')}>
+              {prometheus.enable ? (
+                <>
+                  <CopyableId value={prometheus.path || '/metrics'} />{' '}
+                  <Badge tone={prometheus.requireAuthentication === false ? 'warning' : 'success'}>
+                    {prometheus.requireAuthentication === false
+                      ? t('observability.prometheusNoToken')
+                      : t('observability.prometheusTokenRequired')}
+                  </Badge>
+                </>
+              ) : (
+                <Badge tone="neutral">{t('observability.off')}</Badge>
+              )}
             </dd>
           </div>
           <div className="obs-detail__row">

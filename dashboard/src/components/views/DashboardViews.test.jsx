@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import i18n from '../../i18n';
 import { readFileSync } from 'node:fs';
@@ -533,6 +533,21 @@ describe('ObservabilityView', () => {
     expect(tcp).toHaveAttribute('title', t('observability.openDashboardTip', { name: '21 TCP connections' }));
     expect(screen.getByText('10 HTTP traffic and endpoints')).toHaveAttribute('href', expect.stringContaining('/d/sb-traffic?'));
     expect(screen.getByText('Switchboard / TCP')).toBeInTheDocument();
+    expect(screen.getByTestId('obs-prometheus')).toHaveTextContent(t('observability.off'));
+  });
+
+  it('shows the Prometheus scrape endpoint path and whether it needs a token (7.4.0)', async () => {
+    mocks.auth.apiClient = {
+      getSettings: vi.fn().mockResolvedValue({
+        telemetry: { enable: false, metrics: { enable: true, prometheus: { enable: true, path: '/ops/metrics', requireAuthentication: false } }, traces: {}, logs: {}, otlp: {} },
+      }),
+    };
+    inRouter(<ObservabilityView />);
+    await screen.findByText('Grafana');
+    const row = screen.getByTestId('obs-prometheus');
+    expect(within(row).getByText(t('observability.prometheusScrape'))).toHaveAttribute('title', t('observability.prometheusScrapeTip'));
+    expect(row).toHaveTextContent('/ops/metrics');
+    expect(row).toHaveTextContent(t('observability.prometheusNoToken'));
   });
 });
 
