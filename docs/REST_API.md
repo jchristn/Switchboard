@@ -372,6 +372,7 @@ naming the field (see [Policy Validation Errors](#policy-validation-errors)).
 |---|---|---|
 | Endpoint | `Hosts` | 64 |
 | Endpoint | `MatchConditions` | 64 |
+| Endpoint | `Match` (v7.4.0) | 8 levels, 128 nodes |
 | Endpoint | `HeaderRules` | 128 |
 | Endpoint | `PinningRules` | 64 |
 | Endpoint | `PinningRules[n].Values` | 256 |
@@ -2124,6 +2125,7 @@ rest by count); `originCount` is the full count.
 | `InvalidRoutePattern` | error | A route's `UrlPattern` is invalid (for example a catch-all that is not the last segment); the entry also carries `endpoint` and `pattern` |
 | `InvalidEndpointPolicy` | error | An endpoint policy is invalid (CIDR, regex, template variable, CORS, API key, JWT, pinning to an unmapped origin, ...); one entry per problem, with `endpoint` |
 | `InvalidResponseModeRule` | error | An endpoint's `Hooks.ResponseModeRules` is invalid: more than 32 rules, a null rule, a `ContentType` that is not `type/subtype`, `type/*`, or `*/*` without parameters, or a `Mode` other than `HeadersOnly`, `Buffered`, `EventStream`, or `Stream`; one entry per problem, with `endpoint` (v7.2.0) |
+| `InvalidMatchExpression` | error | An endpoint's `Match` expression is invalid: a node that sets none or more than one of `All`, `Any`, `Not`, `Condition`, an empty group, more than 8 levels or 128 nodes, or a condition problem (missing value, invalid header name, `Cidr` entry, or a regex the non-backtracking engine does not support). The message names the node's path, for example `Match.Any[1].Not.Condition (Header 'x-beta'): ...`; one entry per problem, with `endpoint` (v7.4.0) |
 | `InvalidOriginPolicy` | error | An origin's `HealthCheckRules` are invalid (status list, header name, `HostHeader`); one entry per problem, with `origin` |
 | `HttpEndpointRequiresHttpOrigin` | error | A mapping sends an HTTP endpoint to a `Tcp` origin; with `endpoint` and `origin` |
 | `InvalidHealthFrom` | error | An origin's `HealthFrom` is invalid (see [above](#origin-type-healthfrom-and-labels-errors)); with `origin` |
@@ -2200,6 +2202,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `AnalyticsLiveResponse`, `AnalyticsLiveInstance`, `AnalyticsLiveListener`, `AnalyticsLiveConnection`, `AnalyticsLiveDrainingOrigin`, `AnalyticsLiveInstanceDrain` | [ANALYTICS.md, `GET /analytics/live`](ANALYTICS.md#get-analyticslive) |
 | `AnalyticsResetResponse` | [ANALYTICS.md, `DELETE /analytics?confirm=true`](ANALYTICS.md#delete-analyticsconfirmtrue) |
 | `MatchCondition` | [POLICIES.md, MatchConditions](POLICIES.md#matchconditions) |
+| `MatchExpression` | [POLICIES.md, Match](POLICIES.md#match) |
 | `HeaderRule` | [POLICIES.md, HeaderRules](POLICIES.md#headerrules) |
 | `RateLimitPolicy` | [POLICIES.md, RateLimit](POLICIES.md#ratelimit) |
 | `CorsPolicy` | [POLICIES.md, Cors](POLICIES.md#cors) |
@@ -2458,7 +2461,8 @@ A single health check result within the rolling history window.
 | `MaxCaptureRequestBodySize` | integer | No | 65536 | Max request body capture size |
 | `MaxCaptureResponseBodySize` | integer | No | 65536 | Max response body capture size |
 | `Hosts` | string[] | No | `[]` | Host names served (exact or `*.example.com`); empty means any host. At most 64 |
-| `MatchConditions` | array | No | `[]` | Header, query, or cookie conditions every route requires. At most 64 |
+| `MatchConditions` | array | No | `[]` | Conditions every route requires (header, query, cookie; since v7.4.0 also method, path, host, client address). At most 64 |
+| `Match` | object | No | null | Composable match expression (v7.4.0): `All`, `Any`, and `Not` groups over conditions, combined with `MatchConditions` by AND. At most 8 levels and 128 nodes; problems are rejected with `400` naming the node's path. See [POLICIES.md, Match](POLICIES.md#match) |
 | `HeaderRules` | array | No | `[]` | Request and response header add/set/remove rules. At most 128 |
 | `RateLimit` | object | No | disabled | Per-client rate limit: a token bucket per instance, or a sliding window shared across instances (`Scope`) |
 | `Cors` | object | No | null | CORS policy; null inherits the global `Cors` setting |
@@ -2484,6 +2488,12 @@ The policy objects are summarized below with their defaults. Every field, range,
   "MatchConditions": [
     { "Source": "Header", "Name": "x-api-version", "Operator": "Equals", "Value": "2", "IgnoreCase": false }
   ],
+  "Match": {
+    "Any": [
+      { "Condition": { "Source": "Cookie", "Name": "beta", "Operator": "Present" } },
+      { "Not": { "Condition": { "Source": "ClientIp", "Operator": "Cidr", "Value": "203.0.113.0/24" } } }
+    ]
+  },
   "HeaderRules": [
     { "Phase": "Request", "Action": "Set", "Name": "x-client-ip", "Value": "{client_ip}" }
   ],
@@ -2526,8 +2536,9 @@ The policy objects are summarized below with their defaults. Every field, range,
 
 | Object | Values |
 |--------|--------|
-| `MatchConditions[].Source` | `Header`, `Query`, `Cookie` |
-| `MatchConditions[].Operator` | `Equals`, `NotEquals`, `Present`, `Absent`, `Prefix`, `Suffix`, `Contains`, `Regex`, `In` |
+| `MatchConditions[].Source` (and `Match` conditions) | `Header`, `Query`, `Cookie`, `Method`, `Path`, `Host`, `ClientIp` (the last four v7.4.0) |
+| `MatchConditions[].Operator` (and `Match` conditions) | `Equals`, `NotEquals`, `Present`, `Absent`, `Prefix`, `Suffix`, `Contains`, `Regex`, `In`, `Cidr` (v7.4.0) |
+| `Match` node | exactly one of `All` (array), `Any` (array), `Not` (object), `Condition` (a `MatchCondition`) |
 | `HeaderRules[].Phase` / `.Action` | `Request`, `Response` / `Add`, `Set`, `Remove` |
 | `KeySource` (rate limit, affinity, pinning) | `ClientIp`, `Header`, `Cookie`, `Query`, `RouteParameter`, `AuthIdentity`, `Global` (rate limit only) |
 | `IpFilter.Mode` | `Allow`, `Deny` |

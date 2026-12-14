@@ -501,7 +501,9 @@ Host names this endpoint serves: an exact name, `*.example.com`, or `*`. Leave e
 
 #### Match Conditions
 
-Conditions on a request **Header**, **Query** parameter, or **Cookie** that must all hold for the endpoint's routes to match. Operators: Equals, Not equals, Present, Absent, Starts with, Ends with, Contains, Regex, In list (comma-separated). **Ignore case** applies to value comparisons.
+Conditions on a request **Header**, **Query** parameter, or **Cookie** (these need a **Name**), or on the request **Method**, **Path**, **Host**, or **Client IP** (no name), that must all hold for the endpoint's routes to match. Operators: Equals, Not equals, Present, Absent, Starts with, Ends with, Contains, Regex, In list (comma-separated), and In IP range (comma-separated addresses or CIDR ranges, usually with Client IP). **Ignore case** applies to value comparisons.
+
+Below the list, **Match expression** adds OR and NOT logic. **Create match expression** starts an **All** group with one condition. Each group has an **All** / **Any** / **Not** toggle (every entry holds, at least one holds, its single entry does not hold), and **Add condition** and **Add group** buttons; nested groups start as **Any**. The line under **Reads as:** shows the whole expression, for example `ANY(header x-beta = "1", ALL(client IP in 10.0.0.0/8, NOT(cookie legacy present)))`. When the list and the expression are both set, a request must satisfy both. An expression can be at most 8 levels deep with 128 entries, and its Regex conditions cannot use lookarounds or backreferences. **Remove expression** deletes the expression and keeps the list. The endpoint's **Match** badge shows the same summary in its tooltip.
 
 #### Header Rules
 

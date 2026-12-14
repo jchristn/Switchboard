@@ -26,6 +26,7 @@ import {
   buildEndpointPayload,
   validateEndpointPolicies,
   activePolicyBadges,
+  endpointMatchSummary,
   deepEqual,
 } from '../../utils/policies';
 import EndpointPolicyEditor from '../policies/EndpointPolicyEditor';
@@ -275,7 +276,15 @@ function policyBadgesTip(t, endpoint) {
   const badges = activePolicyBadges(endpoint);
   if (badges.length === 0) return t('endpoints.policiesNoneTip');
   return t('endpoints.policiesCellTip', {
-    list: badges.map((b) => `${t(`policies.badges.${b.key}`)}: ${t(`endpoints.policyBadgeTip.${b.key}`)}`).join('\n'),
+    list: badges
+      .map((b) => {
+        const tip =
+          b.key === 'match'
+            ? t('endpoints.policyBadgeTip.match', { summary: endpointMatchSummary(endpoint, t) })
+            : t(`endpoints.policyBadgeTip.${b.key}`);
+        return `${t(`policies.badges.${b.key}`)}: ${tip}`;
+      })
+      .join('\n'),
   });
 }
 

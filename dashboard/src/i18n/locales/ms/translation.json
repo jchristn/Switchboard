@@ -1494,7 +1494,8 @@
       "affinity": "Kuki afiniti bertandatangan mengekalkan setiap klien pada pelayan asal yang sama.",
       "hosts": "Hanya permintaan untuk nama Host yang disenaraikan sepadan dengan endpoint ini.",
       "headerRules": "Peraturan pengepala menambah, menetapkan atau membuang pengepala permintaan atau respons.",
-      "hooks": "Cangkuk daripada aplikasi hos melihat permintaan atau mesej WebSocket titik akhir ini."
+      "hooks": "Cangkuk daripada aplikasi hos melihat permintaan atau mesej WebSocket titik akhir ini.",
+      "match": "Hanya permintaan yang turut memenuhi {{summary}} menggunakan endpoint ini."
     },
     "colLoadBalancingTip": "Mod pengimbangan beban yang digunakan untuk memilih pelayan asal bagi setiap permintaan. Layangkan tetikus pada nilai untuk melihat fungsinya.",
     "colActionsTip": "Lihat, urus laluan, lihat JSON, edit atau padam endpoint.",
@@ -2372,7 +2373,7 @@
       "tip": "Nama hos yang dijawab oleh endpoint ini: nama tepat (api.example.com), kad bebas di awal (*.example.com), atau * untuk sebarang hos. Padanan tepat mengalahkan kad bebas, yang mengalahkan endpoint tanpa hos. Kosong menghidangkan setiap hos."
     },
     "match": {
-      "help": "Setiap syarat mesti dipenuhi supaya permintaan sepadan dengan laluan endpoint ini.",
+      "help": "Syarat yang mesti dipenuhi oleh permintaan, selain laluan dan kaedah, untuk menggunakan laluan endpoint ini. Setiap syarat dalam senarai mesti dipenuhi. Untuk logik ATAU dan BUKAN, bina ungkapan padanan di bawah; jika kedua-duanya ditetapkan, permintaan mesti memenuhi kedua-duanya.",
       "source": "Sumber",
       "name": "Nama",
       "operator": "Operator",
@@ -2384,7 +2385,11 @@
       "sources": {
         "Header": "Pengepala",
         "Query": "Pertanyaan",
-        "Cookie": "Kuki"
+        "Cookie": "Kuki",
+        "Method": "Kaedah",
+        "Path": "Laluan",
+        "Host": "Hos",
+        "ClientIp": "IP klien"
       },
       "operators": {
         "Equals": "Sama dengan",
@@ -2395,15 +2400,20 @@
         "Suffix": "Berakhir dengan",
         "Contains": "Mengandungi",
         "Regex": "Regex",
-        "In": "Dalam senarai"
+        "In": "Dalam senarai",
+        "Cidr": "Dalam julat IP"
       },
-      "sourceTip": "Bahagian permintaan yang diperiksa: pengepala, parameter rentetan pertanyaan atau kuki.",
+      "sourceTip": "Bahagian permintaan yang diperiksa: pengepala, parameter pertanyaan atau kuki (memerlukan nama), atau kaedah, laluan, hos atau alamat IP klien (tanpa nama).",
       "sourceTips": {
         "Header": "Periksa pengepala permintaan (nama tidak sensitif huruf besar-kecil).",
         "Query": "Periksa parameter rentetan pertanyaan.",
-        "Cookie": "Periksa kuki permintaan."
+        "Cookie": "Periksa kuki permintaan.",
+        "Method": "Kaedah permintaan dalam huruf besar, contohnya GET. Tanpa nama.",
+        "Path": "Laluan permintaan tanpa rentetan pertanyaan, contohnya /api/users. Tanpa nama.",
+        "Host": "Nama hos yang diminta dalam huruf kecil, tanpa port. Tanpa nama.",
+        "ClientIp": "Alamat IP klien, selepas pengepala pemajuan daripada proksi dipercayai digunakan. Tanpa nama; biasanya digunakan dengan Dalam julat IP."
       },
-      "nameTip": "Nama pengepala, parameter pertanyaan atau kuki untuk diperiksa, contohnya X-Api-Version. Diperlukan.",
+      "nameTip": "Nama pengepala, parameter pertanyaan atau kuki yang diperiksa, contohnya X-Api-Version. Wajib bagi sumber tersebut.",
       "operatorTip": "Cara nilai permintaan dibandingkan dengan Nilai. Setiap syarat pada endpoint mesti dipenuhi supaya laluannya sepadan.",
       "operatorTips": {
         "Equals": "Sepadan apabila nilai tepat sama dengan Nilai.",
@@ -2413,14 +2423,91 @@
         "Prefix": "Sepadan apabila nilai bermula dengan Nilai.",
         "Suffix": "Sepadan apabila nilai berakhir dengan Nilai.",
         "Contains": "Sepadan apabila nilai mengandungi Nilai di mana-mana.",
-        "Regex": "Sepadan apabila nilai sepadan dengan ungkapan nalar .NET dalam Nilai. Penilaian dihadkan kepada 100 ms; tamat masa dikira sebagai tidak sepadan.",
-        "In": "Sepadan apabila nilai sama dengan salah satu entri dipisahkan koma dalam Nilai."
+        "Regex": "Sepadan apabila nilai sepadan dengan ungkapan nalar .NET dalam Nilai. Dalam senarai, penilaian dihadkan kepada 100 ms dan tamat masa dikira sebagai tidak sepadan. Dalam ungkapan padanan, corak dijalankan pada enjin tanpa jejak balik, jadi rujukan balik, lookaround, kumpulan atomik dan syarat tidak dibenarkan.",
+        "In": "Sepadan apabila nilai sama dengan salah satu entri dipisahkan koma dalam Nilai.",
+        "Cidr": "Sepadan apabila nilai ialah alamat IP di dalam salah satu alamat atau julat CIDR yang dipisahkan koma dalam Nilai, contohnya 10.0.0.0/8, 2001:db8::/32. Biasanya digunakan dengan IP klien."
       },
-      "valueTip": "Nilai untuk dibandingkan. Untuk Regex, ungkapan nalar .NET; untuk Dalam senarai, senarai dipisahkan koma.",
+      "valueTip": "Nilai untuk dibandingkan. Untuk Regex, ungkapan nalar .NET; untuk Dalam senarai, senarai dipisahkan koma; untuk Dalam julat IP, alamat IP atau julat CIDR dipisahkan koma.",
       "valueUnusedTip": "Tidak digunakan: Wujud dan Tiada hanya menyemak sama ada atribut wujud.",
-      "ignoreCaseTip": "Bandingkan tanpa mengambil kira huruf besar-kecil (untuk Sama dengan, Tidak sama dengan, Bermula dengan, Berakhir dengan, Mengandungi, Regex dan Dalam senarai). Mati secara lalai.",
-      "addRowTip": "Tambah syarat lain. Semua syarat mesti dipenuhi; endpoint dengan syarat dicuba sebelum endpoint tanpa syarat.",
-      "removeTip": "Padam syarat padanan ini. Endpoint kemudian akan memadankan permintaan tanpa mengira atribut ini."
+      "ignoreCaseTip": "Bandingkan tanpa mengambil kira huruf besar-kecil (untuk Sama dengan, Tidak sama dengan, Bermula dengan, Berakhir dengan, Mengandungi, Regex dan Dalam senarai; bukan Dalam julat IP). Mati secara lalai.",
+      "addRowTip": "Tambah syarat lain ke senarai. Semua syarat mesti dipenuhi; endpoint dengan syarat atau ungkapan padanan dicuba sebelum endpoint tanpanya.",
+      "removeTip": "Padam syarat padanan ini. Endpoint kemudian akan memadankan permintaan tanpa mengira atribut ini.",
+      "flatTitle": "Syarat (semua mesti dipenuhi)",
+      "flatTitleTip": "Senarai ringkas: setiap syarat mesti dipenuhi. Jika ungkapan padanan juga ditetapkan, senarai dan ungkapan mesti dipenuhi.",
+      "nameUnusedTip": "Tidak digunakan: Kaedah, Laluan, Hos dan IP klien membaca atribut secara terus dan tidak mempunyai nama.",
+      "valueHintCidr": "Alamat atau julat CIDR, dipisahkan koma",
+      "summary": {
+        "sources": {
+          "Header": "pengepala",
+          "Query": "pertanyaan",
+          "Cookie": "kuki",
+          "Method": "kaedah",
+          "Path": "laluan",
+          "Host": "hos",
+          "ClientIp": "IP klien"
+        },
+        "operators": {
+          "Equals": "=",
+          "NotEquals": "≠",
+          "Present": "wujud",
+          "Absent": "tiada",
+          "Prefix": "bermula dengan",
+          "Suffix": "berakhir dengan",
+          "Contains": "mengandungi",
+          "Regex": "sepadan dengan",
+          "In": "dalam",
+          "Cidr": "dalam"
+        },
+        "kinds": {
+          "all": "SEMUA",
+          "any": "MANA-MANA",
+          "not": "BUKAN"
+        },
+        "leaf": "{{subject}} {{op}} {{value}}",
+        "leafNoValue": "{{subject}} {{op}}",
+        "ignoreCase": "{{text}} (abaikan huruf besar-kecil)",
+        "and": "DAN"
+      },
+      "expr": {
+        "title": "Ungkapan padanan",
+        "titleTip": "Pepohon pilihan kumpulan Semua, Mana-mana dan Bukan ke atas syarat, untuk logik ATAU dan BUKAN yang tidak dapat dinyatakan oleh senarai ringkas.",
+        "help": "Gabungkan syarat dengan Semua (setiap entri dipenuhi), Mana-mana (sekurang-kurangnya satu entri dipenuhi) dan Bukan (entrinya tidak dipenuhi). Jika senarai di atas juga mempunyai syarat, permintaan mesti memenuhi senarai dan ungkapan. Paling banyak {{depth}} aras dan {{nodes}} entri kesemuanya.",
+        "none": "Tiada ungkapan padanan.",
+        "create": "Cipta ungkapan padanan",
+        "createTip": "Mulakan ungkapan dengan kumpulan Semua yang memegang satu syarat. Tukar kumpulan kepada Mana-mana atau Bukan, dan tambah syarat atau kumpulan bersarang.",
+        "removeAll": "Buang ungkapan",
+        "removeAllTip": "Padam keseluruhan ungkapan padanan. Senarai syarat di atas dikekalkan.",
+        "summaryLabel": "Dibaca sebagai:",
+        "summaryTip": "Keseluruhan ungkapan dalam satu baris, seperti yang dinilai oleh pelayan.",
+        "kind": "Jenis kumpulan",
+        "kinds": {
+          "all": "Semua",
+          "any": "Mana-mana",
+          "not": "Bukan",
+          "condition": "Syarat"
+        },
+        "kindTips": {
+          "all": "Semua: dipenuhi apabila setiap entri dipenuhi (DAN).",
+          "any": "Mana-mana: dipenuhi apabila sekurang-kurangnya satu entri dipenuhi (ATAU).",
+          "not": "Bukan: menafikan satu-satunya entrinya, jadi dipenuhi apabila entri itu tidak dipenuhi. Kumpulan dengan beberapa entri yang ditukar kepada Bukan mengekalkannya dalam kumpulan bersarang: Bukan bagi Mana-mana bermaksud tiada satu pun daripadanya."
+        },
+        "kindHelp": {
+          "all": "Setiap entri mesti dipenuhi.",
+          "any": "Sekurang-kurangnya satu entri mesti dipenuhi.",
+          "not": "Entri itu tidak boleh dipenuhi."
+        },
+        "addCondition": "Tambah syarat",
+        "addConditionTip": "Tambah syarat ke kumpulan ini.",
+        "addGroup": "Tambah kumpulan",
+        "addGroupTip": "Tambah kumpulan bersarang ke kumpulan ini. Ia bermula sebagai Mana-mana dengan satu syarat.",
+        "depthLimitTip": "Ungkapan boleh mempunyai paling banyak {{max}} aras kedalaman.",
+        "removeGroup": "Buang kumpulan",
+        "removeGroupTip": "Padam kumpulan ini dan semua isinya.",
+        "removeConditionTip": "Padam syarat ini daripada kumpulannya.",
+        "emptyGroup": "Kumpulan ini tiada entri. Tambah syarat atau kumpulan.",
+        "emptyNot": "Bukan memerlukan satu entri. Tambah syarat atau kumpulan.",
+        "unknownNode": "Entri ini bukan syarat atau kumpulan dan tidak boleh disimpan. Buangnya."
+      }
     },
     "headers": {
       "help": "Tambah, tetapkan atau buang pengepala permintaan yang dihantar ke pelayan asal dan pengepala respons yang dikembalikan kepada klien. Peraturan dijalankan mengikut susunan.",
@@ -2839,7 +2926,8 @@
       "compression": "Pemampatan",
       "cache": "Cache",
       "history": "Sejarah",
-      "hooks": "Cangkuk"
+      "hooks": "Cangkuk",
+      "match": "Syarat"
     },
     "origin": {
       "healthRules": "Peraturan semakan kesihatan",
@@ -3162,7 +3250,17 @@
       "learnedRefreshInterval": "Selang pembaharuan hayat ({{value}}) mesti kurang daripada separuh hayat entri dipelajari ({{ttl}}).",
       "responseModeRuleType": "Peraturan mod respons {{n}}: '{{value}}' bukan type/subtype, type/* atau */* (tanpa parameter).",
       "responseModeRuleMode": "Peraturan mod respons {{n}}: pilih HeadersOnly, Buffered, EventStream atau Stream.",
-      "responseModeRulesTooMany": "Paling banyak {{max}} peraturan mod respons dibenarkan."
+      "responseModeRulesTooMany": "Paling banyak {{max}} peraturan mod respons dibenarkan.",
+      "matchCidr": "Syarat padanan {{n}}: \"{{value}}\" bukan alamat IP atau julat CIDR.",
+      "matchExprNode": "Ungkapan padanan di {{where}}: setiap entri mesti tepat satu daripada Semua, Mana-mana, Bukan atau syarat.",
+      "matchExprEmpty": "Ungkapan padanan di {{where}}: kumpulan tiada entri.",
+      "matchExprDepth": "Ungkapan padanan di {{where}}: bersarang lebih dalam daripada {{max}} aras.",
+      "matchExprNodes": "Ungkapan padanan mempunyai {{total}} entri; paling banyak {{max}} dibenarkan.",
+      "matchExprName": "Ungkapan padanan di {{where}}: syarat {{source}} memerlukan nama.",
+      "matchExprHeaderName": "Ungkapan padanan di {{where}}: \"{{value}}\" bukan nama pengepala yang sah.",
+      "matchExprValue": "Ungkapan padanan di {{where}}: operator {{op}} memerlukan nilai.",
+      "matchExprCidr": "Ungkapan padanan di {{where}}: \"{{value}}\" bukan alamat IP atau julat CIDR.",
+      "matchExprRegex": "Ungkapan padanan di {{where}}: ungkapan nalar menggunakan rujukan balik, lookaround, kumpulan atomik atau syarat, yang tidak disokong oleh ungkapan padanan."
     },
     "showTip": "Dedahkan rahsia sebagai teks biasa supaya anda dapat menyemaknya. Pastikan tiada sesiapa dapat melihat skrin anda.",
     "hideTip": "Topengkan rahsia semula.",
@@ -3190,7 +3288,7 @@
     },
     "sectionTips": {
       "hosts": "Hadkan endpoint ini kepada nama Host tertentu, contohnya api.example.com atau *.example.com. Kosong menghidangkan setiap hos.",
-      "match": "Syarat pengepala, pertanyaan atau kuki tambahan yang mesti dipenuhi permintaan, selain laluan dan kaedah, untuk menggunakan endpoint ini.",
+      "match": "Syarat tambahan yang mesti dipenuhi oleh permintaan, selain laluan dan kaedah, untuk menggunakan endpoint ini: pengepala, pertanyaan, kuki, kaedah, laluan, hos atau IP klien, sebagai senarai (semua mesti dipenuhi) dan ungkapan Semua / Mana-mana / Bukan pilihan.",
       "headers": "Tambah, tetapkan atau buang pengepala pada permintaan yang dihantar ke pelayan asal atau pada respons yang dikembalikan kepada klien.",
       "rateLimit": "Had baldi token bagi setiap klien. Permintaan melebihi had mendapat 429 Too Many Requests dengan Retry-After.",
       "cors": "Pengepala merentas asal yang membolehkan aplikasi pelayar di laman lain memanggil endpoint ini. Secara lalai dasar CORS global daripada Tetapan terpakai.",
@@ -3222,7 +3320,8 @@
       "compression": "Respons dimampatkan untuk klien yang menghantar pengepala Accept-Encoding yang sepadan, atau badan permintaan termampat dinyahkod sebelum sampai ke origin.",
       "cache": "Cache respons dihidupkan: permintaan GET dan HEAD berulang boleh dijawab daripada cache (X-Cache: HIT).",
       "history": "Sejarah permintaan untuk titik akhir ini disampel atau dimatikan.",
-      "hooks": "Cangkuk keputusan atau pemintas WebSocket daripada aplikasi yang membenamkan Switchboard berjalan pada titik akhir ini."
+      "hooks": "Cangkuk keputusan atau pemintas WebSocket daripada aplikasi yang membenamkan Switchboard berjalan pada titik akhir ini.",
+      "match": "Permintaan juga mesti memenuhi: {{summary}}"
     },
     "cache": {
       "help": "Respons dalam cache mengikut pengepala pelayan asal: Cache-Control, Expires, ETag, Last-Modified dan Vary menentukan apa yang disimpan dan untuk berapa lama. Respons no-store, private, Set-Cookie dan Vary: * tidak pernah disimpan. Setiap respons pada endpoint ini membawa X-Cache (HIT, MISS, REVALIDATED atau BYPASS).",

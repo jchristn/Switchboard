@@ -12,6 +12,11 @@
 	</ItemGroup>
 
 	<ItemGroup>
+		<!-- V74Unit_Cli and V74Int_Cli run the command-line logic in process. -->
+		<InternalsVisibleTo Include="Test.Shared" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<Folder Include="assets\" />
 	</ItemGroup>
 

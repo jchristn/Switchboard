@@ -517,6 +517,17 @@ as `DuplicateOriginAddress` or `HookHandlerNotRegistered` for a key the current 
 stop the apply. They are logged and returned, and match what `POST /config/validate` reports for the same
 configuration. Assign the callbacks before applying, as the sample does, so the hook check sees them.
 
+To check a whole settings object before constructing a daemon (7.4.0), call
+`SwitchboardSettingsValidator.Validate(settings, callbacks)`. It runs the same checks on the settings' origins,
+endpoints, and TCP endpoints, plus the listener and management port rules, the global policies `PUT /settings`
+refuses (`InvalidGlobalPolicy`, `InvalidAcmeSettings`), and the deprecated sections (`DeprecatedSetting` warnings,
+applied to the object as startup applies them). It binds no port, probes none, and opens no database; the standalone
+server's `validate` command is built on it.
+
+Endpoint `Match` expressions (7.4.0, `MatchExpression` with `All`, `Any`, `Not`, and `Condition`) are evaluated by
+`MatchExpressionEvaluator.Evaluate(expression, facts)`; an application can call it too, with a `RequestFacts` it
+builds (for example from a decision hook's context). Validate them with `PolicyValidator.ValidateMatchExpression`.
+
 When the configuration is valid, the database rows are replaced in one transaction and the running configuration
 follows in the same step, under the lock the background reload also takes, so a reload a moment later never
 brings back something the apply removed. Applied resources count as the host's own, exactly like resources from a

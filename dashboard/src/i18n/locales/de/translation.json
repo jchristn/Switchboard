@@ -1494,7 +1494,8 @@
       "affinity": "Ein signiertes Affinitäts-Cookie hält jeden Client beim selben Ursprungsserver.",
       "hosts": "Nur Anfragen für die aufgeführten Host-Namen passen auf diesen Endpunkt.",
       "headerRules": "Header-Regeln fügen Anfrage- oder Antwort-Header hinzu, setzen oder entfernen sie.",
-      "hooks": "Hooks der einbettenden Anwendung sehen die Anfragen oder WebSocket-Nachrichten dieses Endpunkts."
+      "hooks": "Hooks der einbettenden Anwendung sehen die Anfragen oder WebSocket-Nachrichten dieses Endpunkts.",
+      "match": "Nur Anfragen, die außerdem {{summary}} erfüllen, verwenden diesen Endpunkt."
     },
     "colLoadBalancingTip": "Lastverteilungsmodus, mit dem für jede Anfrage ein Ursprungsserver gewählt wird. Fahren Sie mit der Maus über einen Wert, um zu sehen, was er bewirkt.",
     "colActionsTip": "Endpunkt anzeigen, Routen verwalten, als JSON anzeigen, bearbeiten oder löschen.",
@@ -2375,7 +2376,7 @@
       "tip": "Hostnamen, für die dieser Endpunkt antwortet: ein exakter Name (api.example.com), ein führender Platzhalter (*.example.com) oder * für jeden Host. Exakte Treffer haben Vorrang vor Platzhaltern, diese vor hostunabhängigen Endpunkten. Leer bedient jeden Host."
     },
     "match": {
-      "help": "Jede Bedingung muss erfüllt sein, damit eine Anfrage den Routen dieses Endpunkts entspricht.",
+      "help": "Bedingungen, die eine Anfrage zusätzlich zu Pfad und Methode erfüllen muss, um die Routen dieses Endpunkts zu verwenden. Jede Bedingung der Liste muss erfüllt sein. Für ODER- und NICHT-Logik erstellen Sie unten einen Übereinstimmungsausdruck; sind beide gesetzt, muss die Anfrage beide erfüllen.",
       "source": "Quelle",
       "name": "Name",
       "operator": "Operator",
@@ -2387,7 +2388,11 @@
       "sources": {
         "Header": "Header",
         "Query": "Abfrage",
-        "Cookie": "Cookie"
+        "Cookie": "Cookie",
+        "Method": "Methode",
+        "Path": "Pfad",
+        "Host": "Host",
+        "ClientIp": "Client-IP"
       },
       "operators": {
         "Equals": "Gleich",
@@ -2398,15 +2403,20 @@
         "Suffix": "Endet mit",
         "Contains": "Enthält",
         "Regex": "Regex",
-        "In": "In Liste"
+        "In": "In Liste",
+        "Cidr": "Im IP-Bereich"
       },
-      "sourceTip": "Welchen Teil der Anfrage geprüft wird: einen Header, einen Query-String-Parameter oder ein Cookie.",
+      "sourceTip": "Welcher Teil der Anfrage geprüft wird: ein Header, ein Abfrageparameter oder ein Cookie (diese brauchen einen Namen) oder Methode, Pfad, Host oder Client-IP-Adresse (ohne Namen).",
       "sourceTips": {
         "Header": "Prüft einen Anfrage-Header (Namen ohne Beachtung der Groß- und Kleinschreibung).",
         "Query": "Prüft einen Query-String-Parameter.",
-        "Cookie": "Prüft ein Anfrage-Cookie."
+        "Cookie": "Prüft ein Anfrage-Cookie.",
+        "Method": "Die Anfragemethode in Großbuchstaben, zum Beispiel GET. Ohne Namen.",
+        "Path": "Der Anfragepfad ohne Abfragezeichenfolge, zum Beispiel /api/users. Ohne Namen.",
+        "Host": "Der angefragte Hostname in Kleinbuchstaben, ohne Port. Ohne Namen.",
+        "ClientIp": "Die Client-IP-Adresse, nachdem Weiterleitungs-Header vertrauenswürdiger Proxys angewendet wurden. Ohne Namen; meist mit „Im IP-Bereich“ verwendet."
       },
-      "nameTip": "Name des zu prüfenden Headers, Query-Parameters oder Cookies, zum Beispiel X-Api-Version. Erforderlich.",
+      "nameTip": "Name des zu prüfenden Headers, Abfrageparameters oder Cookies, zum Beispiel X-Api-Version. Für diese Quellen erforderlich.",
       "operatorTip": "Wie der Wert der Anfrage mit „Wert“ verglichen wird. Jede Bedingung des Endpunkts muss erfüllt sein, damit seine Routen passen.",
       "operatorTips": {
         "Equals": "Trifft zu, wenn der Wert genau „Wert“ entspricht.",
@@ -2416,14 +2426,91 @@
         "Prefix": "Trifft zu, wenn der Wert mit „Wert“ beginnt.",
         "Suffix": "Trifft zu, wenn der Wert mit „Wert“ endet.",
         "Contains": "Trifft zu, wenn der Wert „Wert“ irgendwo enthält.",
-        "Regex": "Trifft zu, wenn der Wert auf den regulären .NET-Ausdruck in „Wert“ passt. Die Auswertung ist auf 100 ms begrenzt; eine Zeitüberschreitung zählt als kein Treffer.",
-        "In": "Trifft zu, wenn der Wert einem der durch Kommas getrennten Einträge in „Wert“ entspricht."
+        "Regex": "Trifft zu, wenn der Wert dem regulären .NET-Ausdruck in „Wert“ entspricht. In der Liste ist die Auswertung auf 100 ms begrenzt; eine Zeitüberschreitung gilt als keine Übereinstimmung. In einem Übereinstimmungsausdruck läuft das Muster auf der Engine ohne Backtracking, daher sind Rückverweise, Lookarounds, atomare Gruppen und Bedingungen nicht erlaubt.",
+        "In": "Trifft zu, wenn der Wert einem der durch Kommas getrennten Einträge in „Wert“ entspricht.",
+        "Cidr": "Trifft zu, wenn der Wert eine IP-Adresse innerhalb einer der kommagetrennten Adressen oder CIDR-Bereiche in „Wert“ ist, zum Beispiel 10.0.0.0/8, 2001:db8::/32. Meist mit Client-IP verwendet."
       },
-      "valueTip": "Wert, mit dem verglichen wird. Bei Regex ein regulärer .NET-Ausdruck; bei In eine durch Kommas getrennte Liste.",
+      "valueTip": "Vergleichswert. Bei Regex ein regulärer .NET-Ausdruck; bei „In Liste“ eine kommagetrennte Liste; bei „Im IP-Bereich“ kommagetrennte IP-Adressen oder CIDR-Bereiche.",
       "valueUnusedTip": "Nicht verwendet: Present und Absent prüfen nur, ob das Attribut existiert.",
-      "ignoreCaseTip": "Vergleicht ohne Beachtung der Groß- und Kleinschreibung (für Equals, Not equals, Starts with, Ends with, Contains, Regex und In). Standardmäßig aus.",
-      "addRowTip": "Fügt eine weitere Bedingung hinzu. Alle Bedingungen müssen erfüllt sein; Endpunkte mit Bedingungen werden vor Endpunkten ohne Bedingungen versucht.",
-      "removeTip": "Löscht diese Abgleichsbedingung. Der Endpunkt passt dann unabhängig von diesem Attribut auf Anfragen."
+      "ignoreCaseTip": "Vergleich ohne Berücksichtigung der Groß-/Kleinschreibung (für Gleich, Ungleich, Beginnt mit, Endet mit, Enthält, Regex und In Liste; nicht für Im IP-Bereich). Standardmäßig aus.",
+      "addRowTip": "Eine weitere Bedingung zur Liste hinzufügen. Alle Bedingungen müssen erfüllt sein; Endpunkte mit Bedingungen oder Übereinstimmungsausdruck werden vor Endpunkten ohne sie geprüft.",
+      "removeTip": "Löscht diese Abgleichsbedingung. Der Endpunkt passt dann unabhängig von diesem Attribut auf Anfragen.",
+      "flatTitle": "Bedingungen (alle müssen erfüllt sein)",
+      "flatTitleTip": "Eine einfache Liste: Jede Bedingung muss erfüllt sein. Ist zusätzlich ein Übereinstimmungsausdruck gesetzt, müssen Liste und Ausdruck erfüllt sein.",
+      "nameUnusedTip": "Nicht verwendet: Methode, Pfad, Host und Client-IP lesen das Attribut direkt und haben keinen Namen.",
+      "valueHintCidr": "Adressen oder CIDR-Bereiche, kommagetrennt",
+      "summary": {
+        "sources": {
+          "Header": "Header",
+          "Query": "Abfrage",
+          "Cookie": "Cookie",
+          "Method": "Methode",
+          "Path": "Pfad",
+          "Host": "Host",
+          "ClientIp": "Client-IP"
+        },
+        "operators": {
+          "Equals": "=",
+          "NotEquals": "≠",
+          "Present": "vorhanden",
+          "Absent": "fehlt",
+          "Prefix": "beginnt mit",
+          "Suffix": "endet mit",
+          "Contains": "enthält",
+          "Regex": "entspricht",
+          "In": "in",
+          "Cidr": "in"
+        },
+        "kinds": {
+          "all": "ALLE",
+          "any": "EINES",
+          "not": "NICHT"
+        },
+        "leaf": "{{subject}} {{op}} {{value}}",
+        "leafNoValue": "{{subject}} {{op}}",
+        "ignoreCase": "{{text}} (ohne Groß-/Kleinschreibung)",
+        "and": "UND"
+      },
+      "expr": {
+        "title": "Übereinstimmungsausdruck",
+        "titleTip": "Ein optionaler Baum aus Alle-, Eines- und Nicht-Gruppen über Bedingungen, für ODER- und NICHT-Logik, die die einfache Liste nicht ausdrücken kann.",
+        "help": "Kombinieren Sie Bedingungen mit Alle (jeder Eintrag trifft zu), Eines (mindestens ein Eintrag trifft zu) und Nicht (sein Eintrag trifft nicht zu). Enthält die Liste oben ebenfalls Bedingungen, muss die Anfrage Liste und Ausdruck erfüllen. Höchstens {{depth}} Ebenen und insgesamt {{nodes}} Einträge.",
+        "none": "Kein Übereinstimmungsausdruck.",
+        "create": "Übereinstimmungsausdruck erstellen",
+        "createTip": "Einen Ausdruck mit einer Alle-Gruppe und einer Bedingung beginnen. Stellen Sie die Gruppe auf Eines oder Nicht um und fügen Sie Bedingungen oder verschachtelte Gruppen hinzu.",
+        "removeAll": "Ausdruck entfernen",
+        "removeAllTip": "Den gesamten Übereinstimmungsausdruck löschen. Die Bedingungsliste oben bleibt erhalten.",
+        "summaryLabel": "Bedeutet:",
+        "summaryTip": "Der gesamte Ausdruck in einer Zeile, so wie der Server ihn auswertet.",
+        "kind": "Gruppenart",
+        "kinds": {
+          "all": "Alle",
+          "any": "Eines",
+          "not": "Nicht",
+          "condition": "Bedingung"
+        },
+        "kindTips": {
+          "all": "Alle: trifft zu, wenn jeder Eintrag zutrifft (UND).",
+          "any": "Eines: trifft zu, wenn mindestens ein Eintrag zutrifft (ODER).",
+          "not": "Nicht: verneint seinen einzigen Eintrag und trifft zu, wenn dieser nicht zutrifft. Wird eine Gruppe mit mehreren Einträgen auf Nicht umgestellt, bleiben sie in einer verschachtelten Gruppe erhalten: Nicht von Eines bedeutet keiner davon."
+        },
+        "kindHelp": {
+          "all": "Jeder Eintrag muss zutreffen.",
+          "any": "Mindestens ein Eintrag muss zutreffen.",
+          "not": "Der Eintrag darf nicht zutreffen."
+        },
+        "addCondition": "Bedingung hinzufügen",
+        "addConditionTip": "Dieser Gruppe eine Bedingung hinzufügen.",
+        "addGroup": "Gruppe hinzufügen",
+        "addGroupTip": "Dieser Gruppe eine verschachtelte Gruppe hinzufügen. Sie beginnt als Eines mit einer Bedingung.",
+        "depthLimitTip": "Ein Ausdruck kann höchstens {{max}} Ebenen tief sein.",
+        "removeGroup": "Gruppe entfernen",
+        "removeGroupTip": "Diese Gruppe mit ihrem gesamten Inhalt löschen.",
+        "removeConditionTip": "Diese Bedingung aus ihrer Gruppe löschen.",
+        "emptyGroup": "Diese Gruppe hat keine Einträge. Fügen Sie eine Bedingung oder Gruppe hinzu.",
+        "emptyNot": "Nicht braucht einen Eintrag. Fügen Sie eine Bedingung oder Gruppe hinzu.",
+        "unknownNode": "Dieser Eintrag ist weder Bedingung noch Gruppe und kann nicht gespeichert werden. Entfernen Sie ihn."
+      }
     },
     "headers": {
       "help": "Anfrage-Header, die an Ursprungsserver gesendet werden, und Antwort-Header, die an Clients zurückgegeben werden, hinzufügen, setzen oder entfernen. Regeln werden der Reihe nach ausgeführt.",
@@ -2842,7 +2929,8 @@
       "compression": "Komprimierung",
       "cache": "Cache",
       "history": "Verlauf",
-      "hooks": "Hooks"
+      "hooks": "Hooks",
+      "match": "Bedingungen"
     },
     "origin": {
       "healthRules": "Regeln für die Zustandsprüfung",
@@ -3165,7 +3253,17 @@
       "learnedRefreshInterval": "Das Auffrischintervall der Lebensdauer ({{value}}) muss kleiner als die Hälfte der Lebensdauer gelernter Einträge ({{ttl}}) sein.",
       "responseModeRuleType": "Regel {{n}} für den Antwortmodus: '{{value}}' ist nicht type/subtype, type/* oder */* (ohne Parameter).",
       "responseModeRuleMode": "Regel {{n}} für den Antwortmodus: Wählen Sie HeadersOnly, Buffered, EventStream oder Stream.",
-      "responseModeRulesTooMany": "Höchstens {{max}} Regeln für den Antwortmodus sind erlaubt."
+      "responseModeRulesTooMany": "Höchstens {{max}} Regeln für den Antwortmodus sind erlaubt.",
+      "matchCidr": "Übereinstimmungsbedingung {{n}}: „{{value}}“ ist keine IP-Adresse und kein CIDR-Bereich.",
+      "matchExprNode": "Übereinstimmungsausdruck bei {{where}}: Jeder Eintrag muss genau eines von Alle, Eines, Nicht oder eine Bedingung sein.",
+      "matchExprEmpty": "Übereinstimmungsausdruck bei {{where}}: Die Gruppe hat keine Einträge.",
+      "matchExprDepth": "Übereinstimmungsausdruck bei {{where}}: tiefer als {{max}} Ebenen verschachtelt.",
+      "matchExprNodes": "Der Übereinstimmungsausdruck hat {{total}} Einträge; höchstens {{max}} sind erlaubt.",
+      "matchExprName": "Übereinstimmungsausdruck bei {{where}}: Eine {{source}}-Bedingung braucht einen Namen.",
+      "matchExprHeaderName": "Übereinstimmungsausdruck bei {{where}}: „{{value}}“ ist kein gültiger Header-Name.",
+      "matchExprValue": "Übereinstimmungsausdruck bei {{where}}: Der Operator {{op}} erfordert einen Wert.",
+      "matchExprCidr": "Übereinstimmungsausdruck bei {{where}}: „{{value}}“ ist keine IP-Adresse und kein CIDR-Bereich.",
+      "matchExprRegex": "Übereinstimmungsausdruck bei {{where}}: Der reguläre Ausdruck verwendet einen Rückverweis, ein Lookaround, eine atomare Gruppe oder eine Bedingung, was Übereinstimmungsausdrücke nicht unterstützen."
     },
     "showTip": "Zeigt das Geheimnis als Klartext an, damit Sie es überprüfen können. Stellen Sie sicher, dass niemand Ihren Bildschirm sehen kann.",
     "hideTip": "Maskiert das Geheimnis wieder.",
@@ -3193,7 +3291,7 @@
     },
     "sectionTips": {
       "hosts": "Beschränkt diesen Endpunkt auf bestimmte Hostnamen, zum Beispiel api.example.com oder *.example.com. Leer bedient jeden Host.",
-      "match": "Zusätzliche Header-, Query- oder Cookie-Bedingungen, die eine Anfrage neben Pfad und Methode erfüllen muss, um diesen Endpunkt zu verwenden.",
+      "match": "Zusätzliche Bedingungen, die eine Anfrage neben Pfad und Methode erfüllen muss, um diesen Endpunkt zu verwenden: Header, Abfrage, Cookie, Methode, Pfad, Host oder Client-IP, als Liste (alle müssen erfüllt sein) und optionaler Alle-/Eines-/Nicht-Ausdruck.",
       "headers": "Fügt Header an der an den Ursprungsserver gesendeten Anfrage oder der an den Client zurückgegebenen Antwort hinzu, setzt oder entfernt sie.",
       "rateLimit": "Token-Bucket-Limit pro Client. Anfragen über dem Limit erhalten 429 Too Many Requests mit Retry-After.",
       "cors": "Domänenübergreifende Header, mit denen Browser-Apps auf anderen Websites diesen Endpunkt aufrufen können. Standardmäßig gilt die globale CORS-Richtlinie aus den Einstellungen.",
@@ -3225,7 +3323,8 @@
       "compression": "Antworten werden für Clients komprimiert, die einen passenden Accept-Encoding-Header senden, oder komprimierte Anfragetexte werden dekodiert, bevor sie den Ursprungsserver erreichen.",
       "cache": "Antwort-Caching ist aktiv: Wiederholte GET- und HEAD-Anfragen können aus dem Cache beantwortet werden (X-Cache: HIT).",
       "history": "Der Anfrageverlauf wird für diesen Endpunkt gesampelt oder ist ausgeschaltet.",
-      "hooks": "Ein Entscheidungs-Hook oder WebSocket-Interceptor der Anwendung, in die Switchboard eingebettet ist, läuft auf diesem Endpunkt."
+      "hooks": "Ein Entscheidungs-Hook oder WebSocket-Interceptor der Anwendung, in die Switchboard eingebettet ist, läuft auf diesem Endpunkt.",
+      "match": "Anfragen müssen außerdem erfüllen: {{summary}}"
     },
     "cache": {
       "help": "Zwischengespeicherte Antworten folgen den Headern des Ursprungsservers: Cache-Control, Expires, ETag, Last-Modified und Vary bestimmen, was wie lange gespeichert wird. Antworten mit no-store, private, Set-Cookie oder Vary: * werden nie gespeichert. Jede Antwort dieses Endpunkts enthält X-Cache (HIT, MISS, REVALIDATED oder BYPASS).",

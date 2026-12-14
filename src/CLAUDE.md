@@ -92,6 +92,18 @@ dotnet Switchboard.Server.dll
 # Server reads configuration from sb.json in the current directory
 ```
 
+Command line (7.4.0, `Switchboard.Server`): `ServerCommandLine.Parse` picks the command; no arguments or
+`--settings=<path>` / `--settings <path>` run from the file as before (unknown arguments are ignored with a note).
+`proxy --from <[host]:port> --to <url> [...] [--management[=port]] [--lb <mode>]` runs `QuickProxy.BuildSettings`
+(one listener, endpoint `quick-proxy` with `/{*path}` for every method, origins `origin-N` health checked every 5 s
+with `ExpectedStatusCodes` `200-499`, SQLite `:memory:`, no log file) with `QuickProxy.BuildHostOptions` (no settings
+file, secrets not persisted). `validate [path] [--json]` is `ValidateCommand.Run`: `SettingsFileLoader.Load` (exit 2
+when the file cannot be read or parsed), then `SwitchboardSettingsValidator.Validate` (Core, public: legacy sections as
+`DeprecatedSetting` warnings, `ConfigurationProjection.CheckIdentifiers`, `ConfigurationValidator.Validate` with the
+settings, `InvalidGlobalPolicy`, `InvalidAcmeSettings`; no port probe, no database), exit 1 on errors. All printing is
+in the Server project. `Test.Shared` references the Server project (`InternalsVisibleTo`); tests `V74Unit_Cli`,
+`V74Int_Cli` (`Suites/V74CliSuites.cs`).
+
 ### Package for NuGet (Switchboard.Core only)
 ```bash
 # From the repository root: clean Release build, pack to artifacts/nuget/<version>/, check the package
@@ -214,7 +226,7 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 - **ApiEndpoint**: Defines API routes with authentication requirements and URL rewriting rules
 - **OriginServer**: Backend server configuration with health checking and rate limiting
 - **GatewayService**: The request pipeline (`DefaultRoute`, `OptionsRoute`, `ProxyRequest`, `ProxyWebSocketAsync`)
-- **RouteMatcher**: Parses route/rewrite patterns (cached `UrlPattern`s from UrlMatcher) and picks the endpoint for a request: host tier and match conditions (`FindEndpoint(endpoints, method, url, facts)`), then catch-all (`{*name}`) precedence
+- **RouteMatcher**: Parses route/rewrite patterns (cached `UrlPattern`s from UrlMatcher) and picks the endpoint for a request: host tier and match conditions (`FindEndpoint(endpoints, method, url, facts)`; an endpoint has conditions when `MatchConditions` is non-empty or `Match` is set, and both must hold through `MatchExpressionEvaluator.Matches`), then catch-all (`{*name}`) precedence
 - **OriginSelector**: The origin selection pipeline (pinning, canary, availability, priority, cookie, sticky rendezvous hash, mode)
 - **HealthCheckService**: Monitors origin server availability (with `HealthProbeEvaluator` for `HealthCheckRules`); the daemon disposes it in `StopAsync` and `Dispose` (`StopHealthChecks`), so probes stop with the daemon
 - **ManagementService**: The management REST API, including policy validation (`400`) and settings hot-apply
@@ -264,7 +276,7 @@ Gateway traffic and the management API are served by separate sockets. `README.m
 v6 request policies. The source files are the spec; `docs/POLICIES.md` documents every field.
 
 - Endpoint policy surface: `IEndpointPolicies` (implemented by `ApiEndpoint` and `ApiEndpointConfig`):
-  `Hosts`, `MatchConditions`, `HeaderRules`, `RateLimit`, `Cors` (null inherits `SwitchboardSettings.Cors`),
+  `Hosts`, `MatchConditions`, `Match` (7.4.0), `HeaderRules`, `RateLimit`, `Cors` (null inherits `SwitchboardSettings.Cors`),
   `Affinity`, `Authentication` (`ApiKey`, `Jwt`, `InvokeCallback`), `IpFilter`, `Maintenance`, `RetryPolicy`,
   `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` (null inherits; resolved by
   `HistoryPolicyResolver.Resolve(endpoint, listenerDefault)`). Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`).
@@ -272,7 +284,18 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
   set through `EndpointPolicySet` / `OriginPolicySet` into one `policies_json` column. `Credential.ApiKeyEndpoints`
   is stored in `api_key_endpoints`. A new policy field therefore needs no new DB column, only the model,
   `PolicyCloner`, `PolicyValidator`, `PolicySchemaBuilder` (OpenAPI), and docs.
-- Evaluators are stateless static classes (`HostMatcher`, `MatchConditionEvaluator`, `HeaderRuleApplier`,
+- Match expressions (7.4.0): `ApiEndpoint.Match` (`MatchExpression`: exactly one of `All`, `Any`, `Not`, `Condition`)
+  is evaluated by `MatchExpressionEvaluator` (short-circuits; an invalid node is false; recursion capped at
+  `PolicyValidator.MaxMatchExpressionDepth` 8, so a cycle built in code is safe) and validated by
+  `PolicyValidator.ValidateMatchExpression` (depth, `MaxMatchExpressionNodes` 128, empty groups, conditions; every
+  message starts with `Match.` or `Match:`, which `ConfigurationValidator` maps to `InvalidMatchExpression`). Leaves
+  are `MatchCondition`s, which gained the sources `Method`, `Path`, `Host`, `ClientIp` (no name;
+  `MatchConditionEvaluator.UsesName`) and the operator `Cidr` (`IpAddressMatcher`, cached per value). Regexes are
+  cached per pattern and built with `RegexOptions.NonBacktracking` when the pattern allows; flat `MatchConditions`
+  fall back to the backtracking engine (100 ms timeout) for patterns it does not support, while expressions reject
+  them (`IsValidRegex(pattern, requireNonBacktracking: true, ...)`). Only endpoint routing uses conditions. Tests:
+  `V74Unit_MatchExpressions`, `V74Int_MatchExpressions` (`Suites/V74MatchExpressionSuites.cs`)
+- Evaluators are stateless static classes (`HostMatcher`, `MatchConditionEvaluator`, `MatchExpressionEvaluator`, `HeaderRuleApplier`,
   `HeaderTemplate`, `CorsEvaluator`, `ClientAddressResolver`, `IpAddressMatcher`, `RequestKeyResolver`,
   `RendezvousHasher`, `ErrorResponseRenderer`, `HealthProbeEvaluator`, `ApiKeyAuthenticator`). Stateful,
   thread-safe services: `RateLimiter`, `RetryBudget`, `JwtAuthenticator` (JWKS cache), `CachedCredentialLookup`,
@@ -816,7 +839,7 @@ gateway-only (the management API rejects them); credential/user changes through 
    OPTIONS that matches an endpoint OPTIONS route is proxied, else 204 with `Allow` and no CORS headers
 3. **Endpoint Matching**: `RouteMatcher.FindEndpoint(endpoints, method, url, facts)`: only endpoints that serve
    `facts.ListenerId` (`ApiEndpoint.ServesListener`: empty `Listeners` serves every listener), then host tiers (exact,
-   wildcard, any; endpoints with `MatchConditions` first within a tier), then path precedence (non-catch-all
+   wildcard, any; endpoints with `MatchConditions` or a `Match` expression first within a tier), then path precedence (non-catch-all
    in configuration order, then the most specific catch-all). No match → 400, or 404 naming `Management.Port` for a
    path under `Management.BasePath`, `/openapi.json`, or `/swagger...` while management is on (`ManagementPortFor`).
    With `Callbacks.DecideUnmatchedRequests` and `DecideRequest` assigned, the decision hook sees an unmatched request
@@ -1087,6 +1110,7 @@ Configuration files follow this structure:
       // v6 policies (all optional; see POLICIES.md)
       "Hosts": [],
       "MatchConditions": [],
+      "Match": null,                   // 7.4.0: { "All" | "Any": [...] } or { "Not": {...} } or { "Condition": {...} }
       "HeaderRules": [],
       "RateLimit": { "Enabled": false },
       "Cors": null,                    // null inherits the global Cors

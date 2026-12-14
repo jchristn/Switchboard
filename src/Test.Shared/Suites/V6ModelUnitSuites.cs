@@ -1286,7 +1286,7 @@ namespace Test.Shared
                     {
                         typeof(HeaderRule), typeof(RateLimitPolicy), typeof(CorsPolicy), typeof(AffinityCookieSettings), typeof(AffinityPolicy),
                         typeof(StaticApiKey), typeof(ApiKeyAuthSettings), typeof(JwtAuthSettings), typeof(EndpointAuthenticationPolicy),
-                        typeof(IpFilterPolicy), typeof(MatchCondition), typeof(MaintenancePolicy), typeof(RetryPolicy), typeof(TimeoutPolicy), typeof(CompressionPolicy), typeof(CachePolicy),
+                        typeof(IpFilterPolicy), typeof(MatchCondition), typeof(MatchExpression), typeof(MaintenancePolicy), typeof(RetryPolicy), typeof(TimeoutPolicy), typeof(CompressionPolicy), typeof(CachePolicy),
                         typeof(PinningRule), typeof(HistoryPolicy), typeof(EndpointHooksPolicy), typeof(ErrorResponseTemplate), typeof(ForwardingSettings), typeof(HealthCheckRules), typeof(OriginConnectionSettings), typeof(OriginTlsSettings)
                     };
                     Check.Equal(expected.Length, PolicySchemaBuilder.PolicyTypes.Count, "count");
@@ -1323,8 +1323,8 @@ namespace Test.Shared
                     Check.Equal("Add,Set,Remove", EnumOf(typeof(HeaderRule), "Action"), "action");
                     Check.Equal("ClientIp,Header,Cookie,Query,RouteParameter,AuthIdentity,Global", EnumOf(typeof(RateLimitPolicy), "KeySource"), "key source");
                     Check.Equal("Allow,Deny", EnumOf(typeof(IpFilterPolicy), "Mode"), "mode");
-                    Check.Equal("Header,Query,Cookie", EnumOf(typeof(MatchCondition), "Source"), "source");
-                    Check.Equal("Equals,NotEquals,Present,Absent,Prefix,Suffix,Contains,Regex,In", EnumOf(typeof(MatchCondition), "Operator"), "operator");
+                    Check.Equal("Header,Query,Cookie,Method,Path,Host,ClientIp", EnumOf(typeof(MatchCondition), "Source"), "source");
+                    Check.Equal("Equals,NotEquals,Present,Absent,Prefix,Suffix,Contains,Regex,In,Cidr", EnumOf(typeof(MatchCondition), "Operator"), "operator");
                     Check.Equal("Pool,Reject", EnumOf(typeof(PinningRule), "Fallback"), "fallback");
                     Check.Equal("string", Props(PolicySchemaBuilder.BuildObjectSchema(typeof(PinningRule)))["Fallback"] is Dictionary<string, object> d ? d["type"] : null, "enum type string");
                 }),
@@ -1456,7 +1456,7 @@ namespace Test.Shared
 
         private static readonly string[] EndpointPolicyNames = new[]
         {
-            "Hosts", "MatchConditions", "HeaderRules", "RateLimit", "Cors", "Affinity", "Authentication", "IpFilter", "Maintenance", "RetryPolicy", "Timeouts", "Compression", "Cache", "PinningRules", "History", "Hooks"
+            "Hosts", "MatchConditions", "Match", "HeaderRules", "RateLimit", "Cors", "Affinity", "Authentication", "IpFilter", "Maintenance", "RetryPolicy", "Timeouts", "Compression", "Cache", "PinningRules", "History", "Hooks"
         };
 
         private static Dictionary<string, object> Props(Dictionary<string, object> schema)

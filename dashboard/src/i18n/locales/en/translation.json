@@ -1494,7 +1494,8 @@
       "affinity": "A signed affinity cookie keeps each client on the same origin.",
       "hosts": "Only requests for the listed Host names match this endpoint.",
       "headerRules": "Header rules add, set or remove request or response headers.",
-      "hooks": "Hooks from the embedding application see this endpoint's requests or WebSocket messages."
+      "hooks": "Hooks from the embedding application see this endpoint's requests or WebSocket messages.",
+      "match": "Only requests that also satisfy {{summary}} use this endpoint."
     },
     "colLoadBalancingTip": "Load-balancing mode used to choose an origin for each request. Hover a value for what it does.",
     "colActionsTip": "View, manage routes, view JSON, edit or delete the endpoint.",
@@ -2375,7 +2376,7 @@
       "tip": "Host names this endpoint answers for: an exact name (api.example.com), a leading wildcard (*.example.com), or * for any host. Exact matches beat wildcards, which beat host-agnostic endpoints. Empty serves every host."
     },
     "match": {
-      "help": "Every condition must hold for a request to match this endpoint's routes.",
+      "help": "Conditions a request must satisfy, beyond path and method, to use this endpoint's routes. Every condition in the list must hold. For OR and NOT logic, build a match expression below; when both are set, the request must satisfy both.",
       "source": "Source",
       "name": "Name",
       "operator": "Operator",
@@ -2387,7 +2388,11 @@
       "sources": {
         "Header": "Header",
         "Query": "Query",
-        "Cookie": "Cookie"
+        "Cookie": "Cookie",
+        "Method": "Method",
+        "Path": "Path",
+        "Host": "Host",
+        "ClientIp": "Client IP"
       },
       "operators": {
         "Equals": "Equals",
@@ -2398,15 +2403,20 @@
         "Suffix": "Ends with",
         "Contains": "Contains",
         "Regex": "Regex",
-        "In": "In list"
+        "In": "In list",
+        "Cidr": "In IP range"
       },
-      "sourceTip": "Which part of the request to inspect: a header, a query-string parameter, or a cookie.",
+      "sourceTip": "Which part of the request to inspect: a header, query parameter, or cookie (these need a name), or the method, path, host, or client IP address (no name).",
       "sourceTips": {
         "Header": "Inspect a request header (names are case-insensitive).",
         "Query": "Inspect a query-string parameter.",
-        "Cookie": "Inspect a request cookie."
+        "Cookie": "Inspect a request cookie.",
+        "Method": "The request method in upper case, for example GET. Takes no name.",
+        "Path": "The request path without the query string, for example /api/users. Takes no name.",
+        "Host": "The requested host name in lower case, without the port. Takes no name.",
+        "ClientIp": "The client IP address, after forwarding headers from trusted proxies are applied. Takes no name; usually used with In IP range."
       },
-      "nameTip": "Name of the header, query parameter, or cookie to inspect, for example X-Api-Version. Required.",
+      "nameTip": "Name of the header, query parameter, or cookie to inspect, for example X-Api-Version. Required for those sources.",
       "operatorTip": "How the request value is compared with Value. Every condition on the endpoint must hold for its routes to match.",
       "operatorTips": {
         "Equals": "Matches when the value is exactly Value.",
@@ -2416,14 +2426,91 @@
         "Prefix": "Matches when the value starts with Value.",
         "Suffix": "Matches when the value ends with Value.",
         "Contains": "Matches when the value contains Value anywhere.",
-        "Regex": "Matches when the value matches the .NET regular expression in Value. Evaluation is limited to 100 ms; a timeout counts as no match.",
-        "In": "Matches when the value equals one of the comma-separated entries in Value."
+        "Regex": "Matches when the value matches the .NET regular expression in Value. In the list, evaluation is limited to 100 ms and a timeout counts as no match. In a match expression the pattern runs on the non-backtracking engine, so backreferences, lookarounds, atomic groups, and conditionals are not allowed.",
+        "In": "Matches when the value equals one of the comma-separated entries in Value.",
+        "Cidr": "Matches when the value is an IP address inside one of the comma-separated addresses or CIDR ranges in Value, for example 10.0.0.0/8, 2001:db8::/32. Usually used with Client IP."
       },
-      "valueTip": "Value to compare against. For Regex, a .NET regular expression; for In, a comma-separated list.",
+      "valueTip": "Value to compare against. For Regex, a .NET regular expression; for In list, a comma-separated list; for In IP range, comma-separated IP addresses or CIDR ranges.",
       "valueUnusedTip": "Not used: Present and Absent only check whether the attribute exists.",
-      "ignoreCaseTip": "Compare without regard to letter case (for Equals, Not equals, Starts with, Ends with, Contains, Regex, and In). Off by default.",
-      "addRowTip": "Add another condition. All conditions must hold; endpoints with conditions are tried before endpoints without them.",
-      "removeTip": "Delete this match condition. The endpoint will then match requests regardless of this attribute."
+      "ignoreCaseTip": "Compare without regard to letter case (for Equals, Not equals, Starts with, Ends with, Contains, Regex, and In list; not In IP range). Off by default.",
+      "addRowTip": "Add another condition to the list. All conditions must hold; endpoints with conditions or a match expression are tried before endpoints without them.",
+      "removeTip": "Delete this match condition. The endpoint will then match requests regardless of this attribute.",
+      "flatTitle": "Conditions (all must hold)",
+      "flatTitleTip": "A flat list: every condition must hold. When a match expression is also set, both the list and the expression must hold.",
+      "nameUnusedTip": "Not used: Method, Path, Host, and Client IP read the attribute directly and take no name.",
+      "valueHintCidr": "Addresses or CIDR ranges, comma-separated",
+      "summary": {
+        "sources": {
+          "Header": "header",
+          "Query": "query",
+          "Cookie": "cookie",
+          "Method": "method",
+          "Path": "path",
+          "Host": "host",
+          "ClientIp": "client IP"
+        },
+        "operators": {
+          "Equals": "=",
+          "NotEquals": "≠",
+          "Present": "present",
+          "Absent": "absent",
+          "Prefix": "starts with",
+          "Suffix": "ends with",
+          "Contains": "contains",
+          "Regex": "matches",
+          "In": "in",
+          "Cidr": "in"
+        },
+        "kinds": {
+          "all": "ALL",
+          "any": "ANY",
+          "not": "NOT"
+        },
+        "leaf": "{{subject}} {{op}} {{value}}",
+        "leafNoValue": "{{subject}} {{op}}",
+        "ignoreCase": "{{text}} (ignore case)",
+        "and": "AND"
+      },
+      "expr": {
+        "title": "Match expression",
+        "titleTip": "An optional tree of All, Any, and Not groups over conditions, for OR and NOT logic the flat list cannot express.",
+        "help": "Combine conditions with All (every entry holds), Any (at least one entry holds), and Not (its entry does not hold). When the list above has conditions too, the request must satisfy the list and the expression. At most {{depth}} levels and {{nodes}} entries in total.",
+        "none": "No match expression.",
+        "create": "Create match expression",
+        "createTip": "Start an expression with an All group holding one condition. Switch the group to Any or Not, and add conditions or nested groups.",
+        "removeAll": "Remove expression",
+        "removeAllTip": "Delete the whole match expression. The condition list above is kept.",
+        "summaryLabel": "Reads as:",
+        "summaryTip": "The whole expression on one line, as the server evaluates it.",
+        "kind": "Group kind",
+        "kinds": {
+          "all": "All",
+          "any": "Any",
+          "not": "Not",
+          "condition": "Condition"
+        },
+        "kindTips": {
+          "all": "All: holds when every entry holds (AND).",
+          "any": "Any: holds when at least one entry holds (OR).",
+          "not": "Not: negates its single entry, so it holds when the entry does not hold. A group with several entries switched to Not keeps them in a nested group: Not of Any means none of them."
+        },
+        "kindHelp": {
+          "all": "Every entry must hold.",
+          "any": "At least one entry must hold.",
+          "not": "The entry must not hold."
+        },
+        "addCondition": "Add condition",
+        "addConditionTip": "Add a condition to this group.",
+        "addGroup": "Add group",
+        "addGroupTip": "Add a nested group to this group. It starts as Any with one condition.",
+        "depthLimitTip": "An expression can be at most {{max}} levels deep.",
+        "removeGroup": "Remove group",
+        "removeGroupTip": "Delete this group and everything in it.",
+        "removeConditionTip": "Delete this condition from its group.",
+        "emptyGroup": "This group has no entries. Add a condition or a group.",
+        "emptyNot": "Not needs one entry. Add a condition or a group.",
+        "unknownNode": "This entry is not a condition or a group and cannot be saved. Remove it."
+      }
     },
     "headers": {
       "help": "Add, set, or remove request headers sent to origins and response headers returned to clients. Rules run in order.",
@@ -2842,7 +2929,8 @@
       "compression": "Compression",
       "cache": "Cache",
       "history": "History",
-      "hooks": "Hooks"
+      "hooks": "Hooks",
+      "match": "Match"
     },
     "origin": {
       "healthRules": "Health check rules",
@@ -3165,7 +3253,17 @@
       "learnedRefreshInterval": "Lifetime refresh interval ({{value}}) must be less than half the learned entry lifetime ({{ttl}}).",
       "responseModeRuleType": "Response mode rule {{n}}: '{{value}}' is not type/subtype, type/*, or */* (without parameters).",
       "responseModeRuleMode": "Response mode rule {{n}}: choose HeadersOnly, Buffered, EventStream, or Stream.",
-      "responseModeRulesTooMany": "At most {{max}} response mode rules are allowed."
+      "responseModeRulesTooMany": "At most {{max}} response mode rules are allowed.",
+      "matchCidr": "Match condition {{n}}: \"{{value}}\" is not an IP address or CIDR range.",
+      "matchExprNode": "Match expression at {{where}}: each entry must be exactly one of All, Any, Not, or a condition.",
+      "matchExprEmpty": "Match expression at {{where}}: the group has no entries.",
+      "matchExprDepth": "Match expression at {{where}}: nested deeper than {{max}} levels.",
+      "matchExprNodes": "The match expression has {{total}} entries; at most {{max}} are allowed.",
+      "matchExprName": "Match expression at {{where}}: a {{source}} condition needs a name.",
+      "matchExprHeaderName": "Match expression at {{where}}: \"{{value}}\" is not a valid header name.",
+      "matchExprValue": "Match expression at {{where}}: operator {{op}} requires a value.",
+      "matchExprCidr": "Match expression at {{where}}: \"{{value}}\" is not an IP address or CIDR range.",
+      "matchExprRegex": "Match expression at {{where}}: the regular expression uses a backreference, lookaround, atomic group, or conditional, which match expressions do not support."
     },
     "showTip": "Reveal the secret as plain text so you can check it. Make sure nobody can see your screen.",
     "hideTip": "Mask the secret again.",
@@ -3193,7 +3291,7 @@
     },
     "sectionTips": {
       "hosts": "Restrict this endpoint to specific Host names, for example api.example.com or *.example.com. Empty serves every host.",
-      "match": "Extra header, query, or cookie conditions a request must satisfy, in addition to path and method, to use this endpoint.",
+      "match": "Extra conditions a request must satisfy, in addition to path and method, to use this endpoint: header, query, cookie, method, path, host, or client IP, as a list (all must hold) and an optional All / Any / Not expression.",
       "headers": "Add, set, or remove headers on the request sent to the origin or on the response returned to the client.",
       "rateLimit": "Per-client token-bucket limit. Requests over the limit get 429 Too Many Requests with Retry-After.",
       "cors": "Cross-origin headers that let browser apps on other sites call this endpoint. By default the global CORS policy from Settings applies.",
@@ -3225,7 +3323,8 @@
       "compression": "Responses are compressed for clients that send a matching Accept-Encoding header, or compressed request bodies are decoded before they reach the origin.",
       "cache": "Response caching is on: repeat GET and HEAD requests can be answered from the cache (X-Cache: HIT).",
       "history": "Request history is sampled or turned off for this endpoint.",
-      "hooks": "A decision hook or WebSocket interceptor from the application that embeds Switchboard runs on this endpoint."
+      "hooks": "A decision hook or WebSocket interceptor from the application that embeds Switchboard runs on this endpoint.",
+      "match": "Requests must also satisfy: {{summary}}"
     },
     "cache": {
       "help": "Cached responses follow the origin's headers: Cache-Control, Expires, ETag, Last-Modified, and Vary decide what is stored and for how long. no-store, private, Set-Cookie, and Vary: * responses are never stored. Every response on this endpoint carries X-Cache (HIT, MISS, REVALIDATED, or BYPASS).",

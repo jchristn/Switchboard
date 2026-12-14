@@ -9,8 +9,9 @@ namespace Switchboard.Core.Policies
     using System.Text.RegularExpressions;
 
     /// <summary>
-    /// Evaluates route match conditions against a request. Compiled regular expressions are cached.
-    /// Thread-safe.
+    /// Evaluates route match conditions against a request. Regular expressions (non-backtracking where the pattern
+    /// allows, 7.4.0) and CIDR lists are built once per distinct value and cached. Composed expressions are evaluated by
+    /// <see cref="MatchExpressionEvaluator"/>. Thread-safe.
     /// </summary>
     public static class MatchConditionEvaluator
     {
@@ -29,7 +30,9 @@ namespace Switchboard.Core.Policies
         #region Private-Members
 
         private static readonly TimeSpan _RegexTimeout = TimeSpan.FromMilliseconds(100);
+        private const int MaxCachedEntries = 4096;
         private static readonly ConcurrentDictionary<string, Regex?> _Regexes = new ConcurrentDictionary<string, Regex?>(StringComparer.Ordinal);
+        private static readonly ConcurrentDictionary<string, IpAddressMatcher> _CidrMatchers = new ConcurrentDictionary<string, IpAddressMatcher>(StringComparer.Ordinal);
 
         #endregion
 
@@ -81,6 +84,22 @@ namespace Switchboard.Core.Policies
                 case MatchConditionSourceEnum.Cookie:
                     present = facts.Cookies.TryGetValue(condition.Name, out value);
                     break;
+                case MatchConditionSourceEnum.Method:
+                    value = facts.Method;
+                    present = true;
+                    break;
+                case MatchConditionSourceEnum.Path:
+                    value = facts.Path;
+                    present = true;
+                    break;
+                case MatchConditionSourceEnum.Host:
+                    value = facts.Host;
+                    present = value != null;
+                    break;
+                case MatchConditionSourceEnum.ClientIp:
+                    value = facts.ClientIp;
+                    present = !String.IsNullOrEmpty(value);
+                    break;
                 default:
                     return false;
             }
@@ -119,9 +138,51 @@ namespace Switchboard.Core.Policies
                     {
                         return false;
                     }
+                case MatchConditionOperatorEnum.Cidr:
+                    if (!present) return false;
+                    return GetCidrMatcher(expected).Contains(value);
                 default:
                     return false;
             }
+        }
+
+        /// <summary>
+        /// Determine whether a condition reads a named attribute (a header, query parameter, or cookie), so its
+        /// <see cref="MatchCondition.Name"/> is used. Method, Path, Host, and ClientIp take no name.
+        /// </summary>
+        /// <param name="source">Source.</param>
+        /// <returns>True when the name is used.</returns>
+        public static bool UsesName(MatchConditionSourceEnum source)
+        {
+            return source == MatchConditionSourceEnum.Header
+                || source == MatchConditionSourceEnum.Query
+                || source == MatchConditionSourceEnum.Cookie;
+        }
+
+        /// <summary>
+        /// Determine whether a <see cref="MatchConditionOperatorEnum.Cidr"/> value is valid: one or more comma-separated
+        /// IP addresses or CIDR ranges.
+        /// </summary>
+        /// <param name="value">Value; may be null.</param>
+        /// <param name="error">Error message when invalid.</param>
+        /// <returns>True if valid.</returns>
+        public static bool IsValidCidrList(string? value, out string? error)
+        {
+            error = null;
+            if (String.IsNullOrWhiteSpace(value))
+            {
+                error = "Cidr value is required: one or more comma-separated IP addresses or CIDR ranges.";
+                return false;
+            }
+            foreach (string entry in value.Split(','))
+            {
+                if (!IpAddressMatcher.TryParseEntry(entry, out _))
+                {
+                    error = "'" + entry.Trim() + "' is not a valid IP address or CIDR range.";
+                    return false;
+                }
+            }
+            return true;
         }
 
         /// <summary>
@@ -132,6 +193,20 @@ namespace Switchboard.Core.Policies
         /// <returns>True if valid.</returns>
         public static bool IsValidRegex(string? pattern, out string? error)
         {
+            return IsValidRegex(pattern, false, out error);
+        }
+
+        /// <summary>
+        /// Determine whether a regular expression is valid (7.4.0), optionally also for the non-backtracking engine
+        /// (<see cref="RegexOptions.NonBacktracking"/>: no backreferences, lookarounds, atomic groups, or conditionals),
+        /// which match expressions require.
+        /// </summary>
+        /// <param name="pattern">Pattern; may be null.</param>
+        /// <param name="requireNonBacktracking">True to require a pattern the non-backtracking engine accepts.</param>
+        /// <param name="error">Error message when invalid.</param>
+        /// <returns>True if valid.</returns>
+        public static bool IsValidRegex(string? pattern, bool requireNonBacktracking, out string? error)
+        {
             error = null;
             if (pattern == null)
             {
@@ -140,12 +215,22 @@ namespace Switchboard.Core.Policies
             }
             try
             {
-                _ = new Regex(pattern, RegexOptions.None, _RegexTimeout);
-                return true;
+                _ = new Regex(pattern, RegexOptions.CultureInvariant, _RegexTimeout);
             }
             catch (ArgumentException e)
             {
                 error = e.Message;
+                return false;
+            }
+            if (!requireNonBacktracking) return true;
+            try
+            {
+                _ = new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, _RegexTimeout);
+                return true;
+            }
+            catch (NotSupportedException e)
+            {
+                error = "the pattern needs the backtracking engine, which match expressions do not use (no backreferences, lookarounds, atomic groups, or conditionals): " + e.Message;
                 return false;
             }
         }
@@ -157,12 +242,26 @@ namespace Switchboard.Core.Policies
         private static Regex? GetRegex(string pattern, bool ignoreCase)
         {
             string key = (ignoreCase ? "i:" : "s:") + pattern;
-            if (_Regexes.Count > 4096) _Regexes.Clear();
+            if (_Regexes.Count > MaxCachedEntries) _Regexes.Clear();
             return _Regexes.GetOrAdd(key, _ =>
             {
+                RegexOptions options = RegexOptions.CultureInvariant | (ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None);
                 try
                 {
-                    RegexOptions options = RegexOptions.CultureInvariant | (ignoreCase ? RegexOptions.IgnoreCase : RegexOptions.None);
+                    // 7.4.0: the non-backtracking engine runs in time linear in the input, so a pattern cannot backtrack
+                    // catastrophically. Patterns it does not support (backreferences, lookarounds, atomic groups,
+                    // conditionals; only flat MatchConditions accept them) keep the backtracking engine and the timeout.
+                    return new Regex(pattern, options | RegexOptions.NonBacktracking, _RegexTimeout);
+                }
+                catch (NotSupportedException)
+                {
+                }
+                catch (ArgumentException)
+                {
+                    return null;
+                }
+                try
+                {
                     return new Regex(pattern, options, _RegexTimeout);
                 }
                 catch (ArgumentException)
@@ -170,6 +269,12 @@ namespace Switchboard.Core.Policies
                     return null;
                 }
             });
+        }
+
+        private static IpAddressMatcher GetCidrMatcher(string value)
+        {
+            if (_CidrMatchers.Count > MaxCachedEntries) _CidrMatchers.Clear();
+            return _CidrMatchers.GetOrAdd(value, v => new IpAddressMatcher(v.Split(',')));
         }
 
         #endregion

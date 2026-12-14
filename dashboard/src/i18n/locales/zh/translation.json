@@ -1494,7 +1494,8 @@
       "affinity": "已签名的亲和性 Cookie 使每个客户端保持在同一个源服务器上。",
       "hosts": "仅针对所列 Host 名称的请求才匹配此端点。",
       "headerRules": "标头规则可添加、设置或移除请求头或响应头。",
-      "hooks": "嵌入应用程序的钩子可以看到此端点的请求或 WebSocket 消息。"
+      "hooks": "嵌入应用程序的钩子可以看到此端点的请求或 WebSocket 消息。",
+      "match": "只有同时满足 {{summary}} 的请求才会使用此端点。"
     },
     "colLoadBalancingTip": "用于为每个请求选择源服务器的负载均衡模式。将鼠标悬停在值上可了解其作用。",
     "colActionsTip": "查看、管理路由、查看 JSON、编辑或删除端点。",
@@ -2372,7 +2373,7 @@
       "tip": "此端点响应的 Host 名称：确切名称（api.example.com）、前导通配符（*.example.com），或 * 表示任意主机。精确匹配优先于通配符，通配符优先于不限主机的端点。留空则服务所有主机。"
     },
     "match": {
-      "help": "请求必须满足所有条件才能匹配此端点的路由。",
+      "help": "除路径和方法外，请求要使用此端点的路由还必须满足的条件。列表中的每个条件都必须成立。如需“或”和“非”逻辑，请在下方创建匹配表达式；两者都设置时，请求必须同时满足。",
       "source": "来源",
       "name": "名称",
       "operator": "运算符",
@@ -2384,7 +2385,11 @@
       "sources": {
         "Header": "请求头",
         "Query": "查询",
-        "Cookie": "Cookie"
+        "Cookie": "Cookie",
+        "Method": "方法",
+        "Path": "路径",
+        "Host": "主机",
+        "ClientIp": "客户端 IP"
       },
       "operators": {
         "Equals": "等于",
@@ -2395,15 +2400,20 @@
         "Suffix": "结尾为",
         "Contains": "包含",
         "Regex": "正则表达式",
-        "In": "在列表中"
+        "In": "在列表中",
+        "Cidr": "在 IP 范围内"
       },
-      "sourceTip": "要检查请求的哪个部分：请求头、查询字符串参数或 Cookie。",
+      "sourceTip": "要检查请求的哪一部分：请求头、查询参数或 Cookie（需要名称），或者方法、路径、主机或客户端 IP 地址（无需名称）。",
       "sourceTips": {
         "Header": "检查请求头（名称不区分大小写）。",
         "Query": "检查查询字符串参数。",
-        "Cookie": "检查请求 Cookie。"
+        "Cookie": "检查请求 Cookie。",
+        "Method": "大写的请求方法，例如 GET。无需名称。",
+        "Path": "不含查询字符串的请求路径，例如 /api/users。无需名称。",
+        "Host": "请求的主机名，小写且不含端口。无需名称。",
+        "ClientIp": "应用受信任代理的转发请求头后的客户端 IP 地址。无需名称；通常与“在 IP 范围内”搭配使用。"
       },
-      "nameTip": "要检查的请求头、查询参数或 Cookie 的名称，例如 X-Api-Version。必填。",
+      "nameTip": "要检查的请求头、查询参数或 Cookie 的名称，例如 X-Api-Version。这些来源必须填写。",
       "operatorTip": "请求值与“值”的比较方式。端点上的每个条件都必须成立，其路由才会匹配。",
       "operatorTips": {
         "Equals": "当值与“值”完全相同时匹配。",
@@ -2413,14 +2423,91 @@
         "Prefix": "当值以“值”开头时匹配。",
         "Suffix": "当值以“值”结尾时匹配。",
         "Contains": "当值在任意位置包含“值”时匹配。",
-        "Regex": "当值匹配“值”中的 .NET 正则表达式时匹配。求值限制为 100 毫秒；超时视为不匹配。",
-        "In": "当值等于“值”中以逗号分隔的条目之一时匹配。"
+        "Regex": "当值匹配“值”中的 .NET 正则表达式时匹配。在列表中，求值限时 100 毫秒，超时视为不匹配。在匹配表达式中，模式由非回溯引擎执行，因此不允许反向引用、零宽断言（先行/后行）、原子组和条件分支。",
+        "In": "当值等于“值”中以逗号分隔的条目之一时匹配。",
+        "Cidr": "当值是“值”中以逗号分隔的某个地址或 CIDR 范围内的 IP 地址时匹配，例如 10.0.0.0/8, 2001:db8::/32。通常与客户端 IP 搭配使用。"
       },
-      "valueTip": "要比较的值。对于“正则表达式”，为 .NET 正则表达式；对于“在列表中”，为以逗号分隔的列表。",
+      "valueTip": "用于比较的值。Regex 为 .NET 正则表达式；“在列表中”为逗号分隔的列表；“在 IP 范围内”为逗号分隔的 IP 地址或 CIDR 范围。",
       "valueUnusedTip": "未使用：“存在”和“不存在”仅检查该属性是否存在。",
-      "ignoreCaseTip": "比较时不区分字母大小写（适用于等于、不等于、开头为、结尾为、包含、正则表达式和在列表中）。默认关闭。",
-      "addRowTip": "添加另一个条件。所有条件都必须成立；带条件的端点会先于不带条件的端点被尝试。",
-      "removeTip": "删除此匹配条件。此后端点将不论该属性如何都会匹配请求。"
+      "ignoreCaseTip": "比较时忽略大小写（适用于等于、不等于、开头为、结尾为、包含、正则表达式和在列表中；不适用于在 IP 范围内）。默认关闭。",
+      "addRowTip": "向列表添加另一个条件。所有条件都必须成立；带有条件或匹配表达式的端点会先于没有的端点尝试。",
+      "removeTip": "删除此匹配条件。此后端点将不论该属性如何都会匹配请求。",
+      "flatTitle": "条件（必须全部成立）",
+      "flatTitleTip": "简单列表：每个条件都必须成立。如果还设置了匹配表达式，列表和表达式都必须成立。",
+      "nameUnusedTip": "未使用：方法、路径、主机和客户端 IP 直接读取属性，没有名称。",
+      "valueHintCidr": "地址或 CIDR 范围，以逗号分隔",
+      "summary": {
+        "sources": {
+          "Header": "请求头",
+          "Query": "查询",
+          "Cookie": "Cookie",
+          "Method": "方法",
+          "Path": "路径",
+          "Host": "主机",
+          "ClientIp": "客户端 IP"
+        },
+        "operators": {
+          "Equals": "=",
+          "NotEquals": "≠",
+          "Present": "存在",
+          "Absent": "不存在",
+          "Prefix": "开头为",
+          "Suffix": "结尾为",
+          "Contains": "包含",
+          "Regex": "匹配",
+          "In": "属于",
+          "Cidr": "属于"
+        },
+        "kinds": {
+          "all": "全部",
+          "any": "任一",
+          "not": "非"
+        },
+        "leaf": "{{subject}} {{op}} {{value}}",
+        "leafNoValue": "{{subject}} {{op}}",
+        "ignoreCase": "{{text}}（忽略大小写）",
+        "and": "且"
+      },
+      "expr": {
+        "title": "匹配表达式",
+        "titleTip": "由“全部”“任一”“非”组构成的可选条件树，用于简单列表无法表达的“或”和“非”逻辑。",
+        "help": "用“全部”（每一项都成立）、“任一”（至少一项成立）和“非”（其中的项不成立）组合条件。如果上方列表也有条件，请求必须同时满足列表和表达式。最多 {{depth}} 层，共 {{nodes}} 项。",
+        "none": "没有匹配表达式。",
+        "create": "创建匹配表达式",
+        "createTip": "以包含一个条件的“全部”组开始一个表达式。可将组切换为“任一”或“非”，并添加条件或嵌套组。",
+        "removeAll": "删除表达式",
+        "removeAllTip": "删除整个匹配表达式。上方的条件列表会保留。",
+        "summaryLabel": "含义：",
+        "summaryTip": "整个表达式的单行形式，与服务器的求值方式一致。",
+        "kind": "组类型",
+        "kinds": {
+          "all": "全部",
+          "any": "任一",
+          "not": "非",
+          "condition": "条件"
+        },
+        "kindTips": {
+          "all": "全部：每一项都成立时成立（与）。",
+          "any": "任一：至少一项成立时成立（或）。",
+          "not": "非：对其唯一的项取反，该项不成立时成立。将含多项的组切换为“非”时，这些项会保留在一个嵌套组中：“任一”的“非”表示一项都不成立。"
+        },
+        "kindHelp": {
+          "all": "每一项都必须成立。",
+          "any": "至少一项必须成立。",
+          "not": "该项必须不成立。"
+        },
+        "addCondition": "添加条件",
+        "addConditionTip": "向此组添加一个条件。",
+        "addGroup": "添加组",
+        "addGroupTip": "向此组添加一个嵌套组。新组为包含一个条件的“任一”组。",
+        "depthLimitTip": "表达式最多可嵌套 {{max}} 层。",
+        "removeGroup": "删除组",
+        "removeGroupTip": "删除此组及其中的全部内容。",
+        "removeConditionTip": "从所在组中删除此条件。",
+        "emptyGroup": "此组没有项。请添加条件或组。",
+        "emptyNot": "“非”需要一项。请添加条件或组。",
+        "unknownNode": "此项既不是条件也不是组，无法保存。请将其删除。"
+      }
     },
     "headers": {
       "help": "添加、设置或移除发送到源服务器的请求头以及返回给客户端的响应头。规则按顺序执行。",
@@ -2839,7 +2926,8 @@
       "compression": "压缩",
       "cache": "缓存",
       "history": "历史记录",
-      "hooks": "钩子"
+      "hooks": "钩子",
+      "match": "匹配条件"
     },
     "origin": {
       "healthRules": "健康检查规则",
@@ -3162,7 +3250,17 @@
       "learnedRefreshInterval": "有效期刷新间隔 ({{value}}) 必须小于学习条目有效期 ({{ttl}}) 的一半。",
       "responseModeRuleType": "响应模式规则 {{n}}：'{{value}}' 不是 type/subtype、type/* 或 */*（不带参数）。",
       "responseModeRuleMode": "响应模式规则 {{n}}：请选择 HeadersOnly、Buffered、EventStream 或 Stream。",
-      "responseModeRulesTooMany": "响应模式规则最多 {{max}} 条。"
+      "responseModeRulesTooMany": "响应模式规则最多 {{max}} 条。",
+      "matchCidr": "匹配条件 {{n}}：“{{value}}”不是 IP 地址或 CIDR 范围。",
+      "matchExprNode": "匹配表达式（{{where}}）：每一项必须恰好是“全部”“任一”“非”或条件之一。",
+      "matchExprEmpty": "匹配表达式（{{where}}）：该组没有项。",
+      "matchExprDepth": "匹配表达式（{{where}}）：嵌套超过 {{max}} 层。",
+      "matchExprNodes": "匹配表达式有 {{total}} 项；最多允许 {{max}} 项。",
+      "matchExprName": "匹配表达式（{{where}}）：{{source}} 条件需要名称。",
+      "matchExprHeaderName": "匹配表达式（{{where}}）：“{{value}}”不是有效的请求头名称。",
+      "matchExprValue": "匹配表达式（{{where}}）：运算符 {{op}} 需要一个值。",
+      "matchExprCidr": "匹配表达式（{{where}}）：“{{value}}”不是 IP 地址或 CIDR 范围。",
+      "matchExprRegex": "匹配表达式（{{where}}）：正则表达式使用了反向引用、零宽断言、原子组或条件分支，匹配表达式不支持这些构造。"
     },
     "showTip": "以明文显示密钥，以便检查。请确保没有人能看到您的屏幕。",
     "hideTip": "再次掩码密钥。",
@@ -3190,7 +3288,7 @@
     },
     "sectionTips": {
       "hosts": "将此端点限制为特定的 Host 名称，例如 api.example.com 或 *.example.com。留空则服务所有主机。",
-      "match": "除路径和方法之外，请求要使用此端点还必须满足的额外请求头、查询或 Cookie 条件。",
+      "match": "除路径和方法外，请求要使用此端点还必须满足的额外条件：请求头、查询、Cookie、方法、路径、主机或客户端 IP，以列表（必须全部成立）和可选的“全部 / 任一 / 非”表达式表示。",
       "headers": "在发送给源服务器的请求或返回给客户端的响应上添加、设置或移除请求头。",
       "rateLimit": "按客户端的令牌桶限制。超出限制的请求会收到 429 Too Many Requests 和 Retry-After。",
       "cors": "让其他站点上的浏览器应用调用此端点的跨源请求头。默认应用“设置”中的全局 CORS 策略。",
@@ -3222,7 +3320,8 @@
       "compression": "对发送了匹配的 Accept-Encoding 标头的客户端压缩响应，或在已压缩的请求体到达源站之前对其进行解码。",
       "cache": "响应缓存已开启：重复的 GET 和 HEAD 请求可以从缓存应答（X-Cache: HIT）。",
       "history": "此端点的请求历史记录已采样或已关闭。",
-      "hooks": "嵌入 Switchboard 的应用程序的决策钩子或 WebSocket 拦截器在此端点上运行。"
+      "hooks": "嵌入 Switchboard 的应用程序的决策钩子或 WebSocket 拦截器在此端点上运行。",
+      "match": "请求还必须满足：{{summary}}"
     },
     "cache": {
       "help": "缓存遵循源服务器的标头：Cache-Control、Expires、ETag、Last-Modified 和 Vary 决定存储哪些内容以及存储多久。no-store、private、Set-Cookie 和 Vary: * 响应永远不会被存储。此端点的每个响应都带有 X-Cache（HIT、MISS、REVALIDATED 或 BYPASS）。",

@@ -32,6 +32,27 @@ namespace Switchboard.Core.Policies
         public const int MaxMatchConditions = 64;
 
         /// <summary>
+        /// Maximum nesting depth of an endpoint's <c>Match</c> expression (7.4.0); the root is level 1.
+        /// </summary>
+        public const int MaxMatchExpressionDepth = 8;
+
+        /// <summary>
+        /// Maximum nodes (groups and conditions) in an endpoint's <c>Match</c> expression (7.4.0).
+        /// </summary>
+        public const int MaxMatchExpressionNodes = 128;
+
+        /// <summary>
+        /// Code of the <c>/config/validate</c> issue for a problem in an endpoint's <c>Match</c> expression (7.4.0). Every
+        /// such message starts with <see cref="MatchExpressionField"/> followed by <c>.</c> or <c>:</c>.
+        /// </summary>
+        public const string InvalidMatchExpressionCode = "InvalidMatchExpression";
+
+        /// <summary>
+        /// Field name that starts every message about an endpoint's <c>Match</c> expression (7.4.0).
+        /// </summary>
+        public const string MatchExpressionField = "Match";
+
+        /// <summary>
         /// Maximum entries in an endpoint's <c>HeaderRules</c>.
         /// </summary>
         public const int MaxHeaderRules = 128;
@@ -162,14 +183,11 @@ namespace Switchboard.Core.Policies
             for (int i = 0; i < policies.MatchConditions.Count; i++)
             {
                 MatchCondition c = policies.MatchConditions[i];
-                string label = "Match condition " + (i + 1) + " (" + c.Source + " '" + c.Name + "')";
-                bool needsValue = c.Operator != MatchConditionOperatorEnum.Present && c.Operator != MatchConditionOperatorEnum.Absent;
-                if (needsValue && c.Value == null) errors.Add(label + " requires a value for operator " + c.Operator + ".");
-                if (c.Operator == MatchConditionOperatorEnum.Regex && !MatchConditionEvaluator.IsValidRegex(c.Value, out string? regexError))
-                    errors.Add(label + " has an invalid regular expression: " + regexError);
-                if (c.Source == MatchConditionSourceEnum.Header && !IsToken(c.Name))
-                    errors.Add(label + " has an invalid header name.");
+                string label = "Match condition " + (i + 1) + " (" + c.Source + (MatchConditionEvaluator.UsesName(c.Source) ? " '" + c.Name + "'" : "") + ")";
+                ValidateCondition(errors, label, c, false);
             }
+
+            errors.AddRange(ValidateMatchExpression(policies.Match));
 
             for (int i = 0; i < policies.HeaderRules.Count; i++)
             {
@@ -444,6 +462,37 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
+        /// Validate a match expression (7.4.0): every node has exactly one member (<c>All</c>, <c>Any</c>, <c>Not</c>, or
+        /// <c>Condition</c>), groups are not empty, nesting is at most <see cref="MaxMatchExpressionDepth"/> levels and the
+        /// whole expression at most <see cref="MaxMatchExpressionNodes"/> nodes, and every condition is valid as in
+        /// <c>MatchConditions</c>, except that a regular expression must be supported by the non-backtracking engine.
+        /// Every message starts with <see cref="MatchExpressionField"/> and the node's path, for example
+        /// <c>Match.Any[1].Not.Condition (Header 'x-beta'): requires a value for operator Equals.</c>
+        /// </summary>
+        /// <param name="expression">Expression; null is valid.</param>
+        /// <returns>Error messages; empty when valid.</returns>
+        public static List<string> ValidateMatchExpression(MatchExpression? expression)
+        {
+            List<string> errors = new List<string>();
+            if (expression == null) return errors;
+
+            MatchExpressionEvaluator.Measure(expression, out int nodes, out int depth);
+            if (depth > MaxMatchExpressionDepth)
+            {
+                errors.Add(MatchExpressionField + ": nested more than " + MaxMatchExpressionDepth + " levels deep.");
+                return errors;
+            }
+            if (nodes > MaxMatchExpressionNodes)
+            {
+                errors.Add(MatchExpressionField + ": has " + nodes + " nodes; at most " + MaxMatchExpressionNodes + " are allowed.");
+                return errors;
+            }
+
+            ValidateMatchNode(errors, MatchExpressionField, expression);
+            return errors;
+        }
+
+        /// <summary>
         /// Validate the automatic TLS settings: <c>Acme.HostNames</c> holds at most <see cref="AcmeSettings.MaxHostNames"/>
         /// (100) entries, the most names one certificate order takes.
         /// </summary>
@@ -532,6 +581,64 @@ namespace Switchboard.Core.Policies
         #endregion
 
         #region Private-Methods
+
+        private static void ValidateMatchNode(List<string> errors, string path, MatchExpression? node)
+        {
+            if (node == null)
+            {
+                errors.Add(path + ": an entry is null; give each entry exactly one of All, Any, Not, or Condition.");
+                return;
+            }
+
+            int members = MatchExpressionEvaluator.MemberCount(node);
+            if (members != 1)
+            {
+                errors.Add(path + ": " + (members == 0 ? "sets none" : "sets " + members) + " of All, Any, Not, and Condition; set exactly one.");
+                return;
+            }
+
+            if (node.Condition != null)
+            {
+                MatchCondition c = node.Condition;
+                string label = path + ".Condition (" + c.Source + (MatchConditionEvaluator.UsesName(c.Source) ? " '" + c.Name + "'" : "") + "):";
+                ValidateCondition(errors, label, c, true);
+                return;
+            }
+
+            if (node.Not != null)
+            {
+                ValidateMatchNode(errors, path + ".Not", node.Not);
+                return;
+            }
+
+            string kind = node.All != null ? "All" : "Any";
+            List<MatchExpression> children = node.All ?? node.Any!;
+            if (children.Count == 0)
+            {
+                errors.Add(path + "." + kind + ": the group is empty; add at least one entry or remove the group.");
+                return;
+            }
+            for (int i = 0; i < children.Count; i++)
+                ValidateMatchNode(errors, path + "." + kind + "[" + i + "]", children[i]);
+        }
+
+        private static void ValidateCondition(List<string> errors, string label, MatchCondition c, bool inExpression)
+        {
+            // Flat MatchConditions keep their 7.3 messages ("<label> requires ..."); expression messages put a colon
+            // after the path, so they all start with "Match." for the InvalidMatchExpression code.
+            string prefix = label + " ";
+            bool needsValue = c.Operator != MatchConditionOperatorEnum.Present && c.Operator != MatchConditionOperatorEnum.Absent;
+            if (needsValue && c.Value == null) errors.Add(prefix + "requires a value for operator " + c.Operator + ".");
+            if (c.Operator == MatchConditionOperatorEnum.Regex
+                && !MatchConditionEvaluator.IsValidRegex(c.Value, inExpression, out string? regexError))
+                errors.Add(prefix + "has an invalid regular expression: " + regexError);
+            if (c.Operator == MatchConditionOperatorEnum.Cidr && c.Value != null
+                && !MatchConditionEvaluator.IsValidCidrList(c.Value, out string? cidrError))
+                errors.Add(prefix + "has an invalid address list: " + cidrError);
+            if (c.Source == MatchConditionSourceEnum.Header && !IsToken(c.Name))
+                errors.Add(prefix + "has an invalid header name.");
+        }
+
 
         private static void ValidateHooks(List<string> errors, EndpointHooksPolicy? hooks)
         {

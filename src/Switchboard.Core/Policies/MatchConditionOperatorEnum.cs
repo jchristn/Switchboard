@@ -53,6 +53,13 @@ namespace Switchboard.Core.Policies
         /// The value equals one of the comma-separated entries in the condition value.
         /// </summary>
         [EnumMember(Value = "In")]
-        In
+        In,
+        /// <summary>
+        /// The value is an IP address inside one of the comma-separated addresses or CIDR ranges in the condition value
+        /// (7.4.0), typically with <see cref="MatchConditionSourceEnum.ClientIp"/>. A value that is not an IP address
+        /// does not match.
+        /// </summary>
+        [EnumMember(Value = "Cidr")]
+        Cidr
     }
 }

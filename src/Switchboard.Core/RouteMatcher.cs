@@ -86,8 +86,8 @@ namespace Switchboard.Core
         }
 
         /// <summary>
-        /// Find the endpoint for a request, honoring each endpoint's <c>Listeners</c>, <c>Hosts</c>, and
-        /// <c>MatchConditions</c>. Endpoints that do not serve the request's listener (<c>facts.ListenerId</c>) are left
+        /// Find the endpoint for a request, honoring each endpoint's <c>Listeners</c>, <c>Hosts</c>,
+        /// <c>MatchConditions</c>, and <c>Match</c> expression (7.4.0; "with conditions" below means either is set). Endpoints that do not serve the request's listener (<c>facts.ListenerId</c>) are left
         /// out first, so precedence applies within a listener. Candidates are grouped into tiers, tried in order: exact host with conditions, exact host, wildcard
         /// host with conditions, wildcard host, any host with conditions, any host. Within a tier the usual
         /// path precedence applies (non-catch-all routes in configuration order, then the most specific
@@ -111,8 +111,9 @@ namespace Switchboard.Core
                     && (facts.ListenerAlias == null || !ep.ServesListener(facts.ListenerAlias))) continue;
                 int hostScore = HostMatcher.Score(ep.Hosts, facts.Host);
                 if (hostScore == HostMatcher.NoMatch) continue;
-                bool hasConditions = ep.MatchConditions.Count > 0;
-                if (hasConditions && !MatchConditionEvaluator.All(ep.MatchConditions, facts)) continue;
+                // 7.4.0: a Match expression counts as conditions too, and is combined with MatchConditions by AND.
+                bool hasConditions = ep.MatchConditions.Count > 0 || ep.Match != null;
+                if (hasConditions && !MatchExpressionEvaluator.Matches(ep.MatchConditions, ep.Match, facts)) continue;
                 eligible.Add(new KeyValuePair<int, ApiEndpoint>(hostScore * 2 + (hasConditions ? 1 : 0), ep));
             }
 

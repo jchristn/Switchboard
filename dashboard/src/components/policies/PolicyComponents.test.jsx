@@ -496,6 +496,20 @@ describe('policy tooltips', () => {
     }
   });
 
+  it('titles the match badge with the readable conditions', () => {
+    render(
+      <PolicyBadges
+        endpoint={{
+          matchConditions: [{ source: 'Path', operator: 'Prefix', value: '/api' }],
+          match: { any: [{ condition: { source: 'ClientIp', operator: 'Cidr', value: '10.0.0.0/8' } }, { not: { condition: { source: 'Cookie', name: 'legacy', operator: 'Present' } } }] },
+        }}
+      />
+    );
+    expect(screen.getByText('Match').getAttribute('title')).toBe(
+      'Requests must also satisfy: path starts with "/api" AND ANY(client IP in 10.0.0.0/8, NOT(cookie legacy present))'
+    );
+  });
+
   it('titles the empty badge placeholder', () => {
     render(<PolicyBadges endpoint={{}} emptyLabel="—" />);
     expect(screen.getByText('—').getAttribute('title')).toMatch(/No v6 policies/);

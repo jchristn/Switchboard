@@ -90,6 +90,7 @@ namespace Switchboard.Core.Policies
 
             to.Hosts = Clone(from.Hosts) ?? new List<string>();
             to.MatchConditions = Clone(from.MatchConditions) ?? new List<MatchCondition>();
+            to.Match = Clone(from.Match);
             to.HeaderRules = Clone(from.HeaderRules) ?? new List<HeaderRule>();
             to.RateLimit = Clone(from.RateLimit) ?? new RateLimitPolicy();
             to.Cors = Clone(from.Cors);
@@ -146,7 +147,8 @@ namespace Switchboard.Core.Policies
                 Serialize(policies.Cache),
                 Serialize(policies.PinningRules),
                 Serialize(policies.History) ?? "inherit",
-                Serialize(policies.Hooks));
+                Serialize(policies.Hooks),
+                Serialize(policies.Match) ?? "none");
         }
 
         /// <summary>

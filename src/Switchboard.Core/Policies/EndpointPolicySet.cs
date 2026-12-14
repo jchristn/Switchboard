@@ -27,6 +27,9 @@ namespace Switchboard.Core.Policies
         }
 
         /// <inheritdoc />
+        public MatchExpression? Match { get; set; } = null;
+
+        /// <inheritdoc />
         public List<HeaderRule> HeaderRules
         {
             get => _HeaderRules;
