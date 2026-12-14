@@ -274,6 +274,9 @@ namespace Test.Shared
                     List<string> problems = PolicyValidator.ValidateEndpoint(ep);
                     Check.True(problems.Contains("Match condition 1 (Header 'X-A') requires a value for operator Equals."), "flat message unchanged: " + PolicyTestKit.Join(problems));
                     Check.True(problems.Contains("Match.Any: the group is empty; add at least one entry or remove the group."), "expression message");
+                    ApiEndpoint flatCidr = new ApiEndpoint { MatchConditions = new List<MatchCondition> { new MatchCondition { Source = MatchConditionSourceEnum.ClientIp, Operator = MatchConditionOperatorEnum.Cidr, Value = "10.0.0.0/8, nope" } } };
+                    List<string> cidrProblems = PolicyValidator.ValidateEndpoint(flatCidr);
+                    Check.True(cidrProblems.Count == 1 && cidrProblems[0].StartsWith("Match condition 1 (ClientIp) has an invalid address list: 'nope'", StringComparison.Ordinal), "flat Cidr, no name in the label: " + PolicyTestKit.Join(cidrProblems));
 
                     SwitchboardSettings settings = new SwitchboardSettings();
                     settings.Listeners.Http.Add(new HttpListenerSettings("default", "127.0.0.1", 18080));

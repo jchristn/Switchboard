@@ -183,7 +183,7 @@ namespace Switchboard.Core.Policies
             for (int i = 0; i < policies.MatchConditions.Count; i++)
             {
                 MatchCondition c = policies.MatchConditions[i];
-                string label = "Match condition " + (i + 1) + " (" + c.Source + " '" + c.Name + "')";
+                string label = "Match condition " + (i + 1) + " (" + c.Source + (MatchConditionEvaluator.UsesName(c.Source) ? " '" + c.Name + "'" : "") + ")";
                 ValidateCondition(errors, label, c, false);
             }
 
