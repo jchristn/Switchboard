@@ -249,6 +249,40 @@
             internal set => Volatile.Write(ref _Instances, value ?? Array.Empty<OriginServer>());
         }
 
+        /// <summary>
+        /// For a virtual instance discovered from a DNS SRV record (<see cref="OriginConnectionSettings.Srv"/>, 7.4.0), the
+        /// SRV target host name it was resolved from (without the trailing dot); null for any other origin. The instance
+        /// connects to <see cref="Address"/> on <see cref="Port"/> (the record's port); <c>Host</c> and TLS still use the
+        /// origin's <see cref="Hostname"/>. Thread-safe.
+        /// </summary>
+        [JsonIgnore]
+        public string? SrvTarget
+        {
+            get => Volatile.Read(ref _SrvTarget);
+            internal set => Volatile.Write(ref _SrvTarget, value);
+        }
+
+        /// <summary>
+        /// For a virtual instance discovered from a DNS SRV record (7.4.0), the record's priority (lower is preferred); null
+        /// for any other origin.
+        /// </summary>
+        [JsonIgnore]
+        public int? SrvPriority
+        {
+            get { lock (_DrainLock) return _SrvPriority; }
+            internal set { lock (_DrainLock) _SrvPriority = value; }
+        }
+
+        /// <summary>
+        /// For a virtual instance discovered from a DNS SRV record (7.4.0), the record's weight; null for any other origin.
+        /// </summary>
+        [JsonIgnore]
+        public int? SrvWeight
+        {
+            get { lock (_DrainLock) return _SrvWeight; }
+            internal set { lock (_DrainLock) _SrvWeight = value; }
+        }
+
 #nullable restore
 
         /// <summary>
@@ -654,6 +688,11 @@
         private OriginServer? _Parent = null;
         private System.Net.IPAddress? _Address = null;
         private IReadOnlyList<OriginServer> _Instances = Array.Empty<OriginServer>();
+        private string? _SrvTarget = null;
+        private int? _SrvPriority = null;
+        private int? _SrvWeight = null;
+        private int _SrvPriorityRank = 0;
+        private long _SrvWeightScaleBits = BitConverter.DoubleToInt64Bits(1.0);
         private bool _Draining = false;
         private bool _AddressRemoved = false;
         private long _DrainStartedTicks = 0;
@@ -747,6 +786,22 @@
                 if (!removed && !_Draining) Interlocked.Exchange(ref _DrainStartedTicks, 0);
                 return was != removed;
             }
+        }
+
+        // For an SRV instance (7.4.0): the rank of its SRV priority among the origin's current targets (0 = lowest value),
+        // used as OriginBinding.SubPriority; 0 for any other origin.
+        internal int SrvPriorityRank
+        {
+            get => Volatile.Read(ref _SrvPriorityRank);
+            set => Volatile.Write(ref _SrvPriorityRank, value);
+        }
+
+        // For an SRV instance (7.4.0): the factor its SRV weight applies to the binding weight (OriginBinding.WeightScale);
+        // 1 for any other origin.
+        internal double SrvWeightScale
+        {
+            get => BitConverter.Int64BitsToDouble(Interlocked.Read(ref _SrvWeightScaleBits));
+            set => Interlocked.Exchange(ref _SrvWeightScaleBits, BitConverter.DoubleToInt64Bits(value));
         }
 
         // True while the instance's address is absent from DNS.

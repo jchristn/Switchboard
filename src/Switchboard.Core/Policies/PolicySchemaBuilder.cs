@@ -41,10 +41,12 @@ namespace Switchboard.Core.Policies
             typeof(PinningRule),
             typeof(HistoryPolicy),
             typeof(EndpointHooksPolicy),
+            typeof(LoadBalancingKeyPolicy),
             typeof(ErrorResponseTemplate),
             typeof(ForwardingSettings),
             typeof(HealthCheckRules),
             typeof(OriginConnectionSettings),
+            typeof(OriginSrvSettings),
             typeof(OriginTlsSettings)
         };
 

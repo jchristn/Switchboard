@@ -832,6 +832,23 @@
                     }
 
                     OriginSelection selection = FindOriginServer(endpoint, facts, cookieOrigin, triedOrigins, learnedOrigin);
+                    if (attempt == 0 && (selection.Origin == null || selection.Rejected) && retryPolicy.WaitForOriginMs > 0
+                        && (state.Cache == null || !state.Cache.RefreshOnly))
+                    {
+                        // 7.4.0 hold-until-available: only the first selection waits, before anything reached an origin.
+                        selection = await WaitForOriginAsync(ctx, endpoint, facts, cookieOrigin, triedOrigins, learnedOrigin, selection).ConfigureAwait(false);
+                        if (selection == null)
+                        {
+                            facts.AnalyticsMarks.ClientAbortStatus = 499;
+                            if (captureContext != null)
+                            {
+                                captureContext.StatusCode = 499;
+                                captureContext.ErrorMessage = "Client disconnected while waiting for an available origin";
+                            }
+                            AbortClientConnection(ctx);
+                            return;
+                        }
+                    }
                     if (attempt == 0 && state.LearnedKey != null && LearnedAffinity != null
                         && await LearnedAffinity.OnSelectedForRequestAsync(endpoint, state.LearnedKey, learnedLookup, selection, ctx.Request.Method == HttpMethod.DELETE).ConfigureAwait(false))
                         state.LearnedHitOrigin = learnedOrigin;
@@ -1890,6 +1907,22 @@
             for (int attempt = 0; attempt < maxAttempts; attempt++)
             {
                 OriginSelection selection = FindOriginServer(endpoint, facts, cookieOrigin, triedOrigins);
+                if (attempt == 0 && (selection.Origin == null || selection.Rejected) && endpoint.RetryPolicy.WaitForOriginMs > 0)
+                {
+                    // 7.4.0 hold-until-available, as for other requests.
+                    selection = await WaitForOriginAsync(ctx, endpoint, facts, cookieOrigin, triedOrigins, null, selection).ConfigureAwait(false);
+                    if (selection == null)
+                    {
+                        facts.AnalyticsMarks.ClientAbortStatus = 499;
+                        if (captureContext != null)
+                        {
+                            captureContext.StatusCode = 499;
+                            captureContext.ErrorMessage = "Client disconnected while waiting for an available origin";
+                        }
+                        AbortClientConnection(ctx);
+                        return;
+                    }
+                }
                 if (selection.Rejected)
                 {
                     await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.ServiceUnavailable, "The origin assigned to your request is unavailable", captureContext, captureMessage: "Pinned origin unavailable", policy: TelemetryLabels.Policy.PinnedUnavailable).ConfigureAwait(false);
@@ -2310,6 +2343,60 @@
             {
                 return OriginSelector.SelectOrigin(endpoint, _Settings.Origins, facts, cookieOrigin, learnedOrigin, exclude, _Random, DateTime.UtcNow);
             }
+        }
+
+        // 7.4.0 hold-until-available (RetryPolicy.WaitForOriginMs): run origin selection again every WaitForOriginPollMs until
+        // it finds an origin or the wait (capped by the endpoint's TimeoutMs) runs out. Returns the selection with an origin,
+        // else the last one (no origin, or a Reject pinning rule's origin still unavailable) for the usual 502 or 503; null
+        // when the client went away while waiting.
+        private async Task<OriginSelection> WaitForOriginAsync(HttpContextBase ctx, ApiEndpoint endpoint, RequestFacts facts, string cookieOrigin, ISet<string> exclude, string learnedOrigin, OriginSelection selection)
+        {
+            RetryPolicy policy = endpoint.RetryPolicy;
+            int waitMs = policy.WaitForOriginMs;
+            if (endpoint.TimeoutMs > 0) waitMs = Math.Min(waitMs, endpoint.TimeoutMs);
+            if (waitMs <= 0) return selection;
+
+            CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.OriginWaits, facts, endpoint.Identifier);
+            CancellationToken clientToken = ClientToken(ctx);
+            long started = Stopwatch.GetTimestamp();
+            string outcome = TelemetryLabels.OriginWaitOutcome.Timeout;
+
+            while (true)
+            {
+                double remaining = waitMs - Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                if (remaining <= 0) break;
+                int delay = (int)Math.Min(policy.WaitForOriginPollMs, Math.Ceiling(remaining));
+                try
+                {
+                    await Task.Delay(delay, clientToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    SwitchboardTelemetry.RecordOriginWait(endpoint.Identifier, TelemetryLabels.OriginWaitOutcome.ClientDisconnected, Stopwatch.GetElapsedTime(started).TotalSeconds);
+                    _Logging.Debug(_Header + "client went away while request " + facts.RequestId + " waited for an available origin on endpoint " + endpoint.Identifier);
+                    return null;
+                }
+
+                selection = FindOriginServer(endpoint, facts, cookieOrigin, exclude, learnedOrigin);
+                if (selection.Origin != null)
+                {
+                    outcome = TelemetryLabels.OriginWaitOutcome.Available;
+                    break;
+                }
+            }
+
+            double seconds = Stopwatch.GetElapsedTime(started).TotalSeconds;
+            SwitchboardTelemetry.RecordOriginWait(endpoint.Identifier, outcome, seconds);
+            if (outcome == TelemetryLabels.OriginWaitOutcome.Timeout)
+            {
+                CountAnalytics(Switchboard.Core.Analytics.AnalyticsCounterNames.OriginWaitTimeouts, facts, endpoint.Identifier);
+                _Logging.Warn(_Header + "no origin became available within " + waitMs + "ms for endpoint " + endpoint.Identifier);
+            }
+            else
+            {
+                _Logging.Debug(_Header + "origin " + selection.Origin.Identifier + " became available after " + (int)(seconds * 1000) + "ms for endpoint " + endpoint.Identifier);
+            }
+            return selection;
         }
 
         // Idempotent methods may be safely retried against another origin after a failed attempt.

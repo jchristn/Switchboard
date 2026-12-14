@@ -317,6 +317,17 @@ namespace Switchboard.Core.Analytics
         public const string AcmeRenewalFailures = "AcmeRenewalFailures";
 
         /// <summary>
+        /// Requests held because no origin was available (<c>RetryPolicy.WaitForOriginMs</c>, 7.4.0). Dimensions: listener,
+        /// endpoint.
+        /// </summary>
+        public const string OriginWaits = "OriginWaits";
+
+        /// <summary>
+        /// Held requests for which no origin became available in time (7.4.0). Dimensions: listener, endpoint.
+        /// </summary>
+        public const string OriginWaitTimeouts = "OriginWaitTimeouts";
+
+        /// <summary>
         /// Every counter name, in catalog order.
         /// </summary>
         public static IReadOnlyList<string> All { get; } = new string[]
@@ -380,7 +391,9 @@ namespace Switchboard.Core.Analytics
             LargeResponseBodies,
             SseEventsRelayed,
             AcmeRenewals,
-            AcmeRenewalFailures
+            AcmeRenewalFailures,
+            OriginWaits,
+            OriginWaitTimeouts
         };
 
         /// <summary>
@@ -447,7 +460,9 @@ namespace Switchboard.Core.Analytics
             Define(LargeResponseBodies, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(SseEventsRelayed, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
             Define(AcmeRenewals),
-            Define(AcmeRenewalFailures)
+            Define(AcmeRenewalFailures),
+            Define(OriginWaits, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(OriginWaitTimeouts, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint)
         };
 
         #endregion

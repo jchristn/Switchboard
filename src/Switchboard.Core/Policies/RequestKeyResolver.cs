@@ -5,7 +5,7 @@ namespace Switchboard.Core.Policies
     using System;
 
     /// <summary>
-    /// Reads a per-request key (rate-limit partition, affinity key, pinning key) from a request.
+    /// Reads a per-request key (rate-limit partition, affinity key, pinning key, load-balancing hash key) from a request.
     /// Stateless and thread-safe.
     /// </summary>
     public static class RequestKeyResolver
@@ -58,6 +58,9 @@ namespace Switchboard.Core.Policies
                     break;
                 case RequestKeySourceEnum.Global:
                     value = GlobalKey;
+                    break;
+                case RequestKeySourceEnum.Path:
+                    value = facts.Path;
                     break;
             }
 

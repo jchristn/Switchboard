@@ -5,6 +5,7 @@ namespace Switchboard.Core.Tcp
     using System;
     using System.Collections.Generic;
     using System.Linq;
+    using Switchboard.Core.Policies;
     using Switchboard.Core.Telemetry;
     using SyslogLogging;
 
@@ -46,7 +47,9 @@ namespace Switchboard.Core.Tcp
         /// of type <c>Tcp</c>, or not available (<see cref="IsAvailableForNewConnections"/>) are left out. An origin
         /// expanded from DNS stands for its instances. Order by mode: <c>RoundRobin</c> rotates the list one step per
         /// connection; <c>Random</c> shuffles it; <c>LeastConnections</c> sorts by open TCP connections, rotating among
-        /// ties. Any other mode is treated as <c>RoundRobin</c> (validation rejects it).
+        /// ties; <c>FirstAvailable</c> (7.4.0) keeps the endpoint's order. <c>Hash</c> needs a key and is treated as
+        /// <c>RoundRobin</c> here; see <see cref="Candidates(TcpEndpoint, IReadOnlyList{OriginServer}, DateTime, Random, string)"/>.
+        /// Any other mode is treated as <c>RoundRobin</c> (validation rejects it).
         /// </summary>
         /// <param name="endpoint">Endpoint. Cannot be null.</param>
         /// <param name="origins">Live origins; null is treated as none.</param>
@@ -55,6 +58,26 @@ namespace Switchboard.Core.Tcp
         /// <returns>Ordered candidates; empty when none is available. Never null.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="endpoint"/> is null.</exception>
         public static List<OriginServer> Candidates(TcpEndpoint endpoint, IReadOnlyList<OriginServer>? origins, DateTime nowUtc, Random? random = null)
+        {
+            return Candidates(endpoint, origins, nowUtc, random, null);
+        }
+
+        /// <summary>
+        /// The origins a new connection on an endpoint may try, in the order to try them, as
+        /// <see cref="Candidates(TcpEndpoint, IReadOnlyList{OriginServer}, DateTime, Random)"/>, with a hash key for the
+        /// <c>Hash</c> mode (7.4.0): the candidates are ordered by weighted rendezvous score for the key (the TCP proxy passes
+        /// the client address), so a client goes to the same origin while it is available and fails over to its next-ranked
+        /// origin. Instances discovered from DNS SRV records are grouped by their record's priority (lowest first) and the
+        /// mode orders each group; an origin that is not an SRV instance is in the first group.
+        /// </summary>
+        /// <param name="endpoint">Endpoint. Cannot be null.</param>
+        /// <param name="origins">Live origins; null is treated as none.</param>
+        /// <param name="nowUtc">Current time (UTC).</param>
+        /// <param name="random">Random source for <c>Random</c>; null uses <see cref="Random.Shared"/>.</param>
+        /// <param name="hashKey">Key for the <c>Hash</c> mode; null or empty orders a <c>Hash</c> endpoint as <c>RoundRobin</c>.</param>
+        /// <returns>Ordered candidates; empty when none is available. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="endpoint"/> is null.</exception>
+        public static List<OriginServer> Candidates(TcpEndpoint endpoint, IReadOnlyList<OriginServer>? origins, DateTime nowUtc, Random? random, string? hashKey)
         {
             ArgumentNullException.ThrowIfNull(endpoint);
             List<OriginServer> eligible = new List<OriginServer>();
@@ -88,27 +111,20 @@ namespace Switchboard.Core.Tcp
 
             if (eligible.Count <= 1) return eligible;
 
-            switch (endpoint.LoadBalancing)
-            {
-                case LoadBalancingMode.Random:
-                    Random rng = random ?? Random.Shared;
-                    for (int i = eligible.Count - 1; i > 0; i--)
-                    {
-                        int j = rng.Next(i + 1);
-                        OriginServer swap = eligible[i];
-                        eligible[i] = eligible[j];
-                        eligible[j] = swap;
-                    }
-                    return eligible;
+            // SRV priority groups (7.4.0): lower record priorities are tried first. Without SRV instances there is one group.
+            // The round-robin cursor advances once per connection, whatever the number of groups.
+            LoadBalancingMode mode = endpoint.LoadBalancing;
+            bool rotates = mode != LoadBalancingMode.Random && mode != LoadBalancingMode.FirstAvailable
+                && !(mode == LoadBalancingMode.Hash && !String.IsNullOrEmpty(hashKey));
+            int cursor = rotates ? endpoint.NextRoundRobin() : 0;
 
-                case LoadBalancingMode.LeastConnections:
-                    List<OriginServer> rotated = Rotate(eligible, endpoint.NextRoundRobin());
-                    // OrderBy is stable, so origins with equal counts keep the rotated order and share new connections.
-                    return rotated.OrderBy(o => o.TcpConnections).ToList();
+            int maxRank = eligible.Max(o => o.SrvPriorityRank);
+            if (maxRank == 0) return Order(mode, eligible, random, hashKey, cursor);
 
-                default:
-                    return Rotate(eligible, endpoint.NextRoundRobin());
-            }
+            List<OriginServer> ordered = new List<OriginServer>(eligible.Count);
+            foreach (IGrouping<int, OriginServer> group in eligible.GroupBy(o => o.SrvPriorityRank).OrderBy(g => g.Key))
+                ordered.AddRange(Order(mode, group.ToList(), random, hashKey, cursor));
+            return ordered;
         }
 
         /// <summary>
@@ -157,6 +173,43 @@ namespace Switchboard.Core.Tcp
         #endregion
 
         #region Private-Methods
+
+        // Order one group of eligible origins by the endpoint's mode.
+        private static List<OriginServer> Order(LoadBalancingMode mode, List<OriginServer> eligible, Random? random, string? hashKey, int cursor)
+        {
+            if (eligible.Count <= 1) return eligible;
+
+            switch (mode)
+            {
+                case LoadBalancingMode.Random:
+                    Random rng = random ?? Random.Shared;
+                    for (int i = eligible.Count - 1; i > 0; i--)
+                    {
+                        int j = rng.Next(i + 1);
+                        OriginServer swap = eligible[i];
+                        eligible[i] = eligible[j];
+                        eligible[j] = swap;
+                    }
+                    return eligible;
+
+                case LoadBalancingMode.FirstAvailable:
+                    return eligible;
+
+                case LoadBalancingMode.Hash:
+                    if (String.IsNullOrEmpty(hashKey)) return Rotate(eligible, cursor);
+                    List<string> ids = eligible.Select(o => o.Identifier).ToList();
+                    List<double> weights = eligible.Select(o => o.SrvWeightScale).ToList();
+                    return RendezvousHasher.Rank(hashKey, ids, weights).Select(i => eligible[i]).ToList();
+
+                case LoadBalancingMode.LeastConnections:
+                    List<OriginServer> rotated = Rotate(eligible, cursor);
+                    // OrderBy is stable, so origins with equal counts keep the rotated order and share new connections.
+                    return rotated.OrderBy(o => o.TcpConnections).ToList();
+
+                default:
+                    return Rotate(eligible, cursor);
+            }
+        }
 
         private static List<OriginServer> Rotate(List<OriginServer> list, int cursor)
         {

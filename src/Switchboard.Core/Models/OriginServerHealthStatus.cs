@@ -79,7 +79,24 @@ namespace Switchboard.Core.Models
         public string? Address { get; set; } = null;
 
         /// <summary>
-        /// For an origin expanded from DNS (<c>Connection.ExpandAddresses</c>), the health of each instance, ordered by
+        /// For an instance discovered from a DNS SRV record (<c>Connection.Srv</c>, 7.4.0), the record's target host name;
+        /// null otherwise. The instance's <c>Port</c> is the record's port.
+        /// </summary>
+        public string? SrvTarget { get; set; } = null;
+
+        /// <summary>
+        /// For an instance discovered from a DNS SRV record (7.4.0), the record's priority (lower is preferred); null
+        /// otherwise.
+        /// </summary>
+        public int? SrvPriority { get; set; } = null;
+
+        /// <summary>
+        /// For an instance discovered from a DNS SRV record (7.4.0), the record's weight; null otherwise.
+        /// </summary>
+        public int? SrvWeight { get; set; } = null;
+
+        /// <summary>
+        /// For an origin expanded from DNS (<c>Connection.ExpandAddresses</c> or <c>Connection.Srv</c>), the health of each instance, ordered by
         /// identifier, capped at <see cref="MaxInstances"/> (100); <see cref="InstanceCount"/> is the full count (up to
         /// <c>Connection.MaxAddresses</c> plus instances still draining). The origin itself runs no health check, so its
         /// health fields then summarize its instances (see <see cref="HealthyInstanceCount"/>). Null for any other origin.
@@ -236,11 +253,14 @@ namespace Switchboard.Core.Models
             status.DrainStartedUtc = drainSource?.DrainStartedUtc;
             status.Parent = origin.Parent?.Identifier;
             status.Address = origin.Address?.ToString();
+            status.SrvTarget = origin.SrvTarget;
+            status.SrvPriority = origin.SrvPriority;
+            status.SrvWeight = origin.SrvWeight;
             status.TcpConnections = origin.TcpConnections;
 
             IReadOnlyList<OriginServer> instances = origin.Instances;
             List<OriginServerHealthStatus>? snapshots = null;
-            if (origin.Parent == null && (instances.Count > 0 || origin.Connection.ExpandAddresses))
+            if (origin.Parent == null && (instances.Count > 0 || origin.Connection.Expands))
             {
                 snapshots = new List<OriginServerHealthStatus>(instances.Count);
                 foreach (OriginServer instance in instances) snapshots.Add(FromOrigin(instance));

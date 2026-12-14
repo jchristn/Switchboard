@@ -292,6 +292,24 @@ namespace Switchboard.Core.Telemetry
 
         #endregion
 
+        #region Origin-Wait-Outcomes
+
+        /// <summary>
+        /// Values of the <c>outcome</c> label on <c>switchboard_origin_waits_total</c> and
+        /// <c>switchboard_origin_wait_duration_seconds</c> (hold-until-available, <c>RetryPolicy.WaitForOriginMs</c>, 7.4.0).
+        /// </summary>
+        public static class OriginWaitOutcome
+        {
+            /// <summary>An origin became available within the wait; the request went on to it.</summary>
+            public const string Available = "available";
+            /// <summary>No origin became available within the wait; the request was answered with the usual 502 or 503.</summary>
+            public const string Timeout = "timeout";
+            /// <summary>The client went away while the request waited.</summary>
+            public const string ClientDisconnected = "client_disconnected";
+        }
+
+        #endregion
+
         #region History-Outcomes
 
         /// <summary>

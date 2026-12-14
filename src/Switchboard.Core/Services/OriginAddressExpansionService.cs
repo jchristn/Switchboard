@@ -20,6 +20,10 @@ namespace Switchboard.Core.Services
     /// ejection, drain state, and connection pool. An address that leaves DNS drains and is removed once idle; a
     /// new address joins and ramps up with the origin's slow start. Instances copy the origin's settings on every
     /// pass, so a configuration change reaches them within <see cref="PassIntervalMs"/>. Instances are runtime-only.
+    /// Since 7.4.0 an origin with <see cref="Switchboard.Core.Policies.OriginConnectionSettings.Srv"/> is expanded from the
+    /// SRV records of its name instead (<see cref="SrvResolver"/>): one instance per target address and port, named
+    /// <c>origin@address:port</c>, carrying the record's priority and weight, and refreshed when the records' time to live
+    /// runs out (within the origin's <c>Srv.MinRefreshSeconds</c> and <c>Srv.MaxRefreshSeconds</c>).
     /// Thread-safe: passes are serialized.
     /// </summary>
     public class OriginAddressExpansionService : IDisposable
@@ -34,6 +38,17 @@ namespace Switchboard.Core.Services
         {
             get => _Resolver;
             set => _Resolver = value ?? throw new ArgumentNullException(nameof(Resolver));
+        }
+
+        /// <summary>
+        /// Resolver for the SRV records of origins with <c>Connection.Srv</c> (7.4.0). Default is
+        /// <see cref="DnsOriginSrvResolver"/>. Never null; tests assign their own. A target the SRV resolver returns without
+        /// addresses is resolved with <see cref="Resolver"/>.
+        /// </summary>
+        public IOriginSrvResolver SrvResolver
+        {
+            get => _SrvResolver;
+            set => _SrvResolver = value ?? throw new ArgumentNullException(nameof(SrvResolver));
         }
 
         /// <summary>
@@ -82,6 +97,7 @@ namespace Switchboard.Core.Services
         private readonly SwitchboardSettings _Settings;
         private readonly LoggingModule _Logging;
         private IOriginAddressResolver _Resolver = new SystemOriginAddressResolver();
+        private IOriginSrvResolver _SrvResolver = new DnsOriginSrvResolver();
         private int _PassIntervalMs = 1000;
         private int _RetrySeconds = 10;
         private readonly SemaphoreSlim _Gate = new SemaphoreSlim(1, 1);
@@ -175,6 +191,24 @@ namespace Switchboard.Core.Services
 
         #endregion
 
+        #region Internal-Methods
+
+        // Test seam: when the origin's next lookup is due (null when none is scheduled or the origin is not expanded).
+        internal DateTime? NextRefreshUtc(OriginServer origin)
+        {
+            _Gate.Wait();
+            try
+            {
+                return _States.TryGetValue(origin, out OriginExpansionState? state) ? state.NextRefreshUtc : null;
+            }
+            finally
+            {
+                _Gate.Release();
+            }
+        }
+
+        #endregion
+
         #region Private-Methods
 
         private async Task LoopAsync(CancellationToken token)
@@ -214,7 +248,7 @@ namespace Switchboard.Core.Services
                     token.ThrowIfCancellationRequested();
                     if (origin == null || String.IsNullOrEmpty(origin.Identifier)) continue;
 
-                    if (!origin.Connection.ExpandAddresses)
+                    if (!origin.Connection.Expands)
                     {
                         if (origin.Instances.Count > 0)
                         {
@@ -233,7 +267,7 @@ namespace Switchboard.Core.Services
                     }
 
                     bool due = force
-                        || !String.Equals(state.Hostname, origin.Hostname, StringComparison.OrdinalIgnoreCase)
+                        || !String.Equals(state.Hostname, SourceKey(origin), StringComparison.OrdinalIgnoreCase)
                         || (state.NextRefreshUtc.HasValue && now >= state.NextRefreshUtc.Value)
                         || (!state.NextRefreshUtc.HasValue && state.Hostname == null);
                     if (due)
@@ -265,9 +299,18 @@ namespace Switchboard.Core.Services
             }
         }
 
+        // What an expanded origin is resolved from: its hostname, or "srv:" and its SRV name. A change drains the old instances.
+        private static string SourceKey(OriginServer origin)
+        {
+            Switchboard.Core.Policies.OriginSrvSettings? srv = origin.Connection.Srv;
+            return srv != null ? "srv:" + (srv.Name ?? "") : origin.Hostname;
+        }
+
         // Resolve one origin and reconcile its instances. Returns true when the instance list changed.
         private async Task<bool> RefreshOriginAsync(OriginServer origin, OriginExpansionState state, CancellationToken token)
         {
+            if (origin.Connection.Srv != null) return await RefreshSrvOriginAsync(origin, origin.Connection.Srv, state, token).ConfigureAwait(false);
+
             string hostname = origin.Hostname;
             int refreshSeconds = origin.Connection.DnsRefreshSeconds;
             bool hostnameChanged = state.Hostname != null && !String.Equals(state.Hostname, hostname, StringComparison.OrdinalIgnoreCase);
@@ -324,7 +367,160 @@ namespace Switchboard.Core.Services
             state.NextRefreshUtc = refreshSeconds > 0 ? DateTime.UtcNow.AddSeconds(refreshSeconds) : null;
 
             // A new hostname means new machines: the old instances drain like addresses that left DNS.
-            return Apply(origin, addresses, hostnameChanged);
+            return Apply(origin, addresses.Select(a => new OriginInstanceSpec { Address = a }).ToList(), hostnameChanged);
+        }
+
+        // Look up one origin's SRV records (7.4.0), resolve their targets, and reconcile its instances. Returns true when the
+        // instance list changed. A failed or empty lookup keeps the current instances, as for A and AAAA expansion.
+        private async Task<bool> RefreshSrvOriginAsync(OriginServer origin, Switchboard.Core.Policies.OriginSrvSettings srv, OriginExpansionState state, CancellationToken token)
+        {
+            string name = srv.Name ?? "";
+            string source = SourceKey(origin);
+            bool sourceChanged = state.Hostname != null && !String.Equals(state.Hostname, source, StringComparison.OrdinalIgnoreCase);
+            state.Hostname = source;
+            int retrySeconds = Math.Max(srv.MinRefreshSeconds, Math.Min(_RetrySeconds, srv.MaxRefreshSeconds));
+
+            List<OriginInstanceSpec> specs;
+            int? ttl;
+            long started = Stopwatch.GetTimestamp();
+            using (Activity? activity = SwitchboardTelemetry.StartDnsActivity(origin.Identifier, name))
+            {
+                activity?.SetTag("dns.question.type", "SRV");
+                string? failure = null;
+                try
+                {
+                    if (String.IsNullOrEmpty(name)) throw new ArgumentException("Connection.Srv has no Name.");
+                    SrvLookupResult lookup = await _SrvResolver.ResolveAsync(srv, token).ConfigureAwait(false);
+                    ttl = lookup.TtlSeconds;
+                    specs = await BuildSrvSpecsAsync(origin, lookup, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception e) when (e is Switchboard.Core.Dns.DnsQueryException || e is Switchboard.Core.Dns.DnsFormatException
+                    || e is SocketException || e is ArgumentException || e is OperationCanceledException || e is InvalidOperationException)
+                {
+                    failure = e.Message;
+                    specs = new List<OriginInstanceSpec>();
+                    ttl = null;
+                    SwitchboardTelemetry.RecordDnsResolution(origin.Identifier, "failure", Stopwatch.GetElapsedTime(started).TotalSeconds);
+                    activity?.SetStatus(ActivityStatusCode.Error, e.GetType().Name);
+                }
+
+                if (failure == null && specs.Count == 0)
+                {
+                    failure = "no SRV targets with addresses";
+                    SwitchboardTelemetry.RecordDnsResolution(origin.Identifier, "empty", Stopwatch.GetElapsedTime(started).TotalSeconds);
+                    activity?.SetStatus(ActivityStatusCode.Error, "no targets");
+                }
+
+                if (failure != null)
+                {
+                    Analytics?.AddCounter(new Switchboard.Core.Analytics.AnalyticsCounterKey(Switchboard.Core.Analytics.AnalyticsCounterNames.DnsResolutionFailures, null, null, null, origin.Identifier));
+                    if (!state.LastFailed)
+                        _Logging.Warn(_Header + "SRV lookup of " + name + " for origin " + origin.Identifier + " failed: " + failure + "; keeping " + origin.Instances.Count + " instance(s)");
+                    state.LastFailed = true;
+                    state.NextRefreshUtc = DateTime.UtcNow.AddSeconds(retrySeconds);
+                    return false;
+                }
+
+                SwitchboardTelemetry.RecordDnsResolution(origin.Identifier, "success", Stopwatch.GetElapsedTime(started).TotalSeconds);
+                activity?.SetTag("dns.answer.count", specs.Count);
+                activity?.SetStatus(ActivityStatusCode.Ok);
+            }
+
+            if (state.LastFailed) _Logging.Info(_Header + "SRV lookup of " + name + " succeeds again for origin " + origin.Identifier);
+            state.LastFailed = false;
+            int refresh = Math.Clamp(ttl ?? srv.MaxRefreshSeconds, srv.MinRefreshSeconds, Math.Max(srv.MinRefreshSeconds, srv.MaxRefreshSeconds));
+            state.NextRefreshUtc = DateTime.UtcNow.AddSeconds(refresh);
+
+            return Apply(origin, specs, sourceChanged);
+        }
+
+        // Turn an SRV lookup into instance specs: one per target address and port, ordered by priority, then key, capped at
+        // MaxAddresses. Targets returned without addresses are resolved with Resolver; one that fails is left out. The
+        // priority becomes a rank (0 for the lowest value), and the weight a factor whose average over a priority's instances
+        // is 1: the target's weight split over its addresses, with a weight of 0 among positive weights getting a hundredth
+        // of the smallest positive weight (RFC 2782: a very small chance).
+        private async Task<List<OriginInstanceSpec>> BuildSrvSpecsAsync(OriginServer origin, SrvLookupResult lookup, CancellationToken token)
+        {
+            Dictionary<string, List<IPAddress>> resolved = new Dictionary<string, List<IPAddress>>(StringComparer.OrdinalIgnoreCase);
+            List<OriginInstanceSpec> specs = new List<OriginInstanceSpec>();
+            HashSet<string> keys = new HashSet<string>(StringComparer.Ordinal);
+            Dictionary<OriginInstanceSpec, int> perTarget = new Dictionary<OriginInstanceSpec, int>(ReferenceEqualityComparer.Instance);
+
+            foreach (SrvTargetRecord record in lookup.Records.OrderBy(r => r.Priority).ThenBy(r => r.Target, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Port))
+            {
+                if (record == null || String.IsNullOrEmpty(record.Target) || record.Port <= 0 || record.Port > 65535) continue;
+                List<IPAddress> addresses;
+                if (record.Addresses != null && record.Addresses.Count > 0)
+                {
+                    addresses = Normalize(record.Addresses, Int32.MaxValue);
+                }
+                else if (!resolved.TryGetValue(record.Target, out List<IPAddress>? cached))
+                {
+                    try
+                    {
+                        addresses = Normalize(await _Resolver.ResolveAsync(record.Target, token).ConfigureAwait(false), Int32.MaxValue);
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception e) when (e is SocketException || e is ArgumentException || e is OperationCanceledException || e is InvalidOperationException)
+                    {
+                        _Logging.Debug(_Header + "SRV target " + record.Target + " of origin " + origin.Identifier + " does not resolve: " + e.Message);
+                        addresses = new List<IPAddress>();
+                    }
+                    resolved[record.Target] = addresses;
+                }
+                else
+                {
+                    addresses = cached;
+                }
+
+                List<OriginInstanceSpec> fromRecord = new List<OriginInstanceSpec>();
+                foreach (IPAddress address in addresses)
+                {
+                    OriginInstanceSpec spec = new OriginInstanceSpec
+                    {
+                        Address = address,
+                        Port = record.Port,
+                        Target = record.Target.TrimEnd('.'),
+                        Priority = record.Priority,
+                        Weight = record.Weight
+                    };
+                    // The same address and port from two records keeps the first (lowest priority).
+                    if (keys.Add(spec.Key)) fromRecord.Add(spec);
+                }
+                foreach (OriginInstanceSpec spec in fromRecord) perTarget[spec] = fromRecord.Count;
+                specs.AddRange(fromRecord);
+            }
+
+            int max = origin.Connection.MaxAddresses;
+            if (specs.Count > max) specs.RemoveRange(max, specs.Count - max);
+
+            List<int> priorities = specs.Select(sp => sp.Priority).Distinct().OrderBy(pr => pr).ToList();
+            foreach (IGrouping<int, OriginInstanceSpec> group in specs.GroupBy(sp => sp.Priority))
+            {
+                int rank = priorities.IndexOf(group.Key);
+                List<OriginInstanceSpec> members = group.ToList();
+                int minPositive = members.Where(m => m.Weight > 0).Select(m => m.Weight).DefaultIfEmpty(0).Min();
+                double Share(OriginInstanceSpec m)
+                {
+                    double weight = minPositive == 0 ? 1.0 : (m.Weight > 0 ? m.Weight : minPositive / 100.0);
+                    return weight / perTarget[m];
+                }
+                double total = members.Sum(Share);
+                foreach (OriginInstanceSpec m in members)
+                {
+                    m.Rank = rank;
+                    m.Scale = total > 0 ? Share(m) * members.Count / total : 1.0;
+                }
+            }
+
+            return specs;
         }
 
         private int RetryAfter(int refreshSeconds)
@@ -349,12 +545,12 @@ namespace Switchboard.Core.Services
             return result;
         }
 
-        // Reconcile the instance list with the resolved addresses. Returns true when it changed.
-        private bool Apply(OriginServer origin, List<IPAddress> addresses, bool drainAll)
+        // Reconcile the instance list with the resolved addresses (or SRV address and port pairs). Returns true when it changed.
+        private bool Apply(OriginServer origin, List<OriginInstanceSpec> specs, bool drainAll)
         {
             Dictionary<string, OriginServer> existing = new Dictionary<string, OriginServer>(StringComparer.Ordinal);
             foreach (OriginServer instance in origin.Instances)
-                if (instance.Address != null) existing[instance.Address.ToString()] = instance;
+                if (instance.Address != null) existing[InstanceKey(instance)] = instance;
 
             if (drainAll)
             {
@@ -368,9 +564,9 @@ namespace Switchboard.Core.Services
             bool changed = false;
             List<OriginServer> next = new List<OriginServer>();
             HashSet<string> current = new HashSet<string>(StringComparer.Ordinal);
-            foreach (IPAddress address in addresses)
+            foreach (OriginInstanceSpec spec in specs)
             {
-                string key = address.ToString();
+                string key = spec.Key;
                 current.Add(key);
                 if (existing.TryGetValue(key, out OriginServer? instance))
                 {
@@ -379,11 +575,12 @@ namespace Switchboard.Core.Services
                         LogInstance(origin, instance, "restored", "address is back in DNS");
                         changed = true;
                     }
+                    ApplySrv(instance, spec);
                     next.Add(instance);
                     continue;
                 }
 
-                OriginServer created = CreateInstance(origin, address);
+                OriginServer created = CreateInstance(origin, spec);
                 next.Add(created);
                 LogInstance(origin, created, "added", "new address");
                 changed = true;
@@ -461,6 +658,39 @@ namespace Switchboard.Core.Services
                 _Logging.Info(_Header + "instance " + instance.Identifier + " " + change + " (" + reason + ")");
         }
 
+        // The key that matches an existing instance to a spec: its address, or for an SRV instance its address and port.
+        private static string InstanceKey(OriginServer instance)
+        {
+            return OriginInstanceSpec.KeyOf(instance.Address!, instance.SrvTarget != null ? instance.Port : null);
+        }
+
+        private static OriginServer CreateInstance(OriginServer origin, OriginInstanceSpec spec)
+        {
+            if (spec.Port == null) return CreateInstance(origin, spec.Address);
+            OriginServer instance = new OriginServer
+            {
+                Identifier = origin.Identifier + "@" + spec.Key,
+                Hostname = origin.Hostname,
+                Port = spec.Port.Value
+            };
+            instance.Parent = origin;
+            instance.Address = spec.Address;
+            ApplySrv(instance, spec);
+            CopySettings(origin, instance);
+            return instance;
+        }
+
+        // Carry an SRV record's details to its instance (they can change between lookups without changing the instance).
+        private static void ApplySrv(OriginServer instance, OriginInstanceSpec spec)
+        {
+            if (spec.Port == null) return;
+            instance.SrvTarget = spec.Target;
+            instance.SrvPriority = spec.Priority;
+            instance.SrvWeight = spec.Weight;
+            instance.SrvPriorityRank = spec.Rank;
+            instance.SrvWeightScale = spec.Scale;
+        }
+
         /// <summary>
         /// Build the instance of an origin for one address. Exposed for tests.
         /// </summary>
@@ -487,7 +717,8 @@ namespace Switchboard.Core.Services
         {
             to.Name = from.Name;
             if (!String.Equals(to.Hostname, from.Hostname, StringComparison.Ordinal)) to.Hostname = from.Hostname;
-            to.Port = from.Port;
+            // An SRV instance (7.4.0) keeps its record's port.
+            if (to.SrvTarget == null) to.Port = from.Port;
             to.Ssl = from.Ssl;
             to.Type = from.Type;
             if (!ReferenceEquals(to.Labels, from.Labels) && !LabelsEqual(to.Labels, from.Labels)) to.Labels = from.Labels;

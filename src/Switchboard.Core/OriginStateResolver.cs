@@ -95,13 +95,19 @@ namespace Switchboard.Core
                     continue;
                 }
 
+                // Same address; among several (SRV instances on one address with different ports, 7.4.0) the one on the
+                // same port is preferred.
                 OriginServer? partner = null;
                 foreach (OriginServer candidate in sourceInstances)
                 {
                     if (candidate != null && candidate.Address != null && candidate.Address.Equals(instance.Address))
                     {
-                        partner = candidate;
-                        break;
+                        if (partner == null) partner = candidate;
+                        if (candidate.Port == instance.Port)
+                        {
+                            partner = candidate;
+                            break;
+                        }
                     }
                 }
                 instance.HealthSource = partner;

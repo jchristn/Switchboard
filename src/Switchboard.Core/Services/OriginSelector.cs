@@ -16,7 +16,10 @@ namespace Switchboard.Core.Services
     /// request; an origin expanded from DNS contributes one candidate per instance), (2b) a cookie naming a draining
     /// origin within <c>Affinity.DrainTimeoutMs</c> of its drain's start, (3) priority tiering (lowest priority number wins; higher tiers are backups), (4) cookie
     /// affinity (a signed cookie naming an origin in the active tier), (5) sticky-session affinity via
-    /// weighted rendezvous hashing when enabled, and finally (6) the base load-balancing mode.
+    /// weighted rendezvous hashing when enabled, and finally (6) the base load-balancing mode (since 7.4.0 including
+    /// <c>Hash</c>, weighted rendezvous hashing of the endpoint's <c>LoadBalancingKey</c>, and <c>FirstAvailable</c>).
+    /// Instances discovered from DNS SRV records order tiers by their record's priority after the binding's priority,
+    /// and scale the binding's weight by their record's weight.
     /// The class is pure and side-effect free apart from advancing the endpoint's round-robin cursor;
     /// callers hold <c>endpoint.Lock</c> around a call so that cursor advance is serialized.
     /// </summary>
@@ -162,12 +165,16 @@ namespace Switchboard.Core.Services
                     if (instance == null || String.IsNullOrEmpty(instance.Identifier)) continue;
                     if (exclude != null && exclude.Contains(instance.Identifier)) continue;
                     originsById[instance.Identifier] = instance;
+                    // An instance discovered from DNS SRV (7.4.0) carries its record's priority as a rank below the binding's
+                    // priority, and its record's weight as a factor on the binding's weight.
                     candidates.Add(new OriginBinding(instance.Identifier)
                     {
                         Weight = binding.Weight,
                         Priority = binding.Priority,
                         CanaryHeader = binding.CanaryHeader,
-                        CanaryValue = binding.CanaryValue
+                        CanaryValue = binding.CanaryValue,
+                        SubPriority = instance.SrvPriorityRank,
+                        WeightScale = instance.SrvWeightScale
                     });
                 }
             }
@@ -185,7 +192,7 @@ namespace Switchboard.Core.Services
                     .ToList();
                 if (targets.Count > 0)
                 {
-                    OriginBinding target = targets.Count == 1 ? targets[0] : SelectByMode(endpoint, targets, originsById, rng, nowUtc);
+                    OriginBinding target = targets.Count == 1 ? targets[0] : SelectByMode(endpoint, targets, originsById, facts, rng, nowUtc);
                     result.Origin = originsById[target.Identifier];
                     result.Reason = SelectionReasonEnum.Pinned;
                     return result;
@@ -239,7 +246,7 @@ namespace Switchboard.Core.Services
                     String.Equals(b.Identifier, cookieOriginId, StringComparison.Ordinal) && originsById[b.Identifier].IsDraining);
                 if (drainingPin != null
                     && IsAvailableForPin(originsById[drainingPin.Identifier], drainingPin, endpoint.Affinity.DrainTimeoutMs, nowUtc)
-                    && (available.Count == 0 || drainingPin.Priority <= available.Min(b => b.Priority)))
+                    && (available.Count == 0 || TierKey(drainingPin) <= available.Min(b => TierKey(b))))
                 {
                     result.Origin = originsById[drainingPin.Identifier];
                     result.Reason = SelectionReasonEnum.Cookie;
@@ -249,9 +256,9 @@ namespace Switchboard.Core.Services
 
             if (available.Count == 0) return result;
 
-            // (3) Priority tier: keep only the lowest priority number present.
-            int minPriority = available.Min(b => b.Priority);
-            List<OriginBinding> tier = available.Where(b => b.Priority == minPriority).ToList();
+            // (3) Priority tier: keep only the lowest priority number present (then the lowest SRV priority rank, 7.4.0).
+            long minPriority = available.Min(b => TierKey(b));
+            List<OriginBinding> tier = available.Where(b => TierKey(b) == minPriority).ToList();
             if (tier.Count == 1)
             {
                 result.Origin = originsById[tier[0].Identifier];
@@ -285,7 +292,7 @@ namespace Switchboard.Core.Services
             }
 
             // (6) Base load-balancing mode.
-            OriginBinding chosen = SelectByMode(endpoint, tier, originsById, rng, nowUtc);
+            OriginBinding chosen = SelectByMode(endpoint, tier, originsById, facts, rng, nowUtc);
             result.Origin = originsById[chosen.Identifier];
             result.Reason = canary ? SelectionReasonEnum.Canary : SelectionReasonEnum.LoadBalancer;
             return result;
@@ -315,6 +322,23 @@ namespace Switchboard.Core.Services
             }
 
             return String.IsNullOrEmpty(facts?.ClientIp) ? null : facts!.ClientIp;
+        }
+
+        /// <summary>
+        /// Resolve the key the <see cref="LoadBalancingMode.Hash"/> mode hashes for a request (7.4.0): the value read from the
+        /// endpoint's <c>LoadBalancingKey.KeySource</c> and <c>KeyName</c>. Unlike the sticky key, there is no client IP
+        /// fallback; a request without the key is balanced by <c>LoadBalancingKey.Fallback</c>.
+        /// </summary>
+        /// <param name="endpoint">Endpoint. Cannot be null.</param>
+        /// <param name="facts">Request facts. May be null (returns null).</param>
+        /// <returns>The key, or null when the request has none.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when endpoint is null.</exception>
+        public static string? ResolveHashKey(ApiEndpoint endpoint, RequestFacts? facts)
+        {
+            ArgumentNullException.ThrowIfNull(endpoint);
+            LoadBalancingKeyPolicy policy = endpoint.LoadBalancingKey;
+            if (policy.KeySource == RequestKeySourceEnum.Global) return null;
+            return RequestKeyResolver.Resolve(facts, policy.KeySource, policy.KeyName);
         }
 
         /// <summary>
@@ -363,6 +387,12 @@ namespace Switchboard.Core.Services
         #endregion
 
         #region Private-Methods
+
+        // The order of priority tiers: the binding's priority, then (for SRV instances) the rank of the SRV priority.
+        private static long TierKey(OriginBinding binding)
+        {
+            return ((long)binding.Priority << 32) | (uint)binding.SubPriority;
+        }
 
         private static bool CanaryMatches(OriginBinding binding, NameValueCollection? headers)
         {
@@ -419,7 +449,7 @@ namespace Switchboard.Core.Services
         private static double EffectiveWeight(OriginServer origin, OriginBinding binding, DateTime nowUtc)
         {
             double factor = SlowStartFactor(origin, nowUtc);
-            double weight = binding.Weight * factor;
+            double weight = binding.Weight * binding.WeightScale * factor;
             if (weight < 0.0001) weight = 0.0001;
             return weight;
         }
@@ -458,10 +488,23 @@ namespace Switchboard.Core.Services
             ApiEndpoint endpoint,
             List<OriginBinding> tier,
             Dictionary<string, OriginServer> originsById,
+            RequestFacts? facts,
             Random rng,
             DateTime nowUtc)
         {
-            switch (endpoint.LoadBalancing)
+            return SelectByMode(endpoint, endpoint.LoadBalancing, tier, originsById, facts, rng, nowUtc);
+        }
+
+        private static OriginBinding SelectByMode(
+            ApiEndpoint endpoint,
+            LoadBalancingMode mode,
+            List<OriginBinding> tier,
+            Dictionary<string, OriginServer> originsById,
+            RequestFacts? facts,
+            Random rng,
+            DateTime nowUtc)
+        {
+            switch (mode)
             {
                 case LoadBalancingMode.Random:
                     return tier[rng.Next(0, tier.Count)];
@@ -483,6 +526,21 @@ namespace Switchboard.Core.Services
 
                 case LoadBalancingMode.LatencyBased:
                     return LowestLatencyPick(tier, originsById, rng, nowUtc);
+
+                case LoadBalancingMode.FirstAvailable:
+                    // The tier keeps the endpoint's binding order (instances in their own order), so the first is the
+                    // first available origin in configuration order.
+                    return tier[0];
+
+                case LoadBalancingMode.Hash:
+                    // 7.4.0: weighted rendezvous hashing of the endpoint's LoadBalancingKey over the active tier. An
+                    // origin that left the tier (unhealthy, ejected, draining) is simply absent, so its keys go to their
+                    // next-ranked origin and every other key stays. No key: the fallback mode (never Hash itself).
+                    LoadBalancingKeyPolicy keyPolicy = endpoint.LoadBalancingKey;
+                    string? hashKey = ResolveHashKey(endpoint, facts);
+                    if (hashKey != null) return RendezvousPick(tier, originsById, hashKey, nowUtc);
+                    LoadBalancingMode fallback = keyPolicy.Fallback == LoadBalancingMode.Hash ? LoadBalancingMode.RoundRobin : keyPolicy.Fallback;
+                    return SelectByMode(endpoint, fallback, tier, originsById, facts, rng, nowUtc);
 
                 default:
                     return tier[rng.Next(0, tier.Count)];

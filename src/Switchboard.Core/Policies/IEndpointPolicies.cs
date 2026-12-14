@@ -95,5 +95,11 @@ namespace Switchboard.Core.Policies
         /// Never null.
         /// </summary>
         EndpointHooksPolicy Hooks { get; set; }
+
+        /// <summary>
+        /// The request key hashed by the <see cref="LoadBalancingMode.Hash"/> mode, and the mode used for a request without
+        /// it (<see cref="LoadBalancingKeyPolicy"/>; 7.4.0). Ignored by the other modes. Never null.
+        /// </summary>
+        LoadBalancingKeyPolicy LoadBalancingKey { get; set; }
     }
 }

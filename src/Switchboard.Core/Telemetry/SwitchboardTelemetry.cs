@@ -90,7 +90,8 @@ namespace Switchboard.Core.Telemetry
             "switchboard_dns_resolution_duration_seconds",
             "switchboard_tcp_connect_duration_seconds",
             "switchboard_analytics_flush_duration_seconds",
-            "switchboard_hook_duration_seconds"
+            "switchboard_hook_duration_seconds",
+            "switchboard_origin_wait_duration_seconds"
         };
 
         /// <summary>
@@ -258,6 +259,10 @@ namespace Switchboard.Core.Telemetry
             "switchboard_retry_after_honored_total", "retries", "Retries delayed by an origin's Retry-After header, by endpoint.");
         private static readonly Histogram<double> _RetryDelaySeconds = Meter.CreateHistogram<double>(
             "switchboard_retry_delay_seconds", "s", "Delay before each retry attempt in seconds (the larger of backoff and Retry-After), by endpoint.");
+        private static readonly Counter<long> _OriginWaitsTotal = Meter.CreateCounter<long>(
+            "switchboard_origin_waits_total", "requests", "Requests held because no origin was available (RetryPolicy.WaitForOriginMs, 7.4.0), by endpoint and outcome (available, timeout, client_disconnected).");
+        private static readonly Histogram<double> _OriginWaitDurationSeconds = Meter.CreateHistogram<double>(
+            "switchboard_origin_wait_duration_seconds", "s", "Time requests were held waiting for an available origin (RetryPolicy.WaitForOriginMs, 7.4.0), in seconds, by endpoint and outcome.");
         private static readonly Counter<long> _HistoryRecordsTotal = Meter.CreateCounter<long>(
             "switchboard_history_records_total", "{record}", "Request history records by outcome (written, sampled_out, disabled, dropped).");
 
@@ -304,7 +309,7 @@ namespace Switchboard.Core.Telemetry
             Meter.CreateObservableGauge<double>("switchboard_origin_ewma_latency_seconds", ObserveOriginEwma, "s", "Exponentially-weighted moving average of origin latency in seconds, by origin.");
             Meter.CreateObservableGauge<double>("switchboard_origin_uptime_ratio", ObserveOriginUptime, null, "Fraction of monitored time the origin has been healthy (0.0-1.0), by origin.");
             Meter.CreateObservableGauge<long>("switchboard_origin_draining", ObserveOriginDraining, null, "Origin drain state, 1 if the origin takes no new requests because it, its HealthFrom source, or its expanded parent is draining, else 0, by origin.");
-            Meter.CreateObservableGauge<long>("switchboard_origin_instances", ObserveOriginInstances, "{instance}", "Virtual instances of an origin expanded from DNS (Connection.ExpandAddresses), including instances still draining, by origin.");
+            Meter.CreateObservableGauge<long>("switchboard_origin_instances", ObserveOriginInstances, "{instance}", "Virtual instances of an origin expanded from DNS (Connection.ExpandAddresses or Connection.Srv), including instances still draining, by origin.");
             Meter.CreateObservableGauge<double>("switchboard_acme_certificate_expiry_seconds", ObserveAcmeExpiry, "s", "Seconds until the ACME-issued TLS certificate expires (negative once expired). Absent while no certificate has been issued.");
         }
 
@@ -1084,6 +1089,23 @@ namespace Switchboard.Core.Telemetry
         }
 
         /// <summary>
+        /// Record a request held because no origin was available (hold-until-available, 7.4.0).
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="outcome">Outcome; see <see cref="TelemetryLabels.OriginWaitOutcome"/>.</param>
+        /// <param name="seconds">Time held, in seconds.</param>
+        public static void RecordOriginWait(string endpoint, string outcome, double seconds)
+        {
+            KeyValuePair<string, object?>[] tags = new KeyValuePair<string, object?>[]
+            {
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("outcome", outcome)
+            };
+            _OriginWaitsTotal.Add(1, tags);
+            _OriginWaitDurationSeconds.Record(seconds, tags);
+        }
+
+        /// <summary>
         /// Record the outcome of one request history record.
         /// </summary>
         /// <param name="outcome">Outcome; see <see cref="TelemetryLabels.HistoryOutcome"/>.</param>
@@ -1276,7 +1298,7 @@ namespace Switchboard.Core.Telemetry
             if (settings == null) yield break;
             foreach (OriginServer origin in settings.Origins)
             {
-                if (origin == null || !origin.Connection.ExpandAddresses) continue;
+                if (origin == null || !origin.Connection.Expands) continue;
                 yield return new Measurement<long>(origin.Instances.Count, OriginTags(origin));
             }
         }

@@ -61,6 +61,48 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
+        /// Rank every candidate for a key, best first: the order in which the candidates would be picked as each better one
+        /// is removed (7.4.0). The first index is the one <see cref="Pick"/> returns. Candidates with a non-positive weight
+        /// come last unless every weight is non-positive, in which case all weigh equally.
+        /// </summary>
+        /// <param name="key">Key; may be null (treated as empty).</param>
+        /// <param name="identifiers">Candidate identifiers.</param>
+        /// <param name="weights">Candidate weights (same length), or null for equal weights.</param>
+        /// <returns>Candidate indexes, best first. Never null.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when identifiers is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when weights has a different length.</exception>
+        public static List<int> Rank(string? key, IReadOnlyList<string> identifiers, IReadOnlyList<double>? weights = null)
+        {
+            ArgumentNullException.ThrowIfNull(identifiers);
+            if (weights != null && weights.Count != identifiers.Count)
+                throw new ArgumentException("Weights must have one entry per identifier.", nameof(weights));
+
+            bool anyPositive = false;
+            if (weights != null)
+            {
+                for (int i = 0; i < weights.Count; i++) if (weights[i] > 0) { anyPositive = true; break; }
+            }
+
+            string k = key ?? "";
+            double[] scores = new double[identifiers.Count];
+            List<int> order = new List<int>(identifiers.Count);
+            for (int i = 0; i < identifiers.Count; i++)
+            {
+                double w = (weights == null || !anyPositive) ? 1.0 : weights[i];
+                scores[i] = w > 0 ? Score(k, identifiers[i] ?? "", w) : Double.NegativeInfinity;
+                order.Add(i);
+            }
+
+            order.Sort((a, b) =>
+            {
+                int byScore = scores[b].CompareTo(scores[a]);
+                if (byScore != 0) return byScore;
+                return String.CompareOrdinal(identifiers[a], identifiers[b]);
+            });
+            return order;
+        }
+
+        /// <summary>
         /// Compute the weighted rendezvous score of a key for one candidate.
         /// </summary>
         /// <param name="key">Key.</param>

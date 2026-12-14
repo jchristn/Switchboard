@@ -118,6 +118,13 @@ namespace Switchboard.Core.Policies
             set => _Hooks = value ?? new EndpointHooksPolicy();
         }
 
+        /// <inheritdoc />
+        public LoadBalancingKeyPolicy LoadBalancingKey
+        {
+            get => _LoadBalancingKey;
+            set => _LoadBalancingKey = value ?? new LoadBalancingKeyPolicy();
+        }
+
         #endregion
 
         #region Private-Members
@@ -136,6 +143,7 @@ namespace Switchboard.Core.Policies
         private CachePolicy _Cache = new CachePolicy();
         private List<PinningRule> _PinningRules = new List<PinningRule>();
         private EndpointHooksPolicy _Hooks = new EndpointHooksPolicy();
+        private LoadBalancingKeyPolicy _LoadBalancingKey = new LoadBalancingKeyPolicy();
 
         #endregion
 

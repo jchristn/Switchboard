@@ -96,6 +96,31 @@ namespace Switchboard.Core.Policies
             set => _MaxRetryAfterMs = Math.Clamp(value, 0, 60000);
         }
 
+        /// <summary>
+        /// Hold-until-available (7.4.0): how long, in milliseconds, a request waits when no origin is available for it (every
+        /// origin unhealthy, ejected, draining, or with weight 0, or a <c>Reject</c> pinning rule's origin unavailable)
+        /// before the usual 502 or 503. While it waits, origin selection runs again every <see cref="WaitForOriginPollMs"/>,
+        /// and the request goes on as soon as an origin is available. Only the first selection waits: a request that already
+        /// reached an origin is retried as usual, never held, so a body already streaming to an origin is never held. Bounded
+        /// by the endpoint's <c>TimeoutMs</c>; the client going away ends the wait. 0 (the default) never waits. Minimum is
+        /// 0. Maximum is 300,000. Values are clamped.
+        /// </summary>
+        public int WaitForOriginMs
+        {
+            get => _WaitForOriginMs;
+            set => _WaitForOriginMs = Math.Clamp(value, 0, 300000);
+        }
+
+        /// <summary>
+        /// How often, in milliseconds, a request held by <see cref="WaitForOriginMs"/> looks for an available origin again.
+        /// Default is 250. Minimum is 10. Maximum is 10,000. Values are clamped.
+        /// </summary>
+        public int WaitForOriginPollMs
+        {
+            get => _WaitForOriginPollMs;
+            set => _WaitForOriginPollMs = Math.Clamp(value, 10, 10000);
+        }
+
         #endregion
 
         #region Private-Members
@@ -107,6 +132,8 @@ namespace Switchboard.Core.Policies
         private int _BudgetMinRetries = 3;
         private int _BudgetWindowSeconds = 10;
         private int _MaxRetryAfterMs = 2000;
+        private int _WaitForOriginMs = 0;
+        private int _WaitForOriginPollMs = 250;
 
         #endregion
 

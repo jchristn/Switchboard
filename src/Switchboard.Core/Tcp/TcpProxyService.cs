@@ -876,7 +876,9 @@ namespace Switchboard.Core.Tcp
         // (OriginSocket), since a handler session may hold several origin connections.
         private async Task<TcpDialAttempt?> ConnectAsync(TcpProxyConnection connection, TcpEndpoint endpoint, TcpEndpoint live, CancellationToken token)
         {
-            List<OriginServer> candidates = TcpOriginSelector.Candidates(live, _Settings.Origins, DateTime.UtcNow);
+            // Hash (7.4.0) orders by the client address: the PROXY v2 source when one was accepted, else the peer.
+            string? hashKey = live.LoadBalancing == LoadBalancingMode.Hash ? connection.ClientEndPoint?.Address.ToString() : null;
+            List<OriginServer> candidates = TcpOriginSelector.Candidates(live, _Settings.Origins, DateTime.UtcNow, null, hashKey);
             string? firstFailed = null;
             OriginServer? failed = null;
             foreach (OriginServer origin in candidates)

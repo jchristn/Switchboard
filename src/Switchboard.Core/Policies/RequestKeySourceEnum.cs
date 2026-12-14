@@ -4,7 +4,7 @@ namespace Switchboard.Core.Policies
     using System.Text.Json.Serialization;
 
     /// <summary>
-    /// Where a per-request key (rate-limit partition, affinity key, or pinning key) is read from.
+    /// Where a per-request key (rate-limit partition, affinity key, pinning key, or load-balancing hash key) is read from.
     /// </summary>
     [JsonConverter(typeof(JsonStringEnumConverter))]
     public enum RequestKeySourceEnum
@@ -43,6 +43,12 @@ namespace Switchboard.Core.Policies
         /// A single shared key, so every request shares one partition. Only meaningful for rate limiting.
         /// </summary>
         [EnumMember(Value = "Global")]
-        Global
+        Global,
+        /// <summary>
+        /// The request path as the client sent it, without the query string (before any URL rewrite), for example to
+        /// hash requests for one resource to one origin. Added in 7.4.0.
+        /// </summary>
+        [EnumMember(Value = "Path")]
+        Path
     }
 }

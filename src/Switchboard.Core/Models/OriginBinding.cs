@@ -76,6 +76,19 @@ namespace Switchboard.Core.Models
 
         #endregion
 
+        #region Internal-Members
+
+        // For an instance discovered from DNS SRV (7.4.0): the rank of its SRV priority among the origin's targets (0 for
+        // the lowest SRV priority value). Tiers order by Priority, then by this rank, so SRV backups are used only when
+        // every origin in the same binding priority with a lower rank is unavailable. 0 for any other binding.
+        internal int SubPriority { get; set; } = 0;
+
+        // For an instance discovered from DNS SRV (7.4.0): the factor its SRV weight applies to Weight in weight-aware
+        // modes (the share of its target within its SRV priority, relative to the average). 1 for any other binding.
+        internal double WeightScale { get; set; } = 1.0;
+
+        #endregion
+
         #region Private-Members
 
         private string _Identifier = null!;
