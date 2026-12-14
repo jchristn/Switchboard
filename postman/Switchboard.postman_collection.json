@@ -4013,7 +4013,7 @@
                                 "acme"
                             ]
                         },
-                        "description": "The names being certified, skipped and excluded names, the current certificate, renewal timing, and this instance's attempt counts. With automatic TLS off, only Enabled (false), DirectoryUrl, and RenewBeforeDays."
+                        "description": "The names being certified, skipped and excluded names, the current certificate, renewal timing, and this instance's attempt counts. 7.4.0 adds ChallengeType (Http01 or Dns01), DnsProvider (with DNS-01; host:{Name} for one supplied in code), UseRenewalInfo, RenewalInfo (the ACME service's suggested renewal window, the time chosen in it, and the last fetch error), and NextRenewalReason (NoCertificate, RenewBeforeDays, RenewalInfo, RenewalInfoImmediate, HostNamesChanged). With automatic TLS off, only Enabled (false), DirectoryUrl, RenewBeforeDays, ChallengeType, and UseRenewalInfo."
                     }
                 },
                 {

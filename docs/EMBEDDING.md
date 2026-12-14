@@ -23,6 +23,7 @@ the guide shows every part of the sample that touches Switchboard.
 - [Host options](#host-options)
   - [Default administrator and secrets](#default-administrator-and-secrets)
   - [Shared state from the host](#shared-state-from-the-host)
+  - [A DNS provider for ACME DNS-01](#a-dns-provider-for-acme-dns-01)
 - [Configuration in code](#configuration-in-code)
   - [Settings and an in-memory store](#settings-and-an-in-memory-store)
   - [Applying a configuration](#applying-a-configuration)
@@ -197,7 +198,7 @@ check runs before your code had a chance to register anything, so expect the war
 
 ## Host options
 
-`SwitchboardHostOptions` holds seven settings. The defaults reproduce a standalone server exactly, so a host
+`SwitchboardHostOptions` holds eight settings. The defaults reproduce a standalone server exactly, so a host
 changes only what it needs. The daemon copies the options when it is constructed; changing the instance afterwards
 has no effect.
 
@@ -210,6 +211,7 @@ has no effect.
 | `SharedStateStore` | `null` | 7.2.0: an `ISharedStateStore` the host supplies for shared rate limits and learned affinity, instead of the store named by `SharedState.Store`; see [Shared state from the host](#shared-state-from-the-host) |
 | `LearnedAffinityStore` | `null` | 7.2.0: a store for learned affinity only; `null` uses `SharedStateStore` when set, else the store named by the settings |
 | `SharedStateStoreTimeoutMs` | `500` | 7.2.0: longest time one operation on a host store may take before it counts as a store failure. 50-60,000, clamped |
+| `DnsProvider` | `null` | 7.4.0: an `IDnsProvider` for ACME DNS-01 challenges, instead of the provider named by `Acme.Dns.Provider`; see [A DNS provider for ACME DNS-01](#a-dns-provider-for-acme-dns-01) |
 
 `SettingsFilePath = null` is the right choice for a host that builds `SwitchboardSettings` in code. Nothing is
 read from or written to a settings file, including a `sb.json` that happens to sit in the working directory. The
@@ -401,6 +403,40 @@ as several replicas: if the store goes down, each replica keeps routing the sess
 [POLICIES.md, Learned affinity](POLICIES.md#learned-affinity) for the three store failure behaviors (and why failing
 open is recommended), `LearnedOnOriginUnavailable`, and `LearnedRefreshIntervalSeconds`, which limits the store
 writes that restart an entry's lifetime.
+
+### A DNS provider for ACME DNS-01
+
+With `Acme.ChallengeType` `Dns01` (7.4.0), certificates (wildcards included) are validated by publishing TXT
+records. Switchboard has Cloudflare, Route 53, RFC 2136, and webhook providers built in; a host whose DNS lives
+somewhere else, or that already holds DNS credentials in its own secret store, implements
+`Switchboard.Core.Acme.IDnsProvider` and passes it in `SwitchboardHostOptions.DnsProvider`. It is used instead of
+`Acme.Dns.Provider`, and `PUT /settings` then does not require a provider in the settings. `GET /acme` reports it
+as `host:{Name}`.
+
+```csharp
+public sealed class MyDnsProvider : IDnsProvider
+{
+    public string Name => "corp-dns";
+
+    // recordName is the full name without the trailing dot, for example "_acme-challenge.example.com"
+    // (a wildcard and its base name share it). Add the value beside any others already there.
+    public Task CreateTxtRecordAsync(string recordName, string value, CancellationToken token = default)
+        => CorpDns.AddTxtAsync(recordName, value, token);
+
+    // Remove only this value; a missing record is not an error.
+    public Task DeleteTxtRecordAsync(string recordName, string value, CancellationToken token = default)
+        => CorpDns.RemoveTxtAsync(recordName, value, token);
+}
+
+SwitchboardDaemon daemon = new SwitchboardDaemon(settings, new SwitchboardHostOptions { DnsProvider = new MyDnsProvider() });
+```
+
+The provider must be thread safe (renewals and several instances may add values for the same name at once) and
+must keep credentials out of exception messages, which are logged and shown in `GET /acme` as `LastError`; throw
+`DnsProviderException` for failures with a status code. The daemon never disposes it. After the provider returns,
+Switchboard still waits for the record to be visible on the zone's name servers (or `Acme.Dns.Resolvers`) unless
+`Acme.Dns.SkipPropagationCheck` is set. `DnsChallengeProvider` (an `IAcmeChallengeProvider`) wraps any
+`IDnsProvider` with that wait and the CNAME following, for a host that drives `AcmeClient` itself.
 
 ## Configuration in code
 

@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.3.x to v7.4.0](#upgrading-from-v73x-to-v740)
 - [Upgrading from v7.3.0 to v7.3.1](#upgrading-from-v730-to-v731)
 - [Upgrading from v7.2.x to v7.3.0](#upgrading-from-v72x-to-v730)
 - [Upgrading from v7.1.x to v7.2.0](#upgrading-from-v71x-to-v720)
@@ -27,6 +28,29 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.3.x to v7.4.0
+
+No action is required: a 7.3 configuration behaves the same after the upgrade. New behavior is off until you turn it
+on.
+
+### ACME DNS-01, wildcard certificates, and renewal information
+
+- `Acme.ChallengeType` (default `Http01`) and the `Acme.Dns` block are new. With `Dns01`, wildcard names in
+  `Acme.HostNames` and endpoint `Hosts` are certified instead of being skipped. Choose a provider in
+  `Acme.Dns.Provider` (`Cloudflare`, `Route53`, `Rfc2136`, `Webhook`) or supply one in code with
+  `SwitchboardHostOptions.DnsProvider`. `PUT /settings` refuses DNS-01 on an enabled ACME without a provider.
+- `Acme.UseRenewalInfo` (default `false`) turns on ACME Renewal Information (RFC 9773): renewal in the window the
+  ACME service suggests, and at once when the service signals a revoked certificate. Turning it on is recommended
+  with Let's Encrypt.
+- `GET /acme` has new members (`ChallengeType`, `DnsProvider`, `UseRenewalInfo`, `RenewalInfo`,
+  `NextRenewalReason`); existing members are unchanged. A client that rejects unknown members must accept them.
+- The DNS provider secrets are masked in `GET /settings` like the other secrets; in `sb.json` they are stored as
+  written.
+- One new database record (`renewal-info`) is written to the ACME table when renewal information is on; no schema
+  change.
 
 ---
 

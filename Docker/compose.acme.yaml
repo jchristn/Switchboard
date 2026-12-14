@@ -10,6 +10,13 @@
 #   curl --cacert <(curl -sk https://localhost:15000/roots/0) \
 #        --resolve switchboard.acme.test:8000:127.0.0.1 https://switchboard.acme.test:8000/
 #
+# sb.acme.json also turns on Acme.UseRenewalInfo (7.4.0): Switchboard asks Pebble for its renewal window (ARI),
+# shown on the dashboard's Settings page under "Automatic TLS certificate" and in GET /_sb/v1.0/acme as RenewalInfo.
+#
+# This demo validates with HTTP-01. DNS-01 (Acme.ChallengeType "Dns01", needed for wildcard names) publishes TXT
+# records through a DNS provider (Acme.Dns: Cloudflare, Route53, Rfc2136, or Webhook) and needs a DNS zone the ACME
+# service can query; Pebble here resolves through Docker's DNS, so DNS-01 is not part of this demo.
+#
 # For real certificates, set Acme in your own settings instead (see README, "Automatic TLS").
 #
 

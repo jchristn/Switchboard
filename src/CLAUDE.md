@@ -431,22 +431,41 @@ or `Redis`; PepperX is reached over RESP), created once at startup by `SharedSta
 In-house RFC 8555 client for `SwitchboardSettings.Acme` (`AcmeSettings`), created once at startup.
 
 - `AcmeClient`: directory, nonces (badNonce retried), account (ToS, contact, EAB via `AcmeJws`), order,
-  authorizations, finalize, and the PEM chain download. `AcmeJws` builds flattened ES256 JWS.
-- `IAcmeChallengeProvider` (only `HttpChallengeProvider` today; DNS-01 would be another one). Pending
-  challenges live in memory and in `AcmeStore`, so any instance sharing the database can answer them.
+  authorizations, finalize, and the PEM chain download. `AcmeJws` builds flattened ES256 JWS. Authorizations are
+  batched: present every challenge, `IAcmeChallengeProvider.WaitUntilReadyAsync` once (DNS propagation), respond to
+  all, poll each, clean up all. The DNS-01 order deadline adds `Dns.PropagationTimeoutSeconds`. 7.4.0:
+  `OrderCertificateAsync(..., replaces, ...)` sends the ARI `replaces` (retried once without it if refused) and
+  `GetRenewalInfoAsync` reads the ARI window (`AcmeRenewalInfo`, certID = base64url(AKI) "." base64url(serial)).
+- `IAcmeChallengeProvider`: `HttpChallengeProvider` (pending challenges live in memory and in `AcmeStore`, so
+  any instance sharing the database can answer them) and `DnsChallengeProvider` (7.4.0, `dns-01`; TXT value =
+  base64url(SHA-256(key authorization)) at `_acme-challenge.{name}`, wildcard prefix dropped; follows a CNAME;
+  waits with `Dns/DnsPropagationChecker`). It drives an `IDnsProvider` (public; host-supplied via
+  `SwitchboardHostOptions.DnsProvider`, else `Dns/DnsProviderFactory` from `Acme.Dns`).
+- `Acme/Dns` (internal, no NuGet deps): `CloudflareDnsProvider`, `Route53DnsProvider` (+ `AwsSigV4Signer`),
+  `Rfc2136DnsProvider` (+ `DnsUpdateMessage`, `DnsTsig`), `WebhookDnsProvider` (lego httpreq format), and a small
+  DNS client (`DnsMessage`, `DnsWireWriter`, `DnsClient`: UDP then TCP on truncation). Tests drive the HTTP
+  providers through an `HttpMessageHandler`, and RFC 2136 and propagation against `Harness/FakeDnsServer`.
 - `AcmeChallengeListener`: a second Watson server on `HttpChallengePort` that answers
   `/.well-known/acme-challenge/{token}` and redirects the rest to HTTPS (or 404). Not started when a plain-HTTP
   listener (gateway or management) already uses that port: every plain-HTTP listener answers challenges in
   pre-routing (`AcmeChallengeListener.TryAnswerChallengeAsync`).
-- `AcmeStore`: the `acme_records` table (`AcmeRecord`), values encrypted with the `TokenCipher`.
-- `AcmeCertificateService`: desired names (`HostNames` + endpoint hosts, wildcards/IPs/single labels skipped), placeholder
-  certificate until issuance, the renewal loop (`RenewalDue`), and `Apply`, which assigns
+- `AcmeStore`: the `acme_records` table (`AcmeRecord`), values encrypted with the `TokenCipher`; the ARI record
+  `renewal-info` (`AcmeStoredRenewalInfo`: window, chosen time, next poll) is plain JSON and shared by instances.
+- `AcmeCertificateService`: desired names (`HostNames` + endpoint hosts; IPs/single labels skipped, wildcards
+  skipped unless `ChallengeType` is `Dns01`), placeholder certificate until issuance, the renewal loop
+  (`RenewalDue`, or with `UseRenewalInfo` `EffectiveRenewalDue` from the stored ARI window, refreshed by
+  `RefreshRenewalInfoAsync` when its `Retry-After` passes; a past window renews at once), and `Apply`, which assigns
   `SslCertificate` and `SslCertificateChain` (the PEM chain's intermediates, a new collection each time) back to
   back on every target (`SelectTargets`: each HTTP listener with `Ssl.Enable` and no `PfxCertificateFile`, and
   `Management.Ssl` on the same terms). Watson reads both per handshake, so they hot-swap.
-- Management: `ManagementService.Acme.cs` (`GET /acme`, `POST /acme/renew`). Tests: `V6AcmeSuites` (unit, plus
-  integration against Pebble in Docker via `Harness/PebbleFixture`; skipped without Docker or with
-  `SWITCHBOARD_SKIP_DOCKER_TESTS=1`).
+- Management: `ManagementService.Acme.cs` (`GET /acme`, `POST /acme/renew`; DNS provider secrets masked in
+  `GET /settings` and restored on `PUT` there). Validation: `PolicyValidator.ValidateAcmeDns`. Tests:
+  `V6AcmeSuites` and `V74AcmeDnsSuites` (unit, plus integration against Pebble in Docker via
+  `Harness/PebbleFixture`, which also publishes challtestsrv's DNS and management ports for DNS-01 and Pebble's
+  `set-renewal-info`; skipped without Docker or with `SWITCHBOARD_SKIP_DOCKER_TESTS=1`).
+- No OCSP stapling: Watson's `ServerCertificateProvider` (internal) builds `SslStreamCertificateContext` with
+  `offline: true` and only when a chain is set; stapling would need Watson to accept a caller-built context or an
+  online flag.
 
 ### Configuration
 
