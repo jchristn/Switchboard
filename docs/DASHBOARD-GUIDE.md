@@ -107,7 +107,7 @@ The sidebar groups the pages:
 | Group | Pages |
 |-------|-------|
 | Operate | Overview, Analytics, Observability |
-| Provision | Origin Servers, API Endpoints, TCP Endpoints, Listeners, Certificates, URL Rewrites |
+| Provision | Origin Servers, API Endpoints, TCP Endpoints, Listeners, Certificates, URL Rewrites, Scripts |
 | Govern | Users, Credentials, Blocked Headers |
 | System | Settings, API Explorer |
 
@@ -577,7 +577,9 @@ Route requests whose key matches one of the listed **Values** to a specific atta
 
 #### Hooks
 
-The **Hooks** section is read-only. Hooks are code in the application that embeds Switchboard and run only in that application's process; the endpoint names them by key. The application sets them in its code, its settings file, or through the management API, and the dashboard cannot change them. Saving the endpoint from the dashboard sends the Hooks policy back exactly as it was loaded, so editing a rate limit cannot clear a hook by accident.
+Hooks are code that runs for the endpoint's requests. Under **Script to run**, choose one of the [scripts](#scripts) in the server's settings file. Once you have chosen one, **Request body for the script (bytes)** sets how much of a request body it gets; `0` gives it none. **None** removes the script.
+
+The rest of the section is read-only. It describes hooks written in .NET: code in the application that embeds Switchboard and run only in that application's process; the endpoint names them by key. The application sets them in its code, its settings file, or through the management API, and the dashboard cannot change them. Saving the endpoint from the dashboard sends the Hooks policy back exactly as it was loaded, so editing a rate limit cannot clear a hook by accident.
 
 An endpoint with nothing set shows **No hooks**. Otherwise the section lists the **Decision handler** key, the **Decision timeout** (or **Application default**, which is 5 seconds unless the application changed it), the **Request body for the hook** limit and the **Body routes** it applies to, the **WebSocket interceptor** key, and the **WebSocket message limit**. Endpoints with a decision handler or a WebSocket interceptor show a **Hooks** badge in the endpoint list. If the process you are connected to has no handler for the key, the endpoint's requests get `503` and the Overview flags it (see [Overview](#overview)). Requests a decision hook answers itself appear in Analytics with the response source **Decision hook**.
 
@@ -628,6 +630,14 @@ name on its TLS listeners: names from `Certificates.HostNames`, names issued on 
   issued again at the next check; an on-demand name at its next handshake).
 
 On a server older than 7.4 the page says the feature is not available.
+
+### Scripts
+
+Lists the Python and JavaScript scripts in the `Scripting` section of the server's settings file. The top of the page shows each interpreter in use, with its version and its number of workers, which is how many scripts it runs at the same time. The table shows each script's file, whether it runs for requests, responses, or both, what happens when it fails, its state, its calls and failures since the server started, and its last error.
+
+**Ready** means that the script loaded and its last call worked. **Failed** means that it did not load or its last call failed; the server log has the full error. **Not loaded** means that this server does not run it.
+
+Scripts are files on the server, so the page does not add or edit them. To add one, put it in the script directory, name it in `sb.json`, and restart the server. To use it, open an endpoint and choose it under [Hooks](#hooks). Changes to a script file apply by themselves. See [SCRIPTING.md](SCRIPTING.md).
 
 ### URL Rewrites
 

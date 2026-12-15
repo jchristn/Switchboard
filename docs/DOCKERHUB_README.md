@@ -26,78 +26,20 @@ standalone binary, or as these containers.
 
 ## What's inside
 
-New in v7.4.0:
-
-- Forward authentication to an external service (Authelia, oauth2-proxy, Authentik) and HTTP Basic authentication
-  with hashed passwords, per endpoint.
-- Match expressions: route on All, Any, and Not groups, with method, path, host, and client IP range conditions.
-- Request history redaction: delete, hash, mask, or rewrite headers, query values, client addresses, paths, and
-  bodies before they are stored.
-- A Prometheus scrape endpoint on the management port (`/metrics`), no Collector needed.
-- Hash and first-available load balancing, origins discovered from DNS SRV records, and holding requests briefly
-  while no origin is available.
-- Wildcard certificates through ACME DNS-01 (Cloudflare, Route 53, RFC 2136, or a webhook) and ACME Renewal
-  Information.
-- A certificate per host name, chosen by SNI, from Let's Encrypt or another ACME service or from a built-in internal
-  CA; on-demand TLS, so new names (such as SaaS customer domains) get a certificate on their first handshake, gated
-  by an allow-list and an ask URL; and a Certificates page in the dashboard with the root CA download.
-- Static responses and redirects from an endpoint (`robots.txt`, `410 Gone`, moved paths), and response rules that
-  replace, redirect, or forward an origin's error responses.
-- `proxy` and `validate` commands in the server: a reverse proxy from one command, and an offline settings check.
-- Everything new is off until configured, and nothing needs to change when upgrading.
-
-New in v7.2.0:
-
-- Several replicas behind a load balancer keep stateful sessions on their origin: an embedding application can
-  supply its own shared state store for learned affinity and shared rate limits, with explicit behavior when the
-  store fails or an origin is briefly unavailable.
-- One drain deadline for an origin covers affinity pins, TCP sessions, and (optionally) WebSockets, set in the
-  dashboard, the management API (`POST /origins/{id}/drain` body), or code.
-- Origin health checks down to every 250 ms.
-- For applications that embed the library: the response mode chosen from the origin's `Content-Type` (a reply that
-  switches from JSON to server-sent events is still rewritten), transforms for streamed bodies and newline-delimited
-  JSON, events a transform adds and an end-of-stream call, delegates registered per handler key, inspection limits up
-  to 256 MiB with a memory budget, opt-in preservation of `.` and `..` path segments, and learned affinity from code.
-- Everything new is off until configured, and nothing needs to change when upgrading.
-
-New in v7.1.0:
-
-- TCP listeners can accept the PROXY protocol v2 header from a Layer 4 load balancer in front
-  (`AcceptProxyProtocol`, with the balancer's addresses in `TrustedProxies`), so IP filtering, TCP session history,
-  and analytics see the real client instead of the balancer.
-- A proxied `HEAD` carries the origin's `Content-Length` instead of `0`.
-- Request history tags, filterable in the API and the dashboard, and hook metrics with Grafana panels.
-- For applications that embed the library: a decision hook that can allow, deny, answer, or rewrite each request
-  (with bounded access to request bodies), response and server-sent event transforms, WebSocket message
-  interception, TCP session handlers, completion callbacks, an explicit lifecycle (`SwitchboardHostOptions`,
-  `StartAsync`, `StopAsync`), configuration built in code with an in-memory database, and origin drain from code.
-  See the [embedding guide](https://github.com/jchristn/switchboard/blob/main/docs/EMBEDDING.md).
-- Apart from the `HEAD` fix, a configuration that assigns no hook behaves as in v7.0.x, and nothing needs to change
-  when upgrading.
-
-v7.0.1 was a fix release: the first start no longer prints the default administrator's password and bearer
-token to standard output.
-
-New in v7.0.0:
-
-- Several HTTP listeners (`Listeners.Http`), each with its own port, TLS, and protocol options. Endpoints name
-  the listeners they serve.
-- A TCP proxy: TCP listeners (`Listeners.Tcp`) and TCP endpoints that relay raw connections to a pool of TCP
-  origins, with round-robin, random, or least-connections selection, health checks, draining, idle and lifetime
-  timeouts, IP filtering, and PROXY protocol v2 sent to origins.
-- The management API, dashboard connection, OpenAPI document, and Swagger UI on a port of their own
-  (`Management.Port`, 9000 by default).
-- Origin draining through the API and the dashboard, health and drain state shared between related origins
-  (`HealthFrom`), and origins expanded from every address their DNS name resolves to.
-- Rate limits shared across Switchboard instances and affinity learned from a response header (for example
-  `MCP-Session-Id`), kept in a shared state store (PepperX or Redis).
-- Built-in analytics for every listener, protocol, endpoint, TCP endpoint, and origin, read from the
-  dashboard's Analytics page or the management API with no Prometheus or Grafana needed, plus TCP session
-  history and management API history.
-- A readiness probe (`/_sb/ready`) and graceful shutdown, and keep-alive on by default for HTTP listeners.
-
-Carried over from v6:
-
+- Automatic TLS certificates from Let's Encrypt or any ACME service, renewed for you: one per host name, wildcards through
+  DNS, certificates for customers' own domains on their first visit, and an internal CA for `localhost` and private names.
+  See [CERTIFICATES.md](https://github.com/jchristn/switchboard/blob/main/docs/CERTIFICATES.md)
+- Python and JavaScript scripts that check, answer, or change requests and responses. Both interpreters are in the image;
+  mount your scripts over `/app/scripts`. See
+  [SCRIPTING.md](https://github.com/jchristn/switchboard/blob/main/docs/SCRIPTING.md)
+- Several HTTP listeners, each with its own port, TLS, and protocols, and a TCP proxy for Redis, PostgreSQL, MQTT, and other
+  protocols, with PROXY protocol v2 in both directions
+- Forward authentication (Authelia, oauth2-proxy, Authentik) and HTTP Basic authentication with hashed passwords
+- Static responses, redirects, and rules that replace or forward origin responses by status
+- Match expressions over method, path, host, header, query, cookie, and client address
+- Rate limits and session affinity shared across instances through Redis or PepperX, and origin draining with a deadline
+- Analytics, request history with tags and redaction, TCP session history, and a Prometheus endpoint
+- Readiness and liveness probes and graceful shutdown
 - Reverse proxy with parameterized URL matching (`/users/{id}`), catch-all routes (`/api/{*rest}`), host
   names (`*.example.com`), and header, query, or cookie match conditions
 - Round-robin, random, least-connections, power-of-two-choices, weighted, and latency-based load
@@ -122,7 +64,6 @@ Carried over from v6:
   certificates)
 - Large request and response bodies streamed instead of held in memory, with `MaxRequestBodySize` past 2 GiB
   or `0` for no limit
-- Automatic TLS certificates from Let's Encrypt or any ACME service (publish port 80 for the HTTP-01 challenge)
 - URL rewriting before forwarding (useful for API versioning)
 - OpenTelemetry metrics and traces (OTLP). Compose bundles a Prometheus, Tempo, Loki, and Grafana stack
   (Grafana on `:3001`) with dashboards grouped by protocol: Switchboard, HTTP, TCP, and Shared
@@ -235,13 +176,10 @@ so adding or changing one needs a restart.
 
 ## Tags
 
-- `v7.4.0`: forward and Basic authentication, match expressions, history redaction, a Prometheus endpoint, hash and first-available load balancing, DNS SRV discovery, waiting for an origin, DNS-01 wildcard certificates, ACME Renewal Information, certificates per host name with on-demand TLS and an internal CA, static responses, redirects, and response rules, and the `proxy` and `validate` commands
-- `v7.2.0`: shared session affinity across replicas from a host-supplied store, one drain deadline including WebSockets, response mode by content type and streamed transforms, larger inspection limits with a memory budget, 250 ms health checks
-- `v7.1.0`: hooks and lifecycle for applications that embed the library, inbound PROXY protocol v2 on TCP listeners, request history tags, and a `HEAD` fix
-- `v7.0.1`: fix release (the first start no longer prints the default password and bearer token to standard output)
-- `v7.0.0`: listeners, the TCP proxy, the management port, shared state, and analytics (see the upgrade guide)
-- `v6.0.1`: previous release (fix: large request and response bodies are streamed instead of held in memory)
+- `v7.5.0`: Python and JavaScript scripting
 - `latest`: most recent build
+
+Every version is a tag. The [change log](https://github.com/jchristn/switchboard/blob/main/CHANGELOG.md) says what is in each.
 
 ## Links
 

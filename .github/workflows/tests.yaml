@@ -21,6 +21,17 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # Interpreters for the scripting suites, which skip their cases without them.
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
       - name: Restore
         run: dotnet restore src/Switchboard.sln
 
@@ -144,6 +155,17 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
+      # Interpreters for the scripting suites, which skip their cases without them.
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
 
       - name: Restore
         run: dotnet restore src/Switchboard.sln

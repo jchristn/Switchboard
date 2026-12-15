@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that a SwitchboardApplicationProxy NuGet package contains the assembly, documentation, and symbols it names.
+"""Check that a Switchboard NuGet package contains the assembly, documentation, and symbols it names.
 
 The 7.2.0 package on nuget.org carried the 7.1.0 assembly: `dotnet pack --no-build` over a stale bin/Release took
 the package version from the project and the binaries as it found them. This script fails such a package.
@@ -7,13 +7,14 @@ the package version from the project and the binaries as it found them. This scr
 Sources of truth:
   * The expected version: --expect-version, else <Version> in src/Switchboard.Core/Switchboard.Core.csproj.
   * The expected commit (optional): --expect-commit, a full or abbreviated commit id.
-  * API markers: scripts/package-api-markers.json maps each version to documentation member ids first shipped in
+  * The assembly: --assembly, Switchboard.Core (the default) or Switchboard.Scripting.
+  * API markers (Switchboard.Core only): scripts/package-api-markers.json maps each version to documentation member ids first shipped in
     it; every marker of every version up to the package version must be in the package.
   * The member set: --xml, a freshly built Switchboard.Core.xml (default src/Switchboard.Core/Switchboard.Core.xml).
 
 Checks:
   * The nuspec <version> equals the expected version.
-  * lib/net10.0/Switchboard.Core.dll: the Win32 version resource's FileVersion and Assembly Version are
+  * lib/net10.0/<assembly>.dll: the Win32 version resource's FileVersion and Assembly Version are
     <version>.0, and ProductVersion (the informational version) is <version>+<commit>, the commit matching
     --expect-commit when given.
   * Every API marker is a <member name="..."> in the packed Switchboard.Core.xml, and its simple name occurs in the
@@ -40,11 +41,7 @@ import zipfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CSPROJ = os.path.join(REPO, "src", "Switchboard.Core", "Switchboard.Core.csproj")
-DEFAULT_XML = os.path.join(REPO, "src", "Switchboard.Core", "Switchboard.Core.xml")
 MARKERS = os.path.join(REPO, "scripts", "package-api-markers.json")
-DLL_ENTRY = "lib/net10.0/Switchboard.Core.dll"
-XML_ENTRY = "lib/net10.0/Switchboard.Core.xml"
-PDB_ENTRY = "lib/net10.0/Switchboard.Core.pdb"
 
 
 def project_version():
@@ -150,9 +147,15 @@ def main():
     ap.add_argument("--snupkg")
     ap.add_argument("--expect-version")
     ap.add_argument("--expect-commit")
-    ap.add_argument("--xml", default=DEFAULT_XML)
+    ap.add_argument("--assembly", default="Switchboard.Core")
+    ap.add_argument("--xml")
     ap.add_argument("--skip-xml-compare", action="store_true")
     args = ap.parse_args()
+    if args.xml is None:
+        args.xml = os.path.join(REPO, "src", args.assembly, args.assembly + ".xml")
+    dll_entry = "lib/net10.0/" + args.assembly + ".dll"
+    xml_entry = "lib/net10.0/" + args.assembly + ".xml"
+    pdb_entry = "lib/net10.0/" + args.assembly + ".pdb"
 
     for p in [args.nupkg] + ([args.snupkg] if args.snupkg else []):
         if not os.path.isfile(p):
@@ -168,14 +171,14 @@ def main():
         version = nuspec_version(zf)
         if version != expect:
             problems.append("nuspec version is %s, expected %s" % (version, expect))
-        if DLL_ENTRY not in names:
-            problems.append("missing " + DLL_ENTRY)
+        if dll_entry not in names:
+            problems.append("missing " + dll_entry)
             dll = b""
         else:
-            dll = zf.read(DLL_ENTRY)
-        xml = zf.read(XML_ENTRY).decode("utf-8-sig") if XML_ENTRY in names else ""
+            dll = zf.read(dll_entry)
+        xml = zf.read(xml_entry).decode("utf-8-sig") if xml_entry in names else ""
         if not xml:
-            problems.append("missing " + XML_ENTRY)
+            problems.append("missing " + xml_entry)
 
     if dll:
         vs = version_strings(dll)
@@ -194,7 +197,7 @@ def main():
                      % (vs.get("FileVersion"), vs.get("Assembly Version"), info))
 
     packed = members(xml)
-    if os.path.isfile(MARKERS):
+    if args.assembly == "Switchboard.Core" and os.path.isfile(MARKERS):
         with open(MARKERS, encoding="utf-8") as f:
             markers = json.load(f)
         checked = 0
@@ -226,10 +229,10 @@ def main():
             sv = nuspec_version(zf)
             if sv != expect:
                 problems.append("symbol package version is %s, expected %s" % (sv, expect))
-            if PDB_ENTRY not in zf.namelist():
-                problems.append("missing %s in the symbol package" % PDB_ENTRY)
+            if pdb_entry not in zf.namelist():
+                problems.append("missing %s in the symbol package" % pdb_entry)
             elif dll:
-                pdb_id = portable_pdb_id(zf.read(PDB_ENTRY))
+                pdb_id = portable_pdb_id(zf.read(pdb_entry))
                 dll_id = codeview_id(dll)
                 if pdb_id is None or dll_id is None or pdb_id != dll_id:
                     problems.append("pdb id %s does not match the dll's CodeView id %s"

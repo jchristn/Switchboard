@@ -530,6 +530,21 @@ describe('ApiClient certificates (7.4.0)', () => {
     });
   const call = (i = 0) => ({ url: new URL(global.fetch.mock.calls[i][0]), init: global.fetch.mock.calls[i][1] || {} });
 
+  it('getScripts reads the scripts and their interpreters in camelCase', async () => {
+    reply(
+      JSON.stringify({
+        Available: true,
+        Languages: [{ Language: 'Python', Version: '3.12.3', WorkerCount: 4 }],
+        Scripts: [{ Name: 'tenant', Language: 'Python', File: 'tenant.py', State: 'Ready', Invocations: 3 }],
+      })
+    );
+    const s = await new ApiClient('http://x:8000', 'tok').getScripts();
+    expect(call().url.pathname).toBe('/_sb/v1.0/scripts');
+    expect(s.available).toBe(true);
+    expect(s.languages[0]).toMatchObject({ language: 'Python', version: '3.12.3', workerCount: 4 });
+    expect(s.scripts[0]).toMatchObject({ name: 'tenant', state: 'Ready', invocations: 3 });
+  });
+
   it('reads the TLS status camelCased', async () => {
     reply('{"Active":true,"PendingHostNames":["a.example.com"],"OnDemand":{"Enabled":true,"HasGate":false},"InternalCa":{"Enabled":true,"RootSha256":"AB","RootNotAfterUtc":"2036-01-01T00:00:00Z"}}');
     const s = await new ApiClient('http://x:8000', 'tok').getTlsStatus();

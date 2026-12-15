@@ -1558,16 +1558,17 @@ and `RequestHistory.Enable` does not turn connection logs off. See [README.md](.
 
 ### Hooks
 
-`EndpointHooksPolicy`, never null; the default names no hooks. Added in v7.1.0. Hooks are code that an
-application embedding Switchboard registers on `SwitchboardDaemon.Callbacks`. Configuration never holds the code,
-only a key that names it, so the same `policies_json` works in a standalone server and an embedded one. A
-standalone server has no hooks registered, which is what the `HookHandlerNotRegistered` warning is about (see
-[Validation](#validation)). The dashboard shows this policy read-only, except `ResponseModeRules` (v7.2.0), which
-its endpoint policy editor edits. The management API and the settings file accept it like any other policy.
+`EndpointHooksPolicy`, never null; the default names no hooks. Added in v7.1.0. Hooks are code that runs for an
+endpoint: a [Python or JavaScript script](SCRIPTING.md) (v7.5.0), or .NET code that an application embedding Switchboard
+registers on `SwitchboardDaemon.Callbacks`. The policy never holds the code, only a key that names it, so the same
+`policies_json` works in a standalone server and an embedded one. To run a script, set `DecisionHandler` to its name. A key
+that names neither a script nor a registered handler gets the `HookHandlerNotRegistered` warning (see
+[Validation](#validation)). The dashboard edits the script and `DecisionBodyLimitBytes`, and `ResponseModeRules` (v7.2.0);
+it shows the other fields read-only. The management API and the settings file accept it like any other policy.
 
 | Field | Type | Default | Range | Description |
 |---|---|---|---|---|
-| `DecisionHandler` | string | `null` | 1-64 of `A-Z a-z 0-9 _ - . :` | Key of the decision handler. When set, the delegate registered under the key in `Callbacks.DecisionHandlers` (v7.2.0), else `Callbacks.DecideRequest`, runs for every route of the endpoint and receives the key. The key also selects the endpoint's entries in `Callbacks.ResponseTransforms`, `Callbacks.EventTransforms`, and `Callbacks.ChunkTransforms` (v7.2.0) |
+| `DecisionHandler` | string | `null` | 1-64 of `A-Z a-z 0-9 _ - . :` | Name of a [script](SCRIPTING.md) (v7.5.0), or key of the decision handler. When set, the delegate registered under the key in `Callbacks.DecisionHandlers` (v7.2.0), else `Callbacks.DecideRequest`, runs for every route of the endpoint and receives the key. The key also selects the endpoint's entries in `Callbacks.ResponseTransforms`, `Callbacks.EventTransforms`, and `Callbacks.ChunkTransforms` (v7.2.0) |
 | `DecisionTimeoutMs` | int | `null` | 100-60,000 | Time the hook gets per request; `null` uses `Callbacks.HookTimeoutMs` (default 5000) |
 | `DecisionBodyLimitBytes` | long | `0` | 0-256 MiB | Largest request body read into memory so the hook can see and replace it. `0` reads nothing for the hook. See [Request bodies in the hook](#request-bodies-in-the-hook). The maximum was 16 MiB before v7.2.0 |
 | `DecisionBodyBufferUnknownLength` | bool | `false` | | Also read a request body sent without `Content-Length` (chunked) for the hook, up to `DecisionBodyLimitBytes`; without it such a body is `Streamed`. v7.2.0 |
@@ -2621,6 +2622,8 @@ Added in v7.1.0:
 | `switchboard_hook_invocations_total` | hook (`decision`, `response`, `event`, `chunk`, `websocket`, `tcp_session`, `request_completed`, `tcp_session_completed`), outcome (`continue`, `respond`, `transform`, `unbufferable`, `forward`, `replace`, `drop`, `reply`, `close`, `ok`, `error`, `timeout`, `cancelled`, `not_registered`; `cancelled` is a decision hook whose client went away, not an error) | [Decision hook](#hooks) calls, [response transform](#response-transforms) calls (one per response, one per server-sent event for `event`, and one per chunk or line for `chunk`), [WebSocket interceptor](#websocket-interception) calls (one per message), TCP session handler runs (one per connection; see [EMBEDDING.md](EMBEDDING.md#tcp-session-handlers)), and [completion callback](EMBEDDING.md#completion-callbacks) calls (one per summary) by result |
 | `switchboard_hook_duration_seconds` (histogram) | hook | Time spent in the hook (not recorded for `tcp_session`) |
 | `switchboard_hook_errors_total` | hook, reason (`exception`, `invalid_decision`, `invalid_response`, `event_too_large`, `item_too_large`, `invalid_verdict`, `timeout`, `not_registered`, `cancelled`) | Requests, streams, and WebSocket connections a hook failed closed, and completion callbacks that threw |
+| `switchboard_script_invocations_total` | script, language (`Python`, `JavaScript`), stage (`request`, `response`), outcome (`ok`, `error`, `timeout`, `invalid_result`) | Calls of [scripts](SCRIPTING.md) (v7.5.0). The hook metrics count them too |
+| `switchboard_script_duration_seconds` (histogram) | script, language, stage | Time of a script call, including the wait for a free interpreter process (v7.5.0) |
 | `switchboard_response_mode_resolved_total` | endpoint, requested (the decision's `ResponseMode`, for example `ByContentType`), resolved (`HeadersOnly`, `Buffered`, `EventStream`, `Stream`, or `Unbufferable` when answered with `502`) | Origin responses to requests whose decision asked for a [response transform](#response-transforms), by the mode they went through (v7.2.0) |
 | `switchboard_ws_messages_intercepted_total` | direction (`client_to_origin`, `origin_to_client`), verdict (`forward`, `replace`, `drop`, `reply`, `close`, `error`, `too_large`, `over_budget` (v7.2.0)) | Messages on intercepted WebSocket connections |
 | `switchboard_completion_dropped_total` | kind (`request`, `tcp_session`) | Completion summaries dropped because the completion queue was full or the daemon had stopped |

@@ -54,5 +54,19 @@
     "P:Switchboard.Core.SwitchboardSettings.Certificates",
     "P:Switchboard.Core.SwitchboardHostOptions.OnDemandTlsAllowed",
     "P:Switchboard.Core.SwitchboardDaemon.Certificates"
+  ],
+  "7.5.0": [
+    "P:Switchboard.Core.SwitchboardSettings.Scripting",
+    "P:Switchboard.Core.SwitchboardDaemon.ScriptHost",
+    "T:Switchboard.Core.Scripting.IScriptHost",
+    "T:Switchboard.Core.Scripting.ScriptStateEnum",
+    "T:Switchboard.Core.Settings.ScriptLanguageEnum",
+    "T:Switchboard.Core.Settings.ScriptFailureEnum",
+    "T:Switchboard.Core.Settings.ScriptSettings",
+    "T:Switchboard.Core.Settings.ScriptLanguageSettings",
+    "T:Switchboard.Core.Settings.PythonScriptingSettings",
+    "T:Switchboard.Core.Settings.JavaScriptScriptingSettings",
+    "T:Switchboard.Core.Settings.ScriptingSettings",
+    "T:Switchboard.Core.Settings.ScriptingSettingsValidator"
   ]
 }

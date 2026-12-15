@@ -36,6 +36,7 @@ below match exactly what the server sends and accepts.
   - [Response Cache](#response-cache)
   - [Automatic TLS (ACME)](#automatic-tls-acme)
   - [Per-Name Certificates (TLS)](#per-name-certificates-tls)
+  - [Scripts](#scripts)
   - [System](#system)
   - [Configuration Validation](#configuration-validation)
 - [Data Models](#data-models)
@@ -1768,10 +1769,11 @@ Returns the full server configuration with secrets (`Database.Password`, `Manage
 `Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`, `RequestHistory.Redaction.HashKey` (v7.4.0), and the certificate password
 `Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry, `Acme.ExternalAccountHmacKey`, and
 the DNS-01 provider secrets (v7.4.0) `Acme.Dns.Cloudflare.ApiToken`, `Acme.Dns.Route53.SecretAccessKey`, `Acme.Dns.Route53.SessionToken`,
-`Acme.Dns.Rfc2136.TsigSecret`, and `Acme.Dns.Webhook.BearerToken`) masked as `"********"`. The top-level configuration objects
+`Acme.Dns.Rfc2136.TsigSecret`, and `Acme.Dns.Webhook.BearerToken`, and the values in `Scripting.Python.EnvironmentVariables` and
+`Scripting.JavaScript.EnvironmentVariables` (v7.5.0)) masked as `"********"`. The top-level configuration objects
 are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
 `TcpSessionHistory`, `Analytics`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
-`SharedState`, `HookBuffers`, and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
+`SharedState`, `HookBuffers`, `Scripting` (v7.5.0), and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
 metadata arrays.
 
 The unbounded configuration lists `Endpoints`, `Origins`, and `BlockedHeaders` are not included (since
@@ -1943,6 +1945,9 @@ the body includes them. A masked secret value (`"********"`) is
 treated as "unchanged". The running `BlockedHeaders` list is replaced only when the body includes a `BlockedHeaders`
 member, so sending back a `GET /settings` response (which omits it) leaves it unchanged. `Endpoints`, `Origins`, and
 `TcpEndpoints` in the body are ignored; they change only through their own routes.
+
+`Scripting` (v7.5.0) decides which programs the server runs, so it can be changed only in the settings file. Leave it out
+of the body or send it back as `GET /settings` returned it; a different one answers `400` and nothing is saved.
 
 The settings file is written with the settings this request owns. Its `Origins`, `Endpoints`, `TcpEndpoints`, and
 `BlockedHeaders` sections are written back exactly as the file has them (a section the file does not have stays
@@ -2377,6 +2382,55 @@ credential.
 
 ---
 
+### Scripts
+
+7.5.0. The [Python and JavaScript scripts](SCRIPTING.md) in the settings file, and how they are doing on this instance.
+Scripts cannot be added or changed through the API. An endpoint runs one when its `Hooks.DecisionHandler` is the script's
+name.
+
+```
+GET /_sb/v1.0/scripts
+```
+
+Any credential can read it.
+
+<!-- schema: ScriptingStatus -->
+```json
+{
+  "Available": true,
+  "Languages": [
+    { "Language": "Python", "Version": "3.12.3", "WorkerCount": 4 }
+  ],
+  "Scripts": [
+    {
+      "Name": "tenant",
+      "Language": "Python",
+      "File": "tenant.py",
+      "OnRequest": true,
+      "OnResponse": "None",
+      "OnFailure": "Reject",
+      "State": "Ready",
+      "Invocations": 1520,
+      "Failures": 0
+    }
+  ]
+}
+```
+
+| Field | Description |
+|---|---|
+| `Available` | True when this instance runs scripts. False when no script is configured, and in an application that embeds Switchboard without the `SwitchboardApplicationProxy.Scripting` package |
+| `Languages[].Version` | Version of the interpreter. Absent until it has started |
+| `Languages[].WorkerCount` | Interpreter processes, which is how many scripts of the language run at the same time |
+| `Languages[].Error` | Why the interpreter could not be started. Absent when it was |
+| `Scripts[].State` | `Ready`, `Failed` (it did not load, or its last call failed), or `NotLoaded` (this instance does not run it) |
+| `Scripts[].Invocations`, `Scripts[].Failures` | Calls, and calls that failed, since the server started |
+| `Scripts[].LastError`, `Scripts[].LastErrorUtc` | The last failure, in short, and when it was. Absent when there was none |
+
+The other fields repeat the [settings](SCRIPTING.md#settings).
+
+---
+
 ### Configuration Validation
 
 ```
@@ -2433,6 +2487,9 @@ rest by count); `originCount` is the full count.
 | `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while the store it uses is not shared (`SharedState.Store` `Memory`, or a host store whose `IsShared` is false), so each instance keeps its own state; with `endpoint` |
 | `InvalidLearnedRefreshInterval` | error | An endpoint's `Affinity.LearnedRefreshIntervalSeconds` is positive and not less than half of `LearnedTtlSeconds` (v7.2.0); with `endpoint`. The endpoint routes answer `400` for it |
 | `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no delegate under the key in `Callbacks.DecisionHandlers` and no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`, or its `Hooks.WebSocketInterceptor` names a key with no factory in `Callbacks.WebSocketInterceptors`, so its WebSocket upgrades are answered with `503`, or (v7.3.0) it sets `Hooks.RequestBodyFilter` while the key has no entry in `Callbacks.RequestBodyFilters` and no `Callbacks.FilterRequestBody` is assigned, so decisions that ask for a filter are answered with `500`; with `endpoint`, `handler`, and `hook` (`Decision`, `WebSocket`, or `RequestBodyFilter`). One warning per unresolved key. Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
+| `InvalidScript` | error | The `Scripting` section or one of its `Scripts` is invalid: a missing, invalid, or duplicate name, a missing file name, or a file outside the script directory; the message names the script (v7.5.0) |
+| `ScriptFileNotFound` | error | The file of a script, or a file named in the settings of its interpreter, does not exist; the message has its path (v7.5.0) |
+| `ScriptSettingIgnored` | warning | A setting of an interpreter has no effect without another one, such as `RequirementsFile` without `VirtualEnvironmentPath`, or a script runs for neither requests nor responses (v7.5.0) |
 | `LargeHookBuffer` | warning | An endpoint's `Hooks.DecisionBodyLimitBytes` (with a `DecisionHandler`) or `Hooks.WebSocketMaxMessageBytes` (with a `WebSocketInterceptor`) is above 64 MiB while `HookBuffers.MaxTotalBytes` is `0`, so concurrent requests can hold that much memory each with no total limit; with `endpoint`. A decision's own `ResponseBufferLimitBytes` is set per request in code and is not checked (v7.2.0) |
 | `InvalidEndpointListeners` | error | An endpoint's `Listeners` is invalid (an ID that is not letters, digits, `-`, `_`; a duplicate; more than 64) |
 | `ListenerIdRequired` | error | A listener has no `Id`; with `listener` and `field` |
@@ -2491,6 +2548,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `CacheStats` | [Get Cache Statistics](#get-cache-statistics) |
 | `CachePurgeRequest` | [Purge Cached Responses](#purge-cached-responses) |
 | `AcmeStatus`, `AcmeCertificateInfo`, `AcmeRenewalInfoStatus` | [Get Certificate Status](#get-certificate-status) |
+| `ScriptingStatus`, `ScriptLanguageStatus`, `ScriptStatus` | [Scripts](#scripts) (7.5.0) |
 | `TlsStatus`, `TlsOnDemandStatus`, `TlsInternalCaStatus`, `TlsCertificateRecord` | [Per-Name Certificates (TLS)](#per-name-certificates-tls) |
 | `ConfigValidationRequest`, `ConfigValidationResult`, `ConfigValidationIssue` | [Configuration Validation](#configuration-validation) |
 | `RestartResponse` | [Restart Server](#restart-server) |

@@ -4416,6 +4416,29 @@
             ]
         },
         {
+            "name": "Scripts",
+            "description": "Python and JavaScript scripts (v7.5.0) from the Scripting section of the settings file, and their state on this instance. Scripts cannot be added or changed through the API; an endpoint runs one when its Hooks.DecisionHandler is the name of the script. See docs/SCRIPTING.md.",
+            "item": [
+                {
+                    "name": "Get scripts",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/scripts",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "scripts"
+                            ]
+                        },
+                        "description": "The interpreters in use (Version, WorkerCount, and Error when one could not be started) and each script with its settings, State (Ready, Failed, or NotLoaded), Invocations, Failures, LastError, and LastErrorUtc. Available is false when no script is configured."
+                    }
+                }
+            ]
+        },
+        {
             "name": "Session",
             "item": [
                 {
