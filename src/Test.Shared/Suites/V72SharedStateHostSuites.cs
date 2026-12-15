@@ -161,7 +161,7 @@ namespace Test.Shared
                     {
                         DictionarySharedStateStore host = new DictionarySharedStateStore { Name = "kv", Fail = true };
                         HostSharedStateStore adapter = new HostSharedStateStore(host, 500);
-                        foreach (string op in new[] { "get", "set", "setnx", "incr", "del" })
+                        foreach (string op in new[] { "get", "set", "expire", "setnx", "incr", "del" })
                         {
                             SharedStateStoreException? caught = null;
                             try
@@ -170,6 +170,7 @@ namespace Test.Shared
                                 {
                                     case "get": await adapter.GetAsync("aff|secret-key"); break;
                                     case "set": await adapter.SetAsync("aff|secret-key", "v", TimeSpan.FromSeconds(1)); break;
+                                    case "expire": await adapter.RefreshAsync("aff|secret-key", TimeSpan.FromSeconds(1)); break;
                                     case "setnx": await adapter.SetIfAbsentAsync("aff|secret-key", "v", TimeSpan.FromSeconds(1)); break;
                                     case "incr": await adapter.IncrementAsync("aff|secret-key", 1, TimeSpan.FromSeconds(1)); break;
                                     default: await adapter.DeleteAsync("aff|secret-key"); break;
@@ -294,7 +295,7 @@ namespace Test.Shared
                         ep.Affinity.LearnedRefreshIntervalSeconds = 60;
                         // Recorded by another replica: this one has not written it.
                         await host.SetAsync(SharedStateKeys.Affinity("mcp", "s-1"), "o2", TimeSpan.FromSeconds(300));
-                        int before = host.Sets;
+                        int before = host.Refreshes;
                         OriginSelection hit = new OriginSelection { Reason = SelectionReasonEnum.Learned };
                         for (int i = 0; i < 10; i++)
                         {
@@ -302,30 +303,30 @@ namespace Test.Shared
                             clock.Advance(5);
                         }
                         await Task.Delay(50);
-                        Check.Equal(1, host.Sets - before, "one write for ten hits within 60 seconds");
+                        Check.Equal(1, host.Refreshes - before, "one write for ten hits within 60 seconds");
 
                         clock.Advance(20);
                         Check.True(await svc.OnSelectedAsync(ep, "s-1", "o2", hit, false), "hit after the interval");
                         await Task.Delay(50);
-                        Check.Equal(2, host.Sets - before, "the interval passed: written again");
+                        Check.Equal(2, host.Refreshes - before, "the interval passed: written again");
 
                         ep.Affinity.LearnedRefreshIntervalSeconds = 0;
                         for (int i = 0; i < 3; i++) await svc.OnSelectedAsync(ep, "s-1", "o2", hit, false);
                         await Task.Delay(50);
-                        Check.Equal(5, host.Sets - before, "0 writes on every hit, as in 7.1.0");
+                        Check.Equal(5, host.Refreshes - before, "0 writes on every hit, as in 7.1.0");
 
                         ep.Affinity.LearnedRefreshIntervalSeconds = 200;
                         for (int i = 0; i < 3; i++) await svc.OnSelectedAsync(ep, "s-1", "o2", hit, false);
                         await Task.Delay(50);
-                        Check.Equal(8, host.Sets - before, "an interval not under half the TTL is not used");
+                        Check.Equal(8, host.Refreshes - before, "an interval not under half the TTL is not used");
 
                         svc.MaxTrackedSessions = 0;
                         ep.Affinity.LearnedRefreshIntervalSeconds = 60;
                         await host.SetAsync(SharedStateKeys.Affinity("mcp", "s-2"), "o1", TimeSpan.FromSeconds(300));
-                        int untrackedBefore = host.Sets;
+                        int untrackedBefore = host.Refreshes;
                         for (int i = 0; i < 3; i++) await svc.OnSelectedAsync(ep, "s-2", "o1", hit, false);
                         await Task.Delay(50);
-                        Check.Equal(3, host.Sets - untrackedBefore, "untracked keys refresh on every hit");
+                        Check.Equal(3, host.Refreshes - untrackedBefore, "untracked keys refresh on every hit");
                     }),
                     AsyncCase(s, "StoreFailureBalance", "Balance: a failing store is a miss", async () =>
                     {
@@ -876,6 +877,16 @@ namespace Test.Shared
                 lock (_Lock)
                 {
                     if (!Live(key) || _Values[key].Expires != null) return Task.FromResult(false);
+                    _Values[key] = (_Values[key].Value, _Clock() + ttl);
+                    return Task.FromResult(true);
+                }
+            }
+
+            public Task<bool> ExpireAsync(string key, TimeSpan ttl, CancellationToken token)
+            {
+                lock (_Lock)
+                {
+                    if (!Live(key)) return Task.FromResult(false);
                     _Values[key] = (_Values[key].Value, _Clock() + ttl);
                     return Task.FromResult(true);
                 }

@@ -123,6 +123,25 @@ namespace Switchboard.Core.SharedState
         }
 
         /// <inheritdoc />
+        public async Task<bool> RefreshAsync(string key, TimeSpan timeToLive, CancellationToken token = default)
+        {
+            Activity? activity = SharedStateTelemetry.StartOperation(Name, "expire");
+            long start = Stopwatch.GetTimestamp();
+            try
+            {
+                bool found = await _Inner.RefreshAsync(key, timeToLive, token).ConfigureAwait(false);
+                activity?.SetTag("switchboard.shared_state.found", found);
+                End(activity, "expire", SharedStateTelemetry.OperationOutcome.Success, start, null);
+                return found;
+            }
+            catch (Exception e)
+            {
+                End(activity, "expire", OutcomeOf(e), start, e.GetType().Name);
+                throw;
+            }
+        }
+
+        /// <inheritdoc />
         public async Task<bool> SetIfAbsentAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default)
         {
             Activity? activity = SharedStateTelemetry.StartOperation(Name, "setnx");

@@ -26,6 +26,9 @@ namespace SampleGateway
         /// <summary>Set an expiry on a key that has none; true when set.</summary>
         Task<bool> ExpireIfNoExpiryAsync(string key, TimeSpan ttl, CancellationToken token);
 
+        /// <summary>Set the expiry of a key that exists, replacing the one it has; true when set.</summary>
+        Task<bool> ExpireAsync(string key, TimeSpan ttl, CancellationToken token);
+
         /// <summary>Delete a value; true when one was deleted.</summary>
         Task<bool> DeleteAsync(string key, CancellationToken token);
 

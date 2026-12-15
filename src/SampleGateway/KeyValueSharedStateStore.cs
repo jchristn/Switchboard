@@ -44,6 +44,10 @@ namespace SampleGateway
             => _Client.SetAsync(Prefix + key, value, timeToLive, token);
 
         /// <inheritdoc />
+        public Task<bool> RefreshAsync(string key, TimeSpan timeToLive, CancellationToken token = default)
+            => _Client.ExpireAsync(Prefix + key, timeToLive, token);
+
+        /// <inheritdoc />
         public Task<bool> SetIfAbsentAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default)
             => _Client.SetIfNotExistsAsync(Prefix + key, value, timeToLive, token);
 

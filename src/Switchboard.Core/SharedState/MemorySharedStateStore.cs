@@ -112,6 +112,21 @@ namespace Switchboard.Core.SharedState
         }
 
         /// <inheritdoc />
+        public Task<bool> RefreshAsync(string key, TimeSpan timeToLive, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            CheckTimeToLive(timeToLive);
+            token.ThrowIfCancellationRequested();
+            DateTime now = _Clock();
+            lock (_Lock)
+            {
+                if (!_Map.TryGetValue(key, out Slot? slot) || slot.ExpiresUtc <= now) return Task.FromResult(false);
+                Put(key, slot.Value, now + timeToLive, now);
+                return Task.FromResult(true);
+            }
+        }
+
+        /// <inheritdoc />
         public Task<bool> SetIfAbsentAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default)
         {
             ArgumentNullException.ThrowIfNull(key);

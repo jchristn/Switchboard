@@ -65,6 +65,29 @@ namespace Switchboard.Core.SharedState
         Task SetAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default);
 
         /// <summary>
+        /// Start a value's time-to-live again, only when the key still holds a value (7.4.1). Nothing is created, so a
+        /// refresh that arrives after a <see cref="DeleteAsync"/> made through another instance leaves the key deleted.
+        /// Learned affinity uses it on every hit.
+        /// </summary>
+        /// <remarks>The default implementation reads the value and writes it back, which is not atomic: a delete between
+        /// the two is undone. Implement it with the store's own command (<c>PEXPIRE</c> in Redis).</remarks>
+        /// <param name="key">Key. Cannot be null.</param>
+        /// <param name="timeToLive">Time until the value expires; must be positive.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>True when the key held a value; false when it did not.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when key is null.</exception>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when timeToLive is not positive.</exception>
+        /// <exception cref="SharedStateStoreException">Thrown when the store cannot be reached or the command fails.</exception>
+        /// <exception cref="OperationCanceledException">Thrown when the token is cancelled.</exception>
+        async Task<bool> RefreshAsync(string key, TimeSpan timeToLive, CancellationToken token = default)
+        {
+            string? value = await GetAsync(key, token).ConfigureAwait(false);
+            if (value == null) return false;
+            await SetAsync(key, value, timeToLive, token).ConfigureAwait(false);
+            return true;
+        }
+
+        /// <summary>
         /// Write a value only when the key does not exist (or has expired).
         /// </summary>
         /// <param name="key">Key. Cannot be null.</param>

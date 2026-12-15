@@ -130,6 +130,22 @@ namespace Switchboard.Core.SharedState
         }
 
         /// <inheritdoc />
+        public async Task<bool> RefreshAsync(string key, TimeSpan timeToLive, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            TimeSpan ttl = CheckTimeToLive(timeToLive);
+            try
+            {
+                IDatabase db = await _Connection.DatabaseAsync(token).ConfigureAwait(false);
+                return await db.KeyExpireAsync(Key(key), ttl).WaitAsync(token).ConfigureAwait(false);
+            }
+            catch (Exception e) when (RedisConnection.IsStoreFailure(e) && !token.IsCancellationRequested)
+            {
+                throw Failure("expire", e);
+            }
+        }
+
+        /// <inheritdoc />
         public async Task<bool> SetIfAbsentAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default)
         {
             ArgumentNullException.ThrowIfNull(key);

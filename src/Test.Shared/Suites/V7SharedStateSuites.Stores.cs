@@ -172,7 +172,7 @@ namespace Test.Shared
         {
             List<TestCaseDescriptor> cases = new List<TestCaseDescriptor>();
 
-            cases.Add(StateCase(s, skipReason, t.Id + "_Contract", t.Id + ": get, set, set-if-absent, increment with ttl, delete, expiry", async () =>
+            cases.Add(StateCase(s, skipReason, t.Id + "_Contract", t.Id + ": get, set, refresh, set-if-absent, increment with ttl, delete, expiry", async () =>
             {
                 string prefix = Prefix();
                 using ISharedStateStore store = t.Create(prefix);
@@ -186,6 +186,14 @@ namespace Test.Shared
                 await store.SetAsync("k", "v2", TimeSpan.FromMinutes(5));
                 Check.Equal("v2", await store.GetAsync("k"), "overwritten");
                 Check.True(await other.GetAsync("k") == null, "another prefix does not see it");
+
+                await store.SetAsync("r", "v", TimeSpan.FromSeconds(2));
+                Check.True(await store.RefreshAsync("r", TimeSpan.FromMinutes(5)), "refresh of a live value");
+                Check.False(await store.RefreshAsync("gone", TimeSpan.FromMinutes(5)), "refresh of an absent value");
+                Check.True(await store.GetAsync("gone") == null, "a refresh creates nothing");
+                await Task.Delay(3000);
+                Check.Equal("v", await store.GetAsync("r"), "the refresh replaced the two-second time-to-live");
+                Check.True(await store.DeleteAsync("r"), "refreshed value deleted");
 
                 Check.True(await store.SetIfAbsentAsync("nx", "a", TimeSpan.FromMinutes(5)), "set-if-absent writes");
                 Check.False(await store.SetIfAbsentAsync("nx", "b", TimeSpan.FromMinutes(5)), "set-if-absent refuses");

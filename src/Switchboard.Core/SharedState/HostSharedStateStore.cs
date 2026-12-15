@@ -177,6 +177,14 @@ namespace Switchboard.Core.SharedState
         }
 
         /// <inheritdoc />
+        public Task<bool> RefreshAsync(string key, TimeSpan timeToLive, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            if (timeToLive <= TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(timeToLive), "Time-to-live must be positive.");
+            return RunAsync("expire", t => _Inner.RefreshAsync(key, timeToLive, t), token);
+        }
+
+        /// <inheritdoc />
         public Task<bool> SetIfAbsentAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default)
         {
             ArgumentNullException.ThrowIfNull(key);

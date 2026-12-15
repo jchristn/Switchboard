@@ -35,6 +35,12 @@ namespace Test.Shared.Harness
         }
 
         /// <summary>
+        /// When set, <see cref="RefreshAsync"/> waits for this task before it reaches the store, so a test can let another
+        /// operation overtake a refresh. Null (the default) holds nothing.
+        /// </summary>
+        public Task? HoldRefresh { get; set; } = null;
+
+        /// <summary>
         /// Operations attempted, including failed ones.
         /// </summary>
         public int Operations => Volatile.Read(ref _Operations);
@@ -88,6 +94,15 @@ namespace Test.Shared.Harness
         {
             Gate("set");
             return _Inner.SetAsync(key, value, timeToLive, token);
+        }
+
+        /// <inheritdoc />
+        public async Task<bool> RefreshAsync(string key, TimeSpan timeToLive, CancellationToken token = default)
+        {
+            Gate("expire");
+            Task? hold = HoldRefresh;
+            if (hold != null) await hold.WaitAsync(token).ConfigureAwait(false);
+            return await _Inner.RefreshAsync(key, timeToLive, token).ConfigureAwait(false);
         }
 
         /// <inheritdoc />
