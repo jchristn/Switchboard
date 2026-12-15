@@ -25,6 +25,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SampleGateway", "SampleGate
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Test.BenchmarkHost", "Test.BenchmarkHost\Test.BenchmarkHost.csproj", "{F92809A5-E370-4587-9A2C-DE41E12D26C5}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Switchboard.Scripting", "Switchboard.Scripting\Switchboard.Scripting.csproj", "{1ADD187A-287A-4FE7-BF05-A03334817722}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -167,6 +169,18 @@ Global
 		{F92809A5-E370-4587-9A2C-DE41E12D26C5}.Release|x64.Build.0 = Release|Any CPU
 		{F92809A5-E370-4587-9A2C-DE41E12D26C5}.Release|x86.ActiveCfg = Release|Any CPU
 		{F92809A5-E370-4587-9A2C-DE41E12D26C5}.Release|x86.Build.0 = Release|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Debug|x64.Build.0 = Debug|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Debug|x86.Build.0 = Debug|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Release|Any CPU.Build.0 = Release|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Release|x64.ActiveCfg = Release|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Release|x64.Build.0 = Release|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Release|x86.ActiveCfg = Release|Any CPU
+		{1ADD187A-287A-4FE7-BF05-A03334817722}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

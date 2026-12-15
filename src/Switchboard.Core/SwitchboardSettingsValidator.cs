@@ -4,10 +4,12 @@ namespace Switchboard.Core
 {
     using System;
     using System.Collections.Generic;
+    using System.Threading.Tasks;
     using Switchboard.Core.Database;
     using Switchboard.Core.Models;
     using Switchboard.Core.Policies;
     using Switchboard.Core.Services;
+    using Switchboard.Core.Settings;
 
     /// <summary>
     /// Checks a whole settings object without starting anything (7.4.0): no socket is bound, no port is probed, and no
@@ -68,6 +70,15 @@ namespace Switchboard.Core
             string? legacyShutdown = settings.ApplyLegacyShutdownTimeout();
             if (legacyShutdown != null) issues.Add(new ConfigurationIssue(CodeDeprecatedSetting, legacyShutdown, true));
 
+            // Without callbacks the settings are judged on their own, and the scripts in them are handlers (7.5.0).
+            if (callbacks == null)
+            {
+                callbacks = new SwitchboardCallbacks();
+                foreach (ScriptSettings script in settings.Scripting.Scripts)
+                    if (script != null && HookKeyRules.IsValid(script.Name))
+                        callbacks.DecisionHandlers[script.Name] = (context, token) => Task.FromResult(GatewayDecision.Continue());
+            }
+
             SwitchboardConfiguration configuration = SwitchboardConfiguration.FromSettings(settings);
             issues.AddRange(ConfigurationProjection.CheckIdentifiers(configuration));
 
@@ -83,6 +94,7 @@ namespace Switchboard.Core
                 issues.Add(new ConfigurationIssue(CodeInvalidGlobalPolicy, problem, false));
             foreach (string problem in PolicyValidator.ValidateAcme(settings.Acme))
                 issues.Add(new ConfigurationIssue(CodeInvalidAcmeSettings, problem, false));
+            issues.AddRange(ScriptingSettingsValidator.Validate(settings.Scripting));
 
             return issues;
         }

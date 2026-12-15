@@ -404,6 +404,27 @@ namespace Switchboard.Core.Services
                 }
             }
 
+            // A hook timeout that is not longer than the script's own limit ends the request with 504 first (7.5.0).
+            if (settings != null)
+            {
+                foreach (ApiEndpointConfig endpoint in endpoints)
+                {
+                    int? hookTimeoutMs = endpoint.Hooks?.DecisionTimeoutMs;
+                    string? key = endpoint.Hooks?.DecisionHandler;
+                    if (hookTimeoutMs == null || String.IsNullOrEmpty(key)) continue;
+                    ScriptSettings? script = settings.Scripting.Scripts.Find(s => s != null && String.Equals(s.Name, key, StringComparison.Ordinal));
+                    if (script == null || !Enum.IsDefined(script.Language)) continue;
+                    int scriptTimeoutMs = settings.Scripting.ForLanguage(script.Language).TimeoutMs;
+                    if (hookTimeoutMs > scriptTimeoutMs) continue;
+                    issues.Add(new ConfigurationIssue(
+                        ScriptingSettingsValidator.ScriptSettingIgnoredCode,
+                        "Endpoint '" + endpoint.Identifier + "': Hooks.DecisionTimeoutMs (" + hookTimeoutMs + ") is not longer than Scripting." + script.Language + ".TimeoutMs ("
+                            + scriptTimeoutMs + "), so a slow script '" + key + "' is answered with 504 whatever its OnFailure is.",
+                        true,
+                        endpoint.Identifier));
+                }
+            }
+
             // D2: a TCP session handler key the running process cannot resolve closes every connection at accept.
             foreach (TcpEndpointConfig tcpEndpoint in tcpEndpoints.Where(t => t != null))
             {

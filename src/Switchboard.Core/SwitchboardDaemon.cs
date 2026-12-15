@@ -78,6 +78,22 @@
         }
 
         /// <summary>
+        /// What runs the scripts in <c>Scripting</c>, so the management API can report their state (<c>GET /scripts</c>).
+        /// The <c>Switchboard.Scripting</c> package sets it. The daemon does not dispose it. Null when nothing runs scripts.
+        /// Added in 7.5.0.
+        /// </summary>
+        public Switchboard.Core.Scripting.IScriptHost ScriptHost
+        {
+            get => _ScriptHost;
+            set
+            {
+                _ScriptHost = value;
+                ManagementService management = _ManagementService;
+                if (management != null) management.ScriptHost = value;
+            }
+        }
+
+        /// <summary>
         /// Whether the listeners have been started: true once the constructor (with
         /// <see cref="SwitchboardHostOptions.AutoStart"/> true) or <see cref="StartAsync"/> has bound them and readiness
         /// reports ready. Stays true after <see cref="StopAsync"/> and disposal.
@@ -367,6 +383,7 @@
         private Switchboard.Core.SharedState.ISharedStateStore _LearnedAffinityStore = null;
         private AcmeCertificateService _AcmeService = null;
         private Switchboard.Core.Certificates.CertificateManager _Certificates = null;
+        private Switchboard.Core.Scripting.IScriptHost _ScriptHost = null;
         private AcmeChallengeListener _AcmeListener = null;
         private ConfigurationReloadService _ConfigurationReloadService = null;
         private OriginAddressExpansionService _OriginExpansion = null;
@@ -1382,6 +1399,7 @@
                     _ManagementService.SettingsFileDisabled = _Options.SettingsFilePath == null;
                     _ManagementService.ResponseCache = _ResponseCache;
                     _ManagementService.HostSharedStateStoreName = Switchboard.Core.SharedState.HostSharedStateStore.DisplayName(_Options.SharedStateStore);
+                    _ManagementService.ScriptHost = _ScriptHost;
                     _ManagementService.HostDnsProvider = _Options.DnsProvider != null;
                     _ManagementService.HostOnDemandGate = _Options.OnDemandTlsAllowed != null;
                     _ManagementService.HostLearnedAffinityStoreName = Switchboard.Core.SharedState.HostSharedStateStore.DisplayName(_Options.LearnedAffinityStore ?? _Options.SharedStateStore);

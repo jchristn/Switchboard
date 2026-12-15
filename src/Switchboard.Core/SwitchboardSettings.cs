@@ -408,6 +408,24 @@
         }
 
         /// <summary>
+        /// Scripts in Python and JavaScript that inspect and change requests and responses, and the interpreters that run
+        /// them. Default has no scripts. Read at start; restart required. The management API cannot change it. Never null.
+        /// Added in 7.5.0.
+        /// </summary>
+        public ScriptingSettings Scripting
+        {
+            get
+            {
+                return _Scripting;
+            }
+            set
+            {
+                if (value == null) value = new ScriptingSettings();
+                _Scripting = value;
+            }
+        }
+
+        /// <summary>
         /// Graceful shutdown: how long the instance keeps serving after it reports not ready, and how long it waits for
         /// requests and connections in flight. Read when the shutdown starts. Never null.
         /// </summary>
@@ -451,6 +469,7 @@
         private SharedStateSettings _SharedState = new SharedStateSettings();
         private ShutdownSettings _Shutdown = new ShutdownSettings();
         private HookBufferSettings _HookBuffers = new HookBufferSettings();
+        private ScriptingSettings _Scripting = new ScriptingSettings();
         private List<ErrorResponseTemplate> _ErrorResponses = new List<ErrorResponseTemplate>();
         private List<string> _BlockedHeaders = new List<string>
         {

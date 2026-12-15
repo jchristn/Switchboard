@@ -12,6 +12,7 @@
     using Switchboard.Core;
     using Switchboard.Core.Services;
     using Switchboard.Core.Settings;
+    using Switchboard.Scripting;
     using SyslogLogging;
     using WatsonWebserver;
     using WatsonWebserver.Core;
@@ -89,6 +90,9 @@
                 hostOptions = new SwitchboardHostOptions();
             }
 
+            // Scripts are in place before the first request, so the daemon starts after them (7.5.0).
+            hostOptions.AutoStart = false;
+
             // An invalid listener or management configuration stops startup. Report it on one line and exit with a
             // non-zero code instead of an unhandled exception and stack trace.
             SwitchboardDaemon daemon;
@@ -102,44 +106,76 @@
                 return 1;
             }
 
-            using (_Switchboard = daemon)
+            ScriptHost scripts = null;
+            try
             {
-                EventWaitHandle waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset);
-                AssemblyLoadContext.Default.Unloading += (ctx) => waitHandle.Set();
-                Console.CancelKeyPress += (sender, eventArgs) =>
+                using (_Switchboard = daemon)
                 {
-                    waitHandle.Set();
-                    eventArgs.Cancel = true;
-                };
+                    // A stop request also ends a startup that is still installing packages for scripts.
+                    using CancellationTokenSource stopping = new CancellationTokenSource();
+                    EventWaitHandle waitHandle = new EventWaitHandle(false, EventResetMode.AutoReset);
+                    void RequestStop()
+                    {
+                        waitHandle.Set();
+                        try { stopping.Cancel(); } catch (ObjectDisposedException) { }
+                    }
 
-                // SIGTERM (docker stop, Kubernetes, systemd) would end the process as soon as the handlers return.
-                // Cancel the default action so Main can drain first: readiness reports not ready, the listeners keep
-                // serving for Shutdown.ReadinessGraceMs, then requests in flight get Shutdown.DrainTimeoutMs.
-                List<PosixSignalRegistration> signals = new List<PosixSignalRegistration>();
-                foreach (PosixSignal signal in new[] { PosixSignal.SIGTERM })
-                {
+                    AssemblyLoadContext.Default.Unloading += (ctx) => RequestStop();
+                    Console.CancelKeyPress += (sender, eventArgs) =>
+                    {
+                        RequestStop();
+                        eventArgs.Cancel = true;
+                    };
+
+                    // SIGTERM (docker stop, Kubernetes, systemd) would end the process as soon as the handlers return.
+                    // Cancel the default action so Main can drain first: readiness reports not ready, the listeners keep
+                    // serving for Shutdown.ReadinessGraceMs, then requests in flight get Shutdown.DrainTimeoutMs.
+                    List<PosixSignalRegistration> signals = new List<PosixSignalRegistration>();
+                    foreach (PosixSignal signal in new[] { PosixSignal.SIGTERM })
+                    {
+                        try
+                        {
+                            signals.Add(PosixSignalRegistration.Create(signal, (context) =>
+                            {
+                                context.Cancel = true;
+                                RequestStop();
+                            }));
+                        }
+                        catch (PlatformNotSupportedException)
+                        {
+                        }
+                    }
+
                     try
                     {
-                        signals.Add(PosixSignalRegistration.Create(signal, (context) =>
-                        {
-                            context.Cancel = true;
-                            waitHandle.Set();
-                        }));
+                        scripts = await ScriptHost.AttachAsync(_Switchboard, _Settings, stopping.Token).ConfigureAwait(false);
+                        await _Switchboard.StartAsync(stopping.Token).ConfigureAwait(false);
                     }
-                    catch (PlatformNotSupportedException)
+                    catch (ListenerConfigurationException e)
                     {
+                        Console.Error.WriteLine("Switchboard could not start: " + e.Message);
+                        return 1;
                     }
-                }
+                    catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+                    {
+                        return Environment.ExitCode;
+                    }
 
-                bool waitHandleSignal = false;
-                do
-                {
-                    waitHandleSignal = waitHandle.WaitOne(1000);
-                }
-                while (!waitHandleSignal);
+                    bool waitHandleSignal = false;
+                    do
+                    {
+                        waitHandleSignal = waitHandle.WaitOne(1000);
+                    }
+                    while (!waitHandleSignal);
 
-                await _Switchboard.StopAsync(CancellationToken.None).ConfigureAwait(false);
-                foreach (PosixSignalRegistration registration in signals) registration.Dispose();
+                    await _Switchboard.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                    foreach (PosixSignalRegistration registration in signals) registration.Dispose();
+                }
+            }
+            finally
+            {
+                // After the daemon, whose last requests may still run scripts.
+                scripts?.Dispose();
             }
 
             return Environment.ExitCode;

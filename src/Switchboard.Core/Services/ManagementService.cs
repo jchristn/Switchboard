@@ -470,6 +470,7 @@ namespace Switchboard.Core.Services
             InitializeSlowRequestRoutes(webserver, basePath);
             InitializeAcmeRoutes(webserver, basePath);
             InitializeCertificateRoutes(webserver, basePath);
+            InitializeScriptRoutes(webserver, basePath);
             InitializeListenerRoutes(webserver, basePath);
             InitializeManagementHistoryRoutes(webserver, basePath);
             InitializeAnalyticsRoutes(webserver, basePath);
@@ -2219,6 +2220,10 @@ namespace Switchboard.Core.Services
                     listenerIssues.AddRange(Switchboard.Core.Settings.CertificatesSettingsValidator
                         .Validate(incoming.Certificates, incoming.Acme, HostOnDemandGate)
                         .FindAll(i => !i.IsWarning));
+                // Scripts run with the permissions of the server, so only the settings file can change them (7.5.0). A body
+                // that repeats what GET /settings returned is accepted.
+                if (BodyHasProperty(ctx, "Scripting") && !IsCurrentScripting(incoming.Scripting))
+                    settingsProblems.Add("Scripting can be changed only in the settings file");
                 foreach (ListenerValidationIssue issue in listenerIssues)
                     settingsProblems.Add(issue.Code + ": " + issue.Message);
                 if (settingsProblems.Count > 0)
@@ -2430,6 +2435,8 @@ namespace Switchboard.Core.Services
 
             if (view.SharedState != null && !String.IsNullOrEmpty(view.SharedState.PepperX.Password))
                 view.SharedState.PepperX.Password = MaskValue;
+
+            if (view.Scripting != null) MaskScriptingVariables(view.Scripting);
 
             // Certificate passwords of the management listener, the deprecated Webserver section, and every HTTP listener.
             if (view.Management != null) MaskPfxPassword(view.Management.Ssl);

@@ -9,6 +9,7 @@
 
 	<ItemGroup>
 		<ProjectReference Include="..\Switchboard.Core\Switchboard.Core.csproj" />
+		<ProjectReference Include="..\Switchboard.Scripting\Switchboard.Scripting.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -30371,6 +30371,166 @@
             <param name="endpoints">API endpoints. May be null.</param>
             <returns>One human-readable message per invalid pattern. Never null.</returns>
         </member>
+        <member name="T:Switchboard.Core.Scripting.IScriptHost">
+            <summary>
+            What runs the scripts in <c>Scripting</c>, as the daemon and the management API see it. The
+            <c>Switchboard.Scripting</c> package implements it. Implementations must be thread safe. Added in 7.5.0.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Scripting.IScriptHost.GetStatus">
+            <summary>
+            The state of the interpreters and scripts now.
+            </summary>
+            <returns>Status. Never null.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Scripting.ScriptingStatus">
+            <summary>
+            State of scripting on this instance (<c>GET /scripts</c>). Added in 7.5.0.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptingStatus.Available">
+            <summary>
+            True when this instance can run scripts. False in an application that embeds Switchboard without the
+            <c>Switchboard.Scripting</c> package, and when no script is configured.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptingStatus.Languages">
+            <summary>
+            The interpreters in use. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptingStatus.Scripts">
+            <summary>
+            The configured scripts. Never null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Scripting.ScriptingStatus.#ctor">
+            <summary>
+            Instantiate without scripts.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Scripting.ScriptLanguageStatus">
+            <summary>
+            State of one interpreter that a script uses. Added in 7.5.0.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptLanguageStatus.Language">
+            <summary>
+            Language.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptLanguageStatus.Version">
+            <summary>
+            Version of the interpreter, for example <c>3.14.8</c>. Null until it has started.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptLanguageStatus.WorkerCount">
+            <summary>
+            Interpreter processes, which is how many scripts of this language run at the same time.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptLanguageStatus.Error">
+            <summary>
+            Why the interpreter could not be started, or null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Scripting.ScriptLanguageStatus.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Scripting.ScriptStateEnum">
+            <summary>
+            State of a script. Added in 7.5.0.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Scripting.ScriptStateEnum.NotLoaded">
+            <summary>
+            The script has not been loaded: the server has not started it yet, or runs no scripts.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Scripting.ScriptStateEnum.Ready">
+            <summary>
+            The script loaded, and its last call did not fail.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Scripting.ScriptStateEnum.Failed">
+            <summary>
+            The script could not be loaded, or its last call failed.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Scripting.ScriptStatus">
+            <summary>
+            State of one script on this instance. Added in 7.5.0.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.Name">
+            <summary>
+            Name endpoints use in <c>Hooks.DecisionHandler</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.Language">
+            <summary>
+            Language.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.File">
+            <summary>
+            Script file, as configured.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.OnRequest">
+            <summary>
+            True when the script runs for requests.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.OnResponse">
+            <summary>
+            What the script sees of responses.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.OnFailure">
+            <summary>
+            What happens to a request when the script fails.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.State">
+            <summary>
+            State.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.Invocations">
+            <summary>
+            Calls since the server started, for requests and responses.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.Failures">
+            <summary>
+            Calls that failed since the server started.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.LastError">
+            <summary>
+            Short description of the last failure, or null. The server log has the details.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Scripting.ScriptStatus.LastErrorUtc">
+            <summary>
+            When the last failure happened (UTC), or null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Scripting.ScriptStatus.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Scripting.ScriptStatus.#ctor(Switchboard.Core.Settings.ScriptSettings)">
+            <summary>
+            Instantiate for a script that has not run.
+            </summary>
+            <param name="settings">Settings of the script. Cannot be null.</param>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="settings"/> is null.</exception>
+        </member>
         <member name="T:Switchboard.Core.Security.LoginThrottle">
             <summary>
             Counts failed sign-in attempts per key (a client address or a username) in a sliding window and blocks a key
@@ -33217,6 +33377,10 @@
             included, and answers 401 without one. Scrapes are not recorded in management history.
             </summary>
             <summary>
+            Management API for scripts (7.5.0): the state of the interpreters and scripts. Read only: scripts and their settings
+            come from the server's disk, because they run with the permissions of the server.
+            </summary>
+            <summary>
             Management API reporting of host-supplied shared state stores (7.2.0): the settings view names them as
             <c>host:&lt;Name&gt;</c>, explains that <c>SharedState</c> settings do not apply while one is in use, and
             <c>POST /config/validate</c> judges <c>SharedStateNotShared</c> by the effective stores.
@@ -33550,6 +33714,11 @@
             <summary>
             Returns the scrape text (see <see cref="M:Switchboard.Core.Services.TelemetryService.ScrapePrometheus"/>); null text answers 503. Set by
             the daemon with <see cref="P:Switchboard.Core.Services.ManagementService.PrometheusPath"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ManagementService.ScriptHost">
+            <summary>
+            What runs the scripts. Null when nothing does; the status route then lists the configured scripts as not loaded.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Services.ManagementService.HostSharedStateStoreName">
@@ -34855,6 +35024,9 @@
             </summary>
             <summary>
             OpenAPI description of the native Prometheus scrape endpoint (v7.4.0).
+            </summary>
+            <summary>
+            OpenAPI description of the script status route (7.5.0, <c>Scripting</c>).
             </summary>
             <summary>
             OpenAPI descriptions of the slow request routes (v7, F8).
@@ -36548,6 +36720,30 @@
             Instantiate.
             </summary>
         </member>
+        <member name="T:Switchboard.Core.Settings.JavaScriptScriptingSettings">
+            <summary>
+            Node.js and its packages (<c>Scripting.JavaScript</c>). Added in 7.5.0.
+            </summary>
+            <remarks>Not thread safe for writes; treat as read-only once the daemon starts.</remarks>
+        </member>
+        <member name="P:Switchboard.Core.Settings.JavaScriptScriptingSettings.PackageFile">
+            <summary>
+            A <c>package.json</c> whose packages are installed at startup when there is no <c>node_modules</c> directory next
+            to it, or null (the default) for none. Node.js looks for packages in the script directory and the directories
+            above it, so the file belongs in one of them.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.JavaScriptScriptingSettings.NpmCommand">
+            <summary>
+            Command that installs the packages, as a full path and filename or a name to find in <c>PATH</c>. Null (the
+            default) uses the npm next to Node.js, or else the one in <c>PATH</c>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.JavaScriptScriptingSettings.#ctor">
+            <summary>
+            Instantiate with the defaults: Node.js from <c>PATH</c>, no packages.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Settings.ListenerAliasMap">
             <summary>
             The new identifiers of running listeners renamed since this process started (L4.4c). A listener binds under
@@ -37731,6 +37927,29 @@
             management listener; null skips those paths.</param>
             <returns>Errors and warnings, as listener issues of the management listener. Never null.</returns>
         </member>
+        <member name="T:Switchboard.Core.Settings.PythonScriptingSettings">
+            <summary>
+            The Python interpreter and its virtual environment (<c>Scripting.Python</c>). Added in 7.5.0.
+            </summary>
+            <remarks>Not thread safe for writes; treat as read-only once the daemon starts.</remarks>
+        </member>
+        <member name="P:Switchboard.Core.Settings.PythonScriptingSettings.VirtualEnvironmentPath">
+            <summary>
+            Directory of the virtual environment to run scripts in, or null (the default) for none. It is created at startup
+            when it does not exist.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.PythonScriptingSettings.RequirementsFile">
+            <summary>
+            A <c>requirements.txt</c> to install when the virtual environment is created, or null (the default) for none.
+            Needs <see cref="P:Switchboard.Core.Settings.PythonScriptingSettings.VirtualEnvironmentPath"/>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.PythonScriptingSettings.#ctor">
+            <summary>
+            Instantiate with the defaults: Python from <c>PATH</c>, no virtual environment.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Settings.RedisCacheSettings">
             <summary>
             Connection to the Redis server (or any server that speaks the Redis protocol, such as PepperX's RESP port)
@@ -37982,6 +38201,246 @@
         <member name="M:Switchboard.Core.Settings.ResponseCacheSettings.#ctor">
             <summary>
             Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.ScriptFailureEnum">
+            <summary>
+            What happens to a request when its script fails: it throws, runs past its time limit, returns something Switchboard
+            cannot use, or its interpreter is not available. Added in 7.5.0.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ScriptFailureEnum.Reject">
+            <summary>
+            Answer the request with 500 (fail closed). The default, and the right choice for a script that decides who may
+            do what.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ScriptFailureEnum.Continue">
+            <summary>
+            Go on as if the script had changed nothing (fail open).
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.ScriptingSettings">
+            <summary>
+            Scripts that inspect and change requests and responses, and the interpreters that run them (<c>Scripting</c> in
+            <c>sb.json</c>). The standalone server runs them; an application that embeds Switchboard adds the
+            <c>Switchboard.Scripting</c> package. Read at start, so a change needs a restart. The management API shows these
+            settings but cannot change them, because scripts run with the permissions of the server. Added in 7.5.0.
+            </summary>
+            <remarks>Not thread safe for writes; treat as read-only once the daemon starts.</remarks>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptingSettings.Python">
+            <summary>
+            The Python interpreter. Started only when a script uses it. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptingSettings.JavaScript">
+            <summary>
+            Node.js. Started only when a script uses it. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptingSettings.Scripts">
+            <summary>
+            The scripts endpoints can name in <c>Hooks.DecisionHandler</c>. Empty by default. Never null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.ScriptingSettings.#ctor">
+            <summary>
+            Instantiate without scripts.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.ScriptingSettings.ForLanguage(Switchboard.Core.Settings.ScriptLanguageEnum)">
+            <summary>
+            The settings of one language.
+            </summary>
+            <param name="language">Language.</param>
+            <returns>Settings. Never null.</returns>
+            <exception cref="T:System.ArgumentOutOfRangeException">Thrown for a value that is not a language.</exception>
+        </member>
+        <member name="T:Switchboard.Core.Settings.ScriptingSettingsValidator">
+            <summary>
+            Checks <see cref="T:Switchboard.Core.Settings.ScriptingSettings"/> without starting an interpreter. Used by <c>switchboard validate</c> and
+            at startup, which logs the problems and leaves out the scripts that have one. Reads only whether files exist. Stateless and thread safe. Added in
+            7.5.0.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ScriptingSettingsValidator.InvalidScriptCode">
+            <summary>
+            Error code for a script with an invalid or repeated name, an unknown language, a file outside of the script
+            directory, or a response setting scripts do not support.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ScriptingSettingsValidator.ScriptFileNotFoundCode">
+            <summary>
+            Error code for a script, interpreter, requirements, or package file that does not exist.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ScriptingSettingsValidator.ScriptSettingIgnoredCode">
+            <summary>
+            Warning code for a setting that has no effect, such as a script that runs neither for requests nor for
+            responses.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.ScriptingSettingsValidator.Validate(Switchboard.Core.Settings.ScriptingSettings)">
+            <summary>
+            Check the settings. Files are checked only for languages that a script uses.
+            </summary>
+            <param name="settings">Settings; null has no problems.</param>
+            <returns>Errors and warnings. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Settings.ScriptingSettingsValidator.ResolveScriptFile(Switchboard.Core.Settings.ScriptSettings,Switchboard.Core.Settings.ScriptLanguageSettings)">
+            <summary>
+            The full path of a script, or null when its <see cref="P:Switchboard.Core.Settings.ScriptSettings.File"/> is empty, not a valid path, or
+            outside of the script directory.
+            </summary>
+            <param name="script">Script. Cannot be null.</param>
+            <param name="language">Settings of its language. Cannot be null.</param>
+            <returns>Full path, or null.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when an argument is null.</exception>
+        </member>
+        <member name="T:Switchboard.Core.Settings.ScriptLanguageEnum">
+            <summary>
+            Language of a script (<see cref="P:Switchboard.Core.Settings.ScriptSettings.Language"/>), which is also the interpreter that runs it. Added in
+            7.5.0.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ScriptLanguageEnum.Python">
+            <summary>
+            Python 3, run by the interpreter in <see cref="P:Switchboard.Core.Settings.ScriptingSettings.Python"/>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ScriptLanguageEnum.JavaScript">
+            <summary>
+            JavaScript, run by Node.js as set in <see cref="P:Switchboard.Core.Settings.ScriptingSettings.JavaScript"/>.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.ScriptLanguageSettings">
+            <summary>
+            What every script language has in common: where the interpreter and the scripts are, how many scripts run at once,
+            and for how long. Relative paths are relative to the working directory of the process, where <c>sb.json</c> is. Added
+            in 7.5.0.
+            </summary>
+            <remarks>Not thread safe for writes; treat as read-only once the daemon starts.</remarks>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ScriptLanguageSettings.DefaultScriptDirectory">
+            <summary>
+            Default <see cref="P:Switchboard.Core.Settings.ScriptLanguageSettings.ScriptDirectory"/>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ScriptLanguageSettings.MinTimeoutMs">
+            <summary>
+            Smallest <see cref="P:Switchboard.Core.Settings.ScriptLanguageSettings.TimeoutMs"/>, in milliseconds.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.ScriptLanguageSettings.MaxTimeoutMs">
+            <summary>
+            Largest <see cref="P:Switchboard.Core.Settings.ScriptLanguageSettings.TimeoutMs"/>, in milliseconds.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptLanguageSettings.Executable">
+            <summary>
+            Full path and filename of the interpreter. Null (the default) uses the first one found in the <c>PATH</c>
+            environment variable: <c>python3</c> or <c>python</c>, and <c>node</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptLanguageSettings.ScriptDirectory">
+            <summary>
+            Directory that holds the scripts, and the working directory they run in. Default is <c>./scripts/</c>. Null and
+            empty set the default.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptLanguageSettings.WorkerCount">
+            <summary>
+            Interpreter processes to keep running, which is also how many scripts of this language run at the same time.
+            Further requests wait for a free one. Default is 4. Minimum is 1. Maximum is 256. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptLanguageSettings.TimeoutMs">
+            <summary>
+            Most time one call of a script may take, in milliseconds, including the wait for a free worker. A script that is
+            still running is stopped, and its process replaced. Default is 3,000. Minimum is 10. Maximum is 50,000. Values
+            are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptLanguageSettings.ReloadOnChange">
+            <summary>
+            True (the default) to load a script again when its file changes, without a restart. Modules it uses are not
+            checked.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptLanguageSettings.EnvironmentVariables">
+            <summary>
+            Environment variables for the interpreter, in addition to those Switchboard runs with. A null value removes a
+            variable. The management API shows the names and masks the values. Never null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.ScriptLanguageSettings.NormalizePath(System.String)">
+            <summary>
+            Trim a path, and make an empty one null.
+            </summary>
+            <param name="value">Path; may be null.</param>
+            <returns>Path, or null.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Settings.ScriptSettings">
+            <summary>
+            One script, by name. An endpoint runs it by naming it in <c>Hooks.DecisionHandler</c>; several endpoints can name the
+            same script. Added in 7.5.0.
+            </summary>
+            <remarks>Not thread safe for writes; treat as read-only once the daemon starts.</remarks>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptSettings.Name">
+            <summary>
+            Name endpoints use to refer to the script: 1 to 64 letters, digits, <c>_</c>, <c>-</c>, <c>.</c>, and <c>:</c>,
+            unique among the scripts, upper and lower case differ. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptSettings.Language">
+            <summary>
+            Language of the script. Default is <see cref="F:Switchboard.Core.Settings.ScriptLanguageEnum.Python"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptSettings.File">
+            <summary>
+            Script file, relative to the language's <see cref="P:Switchboard.Core.Settings.ScriptLanguageSettings.ScriptDirectory"/>. It must be inside
+            of that directory. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptSettings.OnRequest">
+            <summary>
+            True (the default) to run the script for each request before it is sent to an origin.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptSettings.OnResponse">
+            <summary>
+            What the script sees of each response from an origin. <see cref="F:Switchboard.Core.GatewayResponseModeEnum.None"/> (the default)
+            does not run it for responses, <see cref="F:Switchboard.Core.GatewayResponseModeEnum.HeadersOnly"/> runs it with the status and
+            headers, and <see cref="F:Switchboard.Core.GatewayResponseModeEnum.Buffered"/> also with the body. Other values are not valid for
+            scripts. A response that goes through a script is not cached.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptSettings.MaxResponseBodyBytes">
+            <summary>
+            Largest response body handed to the script with <see cref="F:Switchboard.Core.GatewayResponseModeEnum.Buffered"/>, in bytes. Default
+            is 1 MiB. Minimum is 1 KiB. Maximum is 256 MiB. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptSettings.OnUnbufferableResponse">
+            <summary>
+            What happens when a response body cannot be handed to a script that asks for it: it is larger than
+            <see cref="P:Switchboard.Core.Settings.ScriptSettings.MaxResponseBodyBytes"/>, a server-sent event stream, or compressed in a way Switchboard cannot decode.
+            <see cref="F:Switchboard.Core.UnbufferableResponseEnum.Fail502"/> (the default) answers 502, so a script that removes data from
+            responses cannot be bypassed; <see cref="F:Switchboard.Core.UnbufferableResponseEnum.PassThrough"/> runs the script without the body
+            and relays the body unchanged. <see cref="F:Switchboard.Core.UnbufferableResponseEnum.Stream"/> is not valid for scripts.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.ScriptSettings.OnFailure">
+            <summary>
+            What happens to the request when the script fails. Default is <see cref="F:Switchboard.Core.Settings.ScriptFailureEnum.Reject"/>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.ScriptSettings.#ctor">
+            <summary>
+            Instantiate a Python script without a name or file.
             </summary>
         </member>
         <member name="T:Switchboard.Core.Settings.SettingsFileComposer">
@@ -39743,6 +40202,13 @@
             Thread safe.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.SwitchboardDaemon.ScriptHost">
+            <summary>
+            What runs the scripts in <c>Scripting</c>, so the management API can report their state (<c>GET /scripts</c>).
+            The <c>Switchboard.Scripting</c> package sets it. The daemon does not dispose it. Null when nothing runs scripts.
+            Added in 7.5.0.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.SwitchboardDaemon.IsStarted">
             <summary>
             Whether the listeners have been started: true once the constructor (with
@@ -40554,6 +41020,13 @@
             The hook buffer budget: the most bytes this instance holds at once for decision bodies, buffered responses,
             single events or lines, and intercepted WebSocket messages. Default is no limit. Read at start; restart required.
             Never null. Added in 7.2.0.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.SwitchboardSettings.Scripting">
+            <summary>
+            Scripts in Python and JavaScript that inspect and change requests and responses, and the interpreters that run
+            them. Default has no scripts. Read at start; restart required. The management API cannot change it. Never null.
+            Added in 7.5.0.
             </summary>
         </member>
         <member name="P:Switchboard.Core.SwitchboardSettings.Shutdown">
@@ -42830,6 +43303,22 @@
             Redact the span's request attributes when it ends.
             </summary>
             <param name="data">The span.</param>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.ScriptTelemetry">
+            <summary>
+            Metrics of scripts, on <see cref="F:Switchboard.Core.Telemetry.SwitchboardTelemetry.Meter"/>. The hooks that run scripts are also counted by
+            <see cref="T:Switchboard.Core.Telemetry.HookTelemetry"/>. Thread safe; never throws. Added in 7.5.0.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.ScriptTelemetry.Record(System.String,System.String,System.String,System.String,System.Double)">
+            <summary>
+            Record one call.
+            </summary>
+            <param name="script">Name of the script.</param>
+            <param name="language">Language.</param>
+            <param name="stage"><c>request</c> or <c>response</c>.</param>
+            <param name="outcome"><c>ok</c>, <c>error</c>, <c>timeout</c>, or <c>invalid_result</c>.</param>
+            <param name="seconds">Duration in seconds.</param>
         </member>
         <member name="T:Switchboard.Core.Telemetry.SharedStateTelemetry">
             <summary>

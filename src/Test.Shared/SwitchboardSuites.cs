@@ -204,6 +204,8 @@ namespace Test.Shared
                 suites.AddRange(V741OpenApiSuites.Integration);
                 suites.AddRange(V741DrainSuites.Unit);
                 suites.AddRange(V741DrainSuites.Integration);
+                suites.AddRange(V75ScriptingSuites.Unit);
+                suites.AddRange(V75ScriptingSuites.Integration);
                 return suites;
             }
         }
@@ -303,6 +305,7 @@ namespace Test.Shared
                     .Concat(V74CertificateSuites.Unit)
                     .Concat(V741OpenApiSuites.Unit)
                     .Concat(V741DrainSuites.Unit)
+                    .Concat(V75ScriptingSuites.Unit)
                     .ToList();
             }
         }
