@@ -37,7 +37,8 @@
   transition: transform var(--transition-fast);
 }
 
-.sb-collapsible--open .sb-collapsible__chevron {
+/* Child selectors: a closed collapsible inside an open one keeps its own chevron. */
+.sb-collapsible--open > .sb-collapsible__header .sb-collapsible__chevron {
   transform: rotate(180deg);
 }
 

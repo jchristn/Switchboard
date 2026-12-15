@@ -873,7 +873,7 @@ function EndpointsView() {
         <Modal
           open
           onClose={() => setFormOpen(false)}
-          size="large"
+          size={formTab === 'documentation' ? 'full' : 'large'}
           title={editingGuid ? t('endpoints.editTitle') : t('endpoints.createTitle')}
           footer={
             <>
@@ -958,7 +958,7 @@ function EndpointsView() {
         <Modal
           open
           onClose={requestCloseDetail}
-          size="xl"
+          size={activeTab === 'documentation' ? 'full' : 'xl'}
           title={detail.name || detail.identifier}
           subtitle={
             <span className="ep-detail-subtitle">
