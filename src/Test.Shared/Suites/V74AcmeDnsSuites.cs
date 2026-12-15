@@ -30,7 +30,7 @@ namespace Test.Shared
     using Touchstone.Core;
 
     /// <summary>
-    /// DNS-01 challenges, wildcard certificates, and ACME Renewal Information (7.4.0, TLS_IMPROVEMENTS items 3 and 9):
+    /// DNS-01 challenges, wildcard certificates, and ACME Renewal Information (7.4.0, archive/TLS_IMPROVEMENTS.md items 3 and 9):
     /// wire formats, signatures, and provider request shapes without a network; then RFC 2136 and propagation against an
     /// in-process DNS server, settings masking over the management API, and issuing (wildcards included) and ARI-driven
     /// renewal against Pebble in Docker.

@@ -12,7 +12,7 @@ rules, all off by default: a settings file, management API client, dashboard, or
 keeps working, and a configuration that uses none of the new settings behaves as in v7.3.1 (the `Compat` suite runs
 unchanged). One nullable database column, `request_history.redactions`, and one table, `tls_certificates`, are added
 at startup on SQLite and PostgreSQL. Requires Watson 8.1.0. See [Upgrading from v7.3.x to v7.4.0](docs/MIGRATION.md#upgrading-from-v73x-to-v740)
-and the plan in `TLS_IMPROVEMENTS.md`.
+and the plan in `archive/TLS_IMPROVEMENTS.md`.
 
 #### New features
 
