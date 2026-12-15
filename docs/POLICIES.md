@@ -2274,7 +2274,7 @@ selection including pinning and affinity) and is then tunneled to the chosen ori
 
 ## gRPC proxying
 
-gRPC needs HTTP/2 on both sides. Turn on HTTP/2 for the listener (`Protocols.EnableHttp2` on its
+gRPC needs HTTP/2 to the origin, and HTTP/2 (or HTTP/3, for clients that use it) from the client. Turn on HTTP/2 for the listener (`Protocols.EnableHttp2` on its
 `Listeners.Http` entry, plus
 `EnableHttp2Cleartext` for plaintext h2c, or TLS) and set the origin's [`Connection.Protocol`](#connection) to
 `Http2`. Routes are the gRPC method paths, for example `POST /my.package.Service/{method}` or `POST /{*rest}`.
@@ -2287,13 +2287,17 @@ A request is treated as gRPC when it arrives over HTTP/2 or HTTP/3 with `Content
   (`grpc-status`, `grpc-message`, and custom trailers) reach the client, as does a Trailers-Only response. The
   client's `TE: trailers` is sent on to the origin, and `grpc-timeout` and other metadata are forwarded like any
   header.
-- **Not supported:** gRPC-Web is not translated.
+- **Not supported:** gRPC-Web is not translated. [Response rules](#responserules), response transforms, request body filters,
+  and the [cache](#cache) do not apply to gRPC calls. A [decision hook](#the-decision-hook) or [script](SCRIPTING.md) runs for
+  the request, without its body, and not for the response.
 - **Request bodies are not captured or logged** for gRPC calls (they are streamed, so they can be read only
   once). An endpoint's `MaxRequestBodySize` is enforced as the messages stream: when the bytes received pass
   it, the call ends with `RESOURCE_EXHAUSTED` and nothing past the limit reaches the origin. Request trailers
   from the client are not forwarded (.NET's HTTP client cannot send them; gRPC clients do not use them).
-- **Idle timeouts** apply to gRPC streams like any response: a long-lived stream that can stay quiet for longer
-  than the endpoint's idle timeout needs a larger one.
+- **Timeouts** apply to gRPC streams like any response: a long-lived stream that can stay quiet for longer than the
+  endpoint's idle timeout needs a larger one. `TimeoutMs` and `ResponseHeadersTimeoutMs` run from the start of the call until
+  the origin's response headers, also while the client is still sending. Raise them for client-streaming calls that take
+  longer than that before the origin answers.
 - **Gateway errors become gRPC statuses.** gRPC clients ignore the HTTP status, so on a gRPC call every error
   Switchboard generates is sent as HTTP `200` with `grpc-status` and `grpc-message` (percent-encoded) in the
   headers and no body, using the gRPC HTTP mapping:
@@ -2308,7 +2312,9 @@ A request is treated as gRPC when it arrives over HTTP/2 or HTTP/3 with `Content
   | `429`, `502`, `503`, `504` | `UNAVAILABLE` (14) |
   | anything else | `UNKNOWN` (2) |
 
-  `ErrorResponses` body templates do not apply to gRPC calls.
+  `ErrorResponses` body templates do not apply to gRPC calls. An answer you define yourself, with a `Respond` or `Redirect`
+  [endpoint](#action-respond-and-redirect), a decision hook, or a script, is sent as the plain HTTP response you gave, and gRPC
+  clients derive a status from its HTTP status.
 - **Never compressed** by the gateway (gRPC compresses messages itself), even when `application/grpc` is in
   `Compression.ContentTypes`; the skip reason is `grpc`.
 - Retries follow the usual rules: gRPC calls are POSTs, so they fail over only when the origin never
