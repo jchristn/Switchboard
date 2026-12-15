@@ -55,9 +55,12 @@ Group A is paused (see Grouping below).
 | Rebuild, rerun every check after the fixes, rebuild the local images | ✅ Done; three schema unit tests updated for computed `readOnly` properties |
 | Security: `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (CVE-2026-128145); Docker images built on .NET runtime 10.0.16 | ✅ Done |
 | Group B: static response and redirect endpoints (6) and response rules (12), end to end | ✅ Merged; unit 2226 / 2226, new suites 36 / 36, Compat unchanged, dashboard 1081 / 1081, live demo on the review stack, UX pass (two spacing and heading fixes) |
-| Full suite on SQLite after the Group B merge | 🔄 In flight |
+| Full suite on SQLite after the group B merge | ✅ 4043 total, 4027 pass, 13 skipped; 3 failures fixed or cleared: a group B test checked a metric before it was recorded (fixed, 19 / 19 three times), two TCP cases failed under load during image builds (72 / 72 on rerun) |
 | Group A: Watson 8.1.0 (`Settings.Ssl.CertificateSelector`, per-handshake certificate selection by SNI) | ✅ Released by the owner to NuGet (commit `5403102` on Watson `main`) |
-| Group A: per-host-name certificate store, SNI selection, on-demand TLS (2), internal CA (14) in Switchboard | ⏸️ Paused, awaiting the owner's go-ahead (Switchboard still references Watson 8.0.1) |
+| Group A: per-host-name certificate store, SNI selection, on-demand TLS (2), internal CA (14) in Switchboard | 🔄 In progress (Switchboard moved to Watson 8.1.0 on the Group A branch) |
+| Docs: a how-to guide for enabling automatic TLS and certificates (Let's Encrypt HTTP-01, wildcard DNS-01, on-demand TLS, internal CA and trusting its root, bring your own certificate, renewal and ARI, several instances, dashboard, management API, troubleshooting), linked from README, DASHBOARD-GUIDE, and MIGRATION | 🔄 In progress with group A |
+| Local automatic-TLS test setup (`Docker/` compose with Pebble and challtestsrv: HTTP-01, DNS-01 wildcard, on-demand with an ask service, internal CA), with a step-by-step README so the owner can test it without a public domain | 🔄 In progress with group A |
+| Full suite on PostgreSQL after the group B merge | 🔄 In flight |
 | Publish Docker images (`jchristn77/switchboard:v7.4.0`, `switchboard-ui:v7.4.0`) and the NuGet package (`scripts/pack-release.sh`) | ⏳ Owner (not done by Claude) |
 
 ## Grouping
@@ -79,14 +82,23 @@ Group A is paused (see Grouping below).
 1. Group A in Switchboard: move to Watson 8.1.0 and install a certificate selector, per-host-name certificate
    storage, an issuer abstraction, then on-demand TLS (2) and the internal CA (14). The Watson part (SNI selection,
    asynchronous, HTTP/1.1, HTTP/2, and HTTP/3) is released in Watson 8.1.0.
-2. Group B follow-ups: response rules match status and headers only (no body inspection); `Forward` sends to one
+2. Automatic TLS documentation and local testing (in progress with group A):
+   - A how-to guide (`docs/`) for each path: Let's Encrypt with HTTP-01 (DNS, ports 80 and 443, staging first),
+     wildcard certificates with DNS-01 (each provider, secrets outside the file), on-demand TLS (ask URL, allow-list,
+     rate limits, customer domains by CNAME), the internal CA (download the root and trust it on macOS, Windows,
+     Linux, Firefox, curl, Node, .NET), a PFX per listener, renewal and ARI, several instances on one database, the
+     dashboard certificates view, the management API, and troubleshooting (rate limits, clock skew, CAA, ports).
+   - Links from the README "Automatic TLS" section and TOC, DASHBOARD-GUIDE, and MIGRATION.
+   - A local test setup under `Docker/` (Pebble and challtestsrv) with a README of commands, so automatic TLS can be
+     tried end to end without a public domain.
+3. Group B follow-ups: response rules match status and headers only (no body inspection); `Forward` sends to one
    named origin once, with no selection, retry, or failover, and is skipped for a streamed request body. History
    tags and the `Template` `ErrorResponses` override are covered by unit tests only, and gRPC and WebSocket exclusion
    is untested. Switching an endpoint to `Respond` or `Redirect` in the dashboard removes its origin mappings after a
    warning in the form, with no separate confirmation.
-3. OCSP stapling (rest of 9): Watson 8.1.0's `CertificateSelector` returns a caller-built
+4. OCSP stapling (rest of 9): Watson 8.1.0's `CertificateSelector` returns a caller-built
    `SslStreamCertificateContext`, so Switchboard can now build one with stapling (`offline: false`); not done. Low priority now that Let's Encrypt has ended OCSP.
-4. Follow-ups noted while building 7.4.0:
+5. Follow-ups noted while building 7.4.0:
    - DNS-01 providers Cloudflare and Route 53 are tested against recorded request and response shapes only, not the
      live APIs; Azure DNS is not built in (use the webhook or an `IDnsProvider`).
    - `Acme.UseRenewalInfo` defaults to false (off-by-default rule for a minor release); consider turning it on by
@@ -97,7 +109,7 @@ Group A is paused (see Grouping below).
      summaries and hook contexts given to embedding applications.
    - Forward authentication cannot target a configured origin (URL only) and has no fail-open option.
    - The management OpenAPI document lists `GET /metrics` even when the Prometheus endpoint is off.
-5. Management API contract questions found by the consistency audit (behavior unchanged in 7.4.0, documented as is):
+6. Management API contract questions found by the consistency audit (behavior unchanged in 7.4.0, documented as is):
    - Create and update bodies are read case-sensitively (PascalCase) and unknown keys are dropped without an error, so a
      camelCase body succeeds with defaults. Consider rejecting unknown keys or reading names case-insensitively.
    - `PUT /settings` replaces the whole tree: sections left out of the body return to their defaults (including
