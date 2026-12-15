@@ -2360,13 +2360,13 @@ The management listener takes its TLS from `Management.Ssl`.
 | `Protocols.MaxConcurrentStreams` | `100` | Streams per HTTP/2 or HTTP/3 connection |
 | `Protocols.IdleTimeoutMs` | `120000` | Idle connection timeout |
 | `AltSvc.Enabled` | `false` | Advertise HTTP/3 to HTTP/1.1 and HTTP/2 clients with an `Alt-Svc` header |
-| `Ssl.MutuallyAuthenticate` | `false` | Require a client certificate (mTLS). Watson 8.0.1 installs no custom validation callback, so the client certificate must chain to a CA trusted by the host operating system |
+| `Ssl.MutuallyAuthenticate` | `false` | Require a client certificate (mTLS). Watson 8.1.0 installs no custom validation callback, so the client certificate must chain to a CA trusted by the host operating system |
 | `Ssl.AcceptInvalidAcertificates` | `true` | Does not make self-signed or untrusted client certificates work with `MutuallyAuthenticate`; install the issuing CA in the host's trust store instead |
 
 Protocol and TLS settings require a restart. WebSocket upgrades work on HTTP/1.1 connections only.
 
 For mTLS, set `MutuallyAuthenticate: true` and make sure the client certificates' issuing CA is trusted by the
-host operating system (for example, installed in the container's CA store). Watson 8.0.1 requires a client
+host operating system (for example, installed in the container's CA store). Watson 8.1.0 requires a client
 certificate but performs only the platform's default chain validation; there is no setting for a custom CA
 bundle or for accepting self-signed client certificates.
 

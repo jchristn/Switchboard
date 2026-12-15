@@ -2416,7 +2416,7 @@ are configured there. Origins are reached over HTTP/1.1 unless the origin's `Con
 HTTP/2 is verified by tests over TLS and, with `EnableHttp2Cleartext`, as h2c on a plain-text listener.
 HTTP/3 needs QUIC support from the runtime (libmsquic on Linux), is turned off by Watson when QUIC is
 unavailable, and is not covered by tests. `MutuallyAuthenticate` requires a client certificate that chains to a
-CA trusted by the host operating system: Watson 8.0.1 has no custom validation hook, and
+CA trusted by the host operating system: Watson 8.1.0 has no custom validation hook, and
 `AcceptInvalidAcertificates` does not make self-signed client certificates work. Listener settings take effect after a restart. See
 [POLICIES.md](docs/POLICIES.md#listener-protocols-http2-http3-and-mtls).
 

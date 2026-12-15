@@ -237,7 +237,8 @@ How each kind is measured:
   wait is not added to the other setup kinds.
 - New and reused origin connections are counted in `OriginConnectionsNew` and `OriginConnectionsReused`.
 - `clientTls` and `clientFirstRequest` are **not recorded yet**. Both are measured from the moment the client
-  connection is accepted, and the web server (Watson 8.0.1) exposes neither that moment nor a TLS handshake hook:
+  connection is accepted, and the web server (Watson 8.1.0) exposes neither that moment nor the handshake's timing (its certificate selector
+  runs during the handshake but reports no start or end):
   its `ConnectionReceived` event fires after the TLS handshake, and its connection identifier does not match the
   request's. .NET has no TLS handshake metric to fall back on (there is no `System.Net.Security` meter), and the
   `System.Net.Security` event source cannot tell one listener's handshakes from another's. Rather than record a
