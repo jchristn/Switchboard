@@ -21,6 +21,8 @@ const OPAQUE_DICTIONARIES = [
   // bearerAuth must not come back as BearerAuth), and a listener's default response headers keyed by header name.
   ['OpenApi', 'SecuritySchemes'],
   ['Headers', 'DefaultHeaders'],
+  // Static responses (endpoint Respond and a response rule's Respond, 7.4.0): header name -> value template.
+  ['Respond', 'Headers'],
 ];
 
 function isOpaque(parentKey, key) {

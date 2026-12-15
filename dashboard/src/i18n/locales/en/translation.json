@@ -1516,7 +1516,10 @@
       "hosts": "Only requests for the listed Host names match this endpoint.",
       "headerRules": "Header rules add, set or remove request or response headers.",
       "hooks": "Hooks from the embedding application see this endpoint's requests or WebSocket messages.",
-      "match": "Only requests that also satisfy {{summary}} use this endpoint."
+      "match": "Only requests that also satisfy {{summary}} use this endpoint.",
+      "respond": "Answers with a configured static response; no origin is contacted.",
+      "redirect": "Answers with a redirect; no origin is contacted.",
+      "responseRules": "Response rules can replace matching origin responses."
     },
     "colLoadBalancingTip": "Load-balancing mode used to choose an origin for each request. Hover a value for what it does.",
     "colActionsTip": "View, manage routes, view JSON, edit or delete the endpoint.",
@@ -1586,7 +1589,15 @@
     "routeJsonTitle": "Route JSON",
     "mappingActionsFor": "Actions for the mapping to {{name}}",
     "menuJsonMappingTip": "Show the origin mapping as the raw JSON the management API returns.",
-    "mappingJsonTitle": "Origin mapping JSON"
+    "mappingJsonTitle": "Origin mapping JSON",
+    "updatedDetached": "Endpoint updated; {{number}} origin mappings were removed because it answers without an origin.",
+    "settingsSavedDetached": "Settings saved; {{number}} origin mappings were removed because the endpoint answers without an origin.",
+    "lbNoOriginTip": "This endpoint answers without an origin (static response or redirect), so no load balancing applies.",
+    "sectionAction": "Action",
+    "sectionActionTip": "Whether the endpoint proxies to origins or answers itself with a static response or a redirect.",
+    "actionNoOrigins": "This endpoint answers without an origin. It needs no origin servers, and the load-balancing, retry, and affinity settings are not used. Authentication, IP filter, rate limit, CORS, maintenance, and compression still apply.",
+    "actionDetachWarning": "Saving removes this endpoint's {{number}} origin mappings, because an endpoint that answers without an origin cannot list origins.",
+    "originsStaticNote": "This endpoint answers without an origin, so it uses no origin servers. Remove the mappings listed here, or change its action back to Proxy."
   },
   "users": {
     "title": "Users",
@@ -2394,7 +2405,8 @@
       "compression": "Compression",
       "cache": "Response cache",
       "history": "History",
-      "hooks": "Hooks"
+      "hooks": "Hooks",
+      "responseRules": "Response rules"
     },
     "hosts": {
       "help": "Host names this endpoint serves: an exact name, '*.example.com', or '*'. Leave empty to serve any host. Endpoints with a matching host win over host-agnostic endpoints.",
@@ -3031,7 +3043,10 @@
       "hooks": "Hooks",
       "match": "Match",
       "basicAuth": "Basic auth",
-      "forwardAuth": "Forward auth"
+      "forwardAuth": "Forward auth",
+      "respond": "Static",
+      "redirect": "Redirect",
+      "responseRules": "Response rules"
     },
     "origin": {
       "healthRules": "Health check rules",
@@ -3477,7 +3492,34 @@
       "acmeDnsWebhookUrl": "The webhook URL must be an absolute http or https URL.",
       "acmeDnsTsigAlgorithm": "Unsupported TSIG algorithm: {{value}}.",
       "acmeDnsTsigPair": "Set the TSIG key name and secret together, or neither.",
-      "acmeDnsRequired": "{{field}} is required for the selected DNS provider."
+      "acmeDnsRequired": "{{field}} is required for the selected DNS provider.",
+      "staticStatus": "{{where}}: the status code must be a whole number from 200 to 599.",
+      "staticContentType": "{{where}}: '{{value}}' is not a valid content type.",
+      "staticBodyTooLong": "{{where}}: the body is longer than {{max}} characters.",
+      "staticTemplateVariable": "{{where}}: unknown template variable '{{name}}'.",
+      "staticHeadersTooMany": "{{where}}: at most {{max}} response headers.",
+      "staticHeaderName": "{{where}}: '{{name}}' is not a valid header name.",
+      "staticHeaderProtected": "{{where}}: '{{name}}' is a hop-by-hop or framing header and cannot be set.",
+      "staticHeaderContentType": "{{where}}: set Content-Type with the content type field, not as a header.",
+      "staticHeaderLineBreak": "{{where}}: the value of header '{{name}}' must not contain line breaks.",
+      "redirectStatus": "{{where}}: the redirect status must be 301, 302, 303, 307, or 308.",
+      "locationRequired": "{{where}}: {{field}} is required.",
+      "locationWhitespace": "{{where}}: {{field}} must not contain spaces, tabs, or line breaks.",
+      "locationHost": "{{where}}: {{field}} needs a host, without user information or backslashes.",
+      "locationScheme": "{{where}}: {{field}} must use http, https, or {scheme}.",
+      "locationRelative": "{{where}}: {{field}} must be an absolute http or https URL or start with /.",
+      "locationProtocolRelative": "{{where}}: {{field}} must not start with // or /\\.",
+      "responseRulesTooMany": "At most {{max}} response rules.",
+      "responseRuleName": "{{where}}: the name must be 1 to {{max}} letters, digits, '_', '.', or '-'.",
+      "responseRuleNameDuplicate": "{{where}}: another rule has the same name.",
+      "responseRuleStatusCodes": "{{where}}: status codes must be codes or ranges from 100 to 599, such as 404 or 500-599.",
+      "responseRuleHeader": "{{where}}: '{{value}}' is not a valid header name.",
+      "responseRuleOperator": "{{where}}: operator {{op}} cannot test a response header.",
+      "responseRuleValue": "{{where}}: a value is required for operator {{op}}.",
+      "responseRuleRegex": "{{where}}: the value is not a valid regular expression.",
+      "responseRuleTemplateStatus": "{{where}}: the template status must be 0 or from 400 to 599.",
+      "responseRuleTemplateKeep": "{{where}}: a template that keeps the origin's status needs status codes within 400-599, or set a template status.",
+      "responseRuleForwardOrigin": "{{where}}: choose the origin to forward to."
     },
     "showTip": "Reveal the secret as plain text so you can check it. Make sure nobody can see your screen.",
     "hideTip": "Mask the secret again.",
@@ -3520,7 +3562,8 @@
       "compression": "Compress responses from the origin (Brotli, gzip, deflate) for clients that accept it, and optionally decompress compressed request bodies. Off by default.",
       "cache": "Store origin responses and answer repeat requests from the cache, following the origin's Cache-Control, Expires, ETag, Last-Modified, and Vary.",
       "history": "How many of this endpoint's requests are written to request history.",
-      "hooks": "Code hooks named by the application that embeds Switchboard. Shown here read-only."
+      "hooks": "Code hooks named by the application that embeds Switchboard. Shown here read-only.",
+      "responseRules": "Ordered rules over the origin's response: the first that matches replaces it with a static page, a redirect, or the error template, or sends the request to another origin."
     },
     "badgeTips": {
       "none": "No v6 policies are active on this endpoint: no built-in auth, rate limit, CORS override, maintenance, pinning, IP filter, affinity cookie, host restriction, or header rules.",
@@ -3541,7 +3584,10 @@
       "hooks": "A decision hook or WebSocket interceptor from the application that embeds Switchboard runs on this endpoint.",
       "match": "Requests must also satisfy: {{summary}}",
       "basicAuth": "HTTP Basic authentication is enabled.",
-      "forwardAuth": "Forward authentication through an external service is enabled."
+      "forwardAuth": "Forward authentication through an external service is enabled.",
+      "respond": "This endpoint answers with a configured static response; no origin is contacted.",
+      "redirect": "This endpoint answers with a redirect; no origin is contacted.",
+      "responseRules": "Response rules can replace matching origin responses."
     },
     "cache": {
       "help": "Cached responses follow the origin's headers: Cache-Control, Expires, ETag, Last-Modified, and Vary decide what is stored and for how long. no-store, private, Set-Cookie, and Vary: * responses are never stored. Every response on this endpoint carries X-Cache (HIT, MISS, REVALIDATED, or BYPASS).",
@@ -3870,6 +3916,100 @@
         "regex": "Redaction rule {{n}}: invalid regular expression: {{error}}",
         "hashKey": "The hash key must be at least {{min}} characters."
       }
+    },
+    "action": {
+      "label": "Action",
+      "tip": "What the endpoint does with a request once every policy in front of it (IP filter, authentication, rate limit, CORS) has passed.",
+      "options": {
+        "Proxy": "Proxy to origins",
+        "Respond": "Static response",
+        "Redirect": "Redirect"
+      },
+      "tips": {
+        "Proxy": "Forward the request to one of the endpoint's origin servers (the default).",
+        "Respond": "Answer with the status, headers, and body configured here. No origin is contacted, so the endpoint needs no origin servers.",
+        "Redirect": "Answer with a redirect to the Location configured here. No origin is contacted, so the endpoint needs no origin servers."
+      },
+      "respondTitle": "Static response",
+      "redirectTitle": "Redirect",
+      "statusCode": "Status code",
+      "statusCodeTip": "HTTP status of the response, 200 to 599.",
+      "contentType": "Content type",
+      "contentTypeTip": "Content-Type of the body. Empty uses text/plain; charset=utf-8. A JSON or HTML content type encodes the values put into the body by template variables.",
+      "body": "Body",
+      "bodyTip": "Response body. Variables such as {request_id}, {path}, {header:X}, {query:x}, and route parameters ({rest} for /docs/{*rest}) are filled in per request.",
+      "bodyHint": "Up to {{max}} characters. Empty sends no body.",
+      "headers": "Response headers",
+      "headersTip": "Headers added to the response. Values are templates. Hop-by-hop and framing headers and Content-Type cannot be set here.",
+      "headersHint": "{{number}} of at most {{max}}.",
+      "location": "Location",
+      "locationTip": "Where the client is sent: an absolute http or https URL (or {scheme}://...) or a path starting with /. Variables and route parameters are filled in and encoded per request.",
+      "locationHint": "For example https://example.com/docs/{rest} for the route /docs/{*rest}.",
+      "preserveQuery": "Keep the query string",
+      "preserveQueryTip": "Append the request's query string to the Location when the Location has none of its own.",
+      "redirectStatusTip": "Redirect status. 301 and 308 are permanent; 302, 303, and 307 are temporary. 307 and 308 keep the request method and body.",
+      "redirectStatuses": {
+        "301": "301 Moved Permanently",
+        "302": "302 Found",
+        "303": "303 See Other",
+        "307": "307 Temporary Redirect",
+        "308": "308 Permanent Redirect"
+      },
+      "redirectStatusTips": {
+        "301": "Permanent; clients may change POST to GET.",
+        "302": "Temporary (the default); clients may change POST to GET.",
+        "303": "Temporary; the client fetches the Location with GET.",
+        "307": "Temporary; the method and body are kept.",
+        "308": "Permanent; the method and body are kept."
+      },
+      "redirectStatusUnknownTip": "A status this dashboard does not offer; the server refuses it on save.",
+      "ignoredNote": "This endpoint answers without an origin ({{action}}), so the settings in this section are not used."
+    },
+    "responseRules": {
+      "help": "Rules are checked in order against the origin's final response, after retries. The first whose status codes (and optional header) match replaces the response; the rest of the pipeline (CORS, response header rules, compression) still applies. Responses no rule matches are relayed unchanged.",
+      "rule": "Rule {{n}}",
+      "ruleNamed": "Rule {{n}}: {{name}}",
+      "ruleTip": "One response rule. Earlier rules win; use the arrows to reorder.",
+      "name": "Name",
+      "nameTip": "Optional name used in logs, metrics, and history tags: letters, digits, '_', '.', or '-', up to 64 characters, unique within the endpoint.",
+      "action": "Action",
+      "actionTip": "What happens when the rule matches.",
+      "actions": {
+        "Respond": "Static response",
+        "Redirect": "Redirect",
+        "Template": "Error template",
+        "Forward": "Forward to another origin"
+      },
+      "actionTips": {
+        "Respond": "Replace the origin's response with the static response configured below.",
+        "Redirect": "Replace the origin's response with a redirect.",
+        "Template": "Replace the origin's body with the global error response template for the status.",
+        "Forward": "Send the request to another origin once and relay that origin's response instead."
+      },
+      "match": "Match",
+      "matchTip": "The origin response the rule applies to: its status, and optionally one of its headers.",
+      "statusCodes": "Status codes",
+      "statusCodesTip": "Origin statuses the rule applies to, as codes and ranges: 404 or 500-599,404.",
+      "header": "Response header",
+      "headerTip": "Optional origin response header to test as well. Empty matches on the status alone.",
+      "operator": "Operator",
+      "operatorTip": "How the header is tested. Used only with a header name.",
+      "value": "Value",
+      "valueTip": "Value the operator compares the header with. Not used by Present and Absent.",
+      "ignoreCase": "Ignore case",
+      "ignoreCaseTip": "Compare the header value without regard to letter case.",
+      "templateStatus": "Status code",
+      "templateStatusTip": "Status of the templated response, 400 to 599, or 0 to keep the origin's status.",
+      "templateStatusHint": "0 keeps the origin's status; the matched statuses must then be within 400-599.",
+      "forwardOrigin": "Origin",
+      "forwardOriginTip": "Identifier of the origin server to send the request to. It must exist; it need not be mapped to this endpoint.",
+      "forwardPath": "Path",
+      "forwardPathTip": "Optional path for the forwarded request, starting with /. Empty keeps the request's path. Variables and route parameters are filled in.",
+      "forwardPathHint": "The request's query string is kept unless the path has its own.",
+      "removeTip": "Remove this response rule.",
+      "add": "Add response rule",
+      "addTip": "Add a rule at the end of the list.",
+      "fullTip": "An endpoint has at most {{max}} response rules."
     }
   },
   "copy": {
@@ -4860,7 +5000,9 @@
         "TooLarge": "Request too large",
         "Timeout": "Origin timeout",
         "NoOrigin": "No origin available",
-        "Hook": "Decision hook"
+        "Hook": "Decision hook",
+        "Static": "Static endpoint",
+        "Intercepted": "Response rule"
       },
       "latency": {
         "totalTitle": "Total time percentiles",

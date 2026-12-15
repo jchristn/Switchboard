@@ -1516,7 +1516,10 @@
       "hosts": "Hanya permintaan untuk nama Host yang disenaraikan sepadan dengan endpoint ini.",
       "headerRules": "Peraturan pengepala menambah, menetapkan atau membuang pengepala permintaan atau respons.",
       "hooks": "Cangkuk daripada aplikasi hos melihat permintaan atau mesej WebSocket titik akhir ini.",
-      "match": "Hanya permintaan yang turut memenuhi {{summary}} menggunakan endpoint ini."
+      "match": "Hanya permintaan yang turut memenuhi {{summary}} menggunakan endpoint ini.",
+      "respond": "Menjawab dengan respons statik yang dikonfigurasi; tiada pelayan asal dihubungi.",
+      "redirect": "Menjawab dengan ubah hala; tiada pelayan asal dihubungi.",
+      "responseRules": "Peraturan respons boleh menggantikan respons pelayan asal yang sepadan."
     },
     "colLoadBalancingTip": "Mod pengimbangan beban yang digunakan untuk memilih pelayan asal bagi setiap permintaan. Layangkan tetikus pada nilai untuk melihat fungsinya.",
     "colActionsTip": "Lihat, urus laluan, lihat JSON, edit atau padam endpoint.",
@@ -1586,7 +1589,15 @@
     "routeJsonTitle": "JSON laluan",
     "mappingActionsFor": "Tindakan untuk pemetaan ke {{name}}",
     "menuJsonMappingTip": "Tunjukkan pemetaan asal sebagai JSON mentah yang dikembalikan oleh API pengurusan.",
-    "mappingJsonTitle": "JSON pemetaan asal"
+    "mappingJsonTitle": "JSON pemetaan asal",
+    "updatedDetached": "Endpoint dikemas kini; {{number}} pemetaan pelayan asal dibuang kerana ia menjawab tanpa pelayan asal.",
+    "settingsSavedDetached": "Tetapan disimpan; {{number}} pemetaan pelayan asal dibuang kerana endpoint menjawab tanpa pelayan asal.",
+    "lbNoOriginTip": "Endpoint ini menjawab tanpa pelayan asal (respons statik atau ubah hala), jadi tiada pengimbangan beban.",
+    "sectionAction": "Tindakan",
+    "sectionActionTip": "Sama ada endpoint memproksi ke pelayan asal atau menjawab sendiri dengan respons statik atau ubah hala.",
+    "actionNoOrigins": "Endpoint ini menjawab tanpa pelayan asal. Ia tidak memerlukan pelayan asal, dan tetapan pengimbangan beban, cubaan semula dan afiniti tidak digunakan. Pengesahan, penapis IP, had kadar, CORS, penyelenggaraan dan pemampatan masih terpakai.",
+    "actionDetachWarning": "Menyimpan akan membuang {{number}} pemetaan pelayan asal endpoint ini, kerana endpoint yang menjawab tanpa pelayan asal tidak boleh menyenaraikan pelayan asal.",
+    "originsStaticNote": "Endpoint ini menjawab tanpa pelayan asal, jadi ia tidak menggunakan pelayan asal. Buang pemetaan yang disenaraikan di sini, atau tukar semula tindakannya kepada Proxy."
   },
   "users": {
     "title": "Pengguna",
@@ -2391,7 +2402,8 @@
       "compression": "Pemampatan",
       "cache": "Cache respons",
       "history": "Sejarah",
-      "hooks": "Cangkuk"
+      "hooks": "Cangkuk",
+      "responseRules": "Peraturan respons"
     },
     "hosts": {
       "help": "Nama hos yang dihidangkan endpoint ini: nama tepat, '*.example.com' atau '*'. Biarkan kosong untuk menghidangkan sebarang hos. Endpoint dengan hos yang sepadan menang berbanding endpoint tanpa hos.",
@@ -3028,7 +3040,10 @@
       "hooks": "Cangkuk",
       "match": "Syarat",
       "basicAuth": "Pengesahan Basic",
-      "forwardAuth": "Pengesahan hadapan"
+      "forwardAuth": "Pengesahan hadapan",
+      "respond": "Statik",
+      "redirect": "Ubah hala",
+      "responseRules": "Peraturan respons"
     },
     "origin": {
       "healthRules": "Peraturan semakan kesihatan",
@@ -3474,7 +3489,34 @@
       "acmeDnsWebhookUrl": "URL webhook mestilah URL http atau https mutlak.",
       "acmeDnsTsigAlgorithm": "Algoritma TSIG tidak disokong: {{value}}.",
       "acmeDnsTsigPair": "Tetapkan nama kunci dan rahsia TSIG bersama-sama, atau kedua-duanya tidak.",
-      "acmeDnsRequired": "{{field}} diperlukan untuk penyedia DNS yang dipilih."
+      "acmeDnsRequired": "{{field}} diperlukan untuk penyedia DNS yang dipilih.",
+      "staticStatus": "{{where}}: kod status mesti nombor bulat dari 200 hingga 599.",
+      "staticContentType": "{{where}}: '{{value}}' bukan jenis kandungan yang sah.",
+      "staticBodyTooLong": "{{where}}: badan melebihi {{max}} aksara.",
+      "staticTemplateVariable": "{{where}}: pemboleh ubah templat tidak dikenali '{{name}}'.",
+      "staticHeadersTooMany": "{{where}}: paling banyak {{max}} pengepala respons.",
+      "staticHeaderName": "{{where}}: '{{name}}' bukan nama pengepala yang sah.",
+      "staticHeaderProtected": "{{where}}: '{{name}}' ialah pengepala hop-by-hop atau pembingkaian dan tidak boleh ditetapkan.",
+      "staticHeaderContentType": "{{where}}: tetapkan Content-Type melalui medan jenis kandungan, bukan sebagai pengepala.",
+      "staticHeaderLineBreak": "{{where}}: nilai pengepala '{{name}}' tidak boleh mengandungi pemisah baris.",
+      "redirectStatus": "{{where}}: status ubah hala mesti 301, 302, 303, 307 atau 308.",
+      "locationRequired": "{{where}}: {{field}} diperlukan.",
+      "locationWhitespace": "{{where}}: {{field}} tidak boleh mengandungi ruang, tab atau pemisah baris.",
+      "locationHost": "{{where}}: {{field}} memerlukan hos, tanpa maklumat pengguna atau sengkang terbalik.",
+      "locationScheme": "{{where}}: {{field}} mesti menggunakan http, https atau {scheme}.",
+      "locationRelative": "{{where}}: {{field}} mesti URL http atau https mutlak atau bermula dengan /.",
+      "locationProtocolRelative": "{{where}}: {{field}} tidak boleh bermula dengan // atau /\\.",
+      "responseRulesTooMany": "Paling banyak {{max}} peraturan respons.",
+      "responseRuleName": "{{where}}: nama mesti 1 hingga {{max}} huruf, digit, '_', '.' atau '-'.",
+      "responseRuleNameDuplicate": "{{where}}: peraturan lain mempunyai nama yang sama.",
+      "responseRuleStatusCodes": "{{where}}: kod status mesti kod atau julat dari 100 hingga 599, seperti 404 atau 500-599.",
+      "responseRuleHeader": "{{where}}: '{{value}}' bukan nama pengepala yang sah.",
+      "responseRuleOperator": "{{where}}: operator {{op}} tidak boleh menguji pengepala respons.",
+      "responseRuleValue": "{{where}}: nilai diperlukan untuk operator {{op}}.",
+      "responseRuleRegex": "{{where}}: nilai bukan ungkapan nalar yang sah.",
+      "responseRuleTemplateStatus": "{{where}}: status templat mesti 0 atau dari 400 hingga 599.",
+      "responseRuleTemplateKeep": "{{where}}: templat yang mengekalkan status pelayan asal memerlukan kod status dalam 400-599, atau tetapkan status templat.",
+      "responseRuleForwardOrigin": "{{where}}: pilih pelayan asal untuk dimajukan."
     },
     "showTip": "Dedahkan rahsia sebagai teks biasa supaya anda dapat menyemaknya. Pastikan tiada sesiapa dapat melihat skrin anda.",
     "hideTip": "Topengkan rahsia semula.",
@@ -3517,7 +3559,8 @@
       "compression": "Memampatkan respons daripada origin (Brotli, gzip, Deflate) untuk klien yang menyokongnya, dan secara pilihan menyahmampat badan permintaan termampat. Dimatikan secara lalai.",
       "cache": "Simpan respons pelayan asal dan jawab permintaan berulang daripada cache, mengikut Cache-Control, Expires, ETag, Last-Modified dan Vary pelayan asal.",
       "history": "Berapa banyak permintaan titik akhir ini ditulis ke sejarah permintaan.",
-      "hooks": "Cangkuk kod yang dinamakan oleh aplikasi yang membenamkan Switchboard. Dipaparkan di sini untuk dibaca sahaja."
+      "hooks": "Cangkuk kod yang dinamakan oleh aplikasi yang membenamkan Switchboard. Dipaparkan di sini untuk dibaca sahaja.",
+      "responseRules": "Peraturan tersusun ke atas respons pelayan asal: yang pertama sepadan menggantikannya dengan halaman statik, ubah hala atau templat ralat, atau menghantar permintaan ke pelayan asal lain."
     },
     "badgeTips": {
       "none": "Tiada dasar v6 aktif pada endpoint ini: tiada pengesahan terbina dalam, had kadar, penggantian CORS, penyelenggaraan, pengepinan, penapis IP, kuki afiniti, sekatan hos atau peraturan pengepala.",
@@ -3538,7 +3581,10 @@
       "hooks": "Cangkuk keputusan atau pemintas WebSocket daripada aplikasi yang membenamkan Switchboard berjalan pada titik akhir ini.",
       "match": "Permintaan juga mesti memenuhi: {{summary}}",
       "basicAuth": "Pengesahan HTTP Basic didayakan.",
-      "forwardAuth": "Pengesahan hadapan melalui perkhidmatan luaran didayakan."
+      "forwardAuth": "Pengesahan hadapan melalui perkhidmatan luaran didayakan.",
+      "respond": "Endpoint ini menjawab dengan respons statik yang dikonfigurasi; tiada pelayan asal dihubungi.",
+      "redirect": "Endpoint ini menjawab dengan ubah hala; tiada pelayan asal dihubungi.",
+      "responseRules": "Peraturan respons boleh menggantikan respons pelayan asal yang sepadan."
     },
     "cache": {
       "help": "Respons dalam cache mengikut pengepala pelayan asal: Cache-Control, Expires, ETag, Last-Modified dan Vary menentukan apa yang disimpan dan untuk berapa lama. Respons no-store, private, Set-Cookie dan Vary: * tidak pernah disimpan. Setiap respons pada endpoint ini membawa X-Cache (HIT, MISS, REVALIDATED atau BYPASS).",
@@ -3867,6 +3913,100 @@
         "regex": "Peraturan suntingan {{n}}: ungkapan nalar tidak sah: {{error}}",
         "hashKey": "Kunci cincang mesti sekurang-kurangnya {{min}} aksara."
       }
+    },
+    "action": {
+      "label": "Tindakan",
+      "tip": "Apa yang endpoint lakukan terhadap permintaan selepas semua dasar di hadapannya (penapis IP, pengesahan, had kadar, CORS) dilepasi.",
+      "options": {
+        "Proxy": "Proksi ke pelayan asal",
+        "Respond": "Respons statik",
+        "Redirect": "Ubah hala"
+      },
+      "tips": {
+        "Proxy": "Majukan permintaan ke salah satu pelayan asal endpoint (lalai).",
+        "Respond": "Jawab dengan status, pengepala dan badan yang dikonfigurasi di sini. Tiada pelayan asal dihubungi, jadi endpoint tidak memerlukan pelayan asal.",
+        "Redirect": "Jawab dengan ubah hala ke Location yang dikonfigurasi di sini. Tiada pelayan asal dihubungi, jadi endpoint tidak memerlukan pelayan asal."
+      },
+      "respondTitle": "Respons statik",
+      "redirectTitle": "Ubah hala",
+      "statusCode": "Kod status",
+      "statusCodeTip": "Status HTTP respons, 200 hingga 599.",
+      "contentType": "Jenis kandungan",
+      "contentTypeTip": "Content-Type badan. Kosong menggunakan text/plain; charset=utf-8. Jenis kandungan JSON atau HTML mengekod nilai yang dimasukkan oleh pemboleh ubah templat.",
+      "body": "Badan",
+      "bodyTip": "Badan respons. Pemboleh ubah seperti {request_id}, {path}, {header:X}, {query:x} dan parameter laluan ({rest} untuk /docs/{*rest}) diisi bagi setiap permintaan.",
+      "bodyHint": "Sehingga {{max}} aksara. Kosong tidak menghantar badan.",
+      "headers": "Pengepala respons",
+      "headersTip": "Pengepala yang ditambah pada respons. Nilainya ialah templat. Pengepala hop-by-hop dan pembingkaian serta Content-Type tidak boleh ditetapkan di sini.",
+      "headersHint": "{{number}} daripada maksimum {{max}}.",
+      "location": "Location",
+      "locationTip": "Ke mana klien dihantar: URL http atau https mutlak (atau {scheme}://...) atau laluan yang bermula dengan /. Pemboleh ubah dan parameter laluan diisi dan dikod bagi setiap permintaan.",
+      "locationHint": "Contohnya https://example.com/docs/{rest} untuk laluan /docs/{*rest}.",
+      "preserveQuery": "Kekalkan rentetan pertanyaan",
+      "preserveQueryTip": "Tambah rentetan pertanyaan permintaan pada Location apabila Location tiada rentetan pertanyaannya sendiri.",
+      "redirectStatusTip": "Status ubah hala. 301 dan 308 kekal; 302, 303 dan 307 sementara. 307 dan 308 mengekalkan kaedah dan badan permintaan.",
+      "redirectStatuses": {
+        "301": "301 Moved Permanently",
+        "302": "302 Found",
+        "303": "303 See Other",
+        "307": "307 Temporary Redirect",
+        "308": "308 Permanent Redirect"
+      },
+      "redirectStatusTips": {
+        "301": "Kekal; klien boleh menukar POST kepada GET.",
+        "302": "Sementara (lalai); klien boleh menukar POST kepada GET.",
+        "303": "Sementara; klien mengambil Location dengan GET.",
+        "307": "Sementara; kaedah dan badan dikekalkan.",
+        "308": "Kekal; kaedah dan badan dikekalkan."
+      },
+      "redirectStatusUnknownTip": "Status yang tidak ditawarkan oleh papan pemuka ini; pelayan menolaknya semasa disimpan.",
+      "ignoredNote": "Endpoint ini menjawab tanpa pelayan asal ({{action}}), jadi tetapan dalam bahagian ini tidak digunakan."
+    },
+    "responseRules": {
+      "help": "Peraturan disemak mengikut urutan terhadap respons akhir pelayan asal, selepas cubaan semula. Yang pertama dengan kod status (dan pengepala pilihan) yang sepadan menggantikan respons; selebihnya (CORS, peraturan pengepala respons, pemampatan) masih terpakai. Respons yang tiada peraturan sepadan disampaikan tanpa perubahan.",
+      "rule": "Peraturan {{n}}",
+      "ruleNamed": "Peraturan {{n}}: {{name}}",
+      "ruleTip": "Satu peraturan respons. Peraturan terdahulu diutamakan; gunakan anak panah untuk menyusun semula.",
+      "name": "Nama",
+      "nameTip": "Nama pilihan untuk log, metrik dan tag sejarah: huruf, digit, '_', '.' atau '-', sehingga 64 aksara, unik dalam endpoint.",
+      "action": "Tindakan",
+      "actionTip": "Apa yang berlaku apabila peraturan sepadan.",
+      "actions": {
+        "Respond": "Respons statik",
+        "Redirect": "Ubah hala",
+        "Template": "Templat ralat",
+        "Forward": "Majukan ke pelayan asal lain"
+      },
+      "actionTips": {
+        "Respond": "Gantikan respons pelayan asal dengan respons statik yang dikonfigurasi di bawah.",
+        "Redirect": "Gantikan respons pelayan asal dengan ubah hala.",
+        "Template": "Gantikan badan pelayan asal dengan templat respons ralat global bagi status tersebut.",
+        "Forward": "Hantar permintaan sekali ke pelayan asal lain dan sampaikan respons pelayan itu sebagai gantinya."
+      },
+      "match": "Padanan",
+      "matchTip": "Respons pelayan asal yang dikenakan peraturan: statusnya, dan secara pilihan salah satu pengepalanya.",
+      "statusCodes": "Kod status",
+      "statusCodesTip": "Status pelayan asal yang dikenakan peraturan, sebagai kod dan julat: 404 atau 500-599,404.",
+      "header": "Pengepala respons",
+      "headerTip": "Pengepala respons pelayan asal pilihan untuk turut diuji. Kosong memadankan status sahaja.",
+      "operator": "Operator",
+      "operatorTip": "Cara pengepala diuji. Digunakan hanya dengan nama pengepala.",
+      "value": "Nilai",
+      "valueTip": "Nilai yang dibandingkan oleh operator dengan pengepala. Tidak digunakan oleh Present dan Absent.",
+      "ignoreCase": "Abaikan huruf besar/kecil",
+      "ignoreCaseTip": "Bandingkan nilai pengepala tanpa mengira huruf besar atau kecil.",
+      "templateStatus": "Kod status",
+      "templateStatusTip": "Status respons templat, 400 hingga 599, atau 0 untuk mengekalkan status pelayan asal.",
+      "templateStatusHint": "0 mengekalkan status pelayan asal; status yang dipadankan mesti dalam 400-599.",
+      "forwardOrigin": "Pelayan asal",
+      "forwardOriginTip": "Pengecam pelayan asal yang menerima permintaan. Ia mesti wujud; ia tidak perlu dipetakan ke endpoint ini.",
+      "forwardPath": "Laluan",
+      "forwardPathTip": "Laluan pilihan untuk permintaan yang dimajukan, bermula dengan /. Kosong mengekalkan laluan permintaan. Pemboleh ubah dan parameter laluan diisi.",
+      "forwardPathHint": "Rentetan pertanyaan permintaan dikekalkan melainkan laluan mempunyai rentetan pertanyaannya sendiri.",
+      "removeTip": "Buang peraturan respons ini.",
+      "add": "Tambah peraturan respons",
+      "addTip": "Tambah peraturan di hujung senarai.",
+      "fullTip": "Satu endpoint mempunyai paling banyak {{max}} peraturan respons."
     }
   },
   "copy": {
@@ -4850,7 +4990,9 @@
         "TooLarge": "Permintaan terlalu besar",
         "Timeout": "Tamat masa pelayan asal",
         "NoOrigin": "Tiada pelayan asal tersedia",
-        "Hook": "Cangkuk keputusan"
+        "Hook": "Cangkuk keputusan",
+        "Static": "Endpoint statik",
+        "Intercepted": "Peraturan respons"
       },
       "latency": {
         "totalTitle": "Persentil jumlah masa",

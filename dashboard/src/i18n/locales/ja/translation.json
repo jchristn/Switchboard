@@ -1516,7 +1516,10 @@
       "hosts": "リストされた Host 名のリクエストのみが、このエンドポイントに一致します。",
       "headerRules": "ヘッダールールにより、リクエストまたはレスポンスのヘッダーを追加、設定、削除します。",
       "hooks": "組み込み先アプリケーションのフックが、このエンドポイントのリクエストまたは WebSocket メッセージを参照します。",
-      "match": "{{summary}} も満たすリクエストだけがこのエンドポイントを使います。"
+      "match": "{{summary}} も満たすリクエストだけがこのエンドポイントを使います。",
+      "respond": "設定された静的応答を返します。オリジンには接続しません。",
+      "redirect": "リダイレクトを返します。オリジンには接続しません。",
+      "responseRules": "応答ルールが一致したオリジン応答を置き換えることがあります。"
     },
     "colLoadBalancingTip": "各リクエストのオリジンを選択するために使用されるロードバランシングのモードです。値にカーソルを合わせると、その動作が表示されます。",
     "colActionsTip": "エンドポイントの表示、ルートの管理、JSON の表示、編集、削除を行います。",
@@ -1586,7 +1589,15 @@
     "routeJsonTitle": "ルートの JSON",
     "mappingActionsFor": "{{name}} へのマッピングの操作",
     "menuJsonMappingTip": "管理 API が返す生の JSON としてオリジンマッピングを表示します。",
-    "mappingJsonTitle": "オリジンマッピングの JSON"
+    "mappingJsonTitle": "オリジンマッピングの JSON",
+    "updatedDetached": "エンドポイントを更新しました。オリジンなしで応答するため、オリジンのマッピング {{number}} 件を削除しました。",
+    "settingsSavedDetached": "設定を保存しました。エンドポイントはオリジンなしで応答するため、オリジンのマッピング {{number}} 件を削除しました。",
+    "lbNoOriginTip": "このエンドポイントはオリジンなしで応答する (静的応答またはリダイレクト) ため、負荷分散は適用されません。",
+    "sectionAction": "アクション",
+    "sectionActionTip": "エンドポイントがオリジンへプロキシするか、静的応答やリダイレクトで自ら応答するか。",
+    "actionNoOrigins": "このエンドポイントはオリジンなしで応答します。オリジンサーバーは不要で、負荷分散、再試行、アフィニティの設定は使われません。認証、IP フィルター、レート制限、CORS、メンテナンス、圧縮は引き続き適用されます。",
+    "actionDetachWarning": "保存すると、このエンドポイントのオリジンマッピング {{number}} 件が削除されます。オリジンなしで応答するエンドポイントはオリジンを持てないためです。",
+    "originsStaticNote": "このエンドポイントはオリジンなしで応答するため、オリジンサーバーを使いません。ここにあるマッピングを削除するか、アクションを Proxy に戻してください。"
   },
   "users": {
     "title": "ユーザー",
@@ -2391,7 +2402,8 @@
       "compression": "圧縮",
       "cache": "レスポンスキャッシュ",
       "history": "履歴",
-      "hooks": "フック"
+      "hooks": "フック",
+      "responseRules": "応答ルール"
     },
     "hosts": {
       "help": "このエンドポイントが処理するホスト名: 完全一致の名前、'*.example.com'、または '*'。空のままにするとすべてのホストを処理します。ホストが一致するエンドポイントは、ホストを問わないエンドポイントより優先されます。",
@@ -3028,7 +3040,10 @@
       "hooks": "フック",
       "match": "一致条件",
       "basicAuth": "Basic 認証",
-      "forwardAuth": "フォワード認証"
+      "forwardAuth": "フォワード認証",
+      "respond": "静的",
+      "redirect": "リダイレクト",
+      "responseRules": "応答ルール"
     },
     "origin": {
       "healthRules": "ヘルスチェックルール",
@@ -3474,7 +3489,34 @@
       "acmeDnsWebhookUrl": "Webhook URL は http または https の絶対 URL である必要があります。",
       "acmeDnsTsigAlgorithm": "サポートされていない TSIG アルゴリズム: {{value}}。",
       "acmeDnsTsigPair": "TSIG キー名とシークレットは両方指定するか、どちらも指定しないでください。",
-      "acmeDnsRequired": "選択した DNS プロバイダーには {{field}} が必要です。"
+      "acmeDnsRequired": "選択した DNS プロバイダーには {{field}} が必要です。",
+      "staticStatus": "{{where}}: ステータスコードは 200～599 の整数である必要があります。",
+      "staticContentType": "{{where}}: '{{value}}' は有効なコンテンツタイプではありません。",
+      "staticBodyTooLong": "{{where}}: 本文が {{max}} 文字を超えています。",
+      "staticTemplateVariable": "{{where}}: 不明なテンプレート変数 '{{name}}'。",
+      "staticHeadersTooMany": "{{where}}: 応答ヘッダーは最大 {{max}} 件です。",
+      "staticHeaderName": "{{where}}: '{{name}}' は有効なヘッダー名ではありません。",
+      "staticHeaderProtected": "{{where}}: '{{name}}' はホップバイホップまたはフレーミングのヘッダーのため設定できません。",
+      "staticHeaderContentType": "{{where}}: Content-Type はヘッダーではなくコンテンツタイプ欄で設定してください。",
+      "staticHeaderLineBreak": "{{where}}: ヘッダー '{{name}}' の値に改行を含めることはできません。",
+      "redirectStatus": "{{where}}: リダイレクトのステータスは 301、302、303、307、308 のいずれかである必要があります。",
+      "locationRequired": "{{where}}: {{field}} は必須です。",
+      "locationWhitespace": "{{where}}: {{field}} に空白、タブ、改行を含めることはできません。",
+      "locationHost": "{{where}}: {{field}} にはユーザー情報やバックスラッシュを含まないホストが必要です。",
+      "locationScheme": "{{where}}: {{field}} には http、https、{scheme} のいずれかを使ってください。",
+      "locationRelative": "{{where}}: {{field}} は絶対 http/https URL か、/ で始まる必要があります。",
+      "locationProtocolRelative": "{{where}}: {{field}} を // や /\\ で始めることはできません。",
+      "responseRulesTooMany": "応答ルールは最大 {{max}} 件です。",
+      "responseRuleName": "{{where}}: 名前は 1～{{max}} 文字の英数字、'_'、'.'、'-' である必要があります。",
+      "responseRuleNameDuplicate": "{{where}}: 同じ名前のルールが別にあります。",
+      "responseRuleStatusCodes": "{{where}}: ステータスコードは 100～599 のコードまたは範囲 (404 や 500-599 など) である必要があります。",
+      "responseRuleHeader": "{{where}}: '{{value}}' は有効なヘッダー名ではありません。",
+      "responseRuleOperator": "{{where}}: 演算子 {{op}} では応答ヘッダーを判定できません。",
+      "responseRuleValue": "{{where}}: 演算子 {{op}} には値が必要です。",
+      "responseRuleRegex": "{{where}}: 値が有効な正規表現ではありません。",
+      "responseRuleTemplateStatus": "{{where}}: テンプレートのステータスは 0 または 400～599 である必要があります。",
+      "responseRuleTemplateKeep": "{{where}}: オリジンのステータスを保持するテンプレートには 400-599 の範囲のステータスコードが必要です。またはテンプレートのステータスを設定してください。",
+      "responseRuleForwardOrigin": "{{where}}: 転送先のオリジンを選んでください。"
     },
     "showTip": "シークレットを平文で表示し、確認できるようにします。画面が他の人に見られていないことを確認してください。",
     "hideTip": "シークレットを再びマスクします。",
@@ -3517,7 +3559,8 @@
       "compression": "対応しているクライアント向けに、オリジンからのレスポンスを圧縮します (Brotli、gzip、Deflate)。また、圧縮されたリクエストボディを必要に応じて展開します。既定ではオフです。",
       "cache": "オリジンのレスポンスを保存し、繰り返しのリクエストにキャッシュから応答します。オリジンの Cache-Control、Expires、ETag、Last-Modified、Vary に従います。",
       "history": "このエンドポイントのリクエストのうち、リクエスト履歴に書き込まれる量。",
-      "hooks": "Switchboard を組み込んだアプリケーションが指定するコードフック。ここでは表示のみです。"
+      "hooks": "Switchboard を組み込んだアプリケーションが指定するコードフック。ここでは表示のみです。",
+      "responseRules": "オリジンの応答に対する順序付きルール。最初に一致したルールが、静的ページ、リダイレクト、エラーテンプレートに置き換えるか、リクエストを別のオリジンへ送ります。"
     },
     "badgeTips": {
       "none": "このエンドポイントでは v6 のポリシーが有効になっていません。組み込み認証、レート制限、CORS の上書き、メンテナンス、固定、IP フィルター、アフィニティ Cookie、ホスト制限、ヘッダールールはありません。",
@@ -3538,7 +3581,10 @@
       "hooks": "Switchboard を組み込んだアプリケーションの判定フックまたは WebSocket インターセプターがこのエンドポイントで動作します。",
       "match": "リクエストは次の条件も満たす必要があります: {{summary}}",
       "basicAuth": "HTTP Basic 認証が有効です。",
-      "forwardAuth": "外部サービスによるフォワード認証が有効です。"
+      "forwardAuth": "外部サービスによるフォワード認証が有効です。",
+      "respond": "このエンドポイントは設定された静的応答を返します。オリジンには接続しません。",
+      "redirect": "このエンドポイントはリダイレクトを返します。オリジンには接続しません。",
+      "responseRules": "応答ルールが一致したオリジン応答を置き換えることがあります。"
     },
     "cache": {
       "help": "キャッシュはオリジンのヘッダーに従います。何をどのくらいの期間保存するかは、Cache-Control、Expires、ETag、Last-Modified、Vary によって決まります。no-store、private、Set-Cookie、Vary: * のレスポンスは保存されません。このエンドポイントのすべてのレスポンスには X-Cache (HIT、MISS、REVALIDATED、BYPASS のいずれか) が付きます。",
@@ -3867,6 +3913,100 @@
         "regex": "秘匿ルール {{n}}: 無効な正規表現です: {{error}}",
         "hashKey": "ハッシュキーは {{min}} 文字以上にしてください。"
       }
+    },
+    "action": {
+      "label": "アクション",
+      "tip": "前段のポリシー (IP フィルター、認証、レート制限、CORS) をすべて通過したリクエストをエンドポイントがどう処理するか。",
+      "options": {
+        "Proxy": "オリジンへプロキシ",
+        "Respond": "静的応答",
+        "Redirect": "リダイレクト"
+      },
+      "tips": {
+        "Proxy": "リクエストをエンドポイントのオリジンサーバーのいずれかへ転送します (既定)。",
+        "Respond": "ここで設定したステータス、ヘッダー、本文で応答します。オリジンには接続しないため、オリジンサーバーは不要です。",
+        "Redirect": "ここで設定した Location へのリダイレクトで応答します。オリジンには接続しないため、オリジンサーバーは不要です。"
+      },
+      "respondTitle": "静的応答",
+      "redirectTitle": "リダイレクト",
+      "statusCode": "ステータスコード",
+      "statusCodeTip": "応答の HTTP ステータス (200～599)。",
+      "contentType": "コンテンツタイプ",
+      "contentTypeTip": "本文の Content-Type。空の場合は text/plain; charset=utf-8。JSON や HTML の場合、テンプレート変数で挿入される値はエンコードされます。",
+      "body": "本文",
+      "bodyTip": "応答本文。{request_id}、{path}、{header:X}、{query:x} などの変数とルートパラメーター (/docs/{*rest} の {rest}) はリクエストごとに埋め込まれます。",
+      "bodyHint": "最大 {{max}} 文字。空の場合は本文を送りません。",
+      "headers": "応答ヘッダー",
+      "headersTip": "応答に追加するヘッダー。値はテンプレートです。ホップバイホップヘッダー、フレーミングヘッダー、Content-Type はここでは設定できません。",
+      "headersHint": "{{number}} 件 (最大 {{max}} 件)。",
+      "location": "Location",
+      "locationTip": "クライアントの送り先。絶対 http/https URL (または {scheme}://...) か、/ で始まるパス。変数とルートパラメーターはリクエストごとに埋め込まれ、エンコードされます。",
+      "locationHint": "例: ルート /docs/{*rest} に対して https://example.com/docs/{rest}。",
+      "preserveQuery": "クエリ文字列を保持",
+      "preserveQueryTip": "Location に独自のクエリ文字列がない場合、リクエストのクエリ文字列を付加します。",
+      "redirectStatusTip": "リダイレクトのステータス。301 と 308 は恒久、302、303、307 は一時的です。307 と 308 はメソッドと本文を保持します。",
+      "redirectStatuses": {
+        "301": "301 Moved Permanently",
+        "302": "302 Found",
+        "303": "303 See Other",
+        "307": "307 Temporary Redirect",
+        "308": "308 Permanent Redirect"
+      },
+      "redirectStatusTips": {
+        "301": "恒久。クライアントは POST を GET に変えることがあります。",
+        "302": "一時的 (既定)。クライアントは POST を GET に変えることがあります。",
+        "303": "一時的。クライアントは GET で Location を取得します。",
+        "307": "一時的。メソッドと本文を保持します。",
+        "308": "恒久。メソッドと本文を保持します。"
+      },
+      "redirectStatusUnknownTip": "このダッシュボードが提供しないステータスです。保存時にサーバーが拒否します。",
+      "ignoredNote": "このエンドポイントはオリジンなしで応答する ({{action}}) ため、このセクションの設定は使われません。"
+    },
+    "responseRules": {
+      "help": "ルールは再試行の後、オリジンの最終応答に対して順に評価されます。ステータスコード (と任意のヘッダー) が最初に一致したルールが応答を置き換えます。残りの処理 (CORS、応答ヘッダールール、圧縮) は引き続き適用されます。どのルールにも一致しない応答はそのまま中継されます。",
+      "rule": "ルール {{n}}",
+      "ruleNamed": "ルール {{n}}: {{name}}",
+      "ruleTip": "応答ルール 1 件。先のルールが優先されます。矢印で並べ替えます。",
+      "name": "名前",
+      "nameTip": "ログ、メトリクス、履歴タグに使う任意の名前。英数字、'_'、'.'、'-' で最大 64 文字、エンドポイント内で一意。",
+      "action": "アクション",
+      "actionTip": "ルールが一致したときの動作。",
+      "actions": {
+        "Respond": "静的応答",
+        "Redirect": "リダイレクト",
+        "Template": "エラーテンプレート",
+        "Forward": "別のオリジンへ転送"
+      },
+      "actionTips": {
+        "Respond": "オリジンの応答を下で設定した静的応答に置き換えます。",
+        "Redirect": "オリジンの応答をリダイレクトに置き換えます。",
+        "Template": "オリジンの本文を、そのステータスのグローバルなエラー応答テンプレートに置き換えます。",
+        "Forward": "リクエストを別のオリジンへ 1 回送り、代わりにそのオリジンの応答を中継します。"
+      },
+      "match": "一致条件",
+      "matchTip": "ルールが適用されるオリジン応答。ステータスと、任意でヘッダー 1 つ。",
+      "statusCodes": "ステータスコード",
+      "statusCodesTip": "ルールを適用するオリジンのステータス。コードと範囲で指定: 404 や 500-599,404。",
+      "header": "応答ヘッダー",
+      "headerTip": "追加で判定するオリジン応答ヘッダー (任意)。空の場合はステータスだけで判定します。",
+      "operator": "演算子",
+      "operatorTip": "ヘッダーの判定方法。ヘッダー名がある場合のみ使われます。",
+      "value": "値",
+      "valueTip": "演算子がヘッダーと比較する値。Present と Absent では使われません。",
+      "ignoreCase": "大文字と小文字を区別しない",
+      "ignoreCaseTip": "ヘッダー値を大文字・小文字を区別せずに比較します。",
+      "templateStatus": "ステータスコード",
+      "templateStatusTip": "テンプレート応答のステータス (400～599)。0 でオリジンのステータスを保持します。",
+      "templateStatusHint": "0 はオリジンのステータスを保持します。その場合、一致させるステータスは 400-599 の範囲内である必要があります。",
+      "forwardOrigin": "オリジン",
+      "forwardOriginTip": "リクエストを送るオリジンサーバーの識別子。存在している必要がありますが、このエンドポイントにマッピングされている必要はありません。",
+      "forwardPath": "パス",
+      "forwardPathTip": "転送するリクエストのパス (任意、/ で始まる)。空の場合はリクエストのパスを保持します。変数とルートパラメーターが埋め込まれます。",
+      "forwardPathHint": "パスに独自のクエリ文字列がない限り、リクエストのクエリ文字列は保持されます。",
+      "removeTip": "この応答ルールを削除します。",
+      "add": "応答ルールを追加",
+      "addTip": "リストの末尾にルールを追加します。",
+      "fullTip": "エンドポイントの応答ルールは最大 {{max}} 件です。"
     }
   },
   "copy": {
@@ -4850,7 +4990,9 @@
         "TooLarge": "リクエストが大きすぎる",
         "Timeout": "オリジンのタイムアウト",
         "NoOrigin": "利用可能なオリジンなし",
-        "Hook": "判定フック"
+        "Hook": "判定フック",
+        "Static": "静的エンドポイント",
+        "Intercepted": "応答ルール"
       },
       "latency": {
         "totalTitle": "合計時間のパーセンタイル",

@@ -12,6 +12,7 @@ import {
 import { useOnboarding } from '../../context/OnboardingContext';
 import { useAuth } from '../../context/AuthContext';
 import { useApp } from '../../context/AppContext';
+import { isStaticEndpoint } from '../../utils/policies';
 import './SetupWizard.css';
 
 // Step indices; keep the order in sync with the stepper labels below.
@@ -181,7 +182,8 @@ export default function SetupWizard() {
       ]);
       if ((originPage?.totalRecords ?? 0) === 0) errors.push(t('wizard.checkNoOrigin'));
       if ((endpointPage?.totalRecords ?? 0) === 0) errors.push(t('wizard.checkNoEndpoint'));
-      if (endpoint) {
+      // An endpoint that answers without an origin (Action Respond or Redirect) needs no mapping.
+      if (endpoint && !isStaticEndpoint(endpoint)) {
         const mappings = await apiClient
           .enumerateMappings({ maxResults: 1, filters: { endpoint: endpoint.identifier } })
           .catch(() => null);

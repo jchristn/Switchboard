@@ -1516,7 +1516,10 @@
       "hosts": "Seules les requêtes pour les noms d'hôte (Host) listés correspondent à ce point de terminaison.",
       "headerRules": "Les règles d'en-têtes ajoutent, définissent ou suppriment des en-têtes de requête ou de réponse.",
       "hooks": "Les hooks de l'application hôte voient les requêtes ou les messages WebSocket de ce point de terminaison.",
-      "match": "Seules les requêtes qui satisfont aussi {{summary}} utilisent ce point de terminaison."
+      "match": "Seules les requêtes qui satisfont aussi {{summary}} utilisent ce point de terminaison.",
+      "respond": "Répond avec une réponse statique configurée ; aucune origine n'est contactée.",
+      "redirect": "Répond avec une redirection ; aucune origine n'est contactée.",
+      "responseRules": "Des règles de réponse peuvent remplacer les réponses de l'origine qui correspondent."
     },
     "colLoadBalancingTip": "Mode de répartition de charge utilisé pour choisir une origine pour chaque requête. Survolez une valeur pour voir ce qu'elle fait.",
     "colActionsTip": "Afficher, gérer les routes, afficher le JSON, modifier ou supprimer le point de terminaison.",
@@ -1586,7 +1589,15 @@
     "routeJsonTitle": "JSON de la route",
     "mappingActionsFor": "Actions du mappage vers {{name}}",
     "menuJsonMappingTip": "Affiche le mappage d'origine sous forme du JSON brut renvoyé par l'API de gestion.",
-    "mappingJsonTitle": "JSON du mappage d'origine"
+    "mappingJsonTitle": "JSON du mappage d'origine",
+    "updatedDetached": "Point de terminaison mis à jour ; {{number}} associations d'origine ont été supprimées car il répond sans origine.",
+    "settingsSavedDetached": "Réglages enregistrés ; {{number}} associations d'origine ont été supprimées car le point de terminaison répond sans origine.",
+    "lbNoOriginTip": "Ce point de terminaison répond sans origine (réponse statique ou redirection) : aucun équilibrage de charge ne s'applique.",
+    "sectionAction": "Action",
+    "sectionActionTip": "Si le point de terminaison relaie vers des origines ou répond lui-même par une réponse statique ou une redirection.",
+    "actionNoOrigins": "Ce point de terminaison répond sans origine. Il n'a besoin d'aucun serveur d'origine, et les réglages d'équilibrage de charge, de nouvelles tentatives et d'affinité ne sont pas utilisés. L'authentification, le filtre IP, la limitation de débit, CORS, la maintenance et la compression s'appliquent toujours.",
+    "actionDetachWarning": "L'enregistrement supprime les {{number}} associations d'origine de ce point de terminaison, car un point de terminaison qui répond sans origine ne peut pas lister d'origines.",
+    "originsStaticNote": "Ce point de terminaison répond sans origine et n'utilise donc aucun serveur d'origine. Supprimez les associations listées ici ou remettez son action sur Proxy."
   },
   "users": {
     "title": "Utilisateurs",
@@ -2397,7 +2408,8 @@
       "compression": "Compression",
       "cache": "Cache de réponses",
       "history": "Historique",
-      "hooks": "Hooks"
+      "hooks": "Hooks",
+      "responseRules": "Règles de réponse"
     },
     "hosts": {
       "help": "Noms d'hôte servis par ce point de terminaison : un nom exact, '*.example.com' ou '*'. Laissez vide pour servir n'importe quel hôte. Les points de terminaison dont l'hôte correspond l'emportent sur ceux qui ne dépendent pas de l'hôte.",
@@ -3034,7 +3046,10 @@
       "hooks": "Hooks",
       "match": "Conditions",
       "basicAuth": "Auth Basic",
-      "forwardAuth": "Auth déléguée"
+      "forwardAuth": "Auth déléguée",
+      "respond": "Statique",
+      "redirect": "Redirection",
+      "responseRules": "Règles de réponse"
     },
     "origin": {
       "healthRules": "Règles de vérification d'état",
@@ -3480,7 +3495,34 @@
       "acmeDnsWebhookUrl": "L'URL du webhook doit être une URL http ou https absolue.",
       "acmeDnsTsigAlgorithm": "Algorithme TSIG non pris en charge : {{value}}.",
       "acmeDnsTsigPair": "Indiquez le nom et le secret de la clé TSIG ensemble, ou aucun des deux.",
-      "acmeDnsRequired": "{{field}} est obligatoire pour le fournisseur DNS choisi."
+      "acmeDnsRequired": "{{field}} est obligatoire pour le fournisseur DNS choisi.",
+      "staticStatus": "{{where}} : le code de statut doit être un entier de 200 à 599.",
+      "staticContentType": "{{where}} : '{{value}}' n'est pas un type de contenu valide.",
+      "staticBodyTooLong": "{{where}} : le corps dépasse {{max}} caractères.",
+      "staticTemplateVariable": "{{where}} : variable de modèle inconnue '{{name}}'.",
+      "staticHeadersTooMany": "{{where}} : au plus {{max}} en-têtes de réponse.",
+      "staticHeaderName": "{{where}} : '{{name}}' n'est pas un nom d'en-tête valide.",
+      "staticHeaderProtected": "{{where}} : '{{name}}' est un en-tête hop-by-hop ou de cadrage et ne peut pas être défini.",
+      "staticHeaderContentType": "{{where}} : définissez Content-Type avec le champ type de contenu, pas comme en-tête.",
+      "staticHeaderLineBreak": "{{where}} : la valeur de l'en-tête '{{name}}' ne doit pas contenir de saut de ligne.",
+      "redirectStatus": "{{where}} : le statut de redirection doit être 301, 302, 303, 307 ou 308.",
+      "locationRequired": "{{where}} : {{field}} est obligatoire.",
+      "locationWhitespace": "{{where}} : {{field}} ne doit contenir ni espaces, ni tabulations, ni sauts de ligne.",
+      "locationHost": "{{where}} : {{field}} doit avoir un hôte, sans informations d'utilisateur ni barres obliques inverses.",
+      "locationScheme": "{{where}} : {{field}} doit utiliser http, https ou {scheme}.",
+      "locationRelative": "{{where}} : {{field}} doit être une URL http ou https absolue ou commencer par /.",
+      "locationProtocolRelative": "{{where}} : {{field}} ne doit pas commencer par // ou /\\.",
+      "responseRulesTooMany": "Au plus {{max}} règles de réponse.",
+      "responseRuleName": "{{where}} : le nom doit comporter de 1 à {{max}} lettres, chiffres, '_', '.' ou '-'.",
+      "responseRuleNameDuplicate": "{{where}} : une autre règle porte le même nom.",
+      "responseRuleStatusCodes": "{{where}} : les codes de statut doivent être des codes ou des plages de 100 à 599, comme 404 ou 500-599.",
+      "responseRuleHeader": "{{where}} : '{{value}}' n'est pas un nom d'en-tête valide.",
+      "responseRuleOperator": "{{where}} : l'opérateur {{op}} ne peut pas tester un en-tête de réponse.",
+      "responseRuleValue": "{{where}} : une valeur est requise pour l'opérateur {{op}}.",
+      "responseRuleRegex": "{{where}} : la valeur n'est pas une expression régulière valide.",
+      "responseRuleTemplateStatus": "{{where}} : le statut du modèle doit être 0 ou compris entre 400 et 599.",
+      "responseRuleTemplateKeep": "{{where}} : un modèle qui conserve le statut de l'origine exige des codes de statut entre 400 et 599, sinon définissez un statut de modèle.",
+      "responseRuleForwardOrigin": "{{where}} : choisissez l'origine vers laquelle envoyer."
     },
     "showTip": "Affiche le secret en clair pour que vous puissiez le vérifier. Assurez-vous que personne ne peut voir votre écran.",
     "hideTip": "Masque à nouveau le secret.",
@@ -3523,7 +3565,8 @@
       "compression": "Compresse les réponses de l'origine (Brotli, gzip, Deflate) pour les clients qui l'acceptent, et décompresse éventuellement les corps de requête compressés. Désactivée par défaut.",
       "cache": "Stocke les réponses de l'origine et répond aux requêtes répétées depuis le cache, en suivant les en-têtes Cache-Control, Expires, ETag, Last-Modified et Vary de l'origine.",
       "history": "Combien de requêtes de ce point de terminaison sont enregistrées dans l'historique des requêtes.",
-      "hooks": "Hooks de code nommés par l'application qui intègre Switchboard. Affichés ici en lecture seule."
+      "hooks": "Hooks de code nommés par l'application qui intègre Switchboard. Affichés ici en lecture seule.",
+      "responseRules": "Règles ordonnées appliquées à la réponse de l'origine : la première qui correspond la remplace par une page statique, une redirection ou le modèle d'erreur, ou envoie la requête à une autre origine."
     },
     "badgeTips": {
       "none": "Aucune politique v6 n'est active sur ce point de terminaison : ni authentification intégrée, ni limite de débit, ni remplacement CORS, ni maintenance, ni épinglage, ni filtre IP, ni cookie d'affinité, ni restriction d'hôte, ni règles d'en-têtes.",
@@ -3544,7 +3587,10 @@
       "hooks": "Un hook de décision ou un intercepteur WebSocket de l'application qui intègre Switchboard s'exécute sur ce point de terminaison.",
       "match": "Les requêtes doivent aussi satisfaire : {{summary}}",
       "basicAuth": "L'authentification HTTP Basic est activée.",
-      "forwardAuth": "L'authentification déléguée à un service externe est activée."
+      "forwardAuth": "L'authentification déléguée à un service externe est activée.",
+      "respond": "Ce point de terminaison répond avec une réponse statique configurée ; aucune origine n'est contactée.",
+      "redirect": "Ce point de terminaison répond avec une redirection ; aucune origine n'est contactée.",
+      "responseRules": "Des règles de réponse peuvent remplacer les réponses de l'origine qui correspondent."
     },
     "cache": {
       "help": "Les réponses mises en cache suivent les en-têtes de l'origine : Cache-Control, Expires, ETag, Last-Modified et Vary déterminent ce qui est stocké et pour combien de temps. Les réponses no-store, private, avec Set-Cookie ou Vary: * ne sont jamais stockées. Chaque réponse de ce point de terminaison inclut X-Cache (HIT, MISS, REVALIDATED ou BYPASS).",
@@ -3873,6 +3919,100 @@
         "regex": "Règle de masquage {{n}} : expression régulière non valide : {{error}}",
         "hashKey": "La clé de hachage doit comporter au moins {{min}} caractères."
       }
+    },
+    "action": {
+      "label": "Action",
+      "tip": "Ce que fait le point de terminaison d'une requête une fois toutes les politiques préalables passées (filtre IP, authentification, limitation de débit, CORS).",
+      "options": {
+        "Proxy": "Relayer vers les origines",
+        "Respond": "Réponse statique",
+        "Redirect": "Redirection"
+      },
+      "tips": {
+        "Proxy": "Transmettre la requête à l'un des serveurs d'origine du point de terminaison (par défaut).",
+        "Respond": "Répondre avec le statut, les en-têtes et le corps configurés ici. Aucune origine n'est contactée, le point de terminaison n'a donc besoin d'aucun serveur d'origine.",
+        "Redirect": "Répondre par une redirection vers la Location configurée ici. Aucune origine n'est contactée, le point de terminaison n'a donc besoin d'aucun serveur d'origine."
+      },
+      "respondTitle": "Réponse statique",
+      "redirectTitle": "Redirection",
+      "statusCode": "Code de statut",
+      "statusCodeTip": "Statut HTTP de la réponse, de 200 à 599.",
+      "contentType": "Type de contenu",
+      "contentTypeTip": "Content-Type du corps. Vide utilise text/plain; charset=utf-8. Avec un type JSON ou HTML, les valeurs insérées par les variables de modèle sont encodées.",
+      "body": "Corps",
+      "bodyTip": "Corps de la réponse. Les variables comme {request_id}, {path}, {header:X}, {query:x} et les paramètres de route ({rest} pour /docs/{*rest}) sont remplies à chaque requête.",
+      "bodyHint": "Jusqu'à {{max}} caractères. Vide n'envoie aucun corps.",
+      "headers": "En-têtes de réponse",
+      "headersTip": "En-têtes ajoutés à la réponse. Les valeurs sont des modèles. Les en-têtes hop-by-hop et de cadrage ainsi que Content-Type ne peuvent pas être définis ici.",
+      "headersHint": "{{number}} sur {{max}} au maximum.",
+      "location": "Location",
+      "locationTip": "Où le client est envoyé : une URL http ou https absolue (ou {scheme}://...) ou un chemin commençant par /. Les variables et paramètres de route sont remplis et encodés à chaque requête.",
+      "locationHint": "Par exemple https://example.com/docs/{rest} pour la route /docs/{*rest}.",
+      "preserveQuery": "Conserver la chaîne de requête",
+      "preserveQueryTip": "Ajouter la chaîne de requête de la requête à la Location lorsque celle-ci n'en a pas.",
+      "redirectStatusTip": "Statut de redirection. 301 et 308 sont permanents ; 302, 303 et 307 sont temporaires. 307 et 308 conservent la méthode et le corps.",
+      "redirectStatuses": {
+        "301": "301 Moved Permanently",
+        "302": "302 Found",
+        "303": "303 See Other",
+        "307": "307 Temporary Redirect",
+        "308": "308 Permanent Redirect"
+      },
+      "redirectStatusTips": {
+        "301": "Permanent ; les clients peuvent changer POST en GET.",
+        "302": "Temporaire (par défaut) ; les clients peuvent changer POST en GET.",
+        "303": "Temporaire ; le client récupère la Location en GET.",
+        "307": "Temporaire ; la méthode et le corps sont conservés.",
+        "308": "Permanent ; la méthode et le corps sont conservés."
+      },
+      "redirectStatusUnknownTip": "Un statut que ce tableau de bord ne propose pas ; le serveur le refuse à l'enregistrement.",
+      "ignoredNote": "Ce point de terminaison répond sans origine ({{action}}) : les réglages de cette section ne sont pas utilisés."
+    },
+    "responseRules": {
+      "help": "Les règles sont évaluées dans l'ordre sur la réponse finale de l'origine, après les nouvelles tentatives. La première dont les codes de statut (et l'en-tête facultatif) correspondent remplace la réponse ; le reste du traitement (CORS, règles d'en-têtes de réponse, compression) s'applique toujours. Les réponses sans règle correspondante sont relayées sans changement.",
+      "rule": "Règle {{n}}",
+      "ruleNamed": "Règle {{n}} : {{name}}",
+      "ruleTip": "Une règle de réponse. Les règles précédentes l'emportent ; utilisez les flèches pour réordonner.",
+      "name": "Nom",
+      "nameTip": "Nom facultatif utilisé dans les journaux, les métriques et les étiquettes d'historique : lettres, chiffres, '_', '.' ou '-', jusqu'à 64 caractères, unique dans le point de terminaison.",
+      "action": "Action",
+      "actionTip": "Ce qui se passe quand la règle correspond.",
+      "actions": {
+        "Respond": "Réponse statique",
+        "Redirect": "Redirection",
+        "Template": "Modèle d'erreur",
+        "Forward": "Envoyer à une autre origine"
+      },
+      "actionTips": {
+        "Respond": "Remplacer la réponse de l'origine par la réponse statique configurée ci-dessous.",
+        "Redirect": "Remplacer la réponse de l'origine par une redirection.",
+        "Template": "Remplacer le corps de l'origine par le modèle global de réponse d'erreur pour ce statut.",
+        "Forward": "Envoyer une fois la requête à une autre origine et relayer la réponse de celle-ci à la place."
+      },
+      "match": "Correspondance",
+      "matchTip": "La réponse de l'origine à laquelle la règle s'applique : son statut et, en option, l'un de ses en-têtes.",
+      "statusCodes": "Codes de statut",
+      "statusCodesTip": "Statuts de l'origine auxquels la règle s'applique, en codes et plages : 404 ou 500-599,404.",
+      "header": "En-tête de réponse",
+      "headerTip": "En-tête facultatif de la réponse de l'origine à tester aussi. Vide ne teste que le statut.",
+      "operator": "Opérateur",
+      "operatorTip": "Comment l'en-tête est testé. Utilisé uniquement avec un nom d'en-tête.",
+      "value": "Valeur",
+      "valueTip": "Valeur à laquelle l'opérateur compare l'en-tête. Non utilisée par Present et Absent.",
+      "ignoreCase": "Ignorer la casse",
+      "ignoreCaseTip": "Comparer la valeur de l'en-tête sans tenir compte de la casse.",
+      "templateStatus": "Code de statut",
+      "templateStatusTip": "Statut de la réponse issue du modèle, de 400 à 599, ou 0 pour conserver le statut de l'origine.",
+      "templateStatusHint": "0 conserve le statut de l'origine ; les statuts ciblés doivent alors être entre 400 et 599.",
+      "forwardOrigin": "Origine",
+      "forwardOriginTip": "Identifiant du serveur d'origine auquel envoyer la requête. Il doit exister ; il n'a pas besoin d'être associé à ce point de terminaison.",
+      "forwardPath": "Chemin",
+      "forwardPathTip": "Chemin facultatif de la requête transmise, commençant par /. Vide conserve le chemin de la requête. Les variables et paramètres de route sont remplis.",
+      "forwardPathHint": "La chaîne de requête est conservée sauf si le chemin a la sienne.",
+      "removeTip": "Supprimer cette règle de réponse.",
+      "add": "Ajouter une règle de réponse",
+      "addTip": "Ajouter une règle à la fin de la liste.",
+      "fullTip": "Un point de terminaison a au plus {{max}} règles de réponse."
     }
   },
   "copy": {
@@ -4870,7 +5010,9 @@
         "TooLarge": "Requête trop volumineuse",
         "Timeout": "Délai du serveur d'origine dépassé",
         "NoOrigin": "Aucun serveur d'origine disponible",
-        "Hook": "Hook de décision"
+        "Hook": "Hook de décision",
+        "Static": "Point de terminaison statique",
+        "Intercepted": "Règle de réponse"
       },
       "latency": {
         "totalTitle": "Percentiles du temps total",

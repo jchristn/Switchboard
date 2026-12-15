@@ -460,6 +460,149 @@ export const defaultHooks = () => ({
 
 export const defaultResponseModeRule = () => ({ contentType: '*/*', mode: 'Buffered' });
 
+// ---- Endpoint actions and response rules (7.4.0) ---------------------------------------------------
+
+// Endpoint Action (EndpointActionEnum): Proxy forwards to an origin; Respond and Redirect answer from Switchboard.
+export const ENDPOINT_ACTIONS = ['Proxy', 'Respond', 'Redirect'];
+export const REDIRECT_STATUS_CODES = [301, 302, 303, 307, 308];
+// ResponseRuleActionEnum, and the operators a response rule may use on an origin response header.
+export const RESPONSE_RULE_ACTIONS = ['Respond', 'Redirect', 'Template', 'Forward'];
+export const RESPONSE_RULE_OPERATORS = ['Present', 'Absent', 'Equals', 'NotEquals', 'Prefix', 'Suffix', 'Contains', 'Regex'];
+// PolicyValidator limits.
+export const MAX_RESPONSE_RULES = 32;
+export const MAX_STATIC_HEADERS = 32;
+export const MAX_STATIC_BODY_LENGTH = 262144;
+export const MAX_RESPONSE_RULE_NAME_LENGTH = 64;
+export const DEFAULT_STATIC_CONTENT_TYPE = 'text/plain; charset=utf-8';
+
+export const defaultStaticResponse = () => ({ statusCode: 200, contentType: DEFAULT_STATIC_CONTENT_TYPE, body: '', headers: {} });
+export const defaultRedirectResponse = () => ({ statusCode: 302, location: '/', preserveQuery: false });
+export const defaultResponseRuleMatch = () => ({ statusCodes: '404', header: null, operator: 'Present', value: null, ignoreCase: true });
+export const defaultResponseRuleTemplate = () => ({ statusCode: 0 });
+export const defaultResponseRuleForward = () => ({ origin: '', path: null });
+export const defaultResponseRule = () => ({
+  name: null,
+  match: defaultResponseRuleMatch(),
+  action: 'Respond',
+  respond: { ...defaultStaticResponse(), statusCode: 404 },
+  redirect: null,
+  template: null,
+  forward: null,
+});
+
+/** The endpoint's Action, Proxy when absent or unknown to this dashboard. */
+export function endpointAction(endpoint) {
+  const a = isPlainObject(endpoint) ? endpoint.action : null;
+  return ENDPOINT_ACTIONS.includes(a) ? a : 'Proxy';
+}
+
+/** True for an endpoint that answers without an origin (Action Respond or Redirect): it needs no origin servers. */
+export function isStaticEndpoint(endpoint) {
+  return endpointAction(endpoint) !== 'Proxy';
+}
+
+function normalizeStaticResponse(value) {
+  const r = withDefaults(defaultStaticResponse(), value);
+  r.headers = { ...obj(r.headers) };
+  if (r.body == null) r.body = '';
+  return r;
+}
+
+function normalizeResponseRule(value) {
+  const r = withDefaults(defaultResponseRule(), value);
+  // Only the members the record carries are filled in; withDefaults gave the default Respond to a rule without one.
+  r.respond = isPlainObject(value?.respond) ? normalizeStaticResponse(value.respond) : value && 'respond' in value ? null : r.respond;
+  r.redirect = isPlainObject(r.redirect) ? withDefaults(defaultRedirectResponse(), r.redirect) : null;
+  r.template = isPlainObject(r.template) ? withDefaults(defaultResponseRuleTemplate(), r.template) : null;
+  r.forward = isPlainObject(r.forward) ? withDefaults(defaultResponseRuleForward(), r.forward) : null;
+  if (!RESPONSE_RULE_ACTIONS.includes(r.action)) r.action = 'Respond';
+  return r;
+}
+
+/** A response rule switched to another action, with that action's settings filled in. */
+export function withResponseRuleAction(rule, action) {
+  const r = { ...rule, action };
+  if (action === 'Respond' && !isPlainObject(r.respond)) r.respond = { ...defaultStaticResponse(), statusCode: 404 };
+  if (action === 'Redirect' && !isPlainObject(r.redirect)) r.redirect = defaultRedirectResponse();
+  if (action === 'Template' && !isPlainObject(r.template)) r.template = defaultResponseRuleTemplate();
+  if (action === 'Forward' && !isPlainObject(r.forward)) r.forward = defaultResponseRuleForward();
+  return r;
+}
+
+/** An endpoint form switched to another Action, with the Respond or Redirect settings filled in. */
+export function withEndpointAction(form, action) {
+  const f = { ...form, action };
+  if (action === 'Respond' && !isPlainObject(f.respond)) f.respond = defaultStaticResponse();
+  if (action === 'Redirect' && !isPlainObject(f.redirect)) f.redirect = defaultRedirectResponse();
+  return f;
+}
+
+// First variable of an action template (static body, header value, Location, Forward path) that the server would
+// refuse (StaticResponseRenderer.ValidateTemplate): built-ins, prefixed names, {status}, and bare route parameter
+// names are accepted. Null when every variable is accepted.
+export function unknownActionTemplateVariable(template) {
+  if (template == null) return null;
+  const s = String(template);
+  let i = 0;
+  while (i < s.length) {
+    const open = s.indexOf('{', i);
+    if (open < 0) break;
+    const close = s.indexOf('}', open + 1);
+    if (close < 0) break;
+    const name = s.substring(open + 1, close);
+    if (/[{"'\s]/.test(name)) {
+      i = open + 1;
+      continue;
+    }
+    const known =
+      name.length === 0 ||
+      name.toLowerCase() === 'status' ||
+      name.toLowerCase() === 'listener' ||
+      /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
+      isKnownTemplateVariable(name, null);
+    if (!known) return name;
+    i = close + 1;
+  }
+  return null;
+}
+
+// Whitespace or a control character anywhere in the text (StaticResponseRenderer.HasWhitespaceOrControl).
+function hasWhitespaceOrControl(s) {
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c <= 0x20 || c === 0x7f || /\s/.test(s[i])) return true;
+  }
+  return false;
+}
+
+// Location of a redirect (StaticResponseRenderer.ValidateLocationTemplate): an http, https, or {scheme} URL with a
+// host, or a path starting with one '/'. Returns a message key under policies.v, or null.
+export function redirectLocationProblem(location) {
+  const s = location == null ? '' : String(location);
+  if (s.trim() === '') return 'locationRequired';
+  if (hasWhitespaceOrControl(s)) return 'locationWhitespace';
+  const m = /^(https?:\/\/|\{scheme\}:\/\/)(.*)$/i.exec(s);
+  if (m) {
+    const rest = m[2];
+    const end = rest.search(/[/?#]/);
+    const authority = end < 0 ? rest : rest.substring(0, end);
+    if (authority.length === 0 || authority.includes('@') || authority.includes('\\')) return 'locationHost';
+    return null;
+  }
+  if (s.includes('://') && !s.startsWith('/')) return 'locationScheme';
+  return forwardPathProblem(s);
+}
+
+// Path of a Forward rule or a relative Location (StaticResponseRenderer.ValidatePathTemplate). A message key or null.
+export function forwardPathProblem(path) {
+  const s = path == null ? '' : String(path);
+  if (s.trim() === '') return 'locationRequired';
+  if (hasWhitespaceOrControl(s)) return 'locationWhitespace';
+  if (!s.startsWith('/')) return 'locationRelative';
+  if (s.startsWith('//') || s.startsWith('/\\')) return 'locationProtocolRelative';
+  return null;
+}
+
 // A response mode rule's content type: type/subtype, type/*, or */*, without parameters (GatewayResponseModeRule).
 export function isResponseModeContentType(value) {
   const v = String(value ?? '').trim();
@@ -1028,6 +1171,10 @@ export function normalizeEndpointPolicies(endpoint) {
     cache: normalizeCache(e.cache),
     pinningRules: arr(e.pinningRules).map((r) => withDefaults(defaultPinningRule(), r)),
     history: isPlainObject(e.history) ? normalizeHistory(e.history) : null,
+    action: endpointAction(e),
+    respond: isPlainObject(e.respond) ? normalizeStaticResponse(e.respond) : null,
+    redirect: isPlainObject(e.redirect) ? withDefaults(defaultRedirectResponse(), e.redirect) : null,
+    responseRules: arr(e.responseRules).map(normalizeResponseRule),
   };
 }
 
@@ -1191,6 +1338,10 @@ export function buildEndpointPayload(form) {
     if (p.history.redaction) p.history.redaction.rules = p.history.redaction.rules.map(cleanRedactionRule);
   }
 
+  if (p.respond) p.respond = buildStaticResponsePayload(p.respond, 200);
+  if (p.redirect) p.redirect = buildRedirectPayload(p.redirect);
+  p.responseRules = p.responseRules.map(buildResponseRulePayload);
+
   let out = p;
   for (const [path, fallback] of Object.entries(NUMBER_DEFAULTS)) {
     const head = path.split('.')[0];
@@ -1199,6 +1350,60 @@ export function buildEndpointPayload(form) {
     out = setIn(out, path, coerceNumber(getIn(out, path), fallback));
   }
   return out;
+}
+
+function buildStaticResponsePayload(r, fallbackStatus) {
+  const status = Number(r.statusCode);
+  const headers = {};
+  Object.entries(obj(r.headers)).forEach(([k, v]) => {
+    const name = String(k).trim();
+    if (name) headers[name] = v == null ? '' : String(v);
+  });
+  return {
+    ...r,
+    statusCode: Number.isInteger(status) ? status : fallbackStatus,
+    contentType: String(r.contentType ?? '').trim() || DEFAULT_STATIC_CONTENT_TYPE,
+    body: r.body == null || r.body === '' ? null : String(r.body),
+    headers,
+  };
+}
+
+function buildRedirectPayload(r) {
+  const status = Number(r.statusCode);
+  return {
+    ...r,
+    statusCode: Number.isInteger(status) ? status : 302,
+    location: String(r.location ?? '').trim(),
+    preserveQuery: r.preserveQuery === true,
+  };
+}
+
+// One response rule for the server: the settings of the rule's own action only (the others are null), a match
+// without a header carries no operator value, and blank names and paths are null.
+function buildResponseRulePayload(rule) {
+  const r = normalizeResponseRule(rule);
+  const header = blankToNull(r.match.header);
+  const valueless = VALUELESS_OPERATORS.includes(r.match.operator);
+  const template = Number(r.template?.statusCode);
+  return {
+    ...r,
+    name: blankToNull(r.name),
+    match: {
+      ...r.match,
+      statusCodes: String(r.match.statusCodes ?? '').trim(),
+      header,
+      operator: header ? r.match.operator : 'Present',
+      value: header && !valueless ? (r.match.value == null ? '' : String(r.match.value)) : null,
+      ignoreCase: r.match.ignoreCase !== false,
+    },
+    respond: r.action === 'Respond' ? buildStaticResponsePayload(r.respond ?? defaultStaticResponse(), 404) : null,
+    redirect: r.action === 'Redirect' ? buildRedirectPayload(r.redirect ?? defaultRedirectResponse()) : null,
+    template: r.action === 'Template' ? { ...(r.template ?? {}), statusCode: Number.isInteger(template) ? template : 0 } : null,
+    forward:
+      r.action === 'Forward'
+        ? { ...(r.forward ?? {}), origin: String(r.forward?.origin ?? '').trim(), path: blankToNull(r.forward?.path) }
+        : null,
+  };
 }
 
 // ---- Origin normalization --------------------------------------------------------------------------
@@ -1751,7 +1956,129 @@ export function validateEndpointPolicies(form, t, boundOrigins = null) {
     if (!RESPONSE_MODES.includes(rule.mode)) errors.push(t('policies.v.responseModeRuleMode', { n }));
   });
 
+  errors.push(...validateEndpointAction(p, t));
+  errors.push(...validateResponseRules(p.responseRules, t));
   return errors;
+}
+
+// Static response settings (PolicyValidator.ValidateStaticResponse). `where` names the setting in messages.
+export function validateStaticResponse(respond, t, where) {
+  const errors = [];
+  const r = isPlainObject(respond) ? respond : defaultStaticResponse();
+  const status = Number(r.statusCode);
+  if (!Number.isInteger(status) || status < 200 || status > 599) errors.push(t('policies.v.staticStatus', { where }));
+  const contentType = String(r.contentType ?? '').trim();
+  if (contentType !== '' && (/[\r\n]/.test(contentType) || !/^[^\s/;]+\/[^\s/;]+/.test(contentType)))
+    errors.push(t('policies.v.staticContentType', { where, value: contentType }));
+  const body = r.body == null ? '' : String(r.body);
+  if (body.length > MAX_STATIC_BODY_LENGTH) errors.push(t('policies.v.staticBodyTooLong', { where, max: MAX_STATIC_BODY_LENGTH }));
+  const bodyUnknown = unknownActionTemplateVariable(body);
+  if (bodyUnknown) errors.push(t('policies.v.staticTemplateVariable', { where, name: bodyUnknown }));
+  const headers = Object.entries(obj(r.headers));
+  if (headers.length > MAX_STATIC_HEADERS) errors.push(t('policies.v.staticHeadersTooMany', { where, max: MAX_STATIC_HEADERS }));
+  headers.forEach(([rawName, value]) => {
+    const name = String(rawName).trim();
+    if (!isToken(name)) errors.push(t('policies.v.staticHeaderName', { where, name }));
+    else if (isProtectedHeader(name)) errors.push(t('policies.v.staticHeaderProtected', { where, name }));
+    else if (name.toLowerCase() === 'content-type') errors.push(t('policies.v.staticHeaderContentType', { where }));
+    if (/[\r\n]/.test(String(value ?? ''))) errors.push(t('policies.v.staticHeaderLineBreak', { where, name }));
+    const unknown = unknownActionTemplateVariable(value);
+    if (unknown) errors.push(t('policies.v.staticTemplateVariable', { where, name: unknown }));
+  });
+  return errors;
+}
+
+// Redirect settings (PolicyValidator.ValidateRedirect).
+export function validateRedirect(redirect, t, where) {
+  const errors = [];
+  const r = isPlainObject(redirect) ? redirect : defaultRedirectResponse();
+  if (!REDIRECT_STATUS_CODES.includes(Number(r.statusCode))) errors.push(t('policies.v.redirectStatus', { where }));
+  const problem = redirectLocationProblem(r.location);
+  if (problem) errors.push(t(`policies.v.${problem}`, { where, field: t('policies.action.location') }));
+  else {
+    const unknown = unknownActionTemplateVariable(r.location);
+    if (unknown) errors.push(t('policies.v.staticTemplateVariable', { where, name: unknown }));
+  }
+  return errors;
+}
+
+// The endpoint's Action and its Respond or Redirect settings (PolicyValidator.ValidateEndpointAction).
+function validateEndpointAction(p, t) {
+  const errors = [];
+  if (p.action === 'Respond') errors.push(...validateStaticResponse(p.respond, t, t('policies.action.respondTitle')));
+  if (p.action === 'Redirect') errors.push(...validateRedirect(p.redirect, t, t('policies.action.redirectTitle')));
+  return errors;
+}
+
+/** The label of a response rule in messages: its name, else its position. */
+export function responseRuleLabel(rule, index, t) {
+  const name = String(rule?.name ?? '').trim();
+  return name ? t('policies.responseRules.ruleNamed', { n: index + 1, name }) : t('policies.responseRules.rule', { n: index + 1 });
+}
+
+// Response rules (PolicyValidator.ValidateResponseRules).
+export function validateResponseRules(rules, t) {
+  const errors = [];
+  const list = arr(rules);
+  if (list.length > MAX_RESPONSE_RULES) errors.push(t('policies.v.responseRulesTooMany', { max: MAX_RESPONSE_RULES }));
+  const names = new Set();
+  list.forEach((raw, i) => {
+    const rule = normalizeResponseRule(raw);
+    const where = responseRuleLabel(rule, i, t);
+    const name = String(rule.name ?? '').trim();
+    if (name) {
+      if (name.length > MAX_RESPONSE_RULE_NAME_LENGTH || !/^[A-Za-z0-9_.-]+$/.test(name))
+        errors.push(t('policies.v.responseRuleName', { where, max: MAX_RESPONSE_RULE_NAME_LENGTH }));
+      else if (names.has(name)) errors.push(t('policies.v.responseRuleNameDuplicate', { where }));
+      names.add(name);
+    }
+    const m = rule.match;
+    const statusesValid = isValidStatusCodeSet(m.statusCodes);
+    if (!statusesValid) errors.push(t('policies.v.responseRuleStatusCodes', { where }));
+    const header = String(m.header ?? '').trim();
+    if (header) {
+      if (!isToken(header)) errors.push(t('policies.v.responseRuleHeader', { where, value: header }));
+      if (!RESPONSE_RULE_OPERATORS.includes(m.operator)) errors.push(t('policies.v.responseRuleOperator', { where, op: String(m.operator) }));
+      else if (!VALUELESS_OPERATORS.includes(m.operator) && (m.value == null || m.value === ''))
+        errors.push(t('policies.v.responseRuleValue', { where, op: m.operator }));
+      else if (m.operator === 'Regex' && regexError(m.value, m.ignoreCase ? 'i' : ''))
+        errors.push(t('policies.v.responseRuleRegex', { where }));
+    }
+    if (rule.action === 'Respond') errors.push(...validateStaticResponse(rule.respond, t, where));
+    else if (rule.action === 'Redirect') errors.push(...validateRedirect(rule.redirect, t, where));
+    else if (rule.action === 'Template') {
+      const status = Number(rule.template?.statusCode ?? 0);
+      if (!Number.isInteger(status) || (status !== 0 && (status < 400 || status > 599)))
+        errors.push(t('policies.v.responseRuleTemplateStatus', { where }));
+      else if (status === 0 && statusesValid && !statusCodeSetWithin(m.statusCodes, 400, 599))
+        errors.push(t('policies.v.responseRuleTemplateKeep', { where }));
+    } else if (rule.action === 'Forward') {
+      if (!String(rule.forward?.origin ?? '').trim()) errors.push(t('policies.v.responseRuleForwardOrigin', { where }));
+      const path = rule.forward?.path;
+      if (path != null && String(path).trim() !== '') {
+        const problem = forwardPathProblem(path);
+        if (problem) errors.push(t(`policies.v.${problem}`, { where, field: t('policies.responseRules.forwardPath') }));
+        else {
+          const unknown = unknownActionTemplateVariable(path);
+          if (unknown) errors.push(t('policies.v.staticTemplateVariable', { where, name: unknown }));
+        }
+      }
+    }
+  });
+  return errors;
+}
+
+// True when every status of a valid status code set lies in [lo, hi] (StatusCodeSet.IsWithin).
+export function statusCodeSetWithin(text, lo, hi) {
+  if (!isValidStatusCodeSet(text)) return false;
+  return String(text)
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .every((part) => {
+      const [a, b = a] = part.split('-').map((x) => Number(x.trim()));
+      return a >= lo && b <= hi;
+    });
 }
 
 // ---- Origin validation -----------------------------------------------------------------------------
@@ -2105,6 +2432,9 @@ export function activePolicyBadges(endpoint) {
   if (!isPlainObject(endpoint)) return [];
   const p = normalizeEndpointPolicies(endpoint);
   const out = [];
+  // The endpoint's Action first: a static or redirect endpoint answers without an origin.
+  if (p.action === 'Respond') out.push({ key: 'respond', tone: 'accent' });
+  else if (p.action === 'Redirect') out.push({ key: 'redirect', tone: 'accent' });
   const ak = p.authentication.apiKey.enabled;
   const jwt = p.authentication.jwt.enabled;
   if (ak && jwt) out.push({ key: 'auth', tone: 'success' });
@@ -2125,6 +2455,7 @@ export function activePolicyBadges(endpoint) {
   if (p.headerRules.length > 0) out.push({ key: 'headerRules', tone: 'neutral' });
   if (p.history && (!p.history.enabled || Number(p.history.sampleRate) < 1)) out.push({ key: 'history', tone: 'neutral' });
   if (hooksActive(endpoint)) out.push({ key: 'hooks', tone: 'accent' });
+  if (p.action === 'Proxy' && p.responseRules.length > 0) out.push({ key: 'responseRules', tone: 'info' });
   return out;
 }
 
@@ -2152,5 +2483,6 @@ export function sectionSummary(form) {
     pinning: p.pinningRules.length,
     history: p.history == null ? null : !p.history.enabled || Number(p.history.sampleRate) < 1,
     hooks: hooksActive(form),
+    responseRules: p.responseRules.length,
   };
 }

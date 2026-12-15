@@ -227,11 +227,15 @@ describe('presentation helpers', () => {
     expect(styleForSeries('endpoint-z', 11).color).toBe('var(--color-chart-8)');
   });
 
-  it('ends the response sources with Hook, as the server enum does, and labels it in every locale (E3)', () => {
-    expect(RESPONSE_SOURCES.at(-1)).toBe('Hook');
-    expect(SWITCHBOARD_SOURCES).toContain('Hook');
-    expect(REJECTION_SOURCES).not.toContain('Hook');
+  it('ends the response sources with Hook, Static, and Intercepted, as the server enum does, and labels them in every locale (E3, 7.4.0)', () => {
+    expect(RESPONSE_SOURCES.slice(-3)).toEqual(['Hook', 'Static', 'Intercepted']);
+    for (const source of ['Hook', 'Static', 'Intercepted']) {
+      expect(SWITCHBOARD_SOURCES).toContain(source);
+      expect(REJECTION_SOURCES).not.toContain(source);
+    }
     expect(resources.en.translation.analytics.http.sources.Hook).toBe('Decision hook');
+    expect(resources.en.translation.analytics.http.sources.Static).toBe('Static endpoint');
+    expect(resources.en.translation.analytics.http.sources.Intercepted).toBe('Response rule');
     for (const [locale, { translation }] of Object.entries(resources)) {
       for (const source of RESPONSE_SOURCES) expect([locale, source, typeof translation.analytics.http.sources[source]]).toEqual([locale, source, 'string']);
     }

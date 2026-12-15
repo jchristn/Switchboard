@@ -31,8 +31,11 @@ import {
   LB_KEY_SOURCES,
   LB_FALLBACK_MODES,
   KEY_SOURCES_NEEDING_NAME,
+  isStaticEndpoint,
+  withEndpointAction,
 } from '../../utils/policies';
 import EndpointPolicyEditor from '../policies/EndpointPolicyEditor';
+import { EndpointActionSelect, StaticResponseFields, RedirectFields } from '../policies/EndpointActionFields';
 import { TextField, NumberField, CheckField, withItemTips, checkIntField, ConfigFilePill } from './ResourceFormFields';
 import PolicyBadges from '../policies/PolicyBadges';
 import { ValidationList } from '../policies/PolicyControls';
@@ -53,6 +56,23 @@ import EntityAnalytics from '../analytics/panels/EntityAnalytics';
 // Routes shown inline per endpoint in the master table; the cell asks for this many and shows "+N" for the
 // rest using the server's TotalRecords.
 const ROUTES_PREVIEW = 4;
+
+// Remove every origin mapping of an endpoint. An endpoint whose Action is Respond or Redirect answers without an
+// origin, and the server refuses to save one that still lists origins, so the mappings go before the save. Pages
+// until none is left (each page is deleted before the next is read). Returns the number removed.
+export async function detachAllMappings(apiClient, endpointIdentifier) {
+  let removed = 0;
+  for (let pass = 0; pass < 100; pass++) {
+    const result = await apiClient.enumerateMappings({ filters: { endpoint: endpointIdentifier }, maxResults: MAX_RESULTS_CEILING });
+    const rows = result?.objects || [];
+    if (rows.length === 0) break;
+    for (const m of rows) {
+      await apiClient.deleteMapping(m.id);
+      removed++;
+    }
+  }
+  return removed;
+}
 
 // Origin identifiers mapped to an endpoint, for pinning-rule validation. One bounded request (the server
 // ceiling); null when the endpoint has more mappings than that, which turns the bound-origin check off.
@@ -492,8 +512,9 @@ function EndpointsView() {
     try {
       const payload = buildEndpointSavePayload(form);
       if (editingGuid) {
+        const detached = isStaticEndpoint(payload) ? await detachAllMappings(apiClient, payload.identifier) : 0;
         await apiClient.updateEndpoint(editingGuid, payload);
-        showSuccess(t('endpoints.updated'));
+        showSuccess(detached > 0 ? t('endpoints.updatedDetached', { number: detached }) : t('endpoints.updated'));
       } else {
         await apiClient.createEndpoint(payload);
         showSuccess(t('endpoints.created'));
@@ -548,8 +569,10 @@ function EndpointsView() {
     setSavingSettings(true);
     try {
       const payload = buildEndpointSavePayload(settingsForm);
+      const detached = isStaticEndpoint(payload) ? await detachAllMappings(apiClient, detail.identifier) : 0;
       const updated = await apiClient.updateEndpoint(detail.guid, payload);
-      showSuccess(t('endpoints.settingsSaved'));
+      showSuccess(detached > 0 ? t('endpoints.settingsSavedDetached', { number: detached }) : t('endpoints.settingsSaved'));
+      if (detached > 0) loadDetailData(detail.identifier);
       const next = updated || { ...detail, ...payload };
       setDetail(next);
       setSettingsForm(endpointToForm(next));
@@ -729,6 +752,13 @@ function EndpointsView() {
       label: t('endpoints.loadBalancing'),
       tooltip: t('endpoints.colLoadBalancingTip'),
       render: (row) => {
+        if (isStaticEndpoint(row)) {
+          return (
+            <span className="ep-muted" title={t('endpoints.lbNoOriginTip')}>
+              —
+            </span>
+          );
+        }
         const key = LB_MODE_KEY[row.loadBalancingMode];
         return (
           <Badge tone="info" title={key ? t(`endpoints.lbTip.${key}`) : t('endpoints.lbUnknownTip')}>
@@ -849,7 +879,14 @@ function EndpointsView() {
             />
             {formTab === 'general' ? (
               <>
-                <EndpointFormFields form={form} setForm={setForm} disableIdentifier={!!editingGuid} t={t} listeners={httpListeners} />
+                <EndpointFormFields
+                  form={form}
+                  setForm={setForm}
+                  disableIdentifier={!!editingGuid}
+                  t={t}
+                  listeners={httpListeners}
+                  boundOriginCount={editingGuid && Array.isArray(formBoundOrigins) ? formBoundOrigins.length : 0}
+                />
                 {!editingGuid && (
                   <p className="form-hint" title={t('endpoints.createHintTip')}>
                     {t('endpoints.createHint')}
@@ -945,7 +982,10 @@ function EndpointsView() {
             onChange={setActiveTab}
             options={[
               { value: 'routes', label: `${t('endpoints.tabRoutes')} (${fmt.number(routesTable.total)})`, title: t('endpoints.tabRoutesTip') },
-              { value: 'origins', label: `${t('endpoints.tabOrigins')} (${fmt.number(mappingsTable.total)})`, title: t('endpoints.tabOriginsTip') },
+              // An endpoint that answers without an origin has no Origins tab, unless mappings are left over to remove.
+              ...(isStaticEndpoint(detail) && !(mappingsTable.total > 0)
+                ? []
+                : [{ value: 'origins', label: `${t('endpoints.tabOrigins')} (${fmt.number(mappingsTable.total)})`, title: t('endpoints.tabOriginsTip') }]),
               { value: 'settings', label: t('endpoints.tabSettings'), title: t('endpoints.tabSettingsTip') },
               { value: 'policies', label: t('policies.tab'), title: t('endpoints.tabPoliciesTip') },
               { value: 'analytics', label: t('analyticsSurfaces.entity.tab'), title: t('analyticsSurfaces.entity.tabEndpointTip') },
@@ -985,6 +1025,7 @@ function EndpointsView() {
                 }}
                 onAttach={attachOrigin}
                 onDetach={setDetachTarget}
+                staticEndpoint={isStaticEndpoint(detail)}
               />
             )}
 
@@ -999,6 +1040,7 @@ function EndpointsView() {
                     t={t}
                     idPrefix="ep-settings"
                     listeners={httpListeners}
+                    boundOriginCount={Array.isArray(boundOrigins) ? boundOrigins.length : mappingsTable.total || 0}
                   />
                 ) : (
                   <EndpointPolicyEditor
@@ -1154,8 +1196,10 @@ HashKeyFields.propTypes = {
 
 // ---------------------------------------------------------------------------
 // Shared endpoint field set (create modal + settings tab).
-function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly = false, t, idPrefix = 'ep', listeners = null }) {
+function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly = false, t, idPrefix = 'ep', listeners = null, boundOriginCount = 0 }) {
   const set = (patch) => setForm((prev) => ({ ...prev, ...patch }));
+  const action = form.action || 'Proxy';
+  const proxy = action === 'Proxy';
   const id = (name) => `${idPrefix}-${name}`;
   const bind = (key) => ({ value: form[key], onChange: (v) => set({ [key]: v }), disabled: readOnly });
   const check = (key) => ({ checked: form[key], onChange: (v) => set({ [key]: v }), disabled: readOnly });
@@ -1182,84 +1226,113 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
         />
       </div>
 
+      <h4 className="ep-form-section" title={t('endpoints.sectionActionTip')}>
+        {t('endpoints.sectionAction')}
+      </h4>
+      <div className="form-row">
+        <EndpointActionSelect value={action} readOnly={readOnly} onChange={(v) => setForm((prev) => withEndpointAction(prev, v))} />
+      </div>
+      {!proxy && (
+        <p className="form-hint" role="note" data-testid="endpoint-action-note">
+          {t('endpoints.actionNoOrigins')}
+        </p>
+      )}
+      {!proxy && boundOriginCount > 0 && (
+        <p className="form-hint ep-warning" role="alert" data-testid="endpoint-action-detach">
+          {t('endpoints.actionDetachWarning', { number: boundOriginCount })}
+        </p>
+      )}
+      {action === 'Respond' && (
+        <StaticResponseFields value={form.respond} readOnly={readOnly} onChange={(v) => set({ respond: v })} testId={id('respond')} />
+      )}
+      {action === 'Redirect' && (
+        <RedirectFields value={form.redirect} readOnly={readOnly} onChange={(v) => set({ redirect: v })} testId={id('redirect')} />
+      )}
+
       <h4 className="ep-form-section" title={t('endpoints.sectionRoutingTip')}>
         {t('endpoints.sectionRouting')}
       </h4>
-      <div className="form-row">
-        <div className="form-group">
-          <label className="form-label" htmlFor={id('lb')} title={t('endpoints.loadBalancingTip')}>
-            {t('endpoints.loadBalancing')}
-          </label>
-          <select
-            id={id('lb')}
-            className="form-input"
-            value={form.loadBalancingMode}
-            onChange={(e) => set({ loadBalancingMode: e.target.value })}
-            disabled={readOnly}
-            title={
-              LB_MODE_KEY[form.loadBalancingMode]
-                ? `${t('endpoints.loadBalancingTip')}\n\n${t(`endpoints.lbTip.${LB_MODE_KEY[form.loadBalancingMode]}`)}`
-                : t('endpoints.loadBalancingTip')
-            }
-          >
-            {LB_MODES.map((mode) => (
-              <option key={mode} value={mode} title={t(`endpoints.lbTip.${LB_MODE_KEY[mode]}`)}>
-                {t(`endpoints.${LB_MODE_KEY[mode]}`)}
-              </option>
-            ))}
-            {!LB_MODE_KEY[form.loadBalancingMode] && form.loadBalancingMode && (
-              <option value={form.loadBalancingMode} title={t('endpoints.lbUnknownTip')}>
-                {form.loadBalancingMode}
-              </option>
-            )}
-          </select>
-        </div>
-        <NumberField
-          id={id('timeout')}
-          label={t('endpoints.timeoutMs')}
-          tip={t('endpoints.timeoutMsTip')}
-          min={0}
-          max={INT_MAX}
-          {...bind('timeoutMs')}
-        />
-      </div>
-      {form.loadBalancingMode === 'Hash' && <HashKeyFields form={form} set={set} id={id} readOnly={readOnly} t={t} />}
+      {proxy && (
+        <>
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label" htmlFor={id('lb')} title={t('endpoints.loadBalancingTip')}>
+                {t('endpoints.loadBalancing')}
+              </label>
+              <select
+                id={id('lb')}
+                className="form-input"
+                value={form.loadBalancingMode}
+                onChange={(e) => set({ loadBalancingMode: e.target.value })}
+                disabled={readOnly}
+                title={
+                  LB_MODE_KEY[form.loadBalancingMode]
+                    ? `${t('endpoints.loadBalancingTip')}\n\n${t(`endpoints.lbTip.${LB_MODE_KEY[form.loadBalancingMode]}`)}`
+                    : t('endpoints.loadBalancingTip')
+                }
+              >
+                {LB_MODES.map((mode) => (
+                  <option key={mode} value={mode} title={t(`endpoints.lbTip.${LB_MODE_KEY[mode]}`)}>
+                    {t(`endpoints.${LB_MODE_KEY[mode]}`)}
+                  </option>
+                ))}
+                {!LB_MODE_KEY[form.loadBalancingMode] && form.loadBalancingMode && (
+                  <option value={form.loadBalancingMode} title={t('endpoints.lbUnknownTip')}>
+                    {form.loadBalancingMode}
+                  </option>
+                )}
+              </select>
+            </div>
+            <NumberField
+              id={id('timeout')}
+              label={t('endpoints.timeoutMs')}
+              tip={t('endpoints.timeoutMsTip')}
+              min={0}
+              max={INT_MAX}
+              {...bind('timeoutMs')}
+            />
+          </div>
+          {form.loadBalancingMode === 'Hash' && <HashKeyFields form={form} set={set} id={id} readOnly={readOnly} t={t} />}
 
-      <div className="form-row">
-        <NumberField
-          id={id('retries')}
-          label={t('endpoints.maxRetries')}
-          tip={t('endpoints.maxRetriesTip')}
-          min={0}
-          max={10}
-          hint={t('endpoints.maxRetriesHint')}
-          {...bind('maxRetries')}
-        />
-        <TextField
-          id={id('sticky-header')}
-          label={t('endpoints.stickySessionHeader')}
-          tip={t('endpoints.stickySessionHeaderTip')}
-          placeholder={t('endpoints.stickySessionHeaderPlaceholder')}
-          hint={t('endpoints.stickySessionHeaderHint')}
-          mono
-          {...bind('stickySessionHeader')}
-          disabled={readOnly || !form.stickySessionEnabled}
-        />
-      </div>
+          <div className="form-row">
+            <NumberField
+              id={id('retries')}
+              label={t('endpoints.maxRetries')}
+              tip={t('endpoints.maxRetriesTip')}
+              min={0}
+              max={10}
+              hint={t('endpoints.maxRetriesHint')}
+              {...bind('maxRetries')}
+            />
+            <TextField
+              id={id('sticky-header')}
+              label={t('endpoints.stickySessionHeader')}
+              tip={t('endpoints.stickySessionHeaderTip')}
+              placeholder={t('endpoints.stickySessionHeaderPlaceholder')}
+              hint={t('endpoints.stickySessionHeaderHint')}
+              mono
+              {...bind('stickySessionHeader')}
+              disabled={readOnly || !form.stickySessionEnabled}
+            />
+          </div>
+        </>
+      )}
       <EndpointListenersPicker
         value={form.listeners}
         onChange={(v) => set({ listeners: v })}
         available={listeners}
         readOnly={readOnly}
       />
-      <div className="form-checks">
-        <CheckField label={t('endpoints.retryOn5xx')} tip={t('endpoints.retryOn5xxTip')} {...check('retryOn5xx')} />
-        <CheckField
-          label={t('endpoints.stickySessionEnabled')}
-          tip={t('endpoints.stickySessionEnabledTip')}
-          {...check('stickySessionEnabled')}
-        />
-      </div>
+      {proxy && (
+        <div className="form-checks">
+          <CheckField label={t('endpoints.retryOn5xx')} tip={t('endpoints.retryOn5xxTip')} {...check('retryOn5xx')} />
+          <CheckField
+            label={t('endpoints.stickySessionEnabled')}
+            tip={t('endpoints.stickySessionEnabledTip')}
+            {...check('stickySessionEnabled')}
+          />
+        </div>
+      )}
 
       <h4 className="ep-form-section" title={t('endpoints.sectionRequestTip')}>
         {t('endpoints.sectionRequest')}
@@ -1372,6 +1445,7 @@ EndpointFormFields.propTypes = {
   t: PropTypes.func.isRequired,
   idPrefix: PropTypes.string,
   listeners: PropTypes.array,
+  boundOriginCount: PropTypes.number,
 };
 
 // ---------------------------------------------------------------------------
@@ -1647,6 +1721,7 @@ function OriginsTab({
   setAttachValue,
   onAttach,
   onDetach,
+  staticEndpoint = false,
 }) {
   const [jsonMapping, setJsonMapping] = useState(null);
   // Per-mapping routing parameters for the origin being attached.
@@ -1782,7 +1857,12 @@ function OriginsTab({
 
   return (
     <div>
-      {isAdmin && (
+      {staticEndpoint && (
+        <p className="form-hint ep-warning" role="note" data-testid="origins-static-note">
+          {t('endpoints.originsStaticNote')}
+        </p>
+      )}
+      {isAdmin && !staticEndpoint && (
         <div className="ep-attach">
           <div className="ep-inline-form">
             <EntityLookup
@@ -1894,6 +1974,7 @@ OriginsTab.propTypes = {
   originByIdentifier: PropTypes.func.isRequired,
   originsLookup: PropTypes.object.isRequired,
   boundOrigins: PropTypes.arrayOf(PropTypes.string),
+  staticEndpoint: PropTypes.bool,
   attachValue: PropTypes.string.isRequired,
   setAttachValue: PropTypes.func.isRequired,
   onAttach: PropTypes.func.isRequired,

@@ -94,6 +94,10 @@ export const RESPONSE_SOURCES = [
   'NoOrigin',
   // Answered by the embedding application's decision hook (GatewayDecision.Respond); no origin was contacted.
   'Hook',
+  // 7.4.0: answered by an endpoint whose Action is Respond or Redirect; no origin was contacted.
+  'Static',
+  // 7.4.0: the origin's response was replaced by a response rule (Respond, Redirect, Template).
+  'Intercepted',
 ];
 export const TCP_CLOSE_REASONS = [
   'ClientFin',
@@ -203,6 +207,8 @@ export const COUNTER_DIMENSIONS = {
   AcmeRenewalFailures: [],
   OriginWaits: ['listener', 'endpoint'],
   OriginWaitTimeouts: ['listener', 'endpoint'],
+  StaticResponses: ['listener', 'endpoint'],
+  ResponseRuleMatches: ['listener', 'endpoint', 'origin'],
 };
 
 /** Filters the gauges route accepts (anything else is 400 there). */

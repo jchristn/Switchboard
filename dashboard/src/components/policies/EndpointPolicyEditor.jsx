@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Badge, Icons, Segmented, Tooltip } from '../ui';
 import { useFormatters } from '../../hooks/useFormatters';
 import RedactionRulesEditor from './RedactionRulesEditor';
+import { StaticResponseFields, RedirectFields } from './EndpointActionFields';
 import {
   KEY_SOURCES,
   KEY_SOURCES_NEEDING_NAME,
@@ -56,6 +57,12 @@ import {
   defaultPinningRule,
   defaultResponseModeRule,
   normalizeEndpointPolicies,
+  RESPONSE_RULE_ACTIONS,
+  RESPONSE_RULE_OPERATORS,
+  MAX_RESPONSE_RULES,
+  defaultResponseRule,
+  withResponseRuleAction,
+  responseRuleLabel,
   endpointHooks,
   hooksAtDefaults,
   sectionSummary,
@@ -91,9 +98,14 @@ export const ENDPOINT_POLICY_SECTIONS = [
   'compression',
   'cache',
   'pinning',
+  'responseRules',
   'history',
   'hooks',
 ];
+
+// Sections whose settings an endpoint that answers without an origin (Action Respond or Redirect) ignores
+// (PolicyValidator.FindIgnoredForAction, the StaticEndpointIgnoredPolicy warning).
+const IGNORED_WITHOUT_ORIGIN = ['retry', 'timeouts', 'affinity', 'cache', 'pinning', 'responseRules'];
 
 const JWT_ALGORITHMS = ['HS256', 'HS384', 'HS512', 'RS256', 'RS384', 'RS512', 'PS256', 'PS384', 'PS512', 'ES256', 'ES384', 'ES512'];
 
@@ -146,6 +158,11 @@ export default function EndpointPolicyEditor({ form, setForm, readOnly = false, 
         <h3 className="pol-panel__title" title={t(`policies.sectionTips.${section}`)}>
           {t(`policies.sections.${section}`)}
         </h3>
+        {p.action !== 'Proxy' && IGNORED_WITHOUT_ORIGIN.includes(section) && (
+          <p className="form-hint pol-action-note" role="note" data-testid="ignored-without-origin">
+            {t('policies.action.ignoredNote', { action: t(`policies.action.options.${p.action}`) })}
+          </p>
+        )}
         {section === 'hosts' && <HostsSection {...shared} />}
         {section === 'match' && <MatchSection {...shared} />}
         {section === 'headers' && <HeaderRulesSection {...shared} />}
@@ -160,6 +177,7 @@ export default function EndpointPolicyEditor({ form, setForm, readOnly = false, 
         {section === 'compression' && <CompressionSection {...shared} />}
         {section === 'cache' && <CacheSection {...shared} />}
         {section === 'pinning' && <PinningSection {...shared} boundOrigins={boundOrigins} />}
+        {section === 'responseRules' && <ResponseRulesSection {...shared} />}
         {section === 'history' && <HistorySection {...shared} />}
         {section === 'hooks' && <HooksSection p={form} set={set} readOnly={readOnly} t={t} />}
       </section>
@@ -1684,7 +1702,7 @@ function PinningSection({ p, set, readOnly, t, boundOrigins }) {
   return (
     <>
       <Help>{t('policies.pinning.help')}</Help>
-      {Array.isArray(boundOrigins) && boundOrigins.length === 0 && <p className="pol-muted" title={t('policies.pinning.originTip')}>{t('policies.pinning.noOriginsHint')}</p>}
+      {p.action === 'Proxy' && Array.isArray(boundOrigins) && boundOrigins.length === 0 && <p className="pol-muted" title={t('policies.pinning.originTip')}>{t('policies.pinning.noOriginsHint')}</p>}
       {rules.length === 0 && <p className="pol-muted">{t('policies.empty')}</p>}
       {rules.map((r, i) => (
         <fieldset className="pol-fieldset pol-pin" key={i} data-testid={`pinning-row-${i}`}>
@@ -1753,6 +1771,171 @@ function PinningSection({ p, set, readOnly, t, boundOrigins }) {
   );
 }
 PinningSection.propTypes = { ...sectionPropTypes, boundOrigins: PropTypes.arrayOf(PropTypes.string) };
+
+// ---- Response rules (7.4.0) ----
+// Ordered rules over the origin's response: the first whose Match holds replaces the response (Respond, Redirect,
+// Template) or sends the request to another origin (Forward).
+function ResponseRulesSection({ p, set, readOnly, t }) {
+  const rules = p.responseRules;
+  const update = (i, next) => set('responseRules', rules.map((r, j) => (j === i ? next : r)));
+  const patch = (i, values) => update(i, { ...rules[i], ...values });
+  const patchMatch = (i, values) => patch(i, { match: { ...rules[i].match, ...values } });
+  const full = rules.length >= MAX_RESPONSE_RULES;
+  return (
+    <>
+      <Help>{t('policies.responseRules.help')}</Help>
+      <TemplateHelp />
+      {rules.length === 0 && <p className="pol-muted">{t('policies.empty')}</p>}
+      {rules.map((r, i) => {
+        const header = String(r.match.header ?? '').trim();
+        const valueless = VALUELESS_OPERATORS.includes(r.match.operator);
+        return (
+          <fieldset className="pol-fieldset pol-response-rule" key={i} data-testid={`response-rule-${i}`}>
+            <legend className="form-label" title={t('policies.responseRules.ruleTip')}>
+              {responseRuleLabel(r, i, t)}
+            </legend>
+            <div className="pol-grid pol-grid--two">
+              <TextField
+                label={t('policies.responseRules.name')}
+                tip={t('policies.responseRules.nameTip')}
+                value={r.name}
+                mono
+                readOnly={readOnly}
+                onChange={(v) => patch(i, { name: v })}
+              />
+              <SelectField
+                label={t('policies.responseRules.action')}
+                tip={`${t('policies.responseRules.actionTip')}\n\n${t(`policies.responseRules.actionTips.${r.action}`)}`}
+                value={r.action}
+                options={RESPONSE_RULE_ACTIONS.map((a) => ({
+                  value: a,
+                  label: t(`policies.responseRules.actions.${a}`),
+                  tip: t(`policies.responseRules.actionTips.${a}`),
+                }))}
+                readOnly={readOnly}
+                onChange={(v) => update(i, withResponseRuleAction(r, v))}
+              />
+            </div>
+            <div className="pol-subhead" title={t('policies.responseRules.matchTip')}>
+              {t('policies.responseRules.match')}
+            </div>
+            <div className="pol-grid pol-grid--two">
+              <TextField
+                label={t('policies.responseRules.statusCodes')}
+                tip={t('policies.responseRules.statusCodesTip')}
+                value={r.match.statusCodes}
+                placeholder="404,500-599"
+                mono
+                readOnly={readOnly}
+                onChange={(v) => patchMatch(i, { statusCodes: v })}
+              />
+              <TextField
+                label={t('policies.responseRules.header')}
+                tip={t('policies.responseRules.headerTip')}
+                value={r.match.header}
+                placeholder="x-error-code"
+                mono
+                readOnly={readOnly}
+                onChange={(v) => patchMatch(i, { header: v })}
+              />
+              <SelectField
+                label={t('policies.responseRules.operator')}
+                tip={t('policies.responseRules.operatorTip')}
+                value={r.match.operator}
+                options={RESPONSE_RULE_OPERATORS.map((op) => ({ value: op, label: t(`policies.match.operators.${op}`) }))}
+                readOnly={readOnly || !header}
+                onChange={(v) => patchMatch(i, { operator: v })}
+              />
+              <TextField
+                label={t('policies.responseRules.value')}
+                tip={t('policies.responseRules.valueTip')}
+                value={header && !valueless ? r.match.value : ''}
+                mono
+                readOnly={readOnly || !header || valueless}
+                onChange={(v) => patchMatch(i, { value: v })}
+              />
+            </div>
+            <CheckboxField
+              label={t('policies.responseRules.ignoreCase')}
+              tip={t('policies.responseRules.ignoreCaseTip')}
+              checked={r.match.ignoreCase !== false}
+              readOnly={readOnly || !header}
+              onChange={(v) => patchMatch(i, { ignoreCase: v })}
+            />
+            <div className="pol-subhead" title={t(`policies.responseRules.actionTips.${r.action}`)}>
+              {t(`policies.responseRules.actions.${r.action}`)}
+            </div>
+            {r.action === 'Respond' && (
+              <StaticResponseFields value={r.respond} readOnly={readOnly} onChange={(v) => patch(i, { respond: v })} testId={`response-rule-${i}-respond`} />
+            )}
+            {r.action === 'Redirect' && (
+              <RedirectFields value={r.redirect} readOnly={readOnly} onChange={(v) => patch(i, { redirect: v })} testId={`response-rule-${i}-redirect`} />
+            )}
+            {r.action === 'Template' && (
+              <div className="pol-grid pol-grid--two">
+                <NumberField
+                  label={t('policies.responseRules.templateStatus')}
+                  tip={t('policies.responseRules.templateStatusTip')}
+                  hint={t('policies.responseRules.templateStatusHint')}
+                  value={r.template?.statusCode ?? 0}
+                  readOnly={readOnly}
+                  onChange={(v) => patch(i, { template: { ...(r.template || {}), statusCode: v } })}
+                />
+              </div>
+            )}
+            {r.action === 'Forward' && (
+              <div className="pol-grid pol-grid--two">
+                <TextField
+                  label={t('policies.responseRules.forwardOrigin')}
+                  tip={t('policies.responseRules.forwardOriginTip')}
+                  value={r.forward?.origin}
+                  placeholder="fallback-origin"
+                  mono
+                  readOnly={readOnly}
+                  onChange={(v) => patch(i, { forward: { ...(r.forward || {}), origin: v } })}
+                />
+                <TextField
+                  label={t('policies.responseRules.forwardPath')}
+                  tip={t('policies.responseRules.forwardPathTip')}
+                  hint={t('policies.responseRules.forwardPathHint')}
+                  value={r.forward?.path}
+                  placeholder="/fallback{path}"
+                  mono
+                  readOnly={readOnly}
+                  onChange={(v) => patch(i, { forward: { ...(r.forward || {}), path: v } })}
+                />
+              </div>
+            )}
+            <div className="pol-row-footer">
+              <span />
+              <RowActions
+                index={i}
+                count={rules.length}
+                readOnly={readOnly}
+                removeTip={t('policies.responseRules.removeTip')}
+                onMove={(from, to) => set('responseRules', moveItem(rules, from, to))}
+                onRemove={(idx) => set('responseRules', rules.filter((_, j) => j !== idx))}
+              />
+            </div>
+          </fieldset>
+        );
+      })}
+      {!readOnly && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          disabled={full}
+          title={full ? t('policies.responseRules.fullTip', { max: MAX_RESPONSE_RULES }) : t('policies.responseRules.addTip')}
+          onClick={() => set('responseRules', [...rules, defaultResponseRule()])}
+        >
+          <Icons.Plus size={14} />
+          {t('policies.responseRules.add')}
+        </button>
+      )}
+    </>
+  );
+}
+ResponseRulesSection.propTypes = sectionPropTypes;
 
 // ---- History ----
 function HistorySection({ p, set, readOnly, t }) {
