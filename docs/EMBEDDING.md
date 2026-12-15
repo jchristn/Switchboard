@@ -277,6 +277,7 @@ The contract a host store must keep:
 | `SetIfAbsentAsync` | Writes only when the key is absent or expired; returns whether it wrote |
 | `IncrementAsync` | A missing counter starts at zero and gets the time-to-live; later increments keep the expiry set when it was created (it is not extended). A value that is not an integer is a failure |
 | `DeleteAsync` | Returns whether a value was deleted |
+| `RefreshAsync` | 7.4.1, optional. Gives an existing key a new time-to-live and returns whether it existed; must never create the key. The default implementation calls `GetAsync` and then `SetAsync`, which can bring back a key deleted in between, so implement it (Redis `PEXPIRE`) when several instances share the store |
 | Thread safety | Called concurrently from many requests and from background writes |
 | Eviction | The store may evict any entry at any time; an evicted entry is a miss, never an error |
 | Keys and values | Keys are at most 200 characters and contain only digests and identifiers (`rl\|...`, `aff\|...`; client values only as SHA-256 digests). Affinity values are at most 512 characters (an origin identifier, possibly `origin@address`). The daemon adds no key prefix to a host store: a host that shares one keyspace between deployments prefixes keys itself |

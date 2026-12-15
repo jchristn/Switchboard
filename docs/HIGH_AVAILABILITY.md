@@ -433,7 +433,7 @@ spec:
       terminationGracePeriodSeconds: 75
       containers:
         - name: switchboard
-          image: jchristn77/switchboard:v7.4.0
+          image: jchristn77/switchboard:v7.4.1
           ports:
             - name: http
               containerPort: 8000

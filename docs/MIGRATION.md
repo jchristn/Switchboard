@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.4.0 to v7.4.1](#upgrading-from-v740-to-v741)
 - [Upgrading from v7.3.x to v7.4.0](#upgrading-from-v73x-to-v740)
 - [Upgrading from v7.3.0 to v7.3.1](#upgrading-from-v730-to-v731)
 - [Upgrading from v7.2.x to v7.3.0](#upgrading-from-v72x-to-v730)
@@ -28,6 +29,27 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.4.0 to v7.4.1
+
+No action is required: replace the package, binary, or images. The database does not change. Upgrade soon if you set
+`SwitchboardHostOptions.OnDemandTlsAllowed`, which v7.4.0 never called.
+
+What you may notice:
+
+- The gateway OpenAPI document shows endpoint and route changes at once. v7.4.0 showed them after a restart.
+- Endpoints returned by the management API have an `OpenApiDocumentation` object. A client built before 7.4.1 that leaves
+  it out of a `PUT` clears it, as with every other endpoint policy field. Send back the whole record you read.
+- `OpenApiDocumentation` in `sb.json` that names no route, or references a missing schema, is now reported as a warning
+  (`OpenApiRouteNotFound`, `OpenApiSchemaNotFound`). It never stops startup.
+- A host `ISharedStateStore` keeps working. Implement the new `RefreshAsync` (extend the time-to-live of an existing key,
+  such as Redis `PEXPIRE`) to close the race it fixes; the default implementation reads and then writes the entry. See
+  [EMBEDDING.md](EMBEDDING.md#shared-state-from-the-host).
+
+Moving back to v7.4.0 is safe: it ignores `OpenApiDocumentation` in the database and `OpenApi.Schemas` in the settings
+file. Documentation stored in the database is dropped when v7.4.0 saves that endpoint.
 
 ---
 
