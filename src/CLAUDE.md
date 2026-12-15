@@ -280,7 +280,8 @@ v6 request policies. The source files are the spec; `docs/POLICIES.md` documents
   `Affinity`, `Authentication` (`ApiKey`, `Jwt`, `Basic`, `ForwardAuth`, `InvokeCallback`), `IpFilter`, `Maintenance`, `RetryPolicy`,
   `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` (null inherits; resolved by
   `HistoryPolicyResolver.Resolve(endpoint, listenerDefault)`), `LoadBalancingKey` (7.4.0, `LoadBalancingKeyPolicy`, the
-  key of the `Hash` mode). Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`; `Connection.Srv` is
+  key of the `Hash` mode), `Action`/`Respond`/`Redirect` and `ResponseRules` (7.4.0, see Request Flow 9b and 15b).
+  Origin surface: `IOriginPolicies` (`HealthCheckRules`, `Connection`; `Connection.Srv` is
   `OriginSrvSettings`, 7.4.0).
 - Copying between runtime and config objects goes through `PolicyCloner`; persistence serializes the whole
   set through `EndpointPolicySet` / `OriginPolicySet` into one `policies_json` column. `Credential.ApiKeyEndpoints`
@@ -982,6 +983,16 @@ gateway-only (the management API rejects them); credential/user changes through 
    `ByteArrayContent` on every attempt
 8. **Rate Limit** → 429 `SlowDown`
 9. **Body size** → 413
+9b. **Endpoint action** (7.4.0, `GatewayService.EndpointActions.cs`): `Action` `Respond` or `Redirect` →
+   `SendEndpointActionAsync` (`StaticResponseRenderer`: bare `{name}` route parameters and `{status}` beside the
+   `HeaderTemplate` variables, values JSON- or HTML-escaped by body content type, control characters stripped from
+   header values, `TryBuildLocation` percent-encodes per URL part, refuses a host part that is not a host[:port], and
+   collapses a leading `//`; an unbuildable location is 500 `redirect_invalid`). `SendGeneratedAsync` sends it with
+   `x-sb-request-id`, `ApplyResponseDecorations`, compression, capture, and HEAD framing; analytics source `Static`,
+   counter `StaticResponses`, `switchboard_static_responses_total`, history tag `sb.action`. Runs before request
+   decompression, body filters, the affinity cookie, WebSockets, the cache, and origin selection. Such endpoints take
+   no origins (`PolicyValidator` `InvalidEndpointAction` with bound origins; `ManagementService.CreateMappingAsync`
+   refuses); origin-only policies are `StaticEndpointIgnoredPolicy` warnings (`PolicyValidator.FindIgnoredForAction`)
 10. **Affinity cookie** decoded and verified (`AffinityCookieCodec`)
 11. **WebSocket**: an upgrade request is tunneled by `ProxyWebSocketAsync()` (`UpgradeTunnel`), HTTP/1.1 only.
     With `Hooks.WebSocketInterceptor` (v7.1.0, `GatewayService.WebSocketInterception.cs`) the factory is resolved
@@ -1042,6 +1053,22 @@ gateway-only (the management API rejects them); credential/user changes through 
     limit+1, `Replay()` prefixes the read bytes). Relays are strictly serial (read, transform, write), no queue.
     `OnUnbufferableResponse.Stream` falls back to EventStream/Stream. Counter `switchboard_response_mode_resolved_total`,
     hook `chunk`, span `hook chunk`.
+15b. **Response rules** (7.4.0, `ResponseRules`, `ResponseRuleEvaluator`): in `ProxyRequest`, region `Response-Rules`,
+    after the retry deferral and stale-if-error and before the cache store, `FindResponseRule` picks the first rule
+    matching the status (`StatusCodeSet`) and optional header (`MatchConditionEvaluator`; Content-Type included). Not
+    for gRPC, forwarded requests (`ProxyAttemptState.Forwarded`), or the cache's revalidation 304; a `Forward` rule is
+    skipped when the request body was streamed. A refresh-only request returns without storing. `Respond`/`Redirect`/
+    `Template` → `SendResponseRuleAsync` (source `Intercepted`; Template renders `ErrorResponseRenderer` with the origin's
+    status or `Template.StatusCode`); `Forward` sets `state.PendingForward` and returns `Completed`, and `DefaultRoute`
+    calls `ForwardForResponseRuleAsync`: one `ProxyRequest` to the rule's HTTP origin
+    (`OriginSelector.AvailableForwardTarget`, first available instance), path from `Forward.Path`
+    (`StaticResponseRenderer.TryBuildPath`, `state.ForwardPathAndQuery`), cache bypassed, no learning, no rules; failure
+    502 `response_rule_forward_failed` (stale-if-error first). The origin response is disposed unread (connection
+    closed); `RecordProxyOutcome` still records the origin's status. `NoteResponseRuleMatch`: counter
+    `ResponseRuleMatches`, `switchboard_response_rules_total`, span tags, history tags `sb.response_rule`,
+    `sb.rule_action`, `sb.origin_status` (only with room under `GatewayDecision.MaxHistoryTags`). Tests:
+    `V74EndpointActionSuites.cs` (`V74Unit_StaticEndpoints`, `V74Unit_ResponseRules`) and `.Integration.cs`
+    (`V74Int_StaticEndpoints`, `V74Int_ResponseRules`)
 16. **Response Handling**: hop-by-hop headers stripped, `x-sb-origin-id` and `x-sb-request-id` added, CORS
     applied (replacing upstream CORS headers only when the policy is enabled), `RateLimit-*` headers, affinity
     `Set-Cookie`, then response `HeaderRules`, then `Compression` (`ResponseCompressor.Decide`; chunked bodies

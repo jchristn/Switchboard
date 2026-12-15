@@ -1516,7 +1516,10 @@
       "hosts": "只有 Host 名稱喺清單內嘅請求先會符合此端點。",
       "headerRules": "標頭規則會新增、設定或移除請求或回應標頭。",
       "hooks": "嵌入應用程式嘅鉤子睇到呢個端點嘅請求或者 WebSocket 訊息。",
-      "match": "只有同時符合 {{summary}} 嘅請求先會用呢個端點。"
+      "match": "只有同時符合 {{summary}} 嘅請求先會用呢個端點。",
+      "respond": "用設定好嘅靜態回應作答，唔會聯絡任何來源伺服器。",
+      "redirect": "用重新導向作答，唔會聯絡任何來源伺服器。",
+      "responseRules": "回應規則可以取代符合條件嘅來源伺服器回應。"
     },
     "colLoadBalancingTip": "用嚟為每個請求揀選來源嘅負載平衡模式。將游標移到數值上可睇其作用。",
     "colActionsTip": "查看、管理路由、查看 JSON、編輯或刪除端點。",
@@ -1586,7 +1589,15 @@
     "routeJsonTitle": "路由 JSON",
     "mappingActionsFor": "去 {{name}} 嘅對應嘅操作",
     "menuJsonMappingTip": "用管理 API 傳回嘅原始 JSON 顯示呢個來源對應。",
-    "mappingJsonTitle": "來源對應 JSON"
+    "mappingJsonTitle": "來源對應 JSON",
+    "updatedDetached": "端點已更新；因為佢唔經來源伺服器作答，已移除 {{number}} 個來源伺服器對應。",
+    "settingsSavedDetached": "設定已儲存；因為端點唔經來源伺服器作答，已移除 {{number}} 個來源伺服器對應。",
+    "lbNoOriginTip": "呢個端點唔經來源伺服器作答（靜態回應或重新導向），所以冇負載平衡。",
+    "sectionAction": "動作",
+    "sectionActionTip": "端點係代理去來源伺服器，定係自己用靜態回應或重新導向作答。",
+    "actionNoOrigins": "呢個端點唔經來源伺服器作答。佢唔使來源伺服器，負載平衡、重試同親和性設定都唔會用到。認證、IP 過濾、速率限制、CORS、維護同壓縮照樣適用。",
+    "actionDetachWarning": "儲存時會移除呢個端點嘅 {{number}} 個來源伺服器對應，因為唔經來源伺服器作答嘅端點唔可以列出來源伺服器。",
+    "originsStaticNote": "呢個端點唔經來源伺服器作答，所以唔用來源伺服器。請移除呢度列出嘅對應，或者將動作改返做 Proxy。"
   },
   "users": {
     "title": "用戶",
@@ -2391,7 +2402,8 @@
       "compression": "壓縮",
       "cache": "回應快取",
       "history": "歷史記錄",
-      "hooks": "鉤子"
+      "hooks": "鉤子",
+      "responseRules": "回應規則"
     },
     "hosts": {
       "help": "呢個端點服務嘅主機名稱：精確名稱、'*.example.com' 或者 '*'。留空就服務任何主機。主機符合嘅端點會優先於唔分主機嘅端點。",
@@ -3028,7 +3040,10 @@
       "hooks": "鉤子",
       "match": "配對條件",
       "basicAuth": "Basic 認證",
-      "forwardAuth": "轉發認證"
+      "forwardAuth": "轉發認證",
+      "respond": "靜態",
+      "redirect": "重新導向",
+      "responseRules": "回應規則"
     },
     "origin": {
       "healthRules": "健康檢查規則",
@@ -3474,7 +3489,34 @@
       "acmeDnsWebhookUrl": "Webhook URL 一定要係絕對嘅 http 或 https URL。",
       "acmeDnsTsigAlgorithm": "唔支援嘅 TSIG 演算法:{{value}}。",
       "acmeDnsTsigPair": "TSIG 金鑰名稱同秘密要一齊設定,或者兩樣都唔設。",
-      "acmeDnsRequired": "揀咗嘅 DNS 供應商需要 {{field}}。"
+      "acmeDnsRequired": "揀咗嘅 DNS 供應商需要 {{field}}。",
+      "staticStatus": "{{where}}：狀態碼一定要係 200 至 599 嘅整數。",
+      "staticContentType": "{{where}}：'{{value}}' 唔係有效嘅內容類型。",
+      "staticBodyTooLong": "{{where}}：內文超過 {{max}} 個字元。",
+      "staticTemplateVariable": "{{where}}：唔認識嘅範本變數 '{{name}}'。",
+      "staticHeadersTooMany": "{{where}}：最多 {{max}} 個回應標頭。",
+      "staticHeaderName": "{{where}}：'{{name}}' 唔係有效嘅標頭名稱。",
+      "staticHeaderProtected": "{{where}}：'{{name}}' 係逐跳或分幀標頭，唔可以設定。",
+      "staticHeaderContentType": "{{where}}：請用內容類型欄設定 Content-Type，唔好當標頭設定。",
+      "staticHeaderLineBreak": "{{where}}：標頭 '{{name}}' 嘅值唔可以有換行。",
+      "redirectStatus": "{{where}}：重新導向狀態一定要係 301、302、303、307 或 308。",
+      "locationRequired": "{{where}}：{{field}} 係必填。",
+      "locationWhitespace": "{{where}}：{{field}} 唔可以有空格、Tab 或換行。",
+      "locationHost": "{{where}}：{{field}} 需要主機，而且唔可以有用戶資料或反斜線。",
+      "locationScheme": "{{where}}：{{field}} 一定要用 http、https 或 {scheme}。",
+      "locationRelative": "{{where}}：{{field}} 一定要係絕對 http 或 https URL，或者以 / 開頭。",
+      "locationProtocolRelative": "{{where}}：{{field}} 唔可以用 // 或 /\\ 開頭。",
+      "responseRulesTooMany": "最多 {{max}} 條回應規則。",
+      "responseRuleName": "{{where}}：名稱一定要係 1 至 {{max}} 個字母、數字、'_'、'.' 或 '-'。",
+      "responseRuleNameDuplicate": "{{where}}：另一條規則用咗同一個名稱。",
+      "responseRuleStatusCodes": "{{where}}：狀態碼一定要係 100 至 599 嘅狀態碼或範圍，例如 404 或 500-599。",
+      "responseRuleHeader": "{{where}}：'{{value}}' 唔係有效嘅標頭名稱。",
+      "responseRuleOperator": "{{where}}：運算子 {{op}} 唔可以檢查回應標頭。",
+      "responseRuleValue": "{{where}}：運算子 {{op}} 需要一個值。",
+      "responseRuleRegex": "{{where}}：個值唔係有效嘅正規表示式。",
+      "responseRuleTemplateStatus": "{{where}}：範本狀態一定要係 0 或 400 至 599。",
+      "responseRuleTemplateKeep": "{{where}}：保留來源伺服器狀態嘅範本需要 400-599 之內嘅狀態碼，或者請設定範本狀態。",
+      "responseRuleForwardOrigin": "{{where}}：請揀要轉發去嘅來源伺服器。"
     },
     "showTip": "以純文字顯示密鑰，方便你核對。請確保冇人睇到你嘅螢幕。",
     "hideTip": "再次遮蔽密鑰。",
@@ -3517,7 +3559,8 @@
       "compression": "為支援壓縮嘅客戶端壓縮來自源站嘅回應（Brotli、gzip、Deflate），亦可以選擇解壓縮已壓縮嘅請求主體。預設關閉。",
       "cache": "儲存來源嘅回應，並用快取答覆重複請求，跟從來源嘅 Cache-Control、Expires、ETag、Last-Modified 同 Vary。",
       "history": "呢個端點有幾多請求寫入請求歷史記錄。",
-      "hooks": "由嵌入 Switchboard 嘅應用程式指定嘅程式碼鉤子。呢度只可以睇。"
+      "hooks": "由嵌入 Switchboard 嘅應用程式指定嘅程式碼鉤子。呢度只可以睇。",
+      "responseRules": "作用喺來源伺服器回應嘅有序規則：第一條符合嘅規則會將佢換成靜態頁面、重新導向或者錯誤範本，或者將請求送去另一個來源伺服器。"
     },
     "badgeTips": {
       "none": "此端點未啟用任何 v6 策略：冇內建驗證、速率限制、CORS 覆寫、維護、固定、IP 篩選、親和性 cookie、主機限制或標頭規則。",
@@ -3538,7 +3581,10 @@
       "hooks": "嵌入 Switchboard 嘅應用程式嘅決策鉤子或者 WebSocket 攔截器喺呢個端點上運行。",
       "match": "請求仲要符合：{{summary}}",
       "basicAuth": "已啟用 HTTP Basic 認證。",
-      "forwardAuth": "已啟用經外部服務嘅轉發認證。"
+      "forwardAuth": "已啟用經外部服務嘅轉發認證。",
+      "respond": "呢個端點用設定好嘅靜態回應作答，唔會聯絡任何來源伺服器。",
+      "redirect": "呢個端點用重新導向作答，唔會聯絡任何來源伺服器。",
+      "responseRules": "回應規則可以取代符合條件嘅來源伺服器回應。"
     },
     "cache": {
       "help": "快取會跟從來源嘅標頭：Cache-Control、Expires、ETag、Last-Modified 同 Vary 決定儲存咩同儲存幾耐。no-store、private、Set-Cookie 同 Vary: * 嘅回應永遠唔會儲存。呢個端點嘅每個回應都會帶 X-Cache（HIT、MISS、REVALIDATED 或者 BYPASS）。",
@@ -3867,6 +3913,100 @@
         "regex": "遮蔽規則 {{n}}：正規表達式無效：{{error}}",
         "hashKey": "雜湊密鑰最少要有 {{min}} 個字元。"
       }
+    },
+    "action": {
+      "label": "動作",
+      "tip": "請求通過前面所有政策（IP 過濾、認證、速率限制、CORS）之後，端點點樣處理佢。",
+      "options": {
+        "Proxy": "代理去來源伺服器",
+        "Respond": "靜態回應",
+        "Redirect": "重新導向"
+      },
+      "tips": {
+        "Proxy": "將請求轉發去端點嘅其中一個來源伺服器（預設）。",
+        "Respond": "用呢度設定嘅狀態、標頭同內文作答。唔會聯絡來源伺服器，所以端點唔使來源伺服器。",
+        "Redirect": "用重新導向去呢度設定嘅 Location 作答。唔會聯絡來源伺服器，所以端點唔使來源伺服器。"
+      },
+      "respondTitle": "靜態回應",
+      "redirectTitle": "重新導向",
+      "statusCode": "狀態碼",
+      "statusCodeTip": "回應嘅 HTTP 狀態，200 至 599。",
+      "contentType": "內容類型",
+      "contentTypeTip": "內文嘅 Content-Type。留空就用 text/plain; charset=utf-8。JSON 或者 HTML 內容類型會將範本變數填入嘅值編碼。",
+      "body": "內文",
+      "bodyTip": "回應內文。{request_id}、{path}、{header:X}、{query:x} 等變數同路由參數（/docs/{*rest} 嘅 {rest}）會按每個請求填入。",
+      "bodyHint": "最多 {{max}} 個字元。留空就唔送內文。",
+      "headers": "回應標頭",
+      "headersTip": "加落回應嘅標頭。值係範本。逐跳標頭、分幀標頭同 Content-Type 唔可以喺呢度設定。",
+      "headersHint": "{{number}} 個，最多 {{max}} 個。",
+      "location": "Location",
+      "locationTip": "客戶端被送去嘅位置：絕對 http 或 https URL（或者 {scheme}://...），或者以 / 開頭嘅路徑。變數同路由參數會按每個請求填入同編碼。",
+      "locationHint": "例如路由 /docs/{*rest} 對應 https://example.com/docs/{rest}。",
+      "preserveQuery": "保留查詢字串",
+      "preserveQueryTip": "Location 冇自己嘅查詢字串時，加上請求嘅查詢字串。",
+      "redirectStatusTip": "重新導向狀態。301 同 308 係永久；302、303 同 307 係臨時。307 同 308 保留請求方法同內文。",
+      "redirectStatuses": {
+        "301": "301 Moved Permanently",
+        "302": "302 Found",
+        "303": "303 See Other",
+        "307": "307 Temporary Redirect",
+        "308": "308 Permanent Redirect"
+      },
+      "redirectStatusTips": {
+        "301": "永久；客戶端可能將 POST 改成 GET。",
+        "302": "臨時（預設）；客戶端可能將 POST 改成 GET。",
+        "303": "臨時；客戶端用 GET 攞 Location。",
+        "307": "臨時；保留方法同內文。",
+        "308": "永久；保留方法同內文。"
+      },
+      "redirectStatusUnknownTip": "呢個儀表板冇提供嘅狀態；伺服器儲存時會拒絕。",
+      "ignoredNote": "呢個端點唔經來源伺服器作答（{{action}}），所以呢部分嘅設定唔會用到。"
+    },
+    "responseRules": {
+      "help": "規則喺重試之後按次序對來源伺服器嘅最終回應檢查。第一條狀態碼（同可選標頭）符合嘅規則會取代回應；其餘處理（CORS、回應標頭規則、壓縮）照樣適用。冇規則符合嘅回應會原封不動咁轉發。",
+      "rule": "規則 {{n}}",
+      "ruleNamed": "規則 {{n}}：{{name}}",
+      "ruleTip": "一條回應規則。排前嘅規則優先；用箭咀調整次序。",
+      "name": "名稱",
+      "nameTip": "用喺日誌、指標同歷史標籤嘅可選名稱：字母、數字、'_'、'.' 或 '-'，最多 64 個字元，喺端點入面唯一。",
+      "action": "動作",
+      "actionTip": "規則符合時會做乜。",
+      "actions": {
+        "Respond": "靜態回應",
+        "Redirect": "重新導向",
+        "Template": "錯誤範本",
+        "Forward": "轉發去另一個來源伺服器"
+      },
+      "actionTips": {
+        "Respond": "用下面設定嘅靜態回應取代來源伺服器嘅回應。",
+        "Redirect": "用重新導向取代來源伺服器嘅回應。",
+        "Template": "用該狀態嘅全域錯誤回應範本取代來源伺服器嘅內文。",
+        "Forward": "將請求送去另一個來源伺服器一次，改為轉發嗰個來源伺服器嘅回應。"
+      },
+      "match": "條件",
+      "matchTip": "規則適用嘅來源伺服器回應：佢嘅狀態，同可選嘅一個標頭。",
+      "statusCodes": "狀態碼",
+      "statusCodesTip": "規則適用嘅來源伺服器狀態，用狀態碼同範圍表示：404 或 500-599,404。",
+      "header": "回應標頭",
+      "headerTip": "可選嘅來源伺服器回應標頭，一齊檢查。留空就淨係睇狀態。",
+      "operator": "運算子",
+      "operatorTip": "點樣檢查標頭。淨係喺有標頭名稱時用。",
+      "value": "值",
+      "valueTip": "運算子同標頭比較嘅值。Present 同 Absent 唔會用。",
+      "ignoreCase": "忽略大細楷",
+      "ignoreCaseTip": "比較標頭值時唔分大細楷。",
+      "templateStatus": "狀態碼",
+      "templateStatusTip": "範本回應嘅狀態，400 至 599，或者 0 代表保留來源伺服器嘅狀態。",
+      "templateStatusHint": "0 保留來源伺服器嘅狀態；咁符合嘅狀態就一定要喺 400-599 之內。",
+      "forwardOrigin": "來源伺服器",
+      "forwardOriginTip": "請求要送去嘅來源伺服器識別碼。佢一定要存在，但唔使對應到呢個端點。",
+      "forwardPath": "路徑",
+      "forwardPathTip": "轉發請求嘅可選路徑，以 / 開頭。留空就保留請求嘅路徑。會填入變數同路由參數。",
+      "forwardPathHint": "除非路徑有自己嘅查詢字串，否則會保留請求嘅查詢字串。",
+      "removeTip": "移除呢條回應規則。",
+      "add": "新增回應規則",
+      "addTip": "喺清單尾加一條規則。",
+      "fullTip": "一個端點最多有 {{max}} 條回應規則。"
     }
   },
   "copy": {
@@ -4850,7 +4990,9 @@
         "TooLarge": "請求太大",
         "Timeout": "來源伺服器逾時",
         "NoOrigin": "冇可用嘅來源伺服器",
-        "Hook": "決策鉤子"
+        "Hook": "決策鉤子",
+        "Static": "靜態端點",
+        "Intercepted": "回應規則"
       },
       "latency": {
         "totalTitle": "總時間百分位數",

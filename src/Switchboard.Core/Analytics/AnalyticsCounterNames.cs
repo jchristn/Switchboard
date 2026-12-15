@@ -344,6 +344,18 @@ namespace Switchboard.Core.Analytics
         public const string OriginWaitTimeouts = "OriginWaitTimeouts";
 
         /// <summary>
+        /// Requests an endpoint answered itself with its <c>Action</c> <c>Respond</c> or <c>Redirect</c> (7.4.0). Dimensions:
+        /// listener, endpoint.
+        /// </summary>
+        public const string StaticResponses = "StaticResponses";
+
+        /// <summary>
+        /// Origin responses replaced by a response rule (<c>ResponseRules</c>, 7.4.0), counted against the origin whose
+        /// response was replaced. Dimensions: listener, endpoint, origin.
+        /// </summary>
+        public const string ResponseRuleMatches = "ResponseRuleMatches";
+
+        /// <summary>
         /// Every counter name, in catalog order.
         /// </summary>
         public static IReadOnlyList<string> All { get; } = new string[]
@@ -412,7 +424,9 @@ namespace Switchboard.Core.Analytics
             AcmeRenewals,
             AcmeRenewalFailures,
             OriginWaits,
-            OriginWaitTimeouts
+            OriginWaitTimeouts,
+            StaticResponses,
+            ResponseRuleMatches
         };
 
         /// <summary>
@@ -484,7 +498,9 @@ namespace Switchboard.Core.Analytics
             Define(AcmeRenewals),
             Define(AcmeRenewalFailures),
             Define(OriginWaits, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
-            Define(OriginWaitTimeouts, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint)
+            Define(OriginWaitTimeouts, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(StaticResponses, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint),
+            Define(ResponseRuleMatches, AnalyticsDimensionEnum.Listener, AnalyticsDimensionEnum.Endpoint, AnalyticsDimensionEnum.Origin)
         };
 
         #endregion

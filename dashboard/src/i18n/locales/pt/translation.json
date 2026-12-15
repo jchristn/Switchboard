@@ -1516,7 +1516,10 @@
       "hosts": "Apenas os pedidos para os nomes de Host listados correspondem a este endpoint.",
       "headerRules": "As regras de cabeçalhos adicionam, definem ou removem cabeçalhos de pedido ou de resposta.",
       "hooks": "Os hooks da aplicação incorporadora veem as requisições ou as mensagens WebSocket deste endpoint.",
-      "match": "Só os pedidos que também cumprem {{summary}} usam este endpoint."
+      "match": "Só os pedidos que também cumprem {{summary}} usam este endpoint.",
+      "respond": "Responde com uma resposta estática configurada; nenhuma origem é contatada.",
+      "redirect": "Responde com um redirecionamento; nenhuma origem é contatada.",
+      "responseRules": "Regras de resposta podem substituir respostas da origem que correspondam."
     },
     "colLoadBalancingTip": "Modo de balanceamento de carga usado para escolher uma origem para cada pedido. Passe o cursor sobre um valor para ver o que faz.",
     "colActionsTip": "Ver, gerir rotas, ver JSON, editar ou eliminar o endpoint.",
@@ -1586,7 +1589,15 @@
     "routeJsonTitle": "JSON da rota",
     "mappingActionsFor": "Ações do mapeamento para {{name}}",
     "menuJsonMappingTip": "Mostra o mapeamento de origem como o JSON bruto retornado pela API de gerenciamento.",
-    "mappingJsonTitle": "JSON do mapeamento de origem"
+    "mappingJsonTitle": "JSON do mapeamento de origem",
+    "updatedDetached": "Endpoint atualizado; {{number}} mapeamentos de origem foram removidos porque ele responde sem origem.",
+    "settingsSavedDetached": "Configurações salvas; {{number}} mapeamentos de origem foram removidos porque o endpoint responde sem origem.",
+    "lbNoOriginTip": "Este endpoint responde sem origem (resposta estática ou redirecionamento), então não há balanceamento de carga.",
+    "sectionAction": "Ação",
+    "sectionActionTip": "Se o endpoint encaminha às origens ou responde por conta própria com uma resposta estática ou um redirecionamento.",
+    "actionNoOrigins": "Este endpoint responde sem origem. Ele não precisa de servidores de origem, e as configurações de balanceamento de carga, novas tentativas e afinidade não são usadas. Autenticação, filtro de IP, limite de taxa, CORS, manutenção e compressão continuam valendo.",
+    "actionDetachWarning": "Ao salvar, os {{number}} mapeamentos de origem deste endpoint são removidos, porque um endpoint que responde sem origem não pode listar origens.",
+    "originsStaticNote": "Este endpoint responde sem origem, então não usa servidores de origem. Remova os mapeamentos listados aqui ou volte a ação para Proxy."
   },
   "users": {
     "title": "Utilizadores",
@@ -2397,7 +2408,8 @@
       "compression": "Compressão",
       "cache": "Cache de respostas",
       "history": "Histórico",
-      "hooks": "Hooks"
+      "hooks": "Hooks",
+      "responseRules": "Regras de resposta"
     },
     "hosts": {
       "help": "Nomes de host servidos por este endpoint: um nome exato, '*.example.com' ou '*'. Deixe vazio para servir qualquer host. Os endpoints com um host correspondente têm prioridade sobre os endpoints independentes do host.",
@@ -3034,7 +3046,10 @@
       "hooks": "Hooks",
       "match": "Condições",
       "basicAuth": "Auth Basic",
-      "forwardAuth": "Auth delegada"
+      "forwardAuth": "Auth delegada",
+      "respond": "Estático",
+      "redirect": "Redirecionamento",
+      "responseRules": "Regras de resposta"
     },
     "origin": {
       "healthRules": "Regras de verificação de estado",
@@ -3480,7 +3495,34 @@
       "acmeDnsWebhookUrl": "A URL do webhook deve ser uma URL http ou https absoluta.",
       "acmeDnsTsigAlgorithm": "Algoritmo TSIG não suportado: {{value}}.",
       "acmeDnsTsigPair": "Informe o nome e o segredo da chave TSIG juntos, ou nenhum dos dois.",
-      "acmeDnsRequired": "{{field}} é obrigatório para o provedor DNS selecionado."
+      "acmeDnsRequired": "{{field}} é obrigatório para o provedor DNS selecionado.",
+      "staticStatus": "{{where}}: o código de status deve ser um número inteiro de 200 a 599.",
+      "staticContentType": "{{where}}: '{{value}}' não é um tipo de conteúdo válido.",
+      "staticBodyTooLong": "{{where}}: o corpo tem mais de {{max}} caracteres.",
+      "staticTemplateVariable": "{{where}}: variável de modelo desconhecida '{{name}}'.",
+      "staticHeadersTooMany": "{{where}}: no máximo {{max}} cabeçalhos de resposta.",
+      "staticHeaderName": "{{where}}: '{{name}}' não é um nome de cabeçalho válido.",
+      "staticHeaderProtected": "{{where}}: '{{name}}' é um cabeçalho hop-by-hop ou de enquadramento e não pode ser definido.",
+      "staticHeaderContentType": "{{where}}: defina Content-Type pelo campo tipo de conteúdo, não como cabeçalho.",
+      "staticHeaderLineBreak": "{{where}}: o valor do cabeçalho '{{name}}' não deve conter quebras de linha.",
+      "redirectStatus": "{{where}}: o status de redirecionamento deve ser 301, 302, 303, 307 ou 308.",
+      "locationRequired": "{{where}}: {{field}} é obrigatório.",
+      "locationWhitespace": "{{where}}: {{field}} não deve conter espaços, tabulações ou quebras de linha.",
+      "locationHost": "{{where}}: {{field}} precisa de um host, sem informações de usuário nem barras invertidas.",
+      "locationScheme": "{{where}}: {{field}} deve usar http, https ou {scheme}.",
+      "locationRelative": "{{where}}: {{field}} deve ser uma URL http ou https absoluta ou começar com /.",
+      "locationProtocolRelative": "{{where}}: {{field}} não deve começar com // ou /\\.",
+      "responseRulesTooMany": "No máximo {{max}} regras de resposta.",
+      "responseRuleName": "{{where}}: o nome deve ter de 1 a {{max}} letras, dígitos, '_', '.' ou '-'.",
+      "responseRuleNameDuplicate": "{{where}}: outra regra tem o mesmo nome.",
+      "responseRuleStatusCodes": "{{where}}: os códigos de status devem ser códigos ou intervalos de 100 a 599, como 404 ou 500-599.",
+      "responseRuleHeader": "{{where}}: '{{value}}' não é um nome de cabeçalho válido.",
+      "responseRuleOperator": "{{where}}: o operador {{op}} não pode testar um cabeçalho de resposta.",
+      "responseRuleValue": "{{where}}: o operador {{op}} exige um valor.",
+      "responseRuleRegex": "{{where}}: o valor não é uma expressão regular válida.",
+      "responseRuleTemplateStatus": "{{where}}: o status do modelo deve ser 0 ou de 400 a 599.",
+      "responseRuleTemplateKeep": "{{where}}: um modelo que mantém o status da origem exige códigos de status entre 400 e 599, ou defina um status de modelo.",
+      "responseRuleForwardOrigin": "{{where}}: escolha a origem para onde enviar."
     },
     "showTip": "Revela o segredo em texto simples para que o possa verificar. Certifique-se de que ninguém consegue ver o seu ecrã.",
     "hideTip": "Volta a ocultar o segredo.",
@@ -3523,7 +3565,8 @@
       "compression": "Comprime as respostas da origem (Brotli, gzip, Deflate) para os clientes que a aceitam e, opcionalmente, descomprime os corpos dos pedidos comprimidos. Desativada por padrão.",
       "cache": "Guarda as respostas da origem e responde a pedidos repetidos a partir da cache, respeitando os cabeçalhos Cache-Control, Expires, ETag, Last-Modified e Vary da origem.",
       "history": "Quantas requisições deste endpoint são gravadas no histórico de requisições.",
-      "hooks": "Hooks de código nomeados pela aplicação que incorpora o Switchboard. Aqui apenas para leitura."
+      "hooks": "Hooks de código nomeados pela aplicação que incorpora o Switchboard. Aqui apenas para leitura.",
+      "responseRules": "Regras ordenadas sobre a resposta da origem: a primeira que corresponde a substitui por uma página estática, um redirecionamento ou o modelo de erro, ou envia a requisição a outra origem."
     },
     "badgeTips": {
       "none": "Nenhuma política v6 está ativa neste endpoint: sem autenticação incorporada, limite de taxa, substituição de CORS, manutenção, fixação, filtro de IP, cookie de afinidade, restrição de anfitrião ou regras de cabeçalhos.",
@@ -3544,7 +3587,10 @@
       "hooks": "Um hook de decisão ou um interceptador de WebSocket da aplicação que incorpora o Switchboard é executado neste endpoint.",
       "match": "Os pedidos também têm de cumprir: {{summary}}",
       "basicAuth": "A autenticação HTTP Basic está ativa.",
-      "forwardAuth": "A autenticação delegada a um serviço externo está ativa."
+      "forwardAuth": "A autenticação delegada a um serviço externo está ativa.",
+      "respond": "Este endpoint responde com uma resposta estática configurada; nenhuma origem é contatada.",
+      "redirect": "Este endpoint responde com um redirecionamento; nenhuma origem é contatada.",
+      "responseRules": "Regras de resposta podem substituir respostas da origem que correspondam."
     },
     "cache": {
       "help": "As respostas em cache seguem os cabeçalhos da origem: Cache-Control, Expires, ETag, Last-Modified e Vary decidem o que é guardado e durante quanto tempo. As respostas com no-store, private, Set-Cookie ou Vary: * nunca são guardadas. Todas as respostas deste endpoint incluem X-Cache (HIT, MISS, REVALIDATED ou BYPASS).",
@@ -3873,6 +3919,100 @@
         "regex": "Regra de ocultação {{n}}: expressão regular inválida: {{error}}",
         "hashKey": "A chave de hash deve ter pelo menos {{min}} caracteres."
       }
+    },
+    "action": {
+      "label": "Ação",
+      "tip": "O que o endpoint faz com uma requisição depois que todas as políticas anteriores (filtro de IP, autenticação, limite de taxa, CORS) passaram.",
+      "options": {
+        "Proxy": "Encaminhar às origens",
+        "Respond": "Resposta estática",
+        "Redirect": "Redirecionamento"
+      },
+      "tips": {
+        "Proxy": "Encaminhar a requisição a um dos servidores de origem do endpoint (padrão).",
+        "Respond": "Responder com o status, os cabeçalhos e o corpo configurados aqui. Nenhuma origem é contatada, então o endpoint não precisa de servidores de origem.",
+        "Redirect": "Responder com um redirecionamento para a Location configurada aqui. Nenhuma origem é contatada, então o endpoint não precisa de servidores de origem."
+      },
+      "respondTitle": "Resposta estática",
+      "redirectTitle": "Redirecionamento",
+      "statusCode": "Código de status",
+      "statusCodeTip": "Status HTTP da resposta, de 200 a 599.",
+      "contentType": "Tipo de conteúdo",
+      "contentTypeTip": "Content-Type do corpo. Vazio usa text/plain; charset=utf-8. Com um tipo JSON ou HTML, os valores inseridos pelas variáveis de modelo são codificados.",
+      "body": "Corpo",
+      "bodyTip": "Corpo da resposta. Variáveis como {request_id}, {path}, {header:X}, {query:x} e parâmetros de rota ({rest} para /docs/{*rest}) são preenchidas a cada requisição.",
+      "bodyHint": "Até {{max}} caracteres. Vazio não envia corpo.",
+      "headers": "Cabeçalhos de resposta",
+      "headersTip": "Cabeçalhos adicionados à resposta. Os valores são modelos. Cabeçalhos hop-by-hop e de enquadramento e Content-Type não podem ser definidos aqui.",
+      "headersHint": "{{number}} de no máximo {{max}}.",
+      "location": "Location",
+      "locationTip": "Para onde o cliente é enviado: uma URL http ou https absoluta (ou {scheme}://...) ou um caminho começando com /. Variáveis e parâmetros de rota são preenchidos e codificados a cada requisição.",
+      "locationHint": "Por exemplo https://example.com/docs/{rest} para a rota /docs/{*rest}.",
+      "preserveQuery": "Manter a query string",
+      "preserveQueryTip": "Acrescentar a query string da requisição à Location quando ela não tiver uma própria.",
+      "redirectStatusTip": "Status de redirecionamento. 301 e 308 são permanentes; 302, 303 e 307 são temporários. 307 e 308 mantêm o método e o corpo.",
+      "redirectStatuses": {
+        "301": "301 Moved Permanently",
+        "302": "302 Found",
+        "303": "303 See Other",
+        "307": "307 Temporary Redirect",
+        "308": "308 Permanent Redirect"
+      },
+      "redirectStatusTips": {
+        "301": "Permanente; clientes podem trocar POST por GET.",
+        "302": "Temporário (padrão); clientes podem trocar POST por GET.",
+        "303": "Temporário; o cliente busca a Location com GET.",
+        "307": "Temporário; o método e o corpo são mantidos.",
+        "308": "Permanente; o método e o corpo são mantidos."
+      },
+      "redirectStatusUnknownTip": "Um status que este painel não oferece; o servidor o recusa ao salvar.",
+      "ignoredNote": "Este endpoint responde sem origem ({{action}}), então as configurações desta seção não são usadas."
+    },
+    "responseRules": {
+      "help": "As regras são verificadas em ordem contra a resposta final da origem, depois das novas tentativas. A primeira cujos códigos de status (e cabeçalho opcional) correspondem substitui a resposta; o resto do pipeline (CORS, regras de cabeçalhos de resposta, compressão) continua valendo. Respostas sem regra correspondente são repassadas sem alteração.",
+      "rule": "Regra {{n}}",
+      "ruleNamed": "Regra {{n}}: {{name}}",
+      "ruleTip": "Uma regra de resposta. Regras anteriores têm prioridade; use as setas para reordenar.",
+      "name": "Nome",
+      "nameTip": "Nome opcional usado em logs, métricas e tags do histórico: letras, dígitos, '_', '.' ou '-', até 64 caracteres, único no endpoint.",
+      "action": "Ação",
+      "actionTip": "O que acontece quando a regra corresponde.",
+      "actions": {
+        "Respond": "Resposta estática",
+        "Redirect": "Redirecionamento",
+        "Template": "Modelo de erro",
+        "Forward": "Enviar a outra origem"
+      },
+      "actionTips": {
+        "Respond": "Substituir a resposta da origem pela resposta estática configurada abaixo.",
+        "Redirect": "Substituir a resposta da origem por um redirecionamento.",
+        "Template": "Substituir o corpo da origem pelo modelo global de resposta de erro para o status.",
+        "Forward": "Enviar a requisição uma vez a outra origem e repassar a resposta dessa origem no lugar."
+      },
+      "match": "Correspondência",
+      "matchTip": "A resposta da origem à qual a regra se aplica: seu status e, opcionalmente, um de seus cabeçalhos.",
+      "statusCodes": "Códigos de status",
+      "statusCodesTip": "Status da origem aos quais a regra se aplica, como códigos e intervalos: 404 ou 500-599,404.",
+      "header": "Cabeçalho de resposta",
+      "headerTip": "Cabeçalho opcional da resposta da origem a testar também. Vazio corresponde só pelo status.",
+      "operator": "Operador",
+      "operatorTip": "Como o cabeçalho é testado. Usado apenas com um nome de cabeçalho.",
+      "value": "Valor",
+      "valueTip": "Valor com o qual o operador compara o cabeçalho. Não usado por Present e Absent.",
+      "ignoreCase": "Ignorar maiúsculas",
+      "ignoreCaseTip": "Comparar o valor do cabeçalho sem diferenciar maiúsculas e minúsculas.",
+      "templateStatus": "Código de status",
+      "templateStatusTip": "Status da resposta com modelo, de 400 a 599, ou 0 para manter o status da origem.",
+      "templateStatusHint": "0 mantém o status da origem; os status correspondentes devem então estar entre 400 e 599.",
+      "forwardOrigin": "Origem",
+      "forwardOriginTip": "Identificador do servidor de origem para onde enviar a requisição. Ele deve existir; não precisa estar mapeado a este endpoint.",
+      "forwardPath": "Caminho",
+      "forwardPathTip": "Caminho opcional da requisição encaminhada, começando com /. Vazio mantém o caminho da requisição. Variáveis e parâmetros de rota são preenchidos.",
+      "forwardPathHint": "A query string da requisição é mantida, a menos que o caminho tenha uma própria.",
+      "removeTip": "Remover esta regra de resposta.",
+      "add": "Adicionar regra de resposta",
+      "addTip": "Adicionar uma regra ao fim da lista.",
+      "fullTip": "Um endpoint tem no máximo {{max}} regras de resposta."
     }
   },
   "copy": {
@@ -4870,7 +5010,9 @@
         "TooLarge": "Pedido demasiado grande",
         "Timeout": "Tempo limite da origem",
         "NoOrigin": "Nenhuma origem disponível",
-        "Hook": "Hook de decisão"
+        "Hook": "Hook de decisão",
+        "Static": "Endpoint estático",
+        "Intercepted": "Regra de resposta"
       },
       "latency": {
         "totalTitle": "Percentis do tempo total",

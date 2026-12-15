@@ -1926,9 +1926,9 @@ without a restart. All of them are off by default. This section shows one exampl
 evaluation order, and status code).
 
 The order of evaluation for a request is: endpoint match (listener, host, conditions, path) → IP filter (`403`) →
-maintenance (`503`) → authentication (API key, JWT, Basic, forward auth: `401`, or the forward auth service's answer) → rate limit (`429`) → body size (`413`) → WebSocket upgrade →
+maintenance (`503`) → authentication (API key, JWT, Basic, forward auth: `401`, or the forward auth service's answer) → rate limit (`429`) → body size (`413`) → endpoint action (`Respond` or `Redirect` answer here) → WebSocket upgrade →
 origin selection (pinning, canary, health, priority, affinity cookie, sticky hash, mode) → proxy with
-retries and timeouts (`502`/`504`) → response decoration (CORS, rate-limit headers, cookies, header rules).
+retries and timeouts (`502`/`504`) → response rules → response decoration (CORS, rate-limit headers, cookies, header rules).
 
 ### Host Routing and Match Conditions
 
@@ -2266,6 +2266,56 @@ generates:
   { "StatusCode": 502, "ContentType": "text/html", "Body": "<h1>Temporarily unavailable</h1><p>Reference {request_id}</p>" }
 ]
 ```
+
+### Static Responses and Redirects
+
+An endpoint can answer by itself, with no origin: set `Action` to `Respond` or `Redirect` (the default is `Proxy`).
+Authentication, rate limits, CORS, header rules, and compression apply as usual. Bodies, headers, and locations are
+templates: `{path}`, `{host}`, `{query:x}`, `{header:X}`, route parameters by name (`{rest}` for `/docs/{*rest}`), and
+`{status}`; values are escaped for JSON or HTML bodies, stripped of line breaks in headers, and percent-encoded in a
+`Location`, which can never become a redirect to another host. Such endpoints take no origins.
+
+```json
+{
+  "Identifier": "robots",
+  "Unauthenticated": { "ParameterizedUrls": { "GET": ["/robots.txt"] } },
+  "Action": "Respond",
+  "Respond": { "ContentType": "text/plain; charset=utf-8", "Body": "User-agent: *\nDisallow: /admin/\n" }
+},
+{
+  "Identifier": "v1-retired",
+  "Unauthenticated": { "ParameterizedUrls": { "GET": ["/v1/{*rest}"] } },
+  "Action": "Respond",
+  "Respond": { "StatusCode": 410, "ContentType": "application/json", "Body": "{ \"error\": \"v1 was retired\", \"path\": \"{path}\" }" }
+},
+{
+  "Identifier": "docs-moved",
+  "Unauthenticated": { "ParameterizedUrls": { "GET": ["/docs/{*rest}"] } },
+  "Action": "Redirect",
+  "Redirect": { "StatusCode": 301, "Location": "https://example.com/docs/{rest}", "PreserveQuery": true }
+}
+```
+
+See [Action, Respond, and Redirect](docs/POLICIES.md#action-respond-and-redirect).
+
+### Response Rules
+
+`ResponseRules` replace an origin's final response (after retries and failover) before any of its body is sent: the
+first rule whose status list (and optional header condition) matches answers with a static response, a redirect,
+Switchboard's own error template, or forwards the request once to another origin. Intercepted responses are never
+cached, and an intercepted `5xx` still counts toward passive health ejection. gRPC and WebSockets are not
+intercepted.
+
+```json
+"ResponseRules": [
+  { "Name": "friendly-404", "Match": { "StatusCodes": "404" },
+    "Respond": { "StatusCode": 404, "ContentType": "text/html; charset=utf-8", "Body": "<h1>Not found</h1><p>{path}</p>" } },
+  { "Name": "hide-errors", "Match": { "StatusCodes": "500-599" }, "Action": "Template" },
+  { "Name": "legacy", "Match": { "StatusCodes": "501" }, "Action": "Forward", "Forward": { "Origin": "legacy-app" } }
+]
+```
+
+See [ResponseRules](docs/POLICIES.md#responserules).
 
 ### Request History Redaction
 

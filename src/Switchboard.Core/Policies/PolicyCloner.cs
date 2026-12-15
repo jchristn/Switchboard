@@ -106,6 +106,10 @@ namespace Switchboard.Core.Policies
             to.History = Clone(from.History);
             to.Hooks = Clone(from.Hooks) ?? new EndpointHooksPolicy();
             to.LoadBalancingKey = Clone(from.LoadBalancingKey) ?? new LoadBalancingKeyPolicy();
+            to.Action = from.Action;
+            to.Respond = Clone(from.Respond);
+            to.Redirect = Clone(from.Redirect);
+            to.ResponseRules = Clone(from.ResponseRules) ?? new List<ResponseRule>();
         }
 
         /// <summary>
@@ -150,7 +154,11 @@ namespace Switchboard.Core.Policies
                 Serialize(policies.History) ?? "inherit",
                 Serialize(policies.Hooks),
                 Serialize(policies.Match) ?? "none",
-                Serialize(policies.LoadBalancingKey));
+                Serialize(policies.LoadBalancingKey),
+                policies.Action.ToString(),
+                Serialize(policies.Respond) ?? "none",
+                Serialize(policies.Redirect) ?? "none",
+                Serialize(policies.ResponseRules));
         }
 
         /// <summary>

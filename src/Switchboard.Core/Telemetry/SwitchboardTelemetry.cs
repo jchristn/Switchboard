@@ -248,6 +248,10 @@ namespace Switchboard.Core.Telemetry
             "switchboard_websocket_tunnel_duration_seconds", "s", "Lifetime of upgraded WebSocket tunnels in seconds, recorded when the tunnel closes, by endpoint.");
         private static readonly Counter<long> _MaintenanceResponsesTotal = Meter.CreateCounter<long>(
             "switchboard_maintenance_responses_total", "requests", "Responses served by an endpoint's maintenance mode, by endpoint and status code.");
+        private static readonly Counter<long> _StaticResponsesTotal = Meter.CreateCounter<long>(
+            "switchboard_static_responses_total", "requests", "Requests answered by an endpoint's own action (Respond or Redirect) without an origin, by endpoint, action, and status code.");
+        private static readonly Counter<long> _ResponseRulesTotal = Meter.CreateCounter<long>(
+            "switchboard_response_rules_total", "responses", "Origin responses replaced by a response rule, by endpoint, rule, action (Respond, Redirect, Template, Forward), and the origin's status code.");
         private static readonly Counter<long> _CorsPreflightsTotal = Meter.CreateCounter<long>(
             "switchboard_cors_preflights_total", "requests", "CORS preflight requests answered by the gateway, by endpoint and result (allowed, rejected).");
         private static readonly Counter<long> _CorsRejectionsTotal = Meter.CreateCounter<long>(
@@ -412,6 +416,36 @@ namespace Switchboard.Core.Telemetry
             _MaintenanceResponsesTotal.Add(1,
                 new KeyValuePair<string, object?>("endpoint", endpoint),
                 new KeyValuePair<string, object?>("status", StatusText(statusCode)));
+        }
+
+        /// <summary>
+        /// Record a request answered by an endpoint's own action (7.4.0).
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="action">Action (Respond or Redirect).</param>
+        /// <param name="statusCode">Status code sent.</param>
+        public static void RecordStaticResponse(string endpoint, string action, int statusCode)
+        {
+            _StaticResponsesTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("action", action),
+                new KeyValuePair<string, object?>("status", StatusText(statusCode)));
+        }
+
+        /// <summary>
+        /// Record an origin response replaced by a response rule (7.4.0).
+        /// </summary>
+        /// <param name="endpoint">Endpoint identifier.</param>
+        /// <param name="rule">Rule label (its name, or its position such as <c>#1</c>).</param>
+        /// <param name="action">Rule action.</param>
+        /// <param name="originStatusCode">The origin's status code.</param>
+        public static void RecordResponseRule(string endpoint, string rule, string action, int originStatusCode)
+        {
+            _ResponseRulesTotal.Add(1,
+                new KeyValuePair<string, object?>("endpoint", endpoint),
+                new KeyValuePair<string, object?>("rule", rule),
+                new KeyValuePair<string, object?>("action", action),
+                new KeyValuePair<string, object?>("origin_status", StatusText(originStatusCode)));
         }
 
         /// <summary>

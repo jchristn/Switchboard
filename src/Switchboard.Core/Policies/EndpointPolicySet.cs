@@ -128,6 +128,22 @@ namespace Switchboard.Core.Policies
             set => _LoadBalancingKey = value ?? new LoadBalancingKeyPolicy();
         }
 
+        /// <inheritdoc />
+        public EndpointActionEnum Action { get; set; } = EndpointActionEnum.Proxy;
+
+        /// <inheritdoc />
+        public StaticResponse? Respond { get; set; } = null;
+
+        /// <inheritdoc />
+        public RedirectResponse? Redirect { get; set; } = null;
+
+        /// <inheritdoc />
+        public List<ResponseRule> ResponseRules
+        {
+            get => _ResponseRules;
+            set => _ResponseRules = value ?? new List<ResponseRule>();
+        }
+
         #endregion
 
         #region Private-Members
@@ -147,6 +163,7 @@ namespace Switchboard.Core.Policies
         private List<PinningRule> _PinningRules = new List<PinningRule>();
         private EndpointHooksPolicy _Hooks = new EndpointHooksPolicy();
         private LoadBalancingKeyPolicy _LoadBalancingKey = new LoadBalancingKeyPolicy();
+        private List<ResponseRule> _ResponseRules = new List<ResponseRule>();
 
         #endregion
 

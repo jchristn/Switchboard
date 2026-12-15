@@ -155,6 +155,43 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public const string ResponseModeRulesField = "Hooks.ResponseModeRules";
 
+        /// <summary>
+        /// <c>/config/validate</c> code for a problem with an endpoint's <c>Action</c>, <c>Respond</c>, or <c>Redirect</c>
+        /// (7.4.0); every such message starts with one of those field names.
+        /// </summary>
+        public const string InvalidEndpointActionCode = "InvalidEndpointAction";
+
+        /// <summary>
+        /// <c>/config/validate</c> code for a problem with an endpoint's <c>ResponseRules</c> (7.4.0); every such message
+        /// starts with <see cref="ResponseRulesField"/>.
+        /// </summary>
+        public const string InvalidResponseRuleCode = "InvalidResponseRule";
+
+        /// <summary>
+        /// The field name that starts every <c>ResponseRules</c> problem message.
+        /// </summary>
+        public const string ResponseRulesField = "ResponseRules";
+
+        /// <summary>
+        /// Maximum number of response rules per endpoint (7.4.0).
+        /// </summary>
+        public const int MaxResponseRules = 32;
+
+        /// <summary>
+        /// Maximum number of headers in a <see cref="StaticResponse"/> (7.4.0).
+        /// </summary>
+        public const int MaxStaticHeaders = 32;
+
+        /// <summary>
+        /// Maximum length, in characters, of a <see cref="StaticResponse.Body"/> template (7.4.0): 256 KiB.
+        /// </summary>
+        public const int MaxStaticBodyLength = 262144;
+
+        /// <summary>
+        /// Maximum length of a <see cref="ResponseRule.Name"/> (7.4.0).
+        /// </summary>
+        public const int MaxResponseRuleNameLength = 64;
+
         #endregion
 
         #region Public-Methods
@@ -329,11 +366,39 @@ namespace Switchboard.Core.Policies
             }
 
             ValidateHooks(errors, policies.Hooks);
+            ValidateEndpointAction(errors, policies, bound);
+            ValidateResponseRules(errors, policies.ResponseRules);
 
             if (policies.History?.Redaction != null)
                 errors.AddRange(HistoryRedactor.Validate(policies.History.Redaction.Rules, "History.Redaction.Rules"));
 
             return errors;
+        }
+
+        /// <summary>
+        /// Policies a non-proxy endpoint (<c>Action</c> <c>Respond</c> or <c>Redirect</c>, 7.4.0) has set but never uses,
+        /// because they only concern origins: retries and waiting for an origin, timeouts, affinity, caching, pinning,
+        /// the load-balancing key, response rules, and response transform rules. Reported as <c>/config/validate</c>
+        /// warnings (<c>StaticEndpointIgnoredPolicy</c>), not errors, so switching an endpoint between actions keeps its
+        /// settings.
+        /// </summary>
+        /// <param name="policies">Policies.</param>
+        /// <returns>Field names; empty for a proxy endpoint or when none is set.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when policies is null.</exception>
+        public static List<string> FindIgnoredForAction(IEndpointPolicies policies)
+        {
+            ArgumentNullException.ThrowIfNull(policies);
+            List<string> fields = new List<string>();
+            if (policies.Action == EndpointActionEnum.Proxy) return fields;
+            if (policies.RetryPolicy.WaitForOriginMs > 0) fields.Add("RetryPolicy.WaitForOriginMs");
+            if (policies.RetryPolicy.RetryOnStatusCodes.Count > 0) fields.Add("RetryPolicy.RetryOnStatusCodes");
+            if (policies.Timeouts.ConnectTimeoutMs > 0 || policies.Timeouts.ResponseHeadersTimeoutMs > 0 || policies.Timeouts.IdleTimeoutMs > 0) fields.Add("Timeouts");
+            if (policies.Affinity.KeySource.HasValue || policies.Affinity.Cookie.Enabled || policies.Affinity.LearnFromResponseHeader != null) fields.Add("Affinity");
+            if (policies.Cache.Enabled) fields.Add("Cache");
+            if (policies.PinningRules.Count > 0) fields.Add("PinningRules");
+            if (policies.ResponseRules.Count > 0) fields.Add("ResponseRules");
+            if (policies.Hooks.ResponseModeRules.Count > 0) fields.Add("Hooks.ResponseModeRules");
+            return fields;
         }
 
         /// <summary>
@@ -819,6 +884,141 @@ namespace Switchboard.Core.Policies
                 errors.Add(prefix + "has an invalid header name.");
         }
 
+        // 7.4.0: Action, Respond, and Redirect. Every message starts with the field name, which ConfigurationValidator maps
+        // to InvalidEndpointAction.
+        private static void ValidateEndpointAction(List<string> errors, IEndpointPolicies policies, HashSet<string>? bound)
+        {
+            if (!Enum.IsDefined(typeof(EndpointActionEnum), policies.Action))
+            {
+                errors.Add("Action '" + policies.Action + "' is not Proxy, Respond, or Redirect.");
+                return;
+            }
+            if (policies.Action != EndpointActionEnum.Proxy && bound != null && bound.Count > 0)
+                errors.Add("Action " + policies.Action + " answers without an origin, so the endpoint must not list origins (it lists "
+                    + String.Join(", ", bound.OrderBy(o => o, StringComparer.Ordinal)) + "); remove them or use Action Proxy.");
+            if (policies.Action == EndpointActionEnum.Redirect && policies.Redirect == null)
+                errors.Add("Redirect is required when Action is Redirect.");
+
+            if (policies.Respond != null) ValidateStaticResponse(errors, "Respond", policies.Respond);
+            if (policies.Redirect != null) ValidateRedirect(errors, "Redirect", policies.Redirect);
+        }
+
+        private static void ValidateStaticResponse(List<string> errors, string label, StaticResponse respond)
+        {
+            CheckCount(errors, label + ".Headers", respond.Headers.Count, MaxStaticHeaders);
+            if (respond.Body != null && respond.Body.Length > MaxStaticBodyLength)
+                errors.Add(label + ".Body is longer than " + MaxStaticBodyLength + " characters.");
+            if (!StaticResponseRenderer.ValidateTemplate(respond.Body, out string? unknown))
+                errors.Add(label + ".Body uses unknown template variable '{" + unknown + "}'.");
+            if (HasLineBreak(respond.ContentType) || !IsContentTypeValue(respond.ContentType))
+                errors.Add(label + ".ContentType '" + respond.ContentType + "' is not a valid content type.");
+            foreach (KeyValuePair<string, string> h in respond.Headers)
+            {
+                string headerLabel = label + ".Headers '" + h.Key + "'";
+                if (!IsToken(h.Key)) errors.Add(headerLabel + " has an invalid header name.");
+                else if (HeaderRuleApplier.IsProtected(h.Key)) errors.Add(headerLabel + " is a protected hop-by-hop or framing header.");
+                else if (String.Equals(h.Key, "Content-Type", StringComparison.OrdinalIgnoreCase)) errors.Add(headerLabel + " cannot be set here; use " + label + ".ContentType.");
+                if (HasLineBreak(h.Value)) errors.Add(headerLabel + " value must not contain line breaks.");
+                if (!StaticResponseRenderer.ValidateTemplate(h.Value, out string? headerUnknown))
+                    errors.Add(headerLabel + " uses unknown template variable '{" + headerUnknown + "}'.");
+            }
+        }
+
+        private static void ValidateRedirect(List<string> errors, string label, RedirectResponse redirect)
+        {
+            int s = redirect.StatusCode;
+            if (s != 301 && s != 302 && s != 303 && s != 307 && s != 308)
+                errors.Add(label + ".StatusCode " + s + " is not a redirect status; use 301, 302, 303, 307, or 308.");
+            string? locationError = StaticResponseRenderer.ValidateLocationTemplate(redirect.Location);
+            if (locationError != null) errors.Add(label + "." + locationError);
+            else if (!StaticResponseRenderer.ValidateTemplate(redirect.Location, out string? unknown))
+                errors.Add(label + ".Location uses unknown template variable '{" + unknown + "}'.");
+        }
+
+        // 7.4.0: ResponseRules. Every message starts with ResponseRules, which ConfigurationValidator maps to
+        // InvalidResponseRule.
+        private static void ValidateResponseRules(List<string> errors, List<ResponseRule> rules)
+        {
+            CheckCount(errors, ResponseRulesField, rules.Count, MaxResponseRules);
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < rules.Count; i++)
+            {
+                ResponseRule? rule = rules[i];
+                string label = ResponseRulesField + "[" + i + "]" + (rule?.Name == null ? "" : " ('" + rule.Name + "')");
+                if (rule == null)
+                {
+                    errors.Add(label + " is null.");
+                    continue;
+                }
+
+                if (rule.Name != null)
+                {
+                    if (rule.Name.Length > MaxResponseRuleNameLength || !rule.Name.All(c => Char.IsAsciiLetterOrDigit(c) || c == '_' || c == '.' || c == '-'))
+                        errors.Add(label + " Name must be 1 to " + MaxResponseRuleNameLength + " letters, digits, '_', '.', or '-'.");
+                    else if (!names.Add(rule.Name))
+                        errors.Add(label + " Name is used by another rule.");
+                }
+
+                ResponseRuleMatch m = rule.Match;
+                if (!StatusCodeSet.TryParse(m.StatusCodes, out StatusCodeSet? statuses, out string? statusError))
+                    errors.Add(label + " Match.StatusCodes: " + statusError);
+                if (m.Header != null)
+                {
+                    if (!IsToken(m.Header)) errors.Add(label + " Match.Header '" + m.Header + "' is not a valid header name.");
+                    if (m.Operator == MatchConditionOperatorEnum.In || m.Operator == MatchConditionOperatorEnum.Cidr || !Enum.IsDefined(typeof(MatchConditionOperatorEnum), m.Operator))
+                        errors.Add(label + " Match.Operator " + m.Operator + " is not supported for response headers.");
+                    else if (m.Operator != MatchConditionOperatorEnum.Present && m.Operator != MatchConditionOperatorEnum.Absent && m.Value == null)
+                        errors.Add(label + " Match.Value is required for operator " + m.Operator + ".");
+                    else if (m.Operator == MatchConditionOperatorEnum.Regex && !MatchConditionEvaluator.IsValidRegex(m.Value, true, out string? regexError))
+                        errors.Add(label + " Match.Value is not a valid regular expression: " + regexError);
+                }
+
+                switch (rule.Action)
+                {
+                    case ResponseRuleActionEnum.Respond:
+                        if (rule.Respond == null) errors.Add(label + " Respond is required for action Respond.");
+                        break;
+                    case ResponseRuleActionEnum.Redirect:
+                        if (rule.Redirect == null) errors.Add(label + " Redirect is required for action Redirect.");
+                        break;
+                    case ResponseRuleActionEnum.Template:
+                        if ((rule.Template == null || rule.Template.StatusCode == 0) && statuses != null && !statuses.IsWithin(400, 599))
+                            errors.Add(label + " Template keeps the origin's status, so Match.StatusCodes must be within 400-599 (or set Template.StatusCode).");
+                        break;
+                    case ResponseRuleActionEnum.Forward:
+                        if (rule.Forward == null || String.IsNullOrEmpty(rule.Forward.Origin))
+                            errors.Add(label + " Forward.Origin is required for action Forward.");
+                        if (rule.Forward?.Path != null)
+                        {
+                            string? pathError = StaticResponseRenderer.ValidatePathTemplate(rule.Forward.Path);
+                            if (pathError != null) errors.Add(label + " Forward." + pathError);
+                            else if (!StaticResponseRenderer.ValidateTemplate(rule.Forward.Path, out string? pathUnknown))
+                                errors.Add(label + " Forward.Path uses unknown template variable '{" + pathUnknown + "}'.");
+                        }
+                        break;
+                    default:
+                        errors.Add(label + " Action '" + rule.Action + "' is not Respond, Redirect, Template, or Forward.");
+                        break;
+                }
+
+                if (rule.Respond != null) ValidateStaticResponse(errors, label + " Respond", rule.Respond);
+                if (rule.Redirect != null) ValidateRedirect(errors, label + " Redirect", rule.Redirect);
+            }
+        }
+
+        private static bool HasLineBreak(string? value)
+        {
+            return value != null && (value.Contains('\r') || value.Contains('\n'));
+        }
+
+        // type/subtype with optional parameters; no wildcards.
+        private static bool IsContentTypeValue(string? value)
+        {
+            if (String.IsNullOrWhiteSpace(value)) return false;
+            string media = value.Split(';')[0].Trim();
+            int slash = media.IndexOf('/');
+            return slash > 0 && slash < media.Length - 1 && IsToken(media.Substring(0, slash)) && IsToken(media.Substring(slash + 1)) && media.IndexOf('*') < 0;
+        }
 
         private static void ValidateHooks(List<string> errors, EndpointHooksPolicy? hooks)
         {

@@ -117,8 +117,8 @@ const HTTP_CODES = {
   ServerError: { 502: 0.35, 503: 0.3, 504: 0.2, 500: 0.15 },
 };
 const HTTP_SOURCES = {
-  Success: { Origin: 0.93, Cache: 0.07 },
-  ClientError: { Origin: 0.55, NoRoute: 0.15, AuthFailed: 0.12, RateLimited: 0.1, IpFilter: 0.03, Cors: 0.02, TooLarge: 0.02, Blocked: 0.01 },
+  Success: { Origin: 0.92, Cache: 0.07, Static: 0.01 },
+  ClientError: { Origin: 0.53, Intercepted: 0.02, NoRoute: 0.15, AuthFailed: 0.12, RateLimited: 0.1, IpFilter: 0.03, Cors: 0.02, TooLarge: 0.02, Blocked: 0.01 },
   ServerError: { Origin: 0.6, NoOrigin: 0.2, Timeout: 0.15, Maintenance: 0.05 },
 };
 
@@ -536,7 +536,7 @@ const COUNTER_RATE = {
   HistoryWritten: 160, HistorySampledOut: 1300, HistoryDisabled: 250, HistoryDropped: 0.1, ProxyV2HeaderBytes: 980, TcpFailovers: 0.2,
   TlsHandshakes: 45, TlsHandshakeFailures: 0.6, MutualTlsFailures: 0.05, DnsAddressesAdded: 0.02, DnsAddressesRemoved: 0.02,
   DnsResolutionFailures: 0.01, LargeRequestBodies: 0.3, LargeResponseBodies: 0.8, SseEventsRelayed: 600, AcmeRenewals: 0.0007, AcmeRenewalFailures: 0.0001,
-  OriginWaits: 0.05, OriginWaitTimeouts: 0.005,
+  OriginWaits: 0.05, OriginWaitTimeouts: 0.005, StaticResponses: 1.5, ResponseRuleMatches: 0.4,
 };
 
 /** Counter atoms: the distinct combinations of a counter's dimensions, with a share of its rate. */

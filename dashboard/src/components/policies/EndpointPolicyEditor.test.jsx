@@ -39,6 +39,7 @@ const SECTION_LABELS = {
   compression: 'Compression',
   cache: 'Response cache',
   pinning: 'Pinning rules',
+  responseRules: 'Response rules',
   history: 'History',
   hooks: 'Hooks',
 };

@@ -306,3 +306,8 @@
   display: inline-flex;
   cursor: help;
 }
+
+/* Endpoint action notes (7.4.0): origin mappings that a Respond or Redirect endpoint does not use. */
+.ep-warning {
+  color: var(--color-warning-text, var(--color-warning));
+}

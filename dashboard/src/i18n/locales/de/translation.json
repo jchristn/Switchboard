@@ -1516,7 +1516,10 @@
       "hosts": "Nur Anfragen für die aufgeführten Host-Namen passen auf diesen Endpunkt.",
       "headerRules": "Header-Regeln fügen Anfrage- oder Antwort-Header hinzu, setzen oder entfernen sie.",
       "hooks": "Hooks der einbettenden Anwendung sehen die Anfragen oder WebSocket-Nachrichten dieses Endpunkts.",
-      "match": "Nur Anfragen, die außerdem {{summary}} erfüllen, verwenden diesen Endpunkt."
+      "match": "Nur Anfragen, die außerdem {{summary}} erfüllen, verwenden diesen Endpunkt.",
+      "respond": "Antwortet mit einer konfigurierten statischen Antwort; kein Origin wird kontaktiert.",
+      "redirect": "Antwortet mit einer Weiterleitung; kein Origin wird kontaktiert.",
+      "responseRules": "Antwortregeln können passende Origin-Antworten ersetzen."
     },
     "colLoadBalancingTip": "Lastverteilungsmodus, mit dem für jede Anfrage ein Ursprungsserver gewählt wird. Fahren Sie mit der Maus über einen Wert, um zu sehen, was er bewirkt.",
     "colActionsTip": "Endpunkt anzeigen, Routen verwalten, als JSON anzeigen, bearbeiten oder löschen.",
@@ -1586,7 +1589,15 @@
     "routeJsonTitle": "Route als JSON",
     "mappingActionsFor": "Aktionen für die Zuordnung zu {{name}}",
     "menuJsonMappingTip": "Zeigt die Origin-Zuordnung als rohes JSON, wie es die Management-API liefert.",
-    "mappingJsonTitle": "Origin-Zuordnung als JSON"
+    "mappingJsonTitle": "Origin-Zuordnung als JSON",
+    "updatedDetached": "Endpunkt aktualisiert; {{number}} Origin-Zuordnungen wurden entfernt, weil er ohne Origin antwortet.",
+    "settingsSavedDetached": "Einstellungen gespeichert; {{number}} Origin-Zuordnungen wurden entfernt, weil der Endpunkt ohne Origin antwortet.",
+    "lbNoOriginTip": "Dieser Endpunkt antwortet ohne Origin (statische Antwort oder Weiterleitung), daher gilt kein Lastausgleich.",
+    "sectionAction": "Aktion",
+    "sectionActionTip": "Ob der Endpunkt an Origins weiterleitet oder selbst mit einer statischen Antwort oder einer Weiterleitung antwortet.",
+    "actionNoOrigins": "Dieser Endpunkt antwortet ohne Origin. Er braucht keine Origin-Server, und die Einstellungen für Lastausgleich, Wiederholungen und Affinität werden nicht verwendet. Authentifizierung, IP-Filter, Ratenbegrenzung, CORS, Wartung und Komprimierung gelten weiterhin.",
+    "actionDetachWarning": "Beim Speichern werden die {{number}} Origin-Zuordnungen dieses Endpunkts entfernt, da ein Endpunkt, der ohne Origin antwortet, keine Origins listen darf.",
+    "originsStaticNote": "Dieser Endpunkt antwortet ohne Origin und verwendet daher keine Origin-Server. Entfernen Sie die hier aufgeführten Zuordnungen oder stellen Sie die Aktion wieder auf Proxy."
   },
   "users": {
     "title": "Benutzer",
@@ -2394,7 +2405,8 @@
       "compression": "Komprimierung",
       "cache": "Antwort-Cache",
       "history": "Verlauf",
-      "hooks": "Hooks"
+      "hooks": "Hooks",
+      "responseRules": "Antwortregeln"
     },
     "hosts": {
       "help": "Hostnamen, die dieser Endpunkt bedient: ein exakter Name, '*.example.com' oder '*'. Leer lassen, um jeden Host zu bedienen. Endpunkte mit passendem Host haben Vorrang vor hostunabhängigen Endpunkten.",
@@ -3031,7 +3043,10 @@
       "hooks": "Hooks",
       "match": "Bedingungen",
       "basicAuth": "Basic-Auth",
-      "forwardAuth": "Forward-Auth"
+      "forwardAuth": "Forward-Auth",
+      "respond": "Statisch",
+      "redirect": "Weiterleitung",
+      "responseRules": "Antwortregeln"
     },
     "origin": {
       "healthRules": "Regeln für die Zustandsprüfung",
@@ -3477,7 +3492,34 @@
       "acmeDnsWebhookUrl": "Die Webhook-URL muss eine absolute http- oder https-URL sein.",
       "acmeDnsTsigAlgorithm": "Nicht unterstützter TSIG-Algorithmus: {{value}}.",
       "acmeDnsTsigPair": "TSIG-Schlüsselname und -Geheimnis nur gemeinsam oder gar nicht angeben.",
-      "acmeDnsRequired": "{{field}} ist für den gewählten DNS-Anbieter erforderlich."
+      "acmeDnsRequired": "{{field}} ist für den gewählten DNS-Anbieter erforderlich.",
+      "staticStatus": "{{where}}: Der Statuscode muss eine ganze Zahl von 200 bis 599 sein.",
+      "staticContentType": "{{where}}: '{{value}}' ist kein gültiger Inhaltstyp.",
+      "staticBodyTooLong": "{{where}}: Der Body ist länger als {{max}} Zeichen.",
+      "staticTemplateVariable": "{{where}}: Unbekannte Vorlagenvariable '{{name}}'.",
+      "staticHeadersTooMany": "{{where}}: Höchstens {{max}} Antwort-Header.",
+      "staticHeaderName": "{{where}}: '{{name}}' ist kein gültiger Headername.",
+      "staticHeaderProtected": "{{where}}: '{{name}}' ist ein Hop-by-Hop- oder Framing-Header und kann nicht gesetzt werden.",
+      "staticHeaderContentType": "{{where}}: Content-Type über das Feld Inhaltstyp setzen, nicht als Header.",
+      "staticHeaderLineBreak": "{{where}}: Der Wert des Headers '{{name}}' darf keine Zeilenumbrüche enthalten.",
+      "redirectStatus": "{{where}}: Der Weiterleitungsstatus muss 301, 302, 303, 307 oder 308 sein.",
+      "locationRequired": "{{where}}: {{field}} ist erforderlich.",
+      "locationWhitespace": "{{where}}: {{field}} darf keine Leerzeichen, Tabulatoren oder Zeilenumbrüche enthalten.",
+      "locationHost": "{{where}}: {{field}} braucht einen Host, ohne Benutzerinformationen oder Backslashes.",
+      "locationScheme": "{{where}}: {{field}} muss http, https oder {scheme} verwenden.",
+      "locationRelative": "{{where}}: {{field}} muss eine absolute http- oder https-URL sein oder mit / beginnen.",
+      "locationProtocolRelative": "{{where}}: {{field}} darf nicht mit // oder /\\ beginnen.",
+      "responseRulesTooMany": "Höchstens {{max}} Antwortregeln.",
+      "responseRuleName": "{{where}}: Der Name muss aus 1 bis {{max}} Buchstaben, Ziffern, '_', '.' oder '-' bestehen.",
+      "responseRuleNameDuplicate": "{{where}}: Eine andere Regel hat denselben Namen.",
+      "responseRuleStatusCodes": "{{where}}: Statuscodes müssen Codes oder Bereiche von 100 bis 599 sein, etwa 404 oder 500-599.",
+      "responseRuleHeader": "{{where}}: '{{value}}' ist kein gültiger Headername.",
+      "responseRuleOperator": "{{where}}: Der Operator {{op}} kann keinen Antwort-Header prüfen.",
+      "responseRuleValue": "{{where}}: Für den Operator {{op}} ist ein Wert erforderlich.",
+      "responseRuleRegex": "{{where}}: Der Wert ist kein gültiger regulärer Ausdruck.",
+      "responseRuleTemplateStatus": "{{where}}: Der Vorlagenstatus muss 0 oder 400 bis 599 sein.",
+      "responseRuleTemplateKeep": "{{where}}: Eine Vorlage, die den Status des Origins beibehält, braucht Statuscodes zwischen 400 und 599, oder einen Vorlagenstatus.",
+      "responseRuleForwardOrigin": "{{where}}: Den Origin wählen, an den gesendet wird."
     },
     "showTip": "Zeigt das Geheimnis als Klartext an, damit Sie es überprüfen können. Stellen Sie sicher, dass niemand Ihren Bildschirm sehen kann.",
     "hideTip": "Maskiert das Geheimnis wieder.",
@@ -3520,7 +3562,8 @@
       "compression": "Komprimiert Antworten des Ursprungsservers (Brotli, gzip, Deflate) für Clients, die das unterstützen, und dekomprimiert optional komprimierte Anfragetexte. Standardmäßig aus.",
       "cache": "Speichert Antworten des Ursprungsservers und beantwortet wiederholte Anfragen aus dem Cache, gemäß Cache-Control, Expires, ETag, Last-Modified und Vary des Ursprungsservers.",
       "history": "Wie viele Anfragen dieses Endpunkts im Anfrageverlauf gespeichert werden.",
-      "hooks": "Code-Hooks, die die Anwendung benennt, in die Switchboard eingebettet ist. Hier nur lesbar."
+      "hooks": "Code-Hooks, die die Anwendung benennt, in die Switchboard eingebettet ist. Hier nur lesbar.",
+      "responseRules": "Geordnete Regeln für die Antwort des Origins: Die erste passende ersetzt sie durch eine statische Seite, eine Weiterleitung oder die Fehlervorlage oder schickt die Anfrage an einen anderen Origin."
     },
     "badgeTips": {
       "none": "Auf diesem Endpunkt sind keine v6-Richtlinien aktiv: keine integrierte Authentifizierung, Ratenbegrenzung, CORS-Überschreibung, Wartung, Pinning, IP-Filter, Affinitäts-Cookie, Host-Einschränkung oder Header-Regeln.",
@@ -3541,7 +3584,10 @@
       "hooks": "Ein Entscheidungs-Hook oder WebSocket-Interceptor der Anwendung, in die Switchboard eingebettet ist, läuft auf diesem Endpunkt.",
       "match": "Anfragen müssen außerdem erfüllen: {{summary}}",
       "basicAuth": "HTTP-Basic-Authentifizierung ist aktiviert.",
-      "forwardAuth": "Forward-Authentifizierung über einen externen Dienst ist aktiviert."
+      "forwardAuth": "Forward-Authentifizierung über einen externen Dienst ist aktiviert.",
+      "respond": "Dieser Endpunkt antwortet mit einer konfigurierten statischen Antwort; kein Origin wird kontaktiert.",
+      "redirect": "Dieser Endpunkt antwortet mit einer Weiterleitung; kein Origin wird kontaktiert.",
+      "responseRules": "Antwortregeln können passende Origin-Antworten ersetzen."
     },
     "cache": {
       "help": "Zwischengespeicherte Antworten folgen den Headern des Ursprungsservers: Cache-Control, Expires, ETag, Last-Modified und Vary bestimmen, was wie lange gespeichert wird. Antworten mit no-store, private, Set-Cookie oder Vary: * werden nie gespeichert. Jede Antwort dieses Endpunkts enthält X-Cache (HIT, MISS, REVALIDATED oder BYPASS).",
@@ -3870,6 +3916,100 @@
         "regex": "Schwärzungsregel {{n}}: ungültiger regulärer Ausdruck: {{error}}",
         "hashKey": "Der Hash-Schlüssel muss mindestens {{min}} Zeichen lang sein."
       }
+    },
+    "action": {
+      "label": "Aktion",
+      "tip": "Was der Endpunkt mit einer Anfrage tut, nachdem alle vorgelagerten Richtlinien (IP-Filter, Authentifizierung, Ratenbegrenzung, CORS) bestanden sind.",
+      "options": {
+        "Proxy": "An Origins weiterleiten",
+        "Respond": "Statische Antwort",
+        "Redirect": "Weiterleitung"
+      },
+      "tips": {
+        "Proxy": "Die Anfrage an einen der Origin-Server des Endpunkts weiterleiten (Standard).",
+        "Respond": "Mit dem hier konfigurierten Status, den Headern und dem Body antworten. Kein Origin wird kontaktiert, daher braucht der Endpunkt keine Origin-Server.",
+        "Redirect": "Mit einer Weiterleitung zur hier konfigurierten Location antworten. Kein Origin wird kontaktiert, daher braucht der Endpunkt keine Origin-Server."
+      },
+      "respondTitle": "Statische Antwort",
+      "redirectTitle": "Weiterleitung",
+      "statusCode": "Statuscode",
+      "statusCodeTip": "HTTP-Status der Antwort, 200 bis 599.",
+      "contentType": "Inhaltstyp",
+      "contentTypeTip": "Content-Type des Bodys. Leer verwendet text/plain; charset=utf-8. Bei JSON- oder HTML-Inhaltstypen werden die per Vorlagenvariable eingesetzten Werte kodiert.",
+      "body": "Body",
+      "bodyTip": "Antwort-Body. Variablen wie {request_id}, {path}, {header:X}, {query:x} und Routenparameter ({rest} für /docs/{*rest}) werden pro Anfrage eingesetzt.",
+      "bodyHint": "Bis zu {{max}} Zeichen. Leer sendet keinen Body.",
+      "headers": "Antwort-Header",
+      "headersTip": "Header, die der Antwort hinzugefügt werden. Werte sind Vorlagen. Hop-by-Hop- und Framing-Header sowie Content-Type können hier nicht gesetzt werden.",
+      "headersHint": "{{number}} von höchstens {{max}}.",
+      "location": "Location",
+      "locationTip": "Wohin der Client geschickt wird: eine absolute http- oder https-URL (oder {scheme}://...) oder ein Pfad, der mit / beginnt. Variablen und Routenparameter werden pro Anfrage eingesetzt und kodiert.",
+      "locationHint": "Zum Beispiel https://example.com/docs/{rest} für die Route /docs/{*rest}.",
+      "preserveQuery": "Query-String beibehalten",
+      "preserveQueryTip": "Den Query-String der Anfrage an die Location anhängen, wenn diese keinen eigenen hat.",
+      "redirectStatusTip": "Weiterleitungsstatus. 301 und 308 sind dauerhaft; 302, 303 und 307 sind vorübergehend. 307 und 308 behalten Methode und Body der Anfrage bei.",
+      "redirectStatuses": {
+        "301": "301 Moved Permanently",
+        "302": "302 Found",
+        "303": "303 See Other",
+        "307": "307 Temporary Redirect",
+        "308": "308 Permanent Redirect"
+      },
+      "redirectStatusTips": {
+        "301": "Dauerhaft; Clients dürfen POST in GET ändern.",
+        "302": "Vorübergehend (Standard); Clients dürfen POST in GET ändern.",
+        "303": "Vorübergehend; der Client ruft die Location mit GET ab.",
+        "307": "Vorübergehend; Methode und Body bleiben erhalten.",
+        "308": "Dauerhaft; Methode und Body bleiben erhalten."
+      },
+      "redirectStatusUnknownTip": "Ein Status, den dieses Dashboard nicht anbietet; der Server lehnt ihn beim Speichern ab.",
+      "ignoredNote": "Dieser Endpunkt antwortet ohne Origin ({{action}}), daher werden die Einstellungen in diesem Abschnitt nicht verwendet."
+    },
+    "responseRules": {
+      "help": "Regeln werden der Reihe nach gegen die endgültige Antwort des Origins geprüft, nach den Wiederholungen. Die erste, deren Statuscodes (und optionaler Header) passen, ersetzt die Antwort; der Rest der Pipeline (CORS, Antwort-Header-Regeln, Komprimierung) gilt weiterhin. Antworten, auf die keine Regel passt, werden unverändert weitergegeben.",
+      "rule": "Regel {{n}}",
+      "ruleNamed": "Regel {{n}}: {{name}}",
+      "ruleTip": "Eine Antwortregel. Frühere Regeln haben Vorrang; mit den Pfeilen umsortieren.",
+      "name": "Name",
+      "nameTip": "Optionaler Name für Logs, Metriken und History-Tags: Buchstaben, Ziffern, '_', '.' oder '-', bis zu 64 Zeichen, eindeutig im Endpunkt.",
+      "action": "Aktion",
+      "actionTip": "Was passiert, wenn die Regel passt.",
+      "actions": {
+        "Respond": "Statische Antwort",
+        "Redirect": "Weiterleitung",
+        "Template": "Fehlervorlage",
+        "Forward": "An anderen Origin senden"
+      },
+      "actionTips": {
+        "Respond": "Die Antwort des Origins durch die unten konfigurierte statische Antwort ersetzen.",
+        "Redirect": "Die Antwort des Origins durch eine Weiterleitung ersetzen.",
+        "Template": "Den Body des Origins durch die globale Fehlerantwort-Vorlage für den Status ersetzen.",
+        "Forward": "Die Anfrage einmal an einen anderen Origin senden und stattdessen dessen Antwort weitergeben."
+      },
+      "match": "Bedingung",
+      "matchTip": "Die Origin-Antwort, für die die Regel gilt: ihr Status und optional einer ihrer Header.",
+      "statusCodes": "Statuscodes",
+      "statusCodesTip": "Origin-Status, für die die Regel gilt, als Codes und Bereiche: 404 oder 500-599,404.",
+      "header": "Antwort-Header",
+      "headerTip": "Optionaler Antwort-Header des Origins, der zusätzlich geprüft wird. Leer prüft nur den Status.",
+      "operator": "Operator",
+      "operatorTip": "Wie der Header geprüft wird. Nur mit einem Headernamen verwendet.",
+      "value": "Wert",
+      "valueTip": "Wert, mit dem der Operator den Header vergleicht. Von Present und Absent nicht verwendet.",
+      "ignoreCase": "Groß-/Kleinschreibung ignorieren",
+      "ignoreCaseTip": "Den Headerwert ohne Beachtung der Groß-/Kleinschreibung vergleichen.",
+      "templateStatus": "Statuscode",
+      "templateStatusTip": "Status der Vorlagenantwort, 400 bis 599, oder 0, um den Status des Origins beizubehalten.",
+      "templateStatusHint": "0 behält den Status des Origins; die passenden Status müssen dann zwischen 400 und 599 liegen.",
+      "forwardOrigin": "Origin",
+      "forwardOriginTip": "Bezeichner des Origin-Servers, an den die Anfrage gesendet wird. Er muss existieren, muss diesem Endpunkt aber nicht zugeordnet sein.",
+      "forwardPath": "Pfad",
+      "forwardPathTip": "Optionaler Pfad für die weitergeleitete Anfrage, beginnend mit /. Leer behält den Pfad der Anfrage. Variablen und Routenparameter werden eingesetzt.",
+      "forwardPathHint": "Der Query-String der Anfrage bleibt erhalten, sofern der Pfad keinen eigenen hat.",
+      "removeTip": "Diese Antwortregel entfernen.",
+      "add": "Antwortregel hinzufügen",
+      "addTip": "Eine Regel am Ende der Liste hinzufügen.",
+      "fullTip": "Ein Endpunkt hat höchstens {{max}} Antwortregeln."
     }
   },
   "copy": {
@@ -4860,7 +5000,9 @@
         "TooLarge": "Anfrage zu groß",
         "Timeout": "Zeitüberschreitung des Ursprungsservers",
         "NoOrigin": "Kein Ursprungsserver verfügbar",
-        "Hook": "Entscheidungs-Hook"
+        "Hook": "Entscheidungs-Hook",
+        "Static": "Statischer Endpunkt",
+        "Intercepted": "Antwortregel"
       },
       "latency": {
         "totalTitle": "Perzentile der Gesamtzeit",

@@ -432,6 +432,20 @@ namespace Switchboard.Core.Services
             return IsUpAndNotEjected(origin, nowUtc);
         }
 
+        // 7.4.0: whether a response rule may forward to an origin (or one of its DNS or SRV instances): not draining, up,
+        // and not ejected. The origin, or the first available instance of an expanded origin; null when none.
+        internal static OriginServer? AvailableForwardTarget(OriginServer origin, DateTime nowUtc)
+        {
+            IReadOnlyList<OriginServer> instances = origin.Instances;
+            if (instances.Count > 0)
+            {
+                foreach (OriginServer instance in instances)
+                    if (instance != null && !instance.IsDraining && IsUpAndNotEjected(instance, nowUtc)) return instance;
+                return null;
+            }
+            return !origin.IsDraining && IsUpAndNotEjected(origin, nowUtc) ? origin : null;
+        }
+
         private static bool IsUpAndNotEjected(OriginServer origin, DateTime nowUtc)
         {
             // Health and passive ejection belong to the state owner: the HealthFrom source, or the origin itself.

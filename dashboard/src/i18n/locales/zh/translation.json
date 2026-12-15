@@ -1516,7 +1516,10 @@
       "hosts": "仅针对所列 Host 名称的请求才匹配此端点。",
       "headerRules": "标头规则可添加、设置或移除请求头或响应头。",
       "hooks": "嵌入应用程序的钩子可以看到此端点的请求或 WebSocket 消息。",
-      "match": "只有同时满足 {{summary}} 的请求才会使用此端点。"
+      "match": "只有同时满足 {{summary}} 的请求才会使用此端点。",
+      "respond": "以配置的静态响应作答，不联系任何源服务器。",
+      "redirect": "以重定向作答，不联系任何源服务器。",
+      "responseRules": "响应规则可以替换匹配的源服务器响应。"
     },
     "colLoadBalancingTip": "用于为每个请求选择源服务器的负载均衡模式。将鼠标悬停在值上可了解其作用。",
     "colActionsTip": "查看、管理路由、查看 JSON、编辑或删除端点。",
@@ -1586,7 +1589,15 @@
     "routeJsonTitle": "路由 JSON",
     "mappingActionsFor": "到 {{name}} 的映射的操作",
     "menuJsonMappingTip": "以管理 API 返回的原始 JSON 显示该源站映射。",
-    "mappingJsonTitle": "源站映射 JSON"
+    "mappingJsonTitle": "源站映射 JSON",
+    "updatedDetached": "端点已更新；由于它不经源服务器作答，已删除 {{number}} 个源服务器映射。",
+    "settingsSavedDetached": "设置已保存；由于端点不经源服务器作答，已删除 {{number}} 个源服务器映射。",
+    "lbNoOriginTip": "此端点不经源服务器作答（静态响应或重定向），因此不适用负载均衡。",
+    "sectionAction": "动作",
+    "sectionActionTip": "端点是代理到源服务器，还是自行以静态响应或重定向作答。",
+    "actionNoOrigins": "此端点不经源服务器作答。它不需要源服务器，负载均衡、重试和亲和性设置不会使用。认证、IP 过滤、速率限制、CORS、维护和压缩仍然适用。",
+    "actionDetachWarning": "保存时会删除此端点的 {{number}} 个源服务器映射，因为不经源服务器作答的端点不能列出源服务器。",
+    "originsStaticNote": "此端点不经源服务器作答，因此不使用源服务器。请删除此处列出的映射，或将其动作改回 Proxy。"
   },
   "users": {
     "title": "用户",
@@ -2391,7 +2402,8 @@
       "compression": "压缩",
       "cache": "响应缓存",
       "history": "历史记录",
-      "hooks": "钩子"
+      "hooks": "钩子",
+      "responseRules": "响应规则"
     },
     "hosts": {
       "help": "此端点服务的主机名：精确名称、'*.example.com' 或 '*'。留空则服务任意主机。主机匹配的端点优先于不限主机的端点。",
@@ -3028,7 +3040,10 @@
       "hooks": "钩子",
       "match": "匹配条件",
       "basicAuth": "Basic 认证",
-      "forwardAuth": "转发认证"
+      "forwardAuth": "转发认证",
+      "respond": "静态",
+      "redirect": "重定向",
+      "responseRules": "响应规则"
     },
     "origin": {
       "healthRules": "健康检查规则",
@@ -3474,7 +3489,34 @@
       "acmeDnsWebhookUrl": "Webhook URL 必须是绝对的 http 或 https URL。",
       "acmeDnsTsigAlgorithm": "不支持的 TSIG 算法:{{value}}。",
       "acmeDnsTsigPair": "TSIG 密钥名称和密钥要么同时设置,要么都不设置。",
-      "acmeDnsRequired": "所选 DNS 提供商需要 {{field}}。"
+      "acmeDnsRequired": "所选 DNS 提供商需要 {{field}}。",
+      "staticStatus": "{{where}}：状态码必须是 200 到 599 的整数。",
+      "staticContentType": "{{where}}：'{{value}}' 不是有效的内容类型。",
+      "staticBodyTooLong": "{{where}}：正文超过 {{max}} 个字符。",
+      "staticTemplateVariable": "{{where}}：未知的模板变量 '{{name}}'。",
+      "staticHeadersTooMany": "{{where}}：最多 {{max}} 个响应标头。",
+      "staticHeaderName": "{{where}}：'{{name}}' 不是有效的标头名称。",
+      "staticHeaderProtected": "{{where}}：'{{name}}' 是逐跳或分帧标头，不能设置。",
+      "staticHeaderContentType": "{{where}}：请用内容类型字段设置 Content-Type，而不是作为标头。",
+      "staticHeaderLineBreak": "{{where}}：标头 '{{name}}' 的值不能包含换行符。",
+      "redirectStatus": "{{where}}：重定向状态必须是 301、302、303、307 或 308。",
+      "locationRequired": "{{where}}：{{field}} 为必填项。",
+      "locationWhitespace": "{{where}}：{{field}} 不能包含空格、制表符或换行符。",
+      "locationHost": "{{where}}：{{field}} 需要主机，且不能包含用户信息或反斜杠。",
+      "locationScheme": "{{where}}：{{field}} 必须使用 http、https 或 {scheme}。",
+      "locationRelative": "{{where}}：{{field}} 必须是绝对 http 或 https URL，或以 / 开头。",
+      "locationProtocolRelative": "{{where}}：{{field}} 不能以 // 或 /\\ 开头。",
+      "responseRulesTooMany": "最多 {{max}} 条响应规则。",
+      "responseRuleName": "{{where}}：名称必须由 1 到 {{max}} 个字母、数字、'_'、'.' 或 '-' 组成。",
+      "responseRuleNameDuplicate": "{{where}}：另一条规则使用了相同的名称。",
+      "responseRuleStatusCodes": "{{where}}：状态码必须是 100 到 599 的状态码或范围，例如 404 或 500-599。",
+      "responseRuleHeader": "{{where}}：'{{value}}' 不是有效的标头名称。",
+      "responseRuleOperator": "{{where}}：运算符 {{op}} 不能检查响应标头。",
+      "responseRuleValue": "{{where}}：运算符 {{op}} 需要一个值。",
+      "responseRuleRegex": "{{where}}：该值不是有效的正则表达式。",
+      "responseRuleTemplateStatus": "{{where}}：模板状态必须是 0 或 400 到 599。",
+      "responseRuleTemplateKeep": "{{where}}：保留源服务器状态的模板需要 400-599 之内的状态码，或请设置模板状态。",
+      "responseRuleForwardOrigin": "{{where}}：请选择要转发到的源服务器。"
     },
     "showTip": "以明文显示密钥，以便检查。请确保没有人能看到您的屏幕。",
     "hideTip": "再次掩码密钥。",
@@ -3517,7 +3559,8 @@
       "compression": "为支持压缩的客户端压缩来自源站的响应（Brotli、gzip、Deflate），并可选择解压已压缩的请求体。默认关闭。",
       "cache": "存储源服务器的响应，并从缓存应答重复请求，遵循源服务器的 Cache-Control、Expires、ETag、Last-Modified 和 Vary。",
       "history": "此端点有多少请求写入请求历史记录。",
-      "hooks": "由嵌入 Switchboard 的应用程序指定的代码钩子。此处仅供查看。"
+      "hooks": "由嵌入 Switchboard 的应用程序指定的代码钩子。此处仅供查看。",
+      "responseRules": "作用于源服务器响应的有序规则：第一条匹配的规则将其替换为静态页面、重定向或错误模板，或把请求发送到另一个源服务器。"
     },
     "badgeTips": {
       "none": "此端点上没有启用 v6 策略：没有内置身份验证、速率限制、CORS 覆盖、维护、固定规则、IP 过滤器、亲和性 Cookie、主机限制或标头规则。",
@@ -3538,7 +3581,10 @@
       "hooks": "嵌入 Switchboard 的应用程序的决策钩子或 WebSocket 拦截器在此端点上运行。",
       "match": "请求还必须满足：{{summary}}",
       "basicAuth": "已启用 HTTP Basic 认证。",
-      "forwardAuth": "已启用通过外部服务的转发认证。"
+      "forwardAuth": "已启用通过外部服务的转发认证。",
+      "respond": "此端点以配置的静态响应作答，不联系任何源服务器。",
+      "redirect": "此端点以重定向作答，不联系任何源服务器。",
+      "responseRules": "响应规则可以替换匹配的源服务器响应。"
     },
     "cache": {
       "help": "缓存遵循源服务器的标头：Cache-Control、Expires、ETag、Last-Modified 和 Vary 决定存储哪些内容以及存储多久。no-store、private、Set-Cookie 和 Vary: * 响应永远不会被存储。此端点的每个响应都带有 X-Cache（HIT、MISS、REVALIDATED 或 BYPASS）。",
@@ -3867,6 +3913,100 @@
         "regex": "脱敏规则 {{n}}：正则表达式无效：{{error}}",
         "hashKey": "哈希密钥至少需要 {{min}} 个字符。"
       }
+    },
+    "action": {
+      "label": "动作",
+      "tip": "请求通过前面的所有策略（IP 过滤、认证、速率限制、CORS）后，端点如何处理它。",
+      "options": {
+        "Proxy": "代理到源服务器",
+        "Respond": "静态响应",
+        "Redirect": "重定向"
+      },
+      "tips": {
+        "Proxy": "将请求转发到端点的某个源服务器（默认）。",
+        "Respond": "以此处配置的状态、标头和正文作答。不联系任何源服务器，因此端点不需要源服务器。",
+        "Redirect": "以重定向到此处配置的 Location 作答。不联系任何源服务器，因此端点不需要源服务器。"
+      },
+      "respondTitle": "静态响应",
+      "redirectTitle": "重定向",
+      "statusCode": "状态码",
+      "statusCodeTip": "响应的 HTTP 状态，200 到 599。",
+      "contentType": "内容类型",
+      "contentTypeTip": "正文的 Content-Type。留空使用 text/plain; charset=utf-8。JSON 或 HTML 内容类型会对模板变量填入的值进行编码。",
+      "body": "正文",
+      "bodyTip": "响应正文。{request_id}、{path}、{header:X}、{query:x} 等变量以及路由参数（/docs/{*rest} 的 {rest}）会按请求填入。",
+      "bodyHint": "最多 {{max}} 个字符。留空则不发送正文。",
+      "headers": "响应标头",
+      "headersTip": "添加到响应的标头。值为模板。逐跳标头、分帧标头和 Content-Type 不能在此设置。",
+      "headersHint": "{{number}} 个，最多 {{max}} 个。",
+      "location": "Location",
+      "locationTip": "客户端被引导到的位置：绝对 http 或 https URL（或 {scheme}://...），或以 / 开头的路径。变量和路由参数按请求填入并编码。",
+      "locationHint": "例如路由 /docs/{*rest} 对应 https://example.com/docs/{rest}。",
+      "preserveQuery": "保留查询字符串",
+      "preserveQueryTip": "当 Location 没有自己的查询字符串时，附加请求的查询字符串。",
+      "redirectStatusTip": "重定向状态。301 和 308 为永久；302、303 和 307 为临时。307 和 308 保留请求方法和正文。",
+      "redirectStatuses": {
+        "301": "301 Moved Permanently",
+        "302": "302 Found",
+        "303": "303 See Other",
+        "307": "307 Temporary Redirect",
+        "308": "308 Permanent Redirect"
+      },
+      "redirectStatusTips": {
+        "301": "永久；客户端可能把 POST 改为 GET。",
+        "302": "临时（默认）；客户端可能把 POST 改为 GET。",
+        "303": "临时；客户端用 GET 获取 Location。",
+        "307": "临时；保留方法和正文。",
+        "308": "永久；保留方法和正文。"
+      },
+      "redirectStatusUnknownTip": "此仪表板不提供的状态；服务器会在保存时拒绝。",
+      "ignoredNote": "此端点不经源服务器作答（{{action}}），因此本节的设置不会使用。"
+    },
+    "responseRules": {
+      "help": "规则在重试之后按顺序对源服务器的最终响应进行检查。第一条状态码（及可选标头）匹配的规则会替换响应；其余处理（CORS、响应标头规则、压缩）仍然适用。没有规则匹配的响应原样转发。",
+      "rule": "规则 {{n}}",
+      "ruleNamed": "规则 {{n}}：{{name}}",
+      "ruleTip": "一条响应规则。靠前的规则优先；用箭头调整顺序。",
+      "name": "名称",
+      "nameTip": "用于日志、指标和历史标签的可选名称：字母、数字、'_'、'.' 或 '-'，最多 64 个字符，在端点内唯一。",
+      "action": "动作",
+      "actionTip": "规则匹配时执行的操作。",
+      "actions": {
+        "Respond": "静态响应",
+        "Redirect": "重定向",
+        "Template": "错误模板",
+        "Forward": "转发到另一个源服务器"
+      },
+      "actionTips": {
+        "Respond": "用下方配置的静态响应替换源服务器的响应。",
+        "Redirect": "用重定向替换源服务器的响应。",
+        "Template": "用该状态的全局错误响应模板替换源服务器的正文。",
+        "Forward": "将请求发送到另一个源服务器一次，并改为转发该源服务器的响应。"
+      },
+      "match": "匹配",
+      "matchTip": "规则适用的源服务器响应：其状态，以及可选的一个标头。",
+      "statusCodes": "状态码",
+      "statusCodesTip": "规则适用的源服务器状态，用状态码和范围表示：404 或 500-599,404。",
+      "header": "响应标头",
+      "headerTip": "可选的源服务器响应标头，一并检查。留空则仅按状态匹配。",
+      "operator": "运算符",
+      "operatorTip": "检查标头的方式。仅在填写标头名称时使用。",
+      "value": "值",
+      "valueTip": "运算符与标头比较的值。Present 和 Absent 不使用。",
+      "ignoreCase": "忽略大小写",
+      "ignoreCaseTip": "比较标头值时不区分大小写。",
+      "templateStatus": "状态码",
+      "templateStatusTip": "模板响应的状态，400 到 599，或 0 表示保留源服务器的状态。",
+      "templateStatusHint": "0 保留源服务器的状态；此时匹配的状态必须在 400-599 之内。",
+      "forwardOrigin": "源服务器",
+      "forwardOriginTip": "请求要发送到的源服务器标识符。它必须存在，但不必映射到此端点。",
+      "forwardPath": "路径",
+      "forwardPathTip": "转发请求的可选路径，以 / 开头。留空则保留请求的路径。会填入变量和路由参数。",
+      "forwardPathHint": "除非路径自带查询字符串，否则保留请求的查询字符串。",
+      "removeTip": "删除此响应规则。",
+      "add": "添加响应规则",
+      "addTip": "在列表末尾添加一条规则。",
+      "fullTip": "一个端点最多有 {{max}} 条响应规则。"
     }
   },
   "copy": {
@@ -4850,7 +4990,9 @@
         "TooLarge": "请求过大",
         "Timeout": "源服务器超时",
         "NoOrigin": "无可用源服务器",
-        "Hook": "决策钩子"
+        "Hook": "决策钩子",
+        "Static": "静态端点",
+        "Intercepted": "响应规则"
       },
       "latency": {
         "totalTitle": "总时间百分位数",

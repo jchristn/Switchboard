@@ -1385,6 +1385,15 @@ namespace Switchboard.Core.Services
                     await SendBadRequest(ctx, typeCode + ": " + typeMessage).ConfigureAwait(false);
                     return;
                 }
+
+                // 7.4.0: an endpoint that answers by itself (Action Respond or Redirect) has no origins.
+                ApiEndpointConfig? mappedEndpoint = await _Client.ApiEndpoints.GetByIdentifierAsync(mapping.EndpointIdentifier, ctx.Token).ConfigureAwait(false);
+                if (mappedEndpoint != null && mappedEndpoint.Action != EndpointActionEnum.Proxy)
+                {
+                    await SendBadRequest(ctx, PolicyValidator.InvalidEndpointActionCode + ": endpoint '" + mapping.EndpointIdentifier + "' has Action "
+                        + mappedEndpoint.Action + " and answers without an origin, so it cannot be mapped to origin '" + mapping.OriginIdentifier + "'.").ConfigureAwait(false);
+                    return;
+                }
                 if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, mapping.EndpointIdentifier, ApiErrorEnum.SettingsFileMapping).ConfigureAwait(false)) return;
 
                 EndpointOriginMapping created = await _Client.EndpointOriginMappings.CreateAsync(mapping, ctx.Token).ConfigureAwait(false);
@@ -2665,9 +2674,26 @@ namespace Switchboard.Core.Services
 
             List<string> problems = PolicyValidator.ValidateEndpoint(config, boundOrigins);
             problems.AddRange(PolicyValidator.ValidateEndpointListeners(config.Listeners));
-            if (problems.Count == 0) return true;
-            await SendBadRequest(ctx, "Invalid endpoint policies: " + String.Join("; ", problems)).ConfigureAwait(false);
-            return false;
+            if (problems.Count > 0)
+            {
+                await SendBadRequest(ctx, "Invalid endpoint policies: " + String.Join("; ", problems)).ConfigureAwait(false);
+                return false;
+            }
+
+            // 7.4.0: a Forward response rule must name an existing HTTP origin.
+            for (int i = 0; i < config.ResponseRules.Count; i++)
+            {
+                ResponseRule? rule = config.ResponseRules[i];
+                if (rule == null || rule.Action != ResponseRuleActionEnum.Forward || String.IsNullOrEmpty(rule.Forward?.Origin)) continue;
+                OriginServerConfig? target = await _Client.OriginServers.GetByIdentifierAsync(rule.Forward!.Origin, ctx.Token).ConfigureAwait(false);
+                if (target == null || target.Type != OriginTypeEnum.Http)
+                {
+                    await SendBadRequest(ctx, ConfigurationValidator.ResponseRuleOriginNotFoundCode + ": ResponseRules[" + i + "] (" + rule.LabelAt(i) + ") forwards to origin '"
+                        + rule.Forward.Origin + "', which " + (target == null ? "does not exist." : "is not an HTTP origin.")).ConfigureAwait(false);
+                    return false;
+                }
+            }
+            return true;
         }
 
         private async Task<bool> ValidateOriginPoliciesAsync(HttpContextBase ctx, OriginServerConfig config)

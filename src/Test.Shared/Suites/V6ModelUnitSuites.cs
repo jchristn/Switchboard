@@ -1287,7 +1287,7 @@ namespace Test.Shared
                         typeof(HeaderRule), typeof(RateLimitPolicy), typeof(CorsPolicy), typeof(AffinityCookieSettings), typeof(AffinityPolicy),
                         typeof(StaticApiKey), typeof(ApiKeyAuthSettings), typeof(JwtAuthSettings), typeof(BasicAuthUser), typeof(BasicAuthSettings), typeof(ForwardAuthSettings), typeof(EndpointAuthenticationPolicy),
                         typeof(IpFilterPolicy), typeof(MatchCondition), typeof(MatchExpression), typeof(MaintenancePolicy), typeof(RetryPolicy), typeof(TimeoutPolicy), typeof(CompressionPolicy), typeof(CachePolicy),
-                        typeof(PinningRule), typeof(HistoryPolicy), typeof(HistoryRedactionPolicy), typeof(RedactionRule), typeof(EndpointHooksPolicy), typeof(GatewayResponseModeRule), typeof(LoadBalancingKeyPolicy), typeof(ErrorResponseTemplate), typeof(ForwardingSettings), typeof(HealthCheckRules), typeof(OriginConnectionSettings), typeof(OriginSrvSettings), typeof(OriginTlsSettings)
+                        typeof(PinningRule), typeof(HistoryPolicy), typeof(HistoryRedactionPolicy), typeof(RedactionRule), typeof(EndpointHooksPolicy), typeof(GatewayResponseModeRule), typeof(LoadBalancingKeyPolicy), typeof(StaticResponse), typeof(RedirectResponse), typeof(ResponseRuleMatch), typeof(ResponseRuleTemplate), typeof(ResponseRuleForward), typeof(ResponseRule), typeof(ErrorResponseTemplate), typeof(ForwardingSettings), typeof(HealthCheckRules), typeof(OriginConnectionSettings), typeof(OriginSrvSettings), typeof(OriginTlsSettings)
                     };
                     Check.Equal(expected.Length, PolicySchemaBuilder.PolicyTypes.Count, "count");
                     foreach (Type t in expected) Check.True(PolicySchemaBuilder.PolicyTypes.Contains(t), "contains " + t.Name);
@@ -1459,7 +1459,7 @@ namespace Test.Shared
 
         private static readonly string[] EndpointPolicyNames = new[]
         {
-            "Hosts", "MatchConditions", "Match", "HeaderRules", "RateLimit", "Cors", "Affinity", "Authentication", "IpFilter", "Maintenance", "RetryPolicy", "Timeouts", "Compression", "Cache", "PinningRules", "History", "Hooks", "LoadBalancingKey"
+            "Hosts", "MatchConditions", "Match", "HeaderRules", "RateLimit", "Cors", "Affinity", "Authentication", "IpFilter", "Maintenance", "RetryPolicy", "Timeouts", "Compression", "Cache", "PinningRules", "History", "Hooks", "LoadBalancingKey", "Action", "Respond", "Redirect", "ResponseRules"
         };
 
         private static Dictionary<string, object> Props(Dictionary<string, object> schema)
