@@ -696,7 +696,8 @@ case-insensitively; the server always answers with the spelling in this document
 
 ### Common parameters
 
-The windowed routes (`series`, `breakdown`, `histogram`, `gauges`, `catalog`) take these:
+The windowed routes (`series`, `breakdown`, `histogram`, `gauges`, `catalog`) take these (`catalog` takes only the first
+four and ignores the others):
 
 | Parameter | Type | Default | Values and bounds | Notes |
 |---|---|---|---|---|
@@ -1181,7 +1182,7 @@ curl -H "Authorization: Bearer sbadmin" 'http://localhost:9000/_sb/v1.0/analytic
   "OverflowedSeries": 0,
   "Gauges": [ { "Name": "ConnectionsOpen", "Dimensions": [ "Listener", "Protocol" ], "Scope": "Instance", "Kind": "Level", "Unit": "Count" } ],
   "Counters": [ { "Name": "Retries", "Dimensions": [ "Listener", "Endpoint", "Origin" ] } ],
-  "Settings": { "Enable": true, "InstanceId": null, "FlushIntervalSeconds": 15, "SampleIntervalSeconds": 60, "CaptureClients": true }
+  "Settings": { "Enable": true, "FlushIntervalSeconds": 15, "SampleIntervalSeconds": 60, "CaptureClients": true }
 }
 ```
 
@@ -1567,8 +1568,7 @@ Name orderings sort by `RequestPath`. `search` matches `RequestPath`.
   "Principal": "admin",
   "AuthMethod": "Session",
   "ClientIp": "192.0.2.100",
-  "RequestBodySize": 512,
-  "RequestBody": null
+  "RequestBodySize": 512
 }
 ```
 
@@ -1593,7 +1593,7 @@ Name orderings sort by `RequestPath`. `search` matches `RequestPath`.
 GET /_sb/v1.0/management-history/{id}
 ```
 
-`{id}` is the `GUID` or the numeric `Id`. Returns the `ManagementHistoryRecord`; `404` when none matches.
+`{id}` is the `GUID` or the numeric `Id`. Returns the `ManagementHistoryRecord`; `404` when none matches, `400` when `{id}` is neither.
 
 #### Statistics
 
@@ -1772,7 +1772,7 @@ GET /_sb/v1.0/tcp-sessions/{id}
 ```
 
 `{id}` is the `ConnectionGUID` or the numeric `Id`. Returns the `TcpSessionRecord`; `404` when none matches (an
-open connection is not there yet; see `/tcp-sessions/active`).
+open connection is not there yet; see `/tcp-sessions/active`), `400` when `{id}` is neither.
 
 #### Cleanup
 
@@ -1921,7 +1921,7 @@ Errors use the standard body (`Error`, `Message`, `StatusCode`, `Description`). 
   protocol, status class, or source, a negative `minDurationMs` or `minBytes`, and an invalid `status`.
 
 `401` without a credential, `403` for a read-only credential on `DELETE /analytics` and `POST /tcp-sessions/cleanup`
-and for anyone but an administrator on `/management-history`, `404` for an unknown `{id}`.
+and for anyone but an administrator on `/management-history`, `404` for an unknown `{id}`, `400` for one that is neither a GUID nor a number.
 
 ---
 
@@ -1961,7 +1961,7 @@ Analytics adds instruments about itself and no per-request instrument:
 | Instrument | Kind | Labels | Meaning |
 |---|---|---|---|
 | `switchboard_analytics_series` | gauge | | Active series in the recorder |
-| `switchboard_analytics_overflow_total` | counter | | Records folded into `(other)` because `MaxSeries` was reached |
+| `switchboard_analytics_overflow_total` | counter | | Series, setup keys, and counter keys folded into `(other)` because `MaxSeries` was reached, since start |
 | `switchboard_analytics_recorder_bytes` | gauge | | Estimated memory held by the recorder's series |
 | `switchboard_analytics_stored_bytes` | gauge | | Bytes of the analytics tables, measured after the first flush and after each janitor run. Absent on SQLite without `dbstat` (see [Storage sizing](#storage-sizing)) |
 | `switchboard_analytics_flushes_total` | counter | `outcome` (`success`, `failure`) | Flushes of the open buckets |
@@ -2113,7 +2113,8 @@ One class or enum per file, under `src/Switchboard.Core/Models/Analytics/`, name
 
 The management history time series reuses the existing `TimeSeriesBucket`. The camelCase routes (`stats`,
 `timeseries`, `cleanup`) project to camelCase anonymous objects as `GetHistoryTimeSeriesAsync` does; everything
-else serializes the models (PascalCase). Nullable fields are always present in the JSON, as `null`. Timestamps are
+else serializes the models (PascalCase). Nullable fields are present in the JSON as `null`, except `RequestBody` in management
+history and `GrafanaUrl` and `Settings.InstanceId` in the catalog, which are left out when null. Timestamps are
 UTC in the round-trip format (`2026-12-07T10:15:00.0000000Z`). Integers that can pass 2^31 (counts, bytes, ids) are
 `long`.
 

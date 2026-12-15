@@ -31567,7 +31567,7 @@
             largest limit before 7.2.0.
             </summary>
         </member>
-        <member name="M:Switchboard.Core.Services.ConfigurationValidator.Validate(System.Collections.Generic.List{Switchboard.Core.Models.ApiEndpointConfig},System.Collections.Generic.List{Switchboard.Core.Models.OriginServerConfig},System.Collections.Generic.List{Switchboard.Core.Models.EndpointRoute},System.Collections.Generic.List{Switchboard.Core.Models.EndpointOriginMapping},System.Collections.Generic.List{Switchboard.Core.Models.TcpEndpointConfig},Switchboard.Core.SwitchboardSettings,Switchboard.Core.SwitchboardCallbacks,System.Nullable{System.Boolean},System.Nullable{System.Boolean})">
+        <member name="M:Switchboard.Core.Services.ConfigurationValidator.Validate(System.Collections.Generic.List{Switchboard.Core.Models.ApiEndpointConfig},System.Collections.Generic.List{Switchboard.Core.Models.OriginServerConfig},System.Collections.Generic.List{Switchboard.Core.Models.EndpointRoute},System.Collections.Generic.List{Switchboard.Core.Models.EndpointOriginMapping},System.Collections.Generic.List{Switchboard.Core.Models.TcpEndpointConfig},Switchboard.Core.SwitchboardSettings,Switchboard.Core.SwitchboardCallbacks,System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Boolean)">
             <summary>
             Check a configuration in stored form. Issues come back in the order <c>POST /config/validate</c> has always
             listed them; each carries the item that route returns (<see cref="P:Switchboard.Core.Models.ConfigurationIssue.Detail"/>).
@@ -31585,6 +31585,7 @@
             instances (7.2.0: a host store's <c>IsShared</c>); null derives it from <c>SharedState.Store</c>.</param>
             <param name="affinityStoreIsShared">Whether the effective learned affinity store is shared with other
             instances; null uses <paramref name="storeIsShared"/>.</param>
+            <param name="hostOnDemandGate">Whether the host assigned <c>SwitchboardHostOptions.OnDemandTlsAllowed</c>.</param>
             <returns>Errors and warnings. Never null.</returns>
         </member>
         <member name="T:Switchboard.Core.Services.DnsOriginSrvResolver">

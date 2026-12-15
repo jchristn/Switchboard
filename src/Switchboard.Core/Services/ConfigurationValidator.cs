@@ -81,6 +81,7 @@ namespace Switchboard.Core.Services
         /// instances (7.2.0: a host store's <c>IsShared</c>); null derives it from <c>SharedState.Store</c>.</param>
         /// <param name="affinityStoreIsShared">Whether the effective learned affinity store is shared with other
         /// instances; null uses <paramref name="storeIsShared"/>.</param>
+        /// <param name="hostOnDemandGate">Whether the host assigned <c>SwitchboardHostOptions.OnDemandTlsAllowed</c>.</param>
         /// <returns>Errors and warnings. Never null.</returns>
         internal static List<ConfigurationIssue> Validate(
             List<ApiEndpointConfig> endpoints,
@@ -91,7 +92,8 @@ namespace Switchboard.Core.Services
             SwitchboardSettings? settings,
             SwitchboardCallbacks? callbacks,
             bool? storeIsShared = null,
-            bool? affinityStoreIsShared = null)
+            bool? affinityStoreIsShared = null,
+            bool hostOnDemandGate = false)
         {
             List<ConfigurationIssue> issues = new List<ConfigurationIssue>();
 
@@ -502,7 +504,7 @@ namespace Switchboard.Core.Services
                 // The Prometheus scrape endpoint (v7.4.0) on the management listener.
                 listenerIssues.AddRange(PrometheusSettingsValidator.Validate(settings.Telemetry, settings.Management, settings.OpenApi));
                 // Per-name certificates (v7.4.0).
-                listenerIssues.AddRange(CertificatesSettingsValidator.Validate(settings.Certificates, settings.Acme));
+                listenerIssues.AddRange(CertificatesSettingsValidator.Validate(settings.Certificates, settings.Acme, hostOnDemandGate));
                 foreach (ListenerValidationIssue issue in listenerIssues)
                     issues.Add(FromListenerIssue(issue));
             }

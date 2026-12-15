@@ -94,6 +94,8 @@ namespace Switchboard.Core
                 issues.Add(new ConfigurationIssue(CodeInvalidGlobalPolicy, problem, false));
             foreach (string problem in PolicyValidator.ValidateAcme(settings.Acme))
                 issues.Add(new ConfigurationIssue(CodeInvalidAcmeSettings, problem, false));
+            foreach (string problem in PolicyValidator.ValidateAcmeDns(settings.Acme))
+                issues.Add(new ConfigurationIssue(CodeInvalidAcmeSettings, problem, false));
             issues.AddRange(ScriptingSettingsValidator.Validate(settings.Scripting));
 
             return issues;

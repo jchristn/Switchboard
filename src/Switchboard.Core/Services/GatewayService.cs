@@ -2587,9 +2587,18 @@
 
         private async Task GetFaviconRoute(HttpContextBase ctx)
         {
+            // The icon is beside the assemblies; the working directory is wherever the process was started (7.5.0).
+            string path = File.Exists(Constants.FaviconFilename) ? Constants.FaviconFilename : Path.Combine(AppContext.BaseDirectory, Constants.FaviconFilename);
+            if (!File.Exists(path))
+            {
+                ctx.Response.StatusCode = 404;
+                await ctx.Response.Send().ConfigureAwait(false);
+                return;
+            }
+
             ctx.Response.StatusCode = 200;
             ctx.Response.ContentType = Constants.FaviconContentType;
-            await ctx.Response.Send(File.ReadAllBytes(Constants.FaviconFilename));
+            await ctx.Response.Send(await File.ReadAllBytesAsync(path, ctx.Token).ConfigureAwait(false), ctx.Token).ConfigureAwait(false);
         }
 
         private async Task HeadFaviconRoute(HttpContextBase ctx)

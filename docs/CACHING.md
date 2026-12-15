@@ -145,8 +145,8 @@ PepperX Memory-mode node or Redis server that refuses writes (see [PepperX Memor
 and [Redis](#redis)).
 
 **Requests that skip the cache** (`X-Cache: BYPASS`): `Cache-Control: no-store`, gRPC, and authenticated requests (an `Authenticated` route, or any `Authorization` header) unless
-`CacheAuthenticated` is true. Methods other than `GET` and `HEAD` never use the cache. In an embedding
-application, a request whose [decision hook](POLICIES.md#hooks) asks for a
+`CacheAuthenticated` is true. Methods other than `GET` and `HEAD` never use the cache. A request whose
+[decision hook](POLICIES.md#hooks) (an embedding application's, or a [script](SCRIPTING.md)) asks for a
 [response transform](POLICIES.md#response-transforms) (`ResponseMode` other than `None`) also bypasses the cache:
 it is not answered from the cache, and its response, transformed or not, is not stored, so one client's
 transformed response is never served to another. So does a request whose decision rewrites what the origin is
@@ -155,7 +155,7 @@ sent, unless the decision names a cache partition; see [Decision hooks that rewr
 ### Decision hooks that rewrite requests
 
 The cache key is the URL the client sent (see [Keys and what the store holds](#keys-and-what-the-store-holds)). A
-[decision hook](POLICIES.md#hooks) in an embedding application can change what the origin is sent, per caller:
+[decision hook](POLICIES.md#hooks) or a [script](SCRIPTING.md) can change what the origin is sent, per caller:
 `RewritePath`, `RewriteQuery`, `SetHeaders`, `RemoveHeaders`, or `ReplaceBody`. Two tenants can then send the same
 URL (`GET /v1/projects/mine`) and get different answers (`/v1/projects/p-acme` and `/v1/projects/p-globex` at the
 origin). If those answers were stored under the client's URL, the second tenant would be served the first tenant's
@@ -226,7 +226,8 @@ origin, revalidating when the entry has a validator. `max-age=N` refuses entries
 cacheable request; the gateway answers them, from the entry or from the origin's full response, with `304`
 when they match.
 
-**Response headers.** `X-Cache` on every response of a caching endpoint: `HIT`, `MISS`, `REVALIDATED`,
+**Response headers.** `X-Cache` on `GET` and `HEAD` responses from the cache or the origin (not on other methods, or on errors
+Switchboard generates): `HIT`, `MISS`, `REVALIDATED`,
 `STALE`, or `BYPASS`. A hit or stale answer also carries `Age`. CORS, rate limit, and response-phase
 [HeaderRules](POLICIES.md#headerrules) are applied to hits as to origin responses, and `x-sb-origin-id` names
 the origin that produced the entry. Remove `X-Cache` with a response header rule if you do not want it
@@ -543,7 +544,7 @@ PepperX is reached over RESP for shared state, not over REST, because the store 
 set-if-absent with an expiry. Both server stores use the same StackExchange.Redis connection code as the
 `Redis` cache store (lazy connect, fail fast while disconnected, reconnect in the background). No scripts
 are used. The data commands are `GET`, `SET` with `NX` and `EX` or `PX`, `SETEX` or `PSETEX`, `INCR`,
-`INCRBY`, `DECR`, `UNLINK`, `SELECT`, and `MULTI`/`EXEC`; at connect time the client library also sends
+`INCRBY`, `DECR`, `EXPIRE` or `PEXPIRE`, `UNLINK`, `SELECT`, and `MULTI`/`EXEC`; at connect time the client library also sends
 `HELLO`, `CLIENT SETNAME`/`SETINFO`/`ID`, `ECHO`, `INFO`, `CONFIG GET`, `PING`, `SUBSCRIBE`, and probes for
 `CLUSTER` and `SENTINEL`, whose "unknown command" replies it ignores (a standalone Redis refuses them too).
 PepperX v0.2.0 supports every one of the others in both modes.
@@ -645,9 +646,9 @@ rate limit waits for the store on every request. Keys are `{KeyPrefix}rl|...` fo
 PepperX node or Redis needs an eviction policy that removes keys with an expiry first (`volatile-lru` or
 `allkeys-lru`); every shared state key has one.
 
-When the store cannot be reached, requests are never failed because of it: a shared rate limit follows its
-`OnStoreFailure` (`LocalFallback` counts per instance, `FailOpen` allows), and learned affinity falls back to
-normal origin selection. `switchboard_shared_state_up` is 0 while the store is disconnected, and
+When the store cannot be reached, a shared rate limit follows its `OnStoreFailure` (`LocalFallback` counts per instance,
+`FailOpen` allows), and learned affinity follows `Affinity.LearnedOnStoreFailure`: normal origin selection by default, or
+`503` with `Reject503`. `switchboard_shared_state_up` is 0 while the store is disconnected, and
 `switchboard_shared_state_operations_total` counts each operation by outcome. Every field is in
 [POLICIES.md](POLICIES.md#sharedstate-store).
 
@@ -808,7 +809,7 @@ restart Switchboard.
 | Symptom | Likely cause |
 |---|---|
 | Every response is `X-Cache: MISS` | The response is not storable: check `switchboard_cache_not_stored_total` by reason (often `not_fresh`: no `max-age` and `DefaultTtlSeconds` is `0`, or `set_cookie`) |
-| `BYPASS` on every request | An `Authorization` header or an `Authenticated` route without `CacheAuthenticated`, the client sends `Cache-Control: no-store`, or an embedding application's decision hook asks for a response transform or rewrites the request without a `CacheVaryKey` |
+| `BYPASS` on every request | An `Authorization` header or an `Authenticated` route without `CacheAuthenticated`, the client sends `Cache-Control: no-store`, or a decision hook or script handles the response, or rewrites the request without a `CacheVaryKey` (`cacheVaryKey` in a script) |
 | `store_failed` rising, `MISS` after a while | The store is full and refuses writes: set an eviction policy (PepperX Memory mode, Redis `maxmemory-policy`) |
 | `store_failed` and a warning every minute | The store is unreachable or slower than `TimeoutMs`: check the address from inside the Switchboard container |
 | Hits on one instance only | `Memory` store, or instances pointing at different containers, key prefixes, or databases |

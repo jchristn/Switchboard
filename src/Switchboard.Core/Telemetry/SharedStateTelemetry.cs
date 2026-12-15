@@ -64,7 +64,7 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _OperationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_shared_state_operations_total", "{operation}", "Shared state store operations, by store, operation (get, set, setnx, incr, del, ping), and outcome (success, failure, cancelled).");
+            "switchboard_shared_state_operations_total", "{operation}", "Shared state store operations, by store, operation (get, set, setnx, incr, expire, del, ping), and outcome (success, failure, cancelled).");
         private static readonly Histogram<double> _OperationDurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
             "switchboard_shared_state_operation_duration_seconds", "s", "Latency of shared state store operations in seconds, by store and operation.");
         private static readonly Counter<long> _RateLimitStoreFailuresTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(

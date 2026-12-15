@@ -51,7 +51,8 @@ sends (SNI), in this order:
 
 1. A certificate stored for the exact name (`shop.example.com`).
 2. A wildcard for the name's parent (`*.example.com` for `shop.example.com`; one label only, as in browsers).
-3. With on-demand TLS, a new certificate issued now, if the name passes the gate.
+3. With on-demand TLS, a new certificate issued now, if the name passes the gate. Skipped for names the listener's own
+   certificate covers.
 4. The listener's own certificate: its `PfxCertificateFile`, the `Acme` certificate, or, when it has neither, an
    internal-CA certificate for `localhost`, `127.0.0.1`, `::1`, and the listener's host name (or a temporary
    self-signed one when the internal CA is off).
@@ -114,8 +115,8 @@ The issuer reads `(STAGING)` with staging. When it works, remove `DirectoryUrl` 
 restart. The staging certificate is not reused for another directory, so a production one is obtained at startup. The dashboard shows the same
 status on the **Settings** page under **Automatic TLS certificate**.
 
-`Acme` puts all its names on one certificate (at most 100, plus endpoints' host names with
-`IncludeEndpointHosts`). For many names, or names that come and go, use
+`Acme` puts all its names on one certificate, at most 100 in total: `Acme.HostNames` first, then endpoints' host names
+with `IncludeEndpointHosts`. Names past 100 are left out, with a warning. For many names, or names that come and go, use
 [Certificates.HostNames](#many-names-one-certificate-per-name).
 
 ## Wildcards with DNS-01

@@ -318,6 +318,9 @@ class Schemas:
 
 def check_route_body(schemas, where, method, path, text, gaps):
     """Check one request body example against its route. schemas is None with --skip-openapi (syntax only)."""
+    # A placeholder the server refuses on purpose, so that sending it unedited changes nothing (PUT /settings).
+    if text.lstrip().startswith('[ "Replace this'):
+        return
     try:
         value = lenient_json(text)
     except ValueError as e:

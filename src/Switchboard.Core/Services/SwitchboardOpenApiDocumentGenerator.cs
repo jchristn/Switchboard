@@ -2064,6 +2064,7 @@ namespace Switchboard.Core.Services
                                         ["firstName"] = new Dictionary<string, object> { ["type"] = "string" },
                                         ["lastName"] = new Dictionary<string, object> { ["type"] = "string" },
                                         ["isAdmin"] = new Dictionary<string, object> { ["type"] = "boolean" },
+                                        ["isReadOnly"] = new Dictionary<string, object> { ["type"] = "boolean" },
                                         ["active"] = new Dictionary<string, object> { ["type"] = "boolean" }
                                     }
                                 }

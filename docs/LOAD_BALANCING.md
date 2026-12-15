@@ -76,8 +76,8 @@ the request has passed the IP filter, maintenance check, authentication, and per
 
 ## Load-balancing modes
 
-Eight modes are available per endpoint. `RoundRobin`, `Random`, and `FirstAvailable` ignore weight; the rest
-are weight-aware.
+Eight modes are available per endpoint. `RoundRobin`, `Random`, `LatencyBased`, and `FirstAvailable` ignore
+weight, so slow start has no effect in them; the rest are weight-aware.
 
 | Mode | Behavior | Reach for it when |
 |------|----------|-------------------|
@@ -92,7 +92,7 @@ are weight-aware.
 
 Least-connections and power-of-two-choices read the same live counters the rate limiter uses, so they cost
 almost nothing. Latency-based maintains one number per origin, updated on every successful response with a
-smoothing factor you can tune (`EwmaSmoothingFactor`, default 0.3).
+fixed smoothing factor of 0.3.
 
 ### Hash load balancing
 
@@ -212,12 +212,12 @@ Upgrading from v5 changes the key-to-origin mapping, so sticky clients may move 
 
 | `KeySource` | Key |
 |---|---|
-| `null` (default) | v5 behavior: the `StickySessionHeader` value when configured and present, else the client IP |
+| `null` (default) | v5 behavior: the `StickySessionHeader` value when that header is configured (a request without it is not sticky and is placed by the load-balancing mode), else the client IP |
 | `ClientIp` | Resolved client IP (honors `Forwarding.TrustedProxies`) |
 | `Header`, `Cookie`, `Query`, `RouteParameter` | The value named by `Affinity.KeyName` |
-| `AuthIdentity` | The identity from built-in API key or JWT authentication, or from the auth callback |
+| `AuthIdentity` | The identity from built-in authentication (API key, JWT, Basic, forward authentication), the auth callback, or the decision hook |
 
-When the source yields no value, the client IP is used. The client IP is only meaningful behind other proxies
+When a `KeySource` is set and yields no value, the client IP is used. The client IP is only meaningful behind other proxies
 when those proxies are listed in `Forwarding.TrustedProxies`; otherwise every client behind one load
 balancer shares the load balancer's address.
 
@@ -271,10 +271,10 @@ never lands on the wrong backend. Pinned requests are counted in `switchboard_pi
 ## Slow start
 
 A backend that just passed its health check is often still cold: the JIT has not warmed up, caches are empty,
-and connection pools are unfilled. Slow start protects it. Set `slowStartMs` on the origin and, for the first part of that
+and connection pools are unfilled. Slow start protects it. Set `SlowStartMs` on the origin and, over that
 window after it becomes healthy (or returns early from passive ejection), its effective weight ramps from a small floor up to full. In weight-aware
 modes that means it receives a growing trickle instead of its full share the instant it recovers. Once the
-window elapses the origin carries normal weight. Leave `slowStartMs` at 0 and there's no ramp at all.
+window elapses the origin carries normal weight. Leave `SlowStartMs` at 0 and there's no ramp at all.
 
 ## Active health checks
 
@@ -295,20 +295,20 @@ check reports it with the warning `HealthCheckTimeoutExceedsInterval` (`POST /co
 
 Active health checks catch a backend that fails its probe. They miss the more common failure: a backend that
 answers `GET /` with a 200 while returning 500s on real traffic. Passive health checking closes that
-gap. The gateway watches the outcome of every proxied request, and after `maxFailures` consecutive failures
-(a transport error or a 5xx) it **ejects** the origin, removing it from routing for `ejectionDurationMs`,
+gap. The gateway watches the outcome of every proxied request, and after `MaxFailures` consecutive failures
+(a transport error or a 5xx) it **ejects** the origin, removing it from routing for `EjectionDurationMs`,
 then lets it back in to try again. A single success resets the counter, so a flaky origin that recovers on
 its own is never ejected.
 
 Ejection is deliberately per-origin config, because tolerance is a property of the backend. A critical
 payments origin might eject after two failures; a best-effort analytics origin might tolerate fifty. Set
-`maxFailures` to 0 to turn passive ejection off for an origin entirely.
+`MaxFailures` to 0 to turn passive ejection off for an origin entirely.
 
 ### Early return
 
-An ejected origin does not always sit out the whole `ejectionDurationMs`. Once its active health check passes
-`healthyThreshold` checks in a row, counting only checks that began after the ejection, the ejection ends and
-the origin takes traffic again. With `slowStartMs` set it ramps up through slow start, as it does after it
+An ejected origin does not always sit out the whole `EjectionDurationMs`. Once its active health check passes
+`HealthyThreshold` checks in a row, counting only checks that began after the ejection, the ejection ends and
+the origin takes traffic again. With `SlowStartMs` set it ramps up through slow start, as it does after it
 becomes healthy. A restarted backend is therefore back within a few health check intervals rather than after
 the full window (with the defaults, about two 10-second intervals instead of 30 seconds). A failed check starts
 the count again.
@@ -320,9 +320,9 @@ the source and all its followers (see [Shared health with HealthFrom](#shared-he
 ### Backoff
 
 An origin that keeps failing as soon as it returns is ejected for longer each time. When an origin is ejected
-again within `ejectionBackoffWindowMs` (default 60000) of returning, from an early return or at the end of the
-window, its ejection time is twice the previous one, up to `maxEjectionDurationMs` (default 300000). An ejection
-after the window starts again at `ejectionDurationMs`. Set `ejectionBackoffWindowMs` to 0 to turn backoff off.
+again within `EjectionBackoffWindowMs` (default 60000) of returning, from an early return or at the end of the
+window, its ejection time is twice the previous one, up to `MaxEjectionDurationMs` (default 300000). An ejection
+after the window starts again at `EjectionDurationMs`. Set `EjectionBackoffWindowMs` to 0 to turn backoff off.
 With the defaults, an origin that fails each time it returns is ejected for 30, 60, 120, 240, then 300 seconds.
 Failures of requests already in flight while the origin is out renew the ejection without doubling it.
 
@@ -774,8 +774,8 @@ or `Hash`),
 `Forwarding.TrustedProxies` (which decides the client IP used by `ClientIp` keys), and `SharedState` (where
 learned affinity entries are kept; see [POLICIES.md](POLICIES.md#sharedstate-store)).
 
-All numeric fields except `HealthCheckIntervalMs` and the two health thresholds clamp to sane ranges rather than
-rejecting out-of-band values. The v6 endpoint and origin
+Most numeric fields clamp to their range. `HealthCheckIntervalMs`, the two health thresholds, `Port`,
+`MaxParallelRequests`, `RateLimitRequestsThreshold`, `TimeoutMs`, and `MaxRequestBodySize` are refused when out of range. The v6 endpoint and origin
 policies are stored in a `policies_json` column added to existing databases by idempotent startup
 migrations on SQLite and PostgreSQL. [POLICIES.md](POLICIES.md) lists every field
 with its range.

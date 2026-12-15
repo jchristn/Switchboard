@@ -60,6 +60,17 @@ describe('password sign-in', () => {
     expect(meOpts.headers.Authorization).toBe('Bearer sess-1');
   });
 
+  it('shows a read-only credential of an administrator as read-only', async () => {
+    const admin = { ...ME, IsAdmin: true };
+    routeFetch({ 'POST /login': { body: { Token: 'sess-1', User: admin } }, 'GET /me': { body: { ...admin, IsReadOnly: true } } });
+    renderAuth();
+    await waitFor(() => expect(auth.isRestoring).toBe(false));
+    await act(async () => {
+      await auth.signIn('http://gw:8000', 'ada', 'correct horse');
+    });
+    expect(auth.isAdmin).toBe(false);
+  });
+
   it('reports a wrong password as invalidCredentials and stays signed out', async () => {
     routeFetch({ 'POST /login': { status: 401, body: { Error: 'AuthenticationFailed', Description: 'The username or password is incorrect.' } } });
     renderAuth();

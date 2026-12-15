@@ -65,15 +65,16 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
 
 | Scope | Object | Fields |
 |---|---|---|
-| Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `SharedState` |
-| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `Match`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History` |
+| Global | `SwitchboardSettings` (top level of `sb.json`, `PUT /settings`) | `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `SharedState`, `RequestHistory`, `HookBuffers`, `Certificates` |
+| Endpoint | `ApiEndpoint` in `sb.json`, `ApiEndpointConfig` in the management API | `Hosts`, `MatchConditions`, `Match`, `HeaderRules`, `RateLimit`, `Cors`, `Affinity`, `Authentication`, `IpFilter`, `Maintenance`, `RetryPolicy`, `Timeouts`, `Compression`, `Cache`, `PinningRules`, `History`, `Hooks`, `LoadBalancingKey`, `Action`, `Respond`, `Redirect`, `ResponseRules` |
 | Origin | `OriginServer` in `sb.json`, `OriginServerConfig` in the management API | `HealthCheckRules`, `Connection` |
 | Credential | `Credential` in the management API | `ApiKeyEndpoints` |
 
 Field names are identical in `sb.json` and in the management API, and all are PascalCase. Enum values
 are strings (`"Header"`, `"Allow"`, `"Request"`). Every policy object is optional: an omitted object takes the
 defaults listed below, which reproduce v5 behavior except where the [breaking changes](../CHANGELOG.md) say
-otherwise. Endpoint `Cors` and `History` are nullable: `null` (or omitted) means "use the default".
+otherwise. Endpoint `Cors`, `History`, `Match`, `Respond`, and `Redirect` are nullable: `null` (or omitted) means "use the default"
+or "not set".
 
 In the database, endpoint and origin policies are stored as one JSON document in a `policies_json` column on
 `api_endpoints` and `origin_servers`, and credential scopes in `api_key_endpoints` on `credentials`. The
@@ -94,6 +95,8 @@ needed. Global `Forwarding`, `Cors`, `ErrorResponses`, and `AffinityCookieSecret
 Every gateway request goes through these steps in order. The first step that produces a response ends the
 request. Before step 1, each HTTP listener answers liveness (`/_sb/health`), readiness (`/_sb/ready`), and,
 when ACME is enabled, HTTP-01 challenges on listeners without TLS; those requests never reach an endpoint.
+`/favicon.ico` is always answered with a built-in icon, and `GET`/`HEAD /` with the built-in homepage when no endpoint
+serves it.
 
 | # | Step | Result when it stops the request |
 |---|---|---|
@@ -107,17 +110,18 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 7a | [Decision hook](#hooks), on every route of an endpoint whose `Hooks.DecisionHandler` names a key (v7.1.0). With `Hooks.DecisionBodyLimitBytes`, the request body is read first, and decoded when `Compression.DecompressRequests` applies ([Request bodies in the hook](#request-bodies-in-the-hook)) | The hook's own answer (`Respond`), `500` `InternalError`, `503` `ServiceUnavailable`, or `504` `GatewayTimeout`; for a body read for the hook, `400` `BadRequest` or `413` `TooLarge` from decoding |
 | 8 | [RateLimit](#ratelimit) | `429` `SlowDown` |
 | 9 | `MaxRequestBodySize` | `413` `TooLarge` |
-| 9a | [Request body filter](#request-body-filters) on a body already in memory, when the decision set `RequestBodyFilterMode` (v7.3.0) | The filter's rejection, `500` `InternalError`, `503` `ServiceUnavailable` (hook buffer budget), `504` `GatewayTimeout`, or `413` `TooLarge` (`Transform` output) |
-| 9b | [Endpoint action](#action-respond-and-redirect) `Respond` or `Redirect` (v7.4.0): the endpoint answers by itself, decorated as in step 16 and compressed as in step 17 | The configured answer; `500` `InternalError` for a redirect location that cannot be built |
+| 9a | [Endpoint action](#action-respond-and-redirect) `Respond` or `Redirect` (v7.4.0): the endpoint answers by itself, decorated as in step 16 and compressed as in step 17 | The configured answer; `500` `InternalError` for a redirect location that cannot be built |
+| 9b | Request decompression, when `Compression.DecompressRequests` applies | `400` `BadRequest`, `413` `TooLarge` |
+| 9c | [Request body filter](#request-body-filters) on a body already in memory, when the decision set `RequestBodyFilterMode` (v7.3.0) | The filter's rejection, `500` `InternalError`, `503` `ServiceUnavailable` (hook buffer budget), `504` `GatewayTimeout`, or `413` `TooLarge` (`Transform` output) |
 | 10 | Read and verify the [affinity cookie](#affinity) | |
 | 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)), message by message through the interceptor when `Hooks.WebSocketInterceptor` names one | `503` `ServiceUnavailable` when no interceptor is registered under the key |
 | 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17. Skipped, along with the store after step 15, when the decision asks for a [response transform](#response-transforms) | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
-| 12 | Origin selection: [PinningRules](#pinningrules), [learned affinity](#learned-affinity), canary, availability (draining origins keep their pins until `Affinity.DrainTimeoutMs`), priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable |
+| 12 | Origin selection: [PinningRules](#pinningrules), [learned affinity](#learned-affinity), canary, availability (draining origins keep their pins until `Affinity.DrainTimeoutMs`), priority tier, affinity cookie, sticky (rendezvous) hash, load-balancing mode | `503` `ServiceUnavailable` when a `Reject` pinning rule's origin is unavailable, and, with `Retry-After: 1`, when the learned affinity store is unavailable under `LearnedOnStoreFailure` `Reject503` |
 | 13 | Per-origin concurrency limit (`RateLimitRequestsThreshold`) | `429` `SlowDown` |
 | 14 | Build the forwarded request: the path and query (`RewriteUrls`, then the decision's `RewritePath` and `RewriteQuery`), forwarding headers, API key stripping, `Authorization` stripping after Basic, JWT claim headers, forward authentication headers (client copies removed, the service's values set), request-phase [HeaderRules](#headerrules), the decision's `RemoveHeaders` and `SetHeaders` (blocked headers still win), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
 | 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop; when the origin's response headers arrive, the value of `Affinity.LearnFromResponseHeader` is recorded for that origin. A streamed body passes through the [request body filter](#request-body-filters) as it is sent (v7.3.0) | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered); the filter's rejection or `500` `InternalError`, with the upstream request aborted and not retried |
-| 15a | [Response transform](#response-transforms), when the decision set `ResponseMode` (v7.1.0): hop-by-hop headers are stripped, then `TransformResponse` sees the final origin response (never one that is retried); `EventStream` hands each server-sent event to `TransformEvent` while the body is relayed | `500` `InternalError` or `504` `GatewayTimeout` when the transform fails, `502` `BadGateway` for a response it cannot buffer under `Fail502` or an event over the limit; once bytes were sent, a failing event stream is closed |
-| 15b | [ResponseRules](#responserules) (v7.4.0), on the final origin response (after retries, failover, and stale-if-error; not gRPC): the first matching rule replaces it before any body byte, or forwards the request once to another origin | The rule's answer; `502` `BadGateway` when a forward fails |
+| 15a | [ResponseRules](#responserules) (v7.4.0), on the final origin response (after retries, failover, and stale-if-error; not gRPC): the first matching rule replaces it before any body byte, or forwards the request once to another origin | The rule's answer; `502` `BadGateway` when a forward fails, `504` `GatewayTimeout` when it times out |
+| 15b | [Response transform](#response-transforms), when the decision set `ResponseMode` (v7.1.0): hop-by-hop headers are stripped, then `TransformResponse` sees the final origin response (never one that is retried); `EventStream` hands each server-sent event to `TransformEvent` while the body is relayed | `500` `InternalError` or `504` `GatewayTimeout` when the transform fails, `502` `BadGateway` for a response it cannot buffer under `Fail502` or an event over the limit; once bytes were sent, a failing event stream is closed |
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
 | 17 | [Compression](#compression) of the response body, when the client accepts it | |
 | 18 | Write request history as the endpoint's [History](#history) policy allows (`SampleRate`, with errors kept by default) | |
@@ -135,7 +139,7 @@ Consequences worth knowing:
 - A body read for the decision hook is read before rate limiting, and a compressed one is decoded there too, so
   decoding errors (`400`, `413`) come before step 8 on those requests. The `MaxRequestBodySize` check stays at
   step 9, but the hook never reads a body whose declared length is over it.
-- Every response Switchboard generates (steps 3 to 15a) carries `x-sb-request-id`, the CORS headers of the
+- Every response Switchboard generates (steps 3 to 15b) carries `x-sb-request-id`, the CORS headers of the
   effective policy, and the endpoint's response-phase header rules, and its body can be replaced by an
   [ErrorResponses](#errorresponses) template.
 - A response transform runs before step 16, so it cannot remove `x-sb-*`, CORS, `RateLimit-*`, or the affinity
@@ -149,15 +153,16 @@ Consequences worth knowing:
 
 | Status | `Error` code | Produced by |
 |---|---|---|
-| 400 | `BadRequest` | No endpoint matched the request; WebSocket upgrade over HTTP/2 or HTTP/3 |
-| 401 | `AuthenticationFailed` | Built-in API key, JWT, or Basic authentication failed, or the auth callback rejected the request |
+| 400 | `BadRequest` | No endpoint matched the request; WebSocket upgrade over HTTP/2 or HTTP/3; a compressed request body that cannot be decoded |
+| 401 | `AuthenticationFailed` | Built-in API key, JWT, or Basic authentication failed, or the auth callback denied both authentication and authorization (see [EMBEDDING.md](EMBEDDING.md#telling-401-from-403-in-the-legacy-callback)) |
 | 401 | `TokenExpired` | The JWT was well formed and correctly signed but expired |
 | 403 | `Forbidden` | The endpoint's IP filter rejected the client; the auth callback authenticated the caller but denied authorization, with `Callbacks.LegacyDenialStatus` set to `DistinguishForbidden` |
-| 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize` (a 64-bit value; `0` for no limit): a declared `Content-Length` is checked up front; a body with none (HTTP/1.1 chunked, gRPC) is counted as it streams and stopped when it passes the limit, before the excess reaches the origin |
+| 404 | `NotFound` | A management API or OpenAPI path requested on a gateway port, when no endpoint matches; the description names the management port |
+| 413 | `TooLarge` | Request body larger than the endpoint's `MaxRequestBodySize` (a 64-bit value; `0` for no limit): a declared `Content-Length` is checked up front; a body with none (HTTP/1.1 chunked, gRPC) is counted as it streams and stopped when it passes the limit, before the excess reaches the origin; a decoded body over the limit |
 | 429 | `SlowDown` | Endpoint rate limit exhausted, or the selected origin's concurrency threshold reached |
-| 500 | `InternalError` | The [decision hook](#hooks) threw, returned nothing, or returned a decision that failed validation (including one that asks for a response transform the application has not assigned); a [response transform](#response-transforms) threw or left an invalid response or event before the response started |
-| 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout; a response a transform needed in memory had no length or was over its limit under `OnUnbufferableResponse` `Fail502`, or a server-sent event was over the limit before the response started |
-| 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), a `Reject` pinning rule's origin is unavailable, the endpoint names a decision handler the process has not registered, or the forward authentication service cannot be reached |
+| 500 | `InternalError` | The [decision hook](#hooks) threw, returned nothing, or returned a decision that failed validation (including one that asks for a response transform the application has not assigned); a [response transform](#response-transforms) threw or left an invalid response or event before the response started; a redirect location that cannot be built; a request body filter failed |
+| 502 | `BadGateway` | No origin was available, or every attempt failed without a timeout; a response a transform needed in memory had no length or was over its limit under `OnUnbufferableResponse` `Fail502`, or a server-sent event was over the limit before the response started; a response rule's forward failed |
+| 503 | `ServiceUnavailable` | Endpoint in maintenance (status configurable), a `Reject` pinning rule's origin is unavailable, the endpoint names a decision handler the process has not registered, the forward authentication service cannot be reached, the learned affinity store is unavailable under `Reject503`, no WebSocket interceptor is registered under the key, or the hook buffer budget is used up |
 | 504 | `GatewayTimeout` | The last attempt timed out connecting or waiting for response headers; a `Cache-Control: only-if-cached` request whose response is not cached; the decision hook, or a response transform before the response started, passed its timeout; the forward authentication service did not answer within `TimeoutMs` |
 | 505 | `UnsupportedHttpVersion` | HTTP/1.0 request on an endpoint with `BlockHttp10` |
 
@@ -177,7 +182,7 @@ The default body is the standard error JSON:
 ```
 
 Responses relayed from origins are never rewritten, except by a [response transform](#response-transforms) the
-embedding application registers.
+embedding application registers, or a [script](SCRIPTING.md).
 
 ---
 
@@ -233,11 +238,11 @@ per-request key from a `KeySource` (`RequestKeySourceEnum`) and, for named sourc
 | `Cookie` | Value of the request cookie | cookie name (required) |
 | `Query` | Value of the query-string parameter | parameter name (required) |
 | `RouteParameter` | Value of the route parameter | parameter name (required) |
-| `AuthIdentity` | `AuthContext.Identity` set by built-in authentication or the callback | ignored |
+| `AuthIdentity` | `AuthContext.Identity` from built-in authentication (API key, JWT, Basic, forward authentication), the auth callback, or the decision hook | ignored |
 | `Global` | One shared key for every request | ignored; rate limiting only |
 | `Path` (7.4.0) | The request path without the query string, as the client sent it (before `RewriteUrls` and hook rewrites) | ignored |
 
-For rate limiting and affinity, a source that yields no value (missing header, unauthenticated request)
+For rate limiting, and for affinity with a `KeySource`, a source that yields no value (missing header, unauthenticated request)
 falls back to the client IP. A pinning rule whose source yields no value simply does not match. A `Hash`
 endpoint whose key source yields no value uses its `LoadBalancingKey.Fallback` mode instead.
 
@@ -406,12 +411,12 @@ store (`restartRequiredNote` says so). `SharedStateNotShared` then follows the h
 | `PepperX.TimeoutMs`, `Redis.TimeoutMs` | int | `500` | 50-60,000 | Timeout for connecting and for each command. A command that times out is a store failure |
 
 The store needs only plain string commands (`GET`, `SET` with `NX` and an expiry, `SETEX`, `INCR`/`INCRBY`/`DECR`,
-`UNLINK`) and `MULTI`/`EXEC`; no scripting. PepperX supports all of them in Memory and Durable mode;
+`EXPIRE`/`PEXPIRE`, `UNLINK`) and `MULTI`/`EXEC`; no scripting. PepperX supports all of them in Memory and Durable mode;
 [CACHING.md](CACHING.md#choosing-redis-or-pepperx-for-shared-state) lists every command and says when to choose
 Redis or PepperX.
 Keys never contain client values: the rate limit key, affinity key, and learned value are stored as a SHA-256
-digest. A store that cannot be reached never fails a request: rate limits follow
-[`OnStoreFailure`](#ratelimit), and learned affinity falls back to normal selection. A warning is logged at
+digest. When the store cannot be reached, rate limits follow [`OnStoreFailure`](#ratelimit), and learned affinity follows
+`Affinity.LearnedOnStoreFailure` (only `Reject503` fails a request). A warning is logged at
 most once a minute, and `switchboard_shared_state_up` is 1 while the store is connected (it reconnects on its own).
 It may be the same server as the [response cache](#responsecache-store), with a different `KeyPrefix`.
 [CACHING.md](CACHING.md#shared-state-store) covers running it.
@@ -757,7 +762,7 @@ Session affinity for an endpoint. Works with `StickySessionEnabled` (hash-based)
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `KeySource` | [key source](#request-key-sources) or `null` | `null` | Where the sticky key comes from. Used only when `StickySessionEnabled` is true. `null` keeps the v5 behavior: the `StickySessionHeader` value when configured and present, else the client IP. `Global` is not allowed |
+| `KeySource` | [key source](#request-key-sources) or `null` | `null` | Where the sticky key comes from. Used only when `StickySessionEnabled` is true. `null` keeps the v5 behavior: the `StickySessionHeader` value when that header is configured (a request without it is not sticky and is placed by the load-balancing mode), else the client IP. `Global` is not allowed |
 | `KeyName` | string | `null` | Name for `Header`, `Cookie`, `Query`, `RouteParameter` |
 | `Cookie` | object | see below | Cookie-based affinity |
 | `LearnFromResponseHeader` | string | `null` | Origin response header whose value is learned as an affinity key, for example `Mcp-Session-Id`. See [Learned affinity](#learned-affinity). `null` or blank disables learning |
@@ -1034,7 +1039,7 @@ of the policy; treat it as sensitive (it allows offline guessing), as management
   "Enabled": true,
   "Realm": "Staging",
   "Users": [
-    { "Username": "alice", "PasswordHash": "pbkdf2-sha256$210000$3q2+7w0Aq8Yb1mJr5v0zQA==$1lV0...", "Active": true }
+    { "Username": "alice", "PasswordHash": "<output of POST /_sb/v1.0/auth/basic/hash>", "Active": true }
   ],
   "StripFromRequest": true
 }
@@ -1291,6 +1296,7 @@ A response is sent unchanged, whatever the settings, when:
 | The response is chunked and `CompressStreaming` is false | `streaming` |
 | A buffered body is smaller than `MinSizeBytes` | `too_small` |
 | The client accepts none of the offered encodings | `not_accepted` |
+| The response is gRPC | `grpc` |
 
 When a response is compressible by type, Switchboard adds `Accept-Encoding` to `Vary` (even if this client
 gets it uncompressed), so caches keep the variants apart. A compressed response gets `Content-Encoding`, loses
@@ -1405,7 +1411,8 @@ cannot answer (no origin, connection failure, timeout, `500`, `502`, `503`, `504
 responses marked `must-revalidate`, `proxy-revalidate`, or `no-cache`. See
 [CACHING.md](CACHING.md#serving-stale-entries).
 
-**Response headers.** `X-Cache` on every response of a caching endpoint: `HIT` (from the cache), `MISS` (from
+**Response headers.** `X-Cache` on `GET` and `HEAD` responses from the cache or the origin (not on other methods, or on errors Switchboard
+generates): `HIT` (from the cache), `MISS` (from
 the origin), `REVALIDATED` (from the cache after a `304` from the origin), `STALE` (an expired entry, see
 above), or `BYPASS`. A hit or stale answer also carries `Age`. CORS, rate limit, and response-phase [HeaderRules](#headerrules) are applied to hits as to origin
 responses, and `x-sb-origin-id` names the origin that produced the entry. Remove `X-Cache` with a response
@@ -1549,8 +1556,8 @@ The endpoint routes and `PUT /settings` refuse invalid rules with `400`; `/confi
 `InvalidEndpointPolicy`, `ListenerHistoryRedactionInvalid`, or `RequestHistoryRedactionInvalid`.
 
 TCP endpoints (`TcpEndpoints[].History`) and TCP listeners (`Listeners.Tcp[].History`) take the same policy for
-their connection log lines, since TCP connections are recorded only in metrics and logs. `Enabled` false writes
-no open or close line, `SampleRate` keeps that fraction of connections (decided once when the connection opens,
+their connection log lines and [session history](ANALYTICS.md) records. `Enabled` false writes
+no open or close line and no session record (`TcpSessionHistory.Enable` turns off the records only), `SampleRate` keeps that fraction of connections (decided once when the connection opens,
 so a connection logs both lines or neither), and `AlwaysRecordErrors` keeps the close line of a connection that
 ended with a reset even when it was sampled out. Resolution is the same: endpoint, then listener, then log every
 connection. Metrics, spans, and the lines for rejected connections and failed origin connects are not affected,
@@ -1873,7 +1880,8 @@ A redirect has no body.
 - `{status}` is the status being sent (for a response rule, the origin's status).
 
 `/config/validate` warns (`TemplateRouteParameterUnknown`) when a bare name is not a parameter of any of the
-endpoint's routes; at runtime it expands to an empty string.
+endpoint's routes; at runtime it is sent as written (percent-encoded in a `Location`). `{route:name}` expands to an empty
+string instead.
 
 **Escaping.** Values are escaped for where they land, so a request cannot change the shape of the answer:
 
@@ -1942,9 +1950,9 @@ that matches applies; none matching leaves the response exactly as it was. At mo
 | `Name` | string or `null` | `null` | Label in telemetry and history; letters, digits, `_`, `-`, `.`; at most 64; unique within the endpoint. Unnamed rules are labeled `#1`, `#2`, ... |
 | `Match` | object | | What the rule matches (below) |
 | `Action` | `Respond`, `Redirect`, `Template`, `Forward` | `Respond` | What it does |
-| `Respond` | `StaticResponse` | `null` | The answer for `Respond` ([fields](#action-respond-and-redirect)); `null` answers an empty `200` |
+| `Respond` | `StaticResponse` | `null` | The answer for `Respond` (required; [fields](#action-respond-and-redirect)) |
 | `Redirect` | `RedirectResponse` | `null` | The redirect for `Redirect` (required) |
-| `Template` | object | `null` | For `Template`: `StatusCode` (`0`, the default, keeps the origin's status; otherwise 400-599) |
+| `Template` | object | `null` | For `Template`: `StatusCode` (`0`, the default, keeps the origin's status, and then `Match.StatusCodes` must be within 400-599; otherwise 400-599) |
 | `Forward` | object | `null` | For `Forward` (required): `Origin` (identifier of an HTTP origin; it need not be mapped to the endpoint) and `Path` (path template starting with one `/`; `null` sends the request's own path and query) |
 
 `Match`:
@@ -1967,7 +1975,7 @@ Actions:
 - `Forward`: the request is sent once more, to the named origin, and that origin's response is relayed. A forward is
   a single attempt: no origin selection, no retries or failover, and no response rules on the forwarded response (so
   rules cannot loop). The forwarded response is not stored in the cache and nothing is learned from it for
-  affinity. When the origin is unhealthy, ejected, or draining, or the forward fails, the answer is `502` (policy
+  affinity. When the origin is unhealthy, ejected, or draining, or the forward fails, the answer is `502`, or `504` when it times out (policy
   `response_rule_forward_failed`), or a stale cache entry under stale-if-error. A `Forward` rule is skipped (the next
   rule may match) when the request body was streamed to the first origin and cannot be sent again (chunked uploads,
   bodies over 1 MiB, gRPC). Forwarding to a fixed fallback origin was chosen over re-running the endpoint's own origin
@@ -2247,7 +2255,7 @@ whose routes include a prefix (catch-all) route and span both the unauthenticate
 
 No configuration is needed. A `GET` request with `Upgrade: websocket` that matches an endpoint route runs
 the full pipeline (host and condition matching, IP filter, maintenance, authentication, rate limit, origin
-selection including pinning and affinity) and is then tunneled to the chosen origin:
+selection including pinning, sticky keys, and the affinity cookie) and is then tunneled to the chosen origin:
 
 - The upgrade request is sent to the origin with the same forwarding headers, API key stripping, JWT claim
   headers, and request-phase header rules as any request. `Sec-WebSocket-*` headers, including the
@@ -2255,6 +2263,9 @@ selection including pinning and affinity) and is then tunneled to the chosen ori
 - The origin's `101` response is relayed with `x-sb-origin-id`, `x-sb-request-id`, the affinity
   `Set-Cookie`, and response-phase header rules; frames are then relayed in both directions until either
   side closes.
+- Learned affinity, the origin's `RateLimitRequestsThreshold`, retry backoff, and the retry budget do not apply to upgrades.
+- Response-phase header rules act only on the headers Switchboard adds to the `101`. They cannot change or remove the
+  origin's, and no CORS or `RateLimit-*` headers are added.
 - Connect failures are retried against another origin up to `MaxRetries`; a timeout on the last attempt
   returns `504`, other failures `502`. `Timeouts.ConnectTimeoutMs` bounds the connect (default: `TimeoutMs`,
   else 10 seconds), `ResponseHeadersTimeoutMs`/`TimeoutMs` bound the handshake (default 30 seconds), and
@@ -2313,7 +2324,7 @@ A request is treated as gRPC when it arrives over HTTP/2 or HTTP/3 with `Content
   | anything else | `UNKNOWN` (2) |
 
   `ErrorResponses` body templates do not apply to gRPC calls. An answer you define yourself, with a `Respond` or `Redirect`
-  [endpoint](#action-respond-and-redirect), a decision hook, or a script, is sent as the plain HTTP response you gave, and gRPC
+  [endpoint](#action-respond-and-redirect), a `Maintenance` policy with its own `Body`, a decision hook, or a script, is sent as the plain HTTP response you gave, and gRPC
   clients derive a status from its HTTP status.
 - **Never compressed** by the gateway (gRPC compresses messages itself), even when `application/grpc` is in
   `Compression.ContentTypes`; the skip reason is `grpc`.
@@ -2478,7 +2489,7 @@ On proxied responses:
 - **Header rules:** response-phase rules.
 - **Compression:** `Content-Encoding`, `Vary: Accept-Encoding`, no `Content-Length`, and a weakened `ETag`,
   when [Compression](#compression) applies.
-- **Cache:** `X-Cache`, and `Age` on hits, on endpoints with [Cache](#cache) enabled.
+- **Cache:** `X-Cache` on `GET` and `HEAD`, and `Age` on hits, on endpoints with [Cache](#cache) enabled.
 
 Content headers from the origin (`Content-Type` with its parameters, `Content-Encoding`, `Content-Range`,
 `Content-Disposition`, `Content-Language`, `Last-Modified`, `Expires`) are relayed as the origin sent them.
@@ -2502,6 +2513,10 @@ client may use HTTP/1.1 or HTTP/2, in any combination.
 ---
 
 ## Validation
+
+Lists have a maximum size, and a longer one is an error: 64 for `Hosts`, `MatchConditions`, `PinningRules` (256 `Values`
+each), `RetryOnStatusCodes`, JWT list entries, health check headers, and `Listeners`; 128 for `HeaderRules` and for each CORS
+list; 256 for API keys, `Cidrs`, and `ApiKeyEndpoints`; 200 for `ErrorResponses`.
 
 `PolicyValidator` checks policies wherever they enter the system:
 
@@ -2583,7 +2598,7 @@ New OpenTelemetry instruments in v6.0.0 (all counters unless noted):
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `switchboard_rate_limited_total` | endpoint | Requests rejected by the endpoint rate limit |
+| `switchboard_rate_limited_total` | endpoint, key_source | Requests rejected by the endpoint rate limit |
 | `switchboard_tls_certificate_selections_total` | result (`exact`, `wildcard`, `on_demand`, `default`) | TLS handshakes by how the certificate was chosen ([Certificates](#listener-certificates-certificates), v7.4.0) |
 | `switchboard_tls_on_demand_total` | result (`issued`, `refused`, `negative_cache`, `rate_limited`, `failed`, `timeout`, `limit_reached`) | On-demand TLS decisions (v7.4.0) |
 | `switchboard_tls_certificate_issuances_total` | issuer (`acme`, `internal`), result (`success`, `failure`) | Per-name certificates obtained or renewed (v7.4.0) |
@@ -2593,14 +2608,14 @@ New OpenTelemetry instruments in v6.0.0 (all counters unless noted):
 | `switchboard_forward_auth_duration_seconds` | endpoint, outcome | Forward authentication subrequest time; cached answers are not sampled (v7.4.0) |
 | `switchboard_timeouts_total` | endpoint, phase (`connect`, `response_headers`, `idle`) | Proxy attempts that timed out |
 | `switchboard_pinned_requests_total` | endpoint, origin | Requests routed by a pinning rule |
-| `switchboard_websocket_connections_total` | endpoint, origin | WebSocket connections tunneled |
-| `switchboard_websocket_connections_active` (up-down counter) | endpoint | WebSocket connections currently open |
+| `switchboard_websocket_connections_total` | endpoint, origin, result (`upgraded`, `rejected_by_origin`, `error`, `policy_denied`) | WebSocket upgrade attempts by result |
+| `switchboard_websocket_connections_active` (up-down counter) | endpoint, origin | WebSocket connections currently open |
 | `switchboard_websocket_bytes_total` | endpoint, direction | Bytes relayed over WebSocket tunnels |
 | `switchboard_compressed_responses_total` | endpoint, encoding (`br`, `gzip`, `deflate`) | Responses compressed by the gateway |
 | `switchboard_compression_bytes_total` | endpoint, encoding, stage (`original`, `compressed`) | Body bytes before and after compression; the ratio is the savings |
 | `switchboard_compression_skipped_total` | endpoint, reason | Responses sent uncompressed on an endpoint with compression on (see [Compression](#compression) for reasons) |
 | `switchboard_decompressed_requests_total` | endpoint, encoding (the client's `Content-Encoding`, such as `gzip`) | Request bodies decoded before forwarding ([Request bodies](#request-bodies)) |
-| `switchboard_cache_requests_total` | endpoint, result (`hit`, `miss`, `revalidated`, `bypass`, `unavailable`) | Requests on endpoints with [Cache](#cache) enabled; `unavailable` is an `only-if-cached` miss |
+| `switchboard_cache_requests_total` | endpoint, result (`hit`, `miss`, `revalidated`, `stale`, `bypass`, `unavailable`) | Requests on endpoints with [Cache](#cache) enabled; `unavailable` is an `only-if-cached` miss |
 | `switchboard_cache_bytes_served_total` | endpoint | Body bytes sent from the cache |
 | `switchboard_cache_stores_total` | endpoint | Responses stored |
 | `switchboard_cache_not_stored_total` | endpoint, reason | Cacheable-method responses not stored (see [Cache](#cache) for reasons) |
@@ -2674,6 +2689,12 @@ granular timeouts, and response compression.
 
 ```json
 {
+  "Listeners": { "Http": [ { "Id": "public", "Hostname": "*", "Port": 8000 } ] },
+  "Origins": [
+    { "Identifier": "orders-1", "Hostname": "10.0.0.11", "Port": 8080 },
+    { "Identifier": "orders-2", "Hostname": "10.0.0.12", "Port": 8080 },
+    { "Identifier": "orders-eu", "Hostname": "10.0.1.11", "Port": 8080 }
+  ],
   "Forwarding": { "TrustedProxies": [ "10.0.0.0/8" ] },
   "AffinityCookieSecret": "replace-with-a-long-random-secret",
   "ErrorResponses": [
