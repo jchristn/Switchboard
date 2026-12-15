@@ -1287,7 +1287,7 @@ namespace Test.Shared
                         typeof(HeaderRule), typeof(RateLimitPolicy), typeof(CorsPolicy), typeof(AffinityCookieSettings), typeof(AffinityPolicy),
                         typeof(StaticApiKey), typeof(ApiKeyAuthSettings), typeof(JwtAuthSettings), typeof(BasicAuthUser), typeof(BasicAuthSettings), typeof(ForwardAuthSettings), typeof(EndpointAuthenticationPolicy),
                         typeof(IpFilterPolicy), typeof(MatchCondition), typeof(MatchExpression), typeof(MaintenancePolicy), typeof(RetryPolicy), typeof(TimeoutPolicy), typeof(CompressionPolicy), typeof(CachePolicy),
-                        typeof(PinningRule), typeof(HistoryPolicy), typeof(HistoryRedactionPolicy), typeof(RedactionRule), typeof(EndpointHooksPolicy), typeof(LoadBalancingKeyPolicy), typeof(ErrorResponseTemplate), typeof(ForwardingSettings), typeof(HealthCheckRules), typeof(OriginConnectionSettings), typeof(OriginSrvSettings), typeof(OriginTlsSettings)
+                        typeof(PinningRule), typeof(HistoryPolicy), typeof(HistoryRedactionPolicy), typeof(RedactionRule), typeof(EndpointHooksPolicy), typeof(GatewayResponseModeRule), typeof(LoadBalancingKeyPolicy), typeof(ErrorResponseTemplate), typeof(ForwardingSettings), typeof(HealthCheckRules), typeof(OriginConnectionSettings), typeof(OriginSrvSettings), typeof(OriginTlsSettings)
                     };
                     Check.Equal(expected.Length, PolicySchemaBuilder.PolicyTypes.Count, "count");
                     foreach (Type t in expected) Check.True(PolicySchemaBuilder.PolicyTypes.Contains(t), "contains " + t.Name);
@@ -1305,15 +1305,18 @@ namespace Test.Shared
                     }
                     Check.Throws<ArgumentNullException>(() => PolicySchemaBuilder.AddPolicySchemas(null!), "null");
                 }),
-                C(SchemaSuite, "EveryWritablePropertyPresent", "Every public read/write property of every policy type appears in its schema", () =>
+                C(SchemaSuite, "EveryWritablePropertyPresent", "Every serialized property of every policy type appears in its schema; read-only (computed) ones are marked readOnly", () =>
                 {
                     foreach (Type t in PolicySchemaBuilder.PolicyTypes)
                     {
                         Dictionary<string, object> props = Props(PolicySchemaBuilder.BuildObjectSchema(t));
                         foreach (System.Reflection.PropertyInfo p in t.GetProperties())
                         {
-                            if (p.CanRead && p.CanWrite) Check.True(props.ContainsKey(p.Name), t.Name + "." + p.Name + " present");
-                            else Check.False(props.ContainsKey(p.Name), t.Name + "." + p.Name + " (read-only) excluded");
+                            System.Text.Json.Serialization.JsonIgnoreAttribute? ignore = (System.Text.Json.Serialization.JsonIgnoreAttribute?)Attribute.GetCustomAttribute(p, typeof(System.Text.Json.Serialization.JsonIgnoreAttribute));
+                            bool ignored = ignore != null && ignore.Condition == System.Text.Json.Serialization.JsonIgnoreCondition.Always;
+                            if (ignored || !p.CanRead) { Check.False(props.ContainsKey(p.Name), t.Name + "." + p.Name + " (not serialized) excluded"); continue; }
+                            Check.True(props.ContainsKey(p.Name), t.Name + "." + p.Name + " present");
+                            Check.Equal(!p.CanWrite, ((Dictionary<string, object>)props[p.Name]).ContainsKey("readOnly"), t.Name + "." + p.Name + " readOnly only when computed");
                         }
                     }
                 }),
@@ -1369,7 +1372,7 @@ namespace Test.Shared
                     Dictionary<string, object> auth = Props(PolicySchemaBuilder.BuildObjectSchema(typeof(EndpointAuthenticationPolicy)));
                     Check.Equal("#/components/schemas/ApiKeyAuthSettings", Prop(auth, "ApiKey")["$ref"], "api key ref");
                     Check.Equal("#/components/schemas/JwtAuthSettings", Prop(auth, "Jwt")["$ref"], "jwt ref");
-                    Check.False(auth.ContainsKey("AnyBuiltInEnabled"), "computed property excluded");
+                    Check.Equal(true, Prop(auth, "AnyBuiltInEnabled")["readOnly"], "computed property described as readOnly");
                     Dictionary<string, object> keys = Prop(Props(PolicySchemaBuilder.BuildObjectSchema(typeof(ApiKeyAuthSettings))), "Keys");
                     Check.Equal("array", keys["type"], "keys array");
                     Check.Equal("#/components/schemas/StaticApiKey", ((Dictionary<string, object>)keys["items"])["$ref"], "keys items ref");
