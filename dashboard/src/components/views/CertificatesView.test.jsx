@@ -36,7 +36,7 @@ function record(name, overrides = {}) {
     createdUtc: inDays(-10),
     updatedUtc: inDays(-10),
     lastUsedUtc: inDays(-1),
-    renewAtUtc: inDays(50),
+    renewalDueUtc: inDays(50),
     lastError: null,
     ...overrides,
   };

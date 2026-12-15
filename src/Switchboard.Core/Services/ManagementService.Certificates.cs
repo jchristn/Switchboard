@@ -92,7 +92,18 @@ namespace Switchboard.Core.Services
 
         private async Task GetTlsCertificatesAsync(HttpContextBase ctx)
         {
-            await SendEnumerationAsync<TlsCertificateEnumerationQuery, TlsCertificateRecord>(ctx, _Client.TlsCertificates.EnumerateAsync).ConfigureAwait(false);
+            await SendEnumerationAsync<TlsCertificateEnumerationQuery, TlsCertificateRecord>(ctx, async (query, token) =>
+            {
+                EnumerationResult<TlsCertificateRecord> result = await _Client.TlsCertificates.EnumerateAsync(query, token).ConfigureAwait(false);
+                if (result.Objects != null) foreach (TlsCertificateRecord record in result.Objects) FillRenewalDue(record);
+                return result;
+            }).ConfigureAwait(false);
+        }
+
+        private void FillRenewalDue(TlsCertificateRecord? record)
+        {
+            CertificateManager? manager = Certificates;
+            if (record != null && manager != null) record.RenewalDueUtc = manager.RenewalDueFor(record);
         }
 
         private async Task GetTlsCertificateAsync(HttpContextBase ctx)
@@ -104,6 +115,7 @@ namespace Switchboard.Core.Services
                 if (name.Length == 0) { await SendBadRequest(ctx, "Name the certificate: a host name, a wildcard name, or an IP address.").ConfigureAwait(false); return; }
                 TlsCertificateRecord? record = await _Client.TlsCertificates.GetAsync(name, ctx.Token).ConfigureAwait(false);
                 if (record == null) { await SendNotFound(ctx, "No certificate is stored for " + name).ConfigureAwait(false); return; }
+                FillRenewalDue(record);
                 await SendOk(ctx, record).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }
@@ -154,6 +166,7 @@ namespace Switchboard.Core.Services
                     return;
                 }
                 if (record == null) { await SendNotFound(ctx, "No certificate is stored for " + name).ConfigureAwait(false); return; }
+                FillRenewalDue(record);
                 await SendOk(ctx, record).ConfigureAwait(false);
             }
             catch (Exception ex) { await SendError(ctx, ex).ConfigureAwait(false); }

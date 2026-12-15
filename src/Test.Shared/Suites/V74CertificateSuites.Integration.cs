@@ -202,11 +202,16 @@ namespace Test.Shared
                     CertRig.Response one = await rig.MgmtAsync("GET", "/tls/certificates/Shop.localtest.me");
                     Check.Equal(200, one.Status, "get");
                     string thumb = JsonNode.Parse(one.Body)!["Thumbprint"]!.GetValue<string>();
+                    DateTime notBefore = JsonNode.Parse(one.Body)!["NotBeforeUtc"]!.GetValue<DateTime>().ToUniversalTime();
+                    DateTime notAfter = JsonNode.Parse(one.Body)!["NotAfterUtc"]!.GetValue<DateTime>().ToUniversalTime();
+                    DateTime due = JsonNode.Parse(one.Body)!["RenewalDueUtc"]!.GetValue<DateTime>().ToUniversalTime();
+                    Check.True(Math.Abs((due - (notAfter - TimeSpan.FromTicks((notAfter - notBefore).Ticks / 3))).TotalSeconds) < 2, "renewal due a third before expiry: " + due.ToString("o"));
                     Check.Equal(200, (await rig.MgmtAsync("GET", "/tls/certificates/" + Uri.EscapeDataString("*.apps.localtest.me"))).Status, "wildcard names in the path");
                     Check.Equal(404, (await rig.MgmtAsync("GET", "/tls/certificates/none.localtest.me")).Status, "unknown");
                     CertRig.Response enumerate = await rig.MgmtAsync("POST", "/tls/certificates/enumerate", new { MaxResults = 1, Ordering = "NameAscending", Search = "shop" });
                     Check.Equal(200, enumerate.Status, "enumerate");
                     Check.Equal(1L, JsonNode.Parse(enumerate.Body)!["TotalRecords"]!.GetValue<long>(), "search");
+                    Check.True(JsonNode.Parse(enumerate.Body)!["Objects"]![0]!["RenewalDueUtc"] != null, "renewal due in enumerations");
                     Check.Equal(400, (await rig.MgmtAsync("GET", "/tls/certificates?issuer=bogus")).Status, "bad filter");
 
                     string readOnly = await rig.CreateReadOnlyTokenAsync();

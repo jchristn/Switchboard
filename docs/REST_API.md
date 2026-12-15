@@ -2334,13 +2334,15 @@ Each object is a `TlsCertificateRecord`:
   "CreatedUtc": "2026-12-14T10:00:00Z",
   "UpdatedUtc": "2026-12-14T10:00:00Z",
   "LastUsedUtc": "2026-12-14T10:00:00Z",
-  "RenewAtUtc": "2027-01-03T10:00:00Z"
+  "RenewAtUtc": null,
+  "RenewalDueUtc": "2027-01-03T10:00:00Z"
 }
 ```
 
 `Name` is the name the certificate is selected under (normalized: lowercase, no trailing dot); a wildcard is
-stored as `*.example.com`. `RenewAtUtc` is when it will be renewed (a third of its lifetime before expiry, or the
-time chosen in the ACME renewal window). `LastAttemptUtc` and `LastError` are present after a failed renewal; the
+stored as `*.example.com`. `RenewalDueUtc` is when this instance will renew it (a third of its lifetime before
+expiry for the internal CA, `Acme.RenewBeforeDays` before expiry for ACME, or `RenewAtUtc`, the time chosen in the ACME
+renewal information window when `Acme.UseRenewalInfo` is on); it is computed, not stored. `LastAttemptUtc` and `LastError` are present after a failed renewal; the
 stored certificate keeps being served until it expires. `LastUsedUtc` is kept to the hour and decides which
 on-demand certificate is evicted when `Certificates.MaxCertificates` is reached.
 

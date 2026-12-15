@@ -103,6 +103,15 @@ namespace Switchboard.Core.Models
         public DateTime? RenewAtUtc { get; set; } = null;
 
         /// <summary>
+        /// When this instance will renew the certificate (UTC): <see cref="RenewAtUtc"/> when it applies, else a third of
+        /// the lifetime before expiry (internal CA) or <c>Acme.RenewBeforeDays</c> before expiry (ACME). Filled by the
+        /// management API from <see cref="Switchboard.Core.Certificates.CertificateManager.RenewalDueFor"/>; never stored,
+        /// so null when the record is read from the database directly.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+        public DateTime? RenewalDueUtc { get; set; } = null;
+
+        /// <summary>
         /// When to ask the ACME service for renewal information again (UTC). Null when it has not been asked.
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.Never)]

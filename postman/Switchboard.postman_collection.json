@@ -4371,7 +4371,7 @@
                                 "{{certificateName}}"
                             ]
                         },
-                        "description": "One stored certificate by name (case-insensitive). URL-encode a wildcard name: %2A.example.com. 404 when nothing is stored under the name."
+                        "description": "One stored certificate by name (case-insensitive). URL-encode a wildcard name: %2A.example.com. 404 when nothing is stored under the name. RenewalDueUtc is when this instance will renew it (computed, not stored); RenewAtUtc is the time chosen in the ACME renewal information window, else null."
                     }
                 },
                 {

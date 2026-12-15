@@ -39,7 +39,8 @@ namespace Switchboard.Core.Services
                 ["CreatedUtc"] = Prop("string", "When the name was first stored (UTC).", format: "date-time"),
                 ["UpdatedUtc"] = Prop("string", "When the certificate was last replaced (UTC).", format: "date-time"),
                 ["LastUsedUtc"] = Prop("string", "Last handshake that selected it, to the hour (UTC); used to evict on-demand certificates past Certificates.MaxCertificates.", nullable: true, format: "date-time"),
-                ["RenewAtUtc"] = Prop("string", "When it will be renewed (UTC): the time chosen in the ACME renewal window when one is known, else a third of its lifetime before expiry.", nullable: true, format: "date-time"),
+                ["RenewAtUtc"] = Prop("string", "The renewal time chosen in the ACME renewal information window (UTC, with Acme.UseRenewalInfo); null when renewal follows the certificate's lifetime.", nullable: true, format: "date-time"),
+                ["RenewalDueUtc"] = Prop("string", "When this instance will renew it (UTC): RenewAtUtc when it applies, else a third of its lifetime before expiry (internal CA) or Acme.RenewBeforeDays before expiry (ACME). Null when per-name certificates are not active.", nullable: true, format: "date-time"),
                 ["RenewalInfoCheckUtc"] = Prop("string", "When the ACME renewal window will next be fetched (UTC).", nullable: true, format: "date-time"),
                 ["LastAttemptUtc"] = Prop("string", "Last failed renewal attempt (UTC); cleared on success.", nullable: true, format: "date-time"),
                 ["LastError"] = Prop("string", "Why the last renewal failed; the stored certificate is still served until it expires.", nullable: true)

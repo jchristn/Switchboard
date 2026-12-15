@@ -227,12 +227,12 @@ export default function CertificatesView() {
       },
     },
     {
-      key: 'renewAtUtc',
+      key: 'renewalDueUtc',
       label: t('certificates.colRenewAt'),
       tooltip: t('certificates.colRenewAtTip'),
       render: (r) =>
-        r.renewAtUtc ? (
-          <span title={t('certificates.renewAtTip', { date: when(r.renewAtUtc) })}>{fmt.relative(r.renewAtUtc)}</span>
+        r.renewalDueUtc ? (
+          <span title={t('certificates.renewAtTip', { date: when(r.renewalDueUtc) })}>{fmt.relative(r.renewalDueUtc)}</span>
         ) : (
           <span title={t('certificates.noDateTip')}>—</span>
         ),

@@ -8193,6 +8193,14 @@
             The root (tests).
             </summary>
         </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.RenewalDueFor(Switchboard.Core.Models.TlsCertificateRecord)">
+            <summary>
+            When this instance will renew a stored certificate (UTC), by the same rule as the renewal loop.
+            </summary>
+            <param name="record">Stored record.</param>
+            <returns>Renewal time (UTC).</returns>
+            <exception cref="T:System.ArgumentNullException">The record is null.</exception>
+        </member>
         <member name="T:Switchboard.Core.Certificates.CertificateNames">
             <summary>
             Name rules for per-name certificates (7.4.0): normalizing names from settings and from the TLS server name
@@ -22004,6 +22012,14 @@
             <summary>
             The renewal time chosen in the ACME service's renewal information window (ARI, with <c>Acme.UseRenewalInfo</c>),
             shared by every instance. Null when renewal follows the certificate's lifetime.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.RenewalDueUtc">
+            <summary>
+            When this instance will renew the certificate (UTC): <see cref="P:Switchboard.Core.Models.TlsCertificateRecord.RenewAtUtc"/> when it applies, else a third of
+            the lifetime before expiry (internal CA) or <c>Acme.RenewBeforeDays</c> before expiry (ACME). Filled by the
+            management API from <see cref="M:Switchboard.Core.Certificates.CertificateManager.RenewalDueFor(Switchboard.Core.Models.TlsCertificateRecord)"/>; never stored,
+            so null when the record is read from the database directly.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Models.TlsCertificateRecord.RenewalInfoCheckUtc">

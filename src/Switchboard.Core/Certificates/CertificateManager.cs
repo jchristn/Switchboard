@@ -849,6 +849,18 @@ namespace Switchboard.Core.Certificates
             }
         }
 
+        /// <summary>
+        /// When this instance will renew a stored certificate (UTC), by the same rule as the renewal loop.
+        /// </summary>
+        /// <param name="record">Stored record.</param>
+        /// <returns>Renewal time (UTC).</returns>
+        /// <exception cref="ArgumentNullException">The record is null.</exception>
+        public DateTime RenewalDueFor(TlsCertificateRecord record)
+        {
+            ArgumentNullException.ThrowIfNull(record);
+            return RenewalDue(record);
+        }
+
         private DateTime RenewalDue(TlsCertificateRecord record)
         {
             if (record.Issuer == CertificateIssuerEnum.Internal)
