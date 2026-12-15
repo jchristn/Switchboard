@@ -255,3 +255,61 @@
   align-items: center;
   gap: var(--spacing-2);
 }
+
+/* ---- Origin create/edit form (7.4.0): a large dialog with a section list and one section shown at a time ---- */
+
+.ov-origin-modal.sb-modal--full {
+  width: 95vw;
+  height: 95vh;
+  max-height: 95vh;
+}
+
+.ov-form {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) minmax(0, 1fr);
+  gap: var(--spacing-6);
+  align-items: start;
+}
+
+.ov-form__nav {
+  position: sticky;
+  inset-block-start: 0;
+}
+
+.ov-form__panes {
+  min-inline-size: 0;
+  max-inline-size: 1100px;
+}
+
+/* Every grid in a section uses two columns, never three or more. */
+.ov-form__panes .pol-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ov-form__pane > .rv-form-section-title:first-child,
+.ov-form__pane > .pol-origin .pol-origin__title {
+  margin-block-start: 0;
+}
+
+@media (max-width: 720px) {
+  .ov-origin-modal.sb-modal--full {
+    width: 100vw;
+    height: 100vh;
+    max-height: 100vh;
+  }
+
+  .ov-form {
+    grid-template-columns: 1fr;
+    gap: var(--spacing-3);
+  }
+
+  .ov-form__nav {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .ov-form__panes .pol-grid {
+    grid-template-columns: 1fr;
+  }
+}

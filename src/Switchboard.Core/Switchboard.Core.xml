@@ -26434,7 +26434,9 @@
         </member>
         <member name="M:Switchboard.Core.Policies.PolicySchemaBuilder.BuildObjectSchema(System.Type)">
             <summary>
-            Build an object schema for a type from its public read/write instance properties.
+            Build an object schema for a type from its public read/write instance properties, plus its public read-only
+            properties (computed values such as <see cref="P:Switchboard.Core.Policies.RateLimitPolicy.EffectiveBurst"/>) marked readOnly. Properties
+            marked <see cref="T:System.Text.Json.Serialization.JsonIgnoreAttribute"/> (always) are left out.
             </summary>
             <param name="type">Type.</param>
             <returns>Schema.</returns>

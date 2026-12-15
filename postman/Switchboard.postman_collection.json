@@ -1,8 +1,8 @@
 {
     "info": {
         "name": "Switchboard Management API",
-        "description": "Management API for Switchboard (v7.2.0).\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:9000/_sb/v1.0`; the management listener, `Management.Port`, since v7).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n- `listenerToken`: set by the **Listeners** paging requests from the response's `ContinuationToken`.\n- `managementUrl`: the management listener's root (default `http://localhost:9000`), for **System > Prometheus metrics**.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
-        "version": "7.2.0",
+        "description": "Management API for Switchboard (v7.4.0).\n\nRequest bodies are PascalCase, exactly as in the examples: the server reads body members case-sensitively and ignores any other spelling (a camelCase `identifier` is dropped, not read as `Identifier`). Enumeration query bodies (`POST .../enumerate`) are the only exception.\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:9000/_sb/v1.0`; the management listener, `Management.Port`, since v7).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n- `listenerToken`: set by the **Listeners** paging requests from the response's `ContinuationToken`.\n- `managementUrl`: the management listener's root (default `http://localhost:9000`), for **System > Prometheus metrics**.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
+        "version": "7.4.0",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     },
     "auth": {
@@ -362,7 +362,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000,\n  \"maxEjectionDurationMs\": 300000,\n  \"ejectionBackoffWindowMs\": 60000,\n  \"type\": \"Http\",\n  \"healthFrom\": null,\n  \"labels\": {\n    \"node_id\": \"node-a\"\n  }\n}",
+                            "raw": "{\n  \"Identifier\": \"api-1\",\n  \"Name\": \"API Server 1\",\n  \"Hostname\": \"api.example.com\",\n  \"Port\": 443,\n  \"Ssl\": true,\n  \"HealthCheckUrl\": \"/health\",\n  \"SlowStartMs\": 0,\n  \"MaxFailures\": 5,\n  \"EjectionDurationMs\": 30000,\n  \"MaxEjectionDurationMs\": 300000,\n  \"EjectionBackoffWindowMs\": 60000,\n  \"Type\": \"Http\",\n  \"HealthFrom\": null,\n  \"Labels\": {\n    \"node_id\": \"node-a\"\n  }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -474,7 +474,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"api-1\",\n  \"name\": \"API Server 1\",\n  \"hostname\": \"api.example.com\",\n  \"port\": 443,\n  \"ssl\": true,\n  \"healthCheckUrl\": \"/health\",\n  \"slowStartMs\": 0,\n  \"maxFailures\": 5,\n  \"ejectionDurationMs\": 30000,\n  \"maxEjectionDurationMs\": 300000,\n  \"ejectionBackoffWindowMs\": 60000,\n  \"type\": \"Http\",\n  \"healthFrom\": null,\n  \"labels\": {\n    \"node_id\": \"node-a\"\n  }\n}",
+                            "raw": "{\n  \"Identifier\": \"api-1\",\n  \"Name\": \"API Server 1\",\n  \"Hostname\": \"api.example.com\",\n  \"Port\": 443,\n  \"Ssl\": true,\n  \"HealthCheckUrl\": \"/health\",\n  \"SlowStartMs\": 0,\n  \"MaxFailures\": 5,\n  \"EjectionDurationMs\": 30000,\n  \"MaxEjectionDurationMs\": 300000,\n  \"EjectionBackoffWindowMs\": 60000,\n  \"Type\": \"Http\",\n  \"HealthFrom\": null,\n  \"Labels\": {\n    \"node_id\": \"node-a\"\n  }\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -587,7 +587,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true,\n  \"listeners\": []\n}",
+                            "raw": "{\n  \"Identifier\": \"user-api\",\n  \"Name\": \"User API\",\n  \"LoadBalancingMode\": \"Weighted\",\n  \"StickySessionEnabled\": false,\n  \"StickySessionHeader\": null,\n  \"MaxRetries\": 1,\n  \"RetryOn5xx\": true,\n  \"Listeners\": []\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -668,7 +668,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"identifier\": \"user-api\",\n  \"name\": \"User API\",\n  \"loadBalancingMode\": \"Weighted\",\n  \"stickySessionEnabled\": false,\n  \"stickySessionHeader\": null,\n  \"maxRetries\": 1,\n  \"retryOn5xx\": true,\n  \"listeners\": []\n}",
+                            "raw": "{\n  \"Identifier\": \"user-api\",\n  \"Name\": \"User API\",\n  \"LoadBalancingMode\": \"Weighted\",\n  \"StickySessionEnabled\": false,\n  \"StickySessionHeader\": null,\n  \"MaxRetries\": 1,\n  \"RetryOn5xx\": true,\n  \"Listeners\": []\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -856,7 +856,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"urlPattern\": \"/users/{id}\",\n  \"requiresAuthentication\": true\n}",
+                            "raw": "{\n  \"EndpointIdentifier\": \"user-api\",\n  \"HttpMethod\": \"GET\",\n  \"UrlPattern\": \"/users/{id}\",\n  \"RequiresAuthentication\": true\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -887,7 +887,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"urlPattern\": \"/files/{*path}\",\n  \"requiresAuthentication\": false\n}",
+                            "raw": "{\n  \"EndpointIdentifier\": \"user-api\",\n  \"HttpMethod\": \"GET\",\n  \"UrlPattern\": \"/files/{*path}\",\n  \"RequiresAuthentication\": false\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -937,7 +937,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"urlPattern\": \"/users/{id}\",\n  \"requiresAuthentication\": true\n}",
+                            "raw": "{\n  \"EndpointIdentifier\": \"user-api\",\n  \"HttpMethod\": \"GET\",\n  \"UrlPattern\": \"/users/{id}\",\n  \"RequiresAuthentication\": true\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -1061,7 +1061,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"originIdentifier\": \"api-1\",\n  \"weight\": 100,\n  \"priority\": 0,\n  \"canaryHeader\": null,\n  \"canaryValue\": null\n}",
+                            "raw": "{\n  \"EndpointIdentifier\": \"user-api\",\n  \"OriginIdentifier\": \"api-1\",\n  \"Weight\": 100,\n  \"Priority\": 0,\n  \"CanaryHeader\": null,\n  \"CanaryValue\": null\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -1203,7 +1203,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"sourcePattern\": \"/api/v2/users/{id}\",\n  \"targetPattern\": \"/v1/users/{id}\"\n}",
+                            "raw": "{\n  \"EndpointIdentifier\": \"user-api\",\n  \"HttpMethod\": \"GET\",\n  \"SourcePattern\": \"/api/v2/users/{id}\",\n  \"TargetPattern\": \"/v1/users/{id}\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -1234,7 +1234,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"\",\n  \"sourcePattern\": \"/legacy/{*rest}\",\n  \"targetPattern\": \"/v2/{rest}\"\n}",
+                            "raw": "{\n  \"EndpointIdentifier\": \"user-api\",\n  \"HttpMethod\": \"\",\n  \"SourcePattern\": \"/legacy/{*rest}\",\n  \"TargetPattern\": \"/v2/{rest}\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -1284,7 +1284,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"endpointIdentifier\": \"user-api\",\n  \"httpMethod\": \"GET\",\n  \"sourcePattern\": \"/api/v2/users/{id}\",\n  \"targetPattern\": \"/v1/users/{id}\"\n}",
+                            "raw": "{\n  \"EndpointIdentifier\": \"user-api\",\n  \"HttpMethod\": \"GET\",\n  \"SourcePattern\": \"/api/v2/users/{id}\",\n  \"TargetPattern\": \"/v1/users/{id}\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -1398,7 +1398,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"headerName\": \"x-internal-token\"\n}",
+                            "raw": "{\n  \"HeaderName\": \"x-internal-token\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -1535,7 +1535,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"username\": \"operator\",\n  \"email\": \"op@example.com\",\n  \"active\": true,\n  \"isAdmin\": false\n}",
+                            "raw": "{\n  \"Username\": \"operator\",\n  \"Email\": \"op@example.com\",\n  \"Active\": true,\n  \"IsAdmin\": false\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -1585,7 +1585,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"username\": \"operator\",\n  \"email\": \"op@example.com\",\n  \"active\": true,\n  \"isAdmin\": false\n}",
+                            "raw": "{\n  \"Username\": \"operator\",\n  \"Email\": \"op@example.com\",\n  \"Active\": true,\n  \"IsAdmin\": false\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -1761,7 +1761,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"userGuid\": \"{{userGuid}}\",\n  \"name\": \"CI token\",\n  \"active\": true\n}",
+                            "raw": "{\n  \"UserGUID\": \"{{userGuid}}\",\n  \"Name\": \"CI token\",\n  \"Active\": true\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -1843,7 +1843,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"userGuid\": \"{{userGuid}}\",\n  \"name\": \"CI token\",\n  \"active\": true\n}",
+                            "raw": "{\n  \"UserGUID\": \"{{userGuid}}\",\n  \"Name\": \"CI token\",\n  \"Active\": true\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -3917,14 +3917,14 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"_note\": \"PUT the object returned by GET /settings with your edits; masked secrets stay unchanged.\"\n}",
+                            "raw": "{\n  \"_note\": \"PUT the whole object returned by GET /settings with your edits. Sections left out return to their defaults (see the description); masked secrets stay unchanged.\"\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
                                 }
                             }
                         },
-                        "description": "Replace the sections in the body. Runtime-editable fields apply at once; Listeners and the Management bind settings take effect at the next restart. A masked secret keeps its stored value. Needs write access. An instance embedded with no settings file (SwitchboardHostOptions.SettingsFilePath null) answers 409 SettingsFileDisabled and changes nothing."
+                        "description": "Replace the settings tree with the body. Start from the object returned by GET /settings and send it back with your edits: a section the body leaves out returns to its defaults (Management.AdminToken included), except BlockedHeaders, Listeners, Webserver, Shutdown, HookBuffers, ManagementHistory, and Analytics, which are replaced only when the body includes them, and RequestHistory.Redaction, replaced only when the body's RequestHistory includes it. Sending the example body as it is resets the other sections. Runtime-editable fields apply at once; Listeners and the Management bind settings take effect at the next restart. A masked secret (********) keeps its stored value. Needs write access. An instance embedded with no settings file (SwitchboardHostOptions.SettingsFilePath null) answers 409 SettingsFileDisabled and changes nothing."
                     }
                 },
                 {
@@ -4065,7 +4065,12 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"EndpointIdentifier\": \"my-endpoint\",\n  \"Path\": \"/api/items?page=2\"\n}"
+                            "raw": "{\n  \"EndpointIdentifier\": \"my-endpoint\",\n  \"Path\": \"/api/items?page=2\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
                         },
                         "description": "Delete the cached entries for one path and query, every host and vary variant included. Returns { deletedKeys }."
                     }
@@ -4092,7 +4097,12 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"EndpointIdentifier\": \"my-endpoint\",\n  \"Prefix\": \"/api/items/\"\n}"
+                            "raw": "{\n  \"EndpointIdentifier\": \"my-endpoint\",\n  \"Prefix\": \"/api/items/\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
                         },
                         "description": "Delete the cached entries whose path starts with Prefix. End the prefix with / to stop at a segment. Returns { deletedKeys }."
                     }
@@ -4119,7 +4129,12 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{}"
+                            "raw": "{}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
                         },
                         "description": "An empty body deletes every cached entry. With the Memory store only this instance is cleared; with PepperX or Redis the shared cache is."
                     }

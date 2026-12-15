@@ -43,11 +43,16 @@ to be done together for real value (see Grouping below).
 | Dashboard lint, i18n check, tests | ✅ Pass (1052 / 1052 tests) |
 | API docs and Postman coverage, Grafana query check, embedding guide check | ✅ Pass |
 | Version 7.4.0, package release notes and API markers, CHANGELOG, README, Docker Hub notes, compose tags | ✅ Done |
-| Full integration suite on SQLite | 🔄 In flight (no failures so far) |
-| Full suite on PostgreSQL (the new `request_history.redactions` migration) | ⏳ Next |
-| Build server and dashboard Docker images locally (no push) and start the local stack | ⏳ Next |
-| UX pass as a user (new editors, light and dark, desktop and phone widths) and the visual QA script | ⏳ Next |
-| Fix what the UX pass finds, rerun checks | ⏳ Next |
+| Full integration suite on SQLite | ✅ 4003 total, 3990 pass, 0 fail, 13 skipped (HTTP/3 on macOS, PepperX, Release-only) |
+| Full suite on PostgreSQL (the new `request_history.redactions` migration) | 🔄 In flight |
+| Build server and dashboard Docker images locally (no push) and start the local stack | ✅ Done (review stack on ports 13000, 18000, 19000, 13001) |
+| Live smoke test of every feature over real HTTP (hash, match, Basic, forward auth, wait for origin, redaction, `/metrics`) | ✅ Pass |
+| Consistency audit: server vs Postman, OpenAPI, docs, dashboard client, C# client; body checks added to `check-api-docs.py` | ✅ Done (15 Postman bodies, docs that claimed case-insensitive bodies, broken README `sb.json` samples, OpenAPI field names and missing schemas, a dashboard settings-save bug) |
+| UX pass as a user (new editors, light and dark, desktop and phone widths) | ✅ Done; fixed match condition rows squeezed in the modal, the policy nav label breaking mid-word, the Basic user row, the stretched Redacted badge, the cramped SRV fields |
+| Visual QA script | ✅ 386 screenshots, 0 findings |
+| Management API fixes: `Database.Type` returned as a name (was a number, which the dashboard could not show or save); API origins default to a `GET` health check and healthy threshold 2, like the settings file | ✅ Done (server, schema defaults, dashboard, REST docs, CHANGELOG, MIGRATION, new `V74Unit_ApiConsistency` and `V74Int_ApiConsistency` suites) |
+| Origin create and edit dialog: 95% of the screen, a section list with one section at a time, two-column fields | ✅ Done (dashboard tests 1059 / 1059) |
+| Rebuild, rerun every check after the fixes, rebuild the local images | ⏳ Next |
 | Publish Docker images (`jchristn77/switchboard:v7.4.0`, `switchboard-ui:v7.4.0`) and the NuGet package (`scripts/pack-release.sh`) | ⏳ Owner (not done by Claude) |
 
 ## Grouping
@@ -83,6 +88,12 @@ to be done together for real value (see Grouping below).
      summaries and hook contexts given to embedding applications.
    - Forward authentication cannot target a configured origin (URL only) and has no fail-open option.
    - The management OpenAPI document lists `GET /metrics` even when the Prometheus endpoint is off.
+5. Management API contract questions found by the consistency audit (behavior unchanged in 7.4.0, documented as is):
+   - Create and update bodies are read case-sensitively (PascalCase) and unknown keys are dropped without an error, so a
+     camelCase body succeeds with defaults. Consider rejecting unknown keys or reading names case-insensitively.
+   - `PUT /settings` replaces the whole tree: sections left out of the body return to their defaults (including
+     `Management.AdminToken`), except the few kept when absent.
+   - `POST /config/validate` with a camelCase body validates the stored configuration without saying so.
 
 ## Summary
 

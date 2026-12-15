@@ -194,6 +194,8 @@ namespace Test.Shared
                 suites.AddRange(V74HoldUntilAvailableSuites.Integration);
                 suites.AddRange(V74AcmeDnsSuites.Unit);
                 suites.AddRange(V74AcmeDnsSuites.Integration);
+                suites.AddRange(V74ApiConsistencySuites.Unit);
+                suites.AddRange(V74ApiConsistencySuites.Integration);
                 return suites;
             }
         }
@@ -288,6 +290,7 @@ namespace Test.Shared
                     .Concat(V74SrvDiscoverySuites.Unit)
                     .Concat(V74HoldUntilAvailableSuites.Unit)
                     .Concat(V74AcmeDnsSuites.Unit)
+                    .Concat(V74ApiConsistencySuites.Unit)
                     .ToList();
             }
         }

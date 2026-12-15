@@ -9,7 +9,9 @@ import './policies.css';
 // `setForm` is a React state setter. A Tcp origin is checked with a TCP connect and relays raw TCP, so only the
 // settings the server uses for it are shown: DNS refresh and address expansion. Its connect timeout
 // (HealthCheckRules.TimeoutMs) is edited in the origin form's health section. The hidden values are kept.
-export default function OriginPolicyEditor({ form, setForm, readOnly = false }) {
+// Without `section` the three parts are collapsible blocks; with `section` ('health', 'connection', or 'tls') only that
+// part is rendered, open, under a heading (the origin form shows one part per pane).
+export default function OriginPolicyEditor({ form, setForm, readOnly = false, section = null }) {
   const { t } = useTranslation();
   const p = normalizeOriginPolicies(form);
   const tcp = p.type === 'Tcp';
@@ -17,11 +19,31 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
   const c = p.connection;
   const tls = c.tls;
   const set = (path, value) => setForm((prev) => setIn(normalizeOriginPolicies(prev), path, value));
+  // A plain function, not a component, so the fields are not remounted (and do not lose focus) on every render.
+  const part = (id, title, body) => {
+    if (section == null) {
+      return (
+        <Collapsible title={title} defaultOpen={false}>
+          {body}
+        </Collapsible>
+      );
+    }
+    if (section !== id) return null;
+    return (
+      <div className="pol-origin__part" data-testid={`origin-part-${id}`}>
+        <h4 className="pol-origin__title">{title}</h4>
+        {body}
+      </div>
+    );
+  };
 
   return (
-    <div className="pol-origin">
-      {!tcp && (
-        <Collapsible title={<span title={t('policies.origin.healthRulesTip')}>{t('policies.origin.healthRules')}</span>} defaultOpen={false}>
+    <div className={section == null ? 'pol-origin' : 'pol-origin pol-origin--pane'}>
+      {!tcp &&
+        part(
+          'health',
+          <span title={t('policies.origin.healthRulesTip')}>{t('policies.origin.healthRules')}</span>,
+          <>
           <div className="pol-grid">
             <TextField
               label={t('policies.origin.expectedStatusCodes')}
@@ -79,16 +101,14 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             readOnly={readOnly}
             onChange={(v) => set('healthCheckRules.headers', v)}
           />
-        </Collapsible>
-      )}
-      <Collapsible
-        title={
-          <span title={tcp ? t('policies.origin.connectionTcpTip') : t('policies.origin.connectionTip')}>
-            {tcp ? t('policies.origin.connectionTcp') : t('policies.origin.connection')}
-          </span>
-        }
-        defaultOpen={false}
-      >
+          </>,
+        )}
+      {part(
+        'connection',
+        <span title={tcp ? t('policies.origin.connectionTcpTip') : t('policies.origin.connectionTip')}>
+          {tcp ? t('policies.origin.connectionTcp') : t('policies.origin.connection')}
+        </span>,
+        <>
         <div className="pol-grid">
           <NumberField
             label={t('policies.origin.dnsRefreshSeconds')}
@@ -173,7 +193,7 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
           />
         </div>
         {c.srv != null && (
-          <div className="pol-grid">
+          <div className="pol-grid pol-grid--srv">
             <TextField
               label={t('policies.origin.srvName')}
               value={c.srv.name ?? ''}
@@ -205,9 +225,13 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
             ))}
           </div>
         )}
-      </Collapsible>
-      {!tcp && (
-        <Collapsible title={<span title={t('policies.origin.tlsTip')}>{t('policies.origin.tls')}</span>} defaultOpen={false}>
+        </>,
+      )}
+      {!tcp &&
+        part(
+          'tls',
+          <span title={t('policies.origin.tlsTip')}>{t('policies.origin.tls')}</span>,
+          <>
           {!p.ssl && <p className="pol-muted">{t('policies.origin.tlsHttpOnly')}</p>}
           <div className="pol-grid">
             <CheckboxField
@@ -259,8 +283,8 @@ export default function OriginPolicyEditor({ form, setForm, readOnly = false }) 
               onChange={(v) => set('connection.tls.clientKeyFile', v)}
             />
           </div>
-        </Collapsible>
-      )}
+          </>,
+        )}
     </div>
   );
 }
@@ -269,4 +293,5 @@ OriginPolicyEditor.propTypes = {
   form: PropTypes.object.isRequired,
   setForm: PropTypes.func.isRequired,
   readOnly: PropTypes.bool,
+  section: PropTypes.oneOf(['health', 'connection', 'tls']),
 };

@@ -17,6 +17,10 @@ const OPAQUE_DICTIONARIES = [
   ['Hooks', 'RequestBodyFilterRoutes'],
   // Request history tags set by the embedding application's decision hook (record field and enumeration filter).
   [null, 'Tags'],
+  // Settings tree: OpenAPI security schemes keyed by scheme name (security requirements refer to the name, so
+  // bearerAuth must not come back as BearerAuth), and a listener's default response headers keyed by header name.
+  ['OpenApi', 'SecuritySchemes'],
+  ['Headers', 'DefaultHeaders'],
 ];
 
 function isOpaque(parentKey, key) {

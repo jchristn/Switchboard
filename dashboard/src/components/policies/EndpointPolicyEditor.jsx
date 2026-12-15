@@ -1011,13 +1011,13 @@ function BasicAuthFields({ p, set, readOnly, t, apiClient }) {
       {users.map((u, i) => {
         const valid = isBasicPasswordHash(u.passwordHash);
         return (
-          <div className="pol-row pol-row--key" key={i} data-testid={`basic-user-row-${i}`}>
+          <div className="pol-row pol-row--basic-user" key={i} data-testid={`basic-user-row-${i}`}>
             <TextField label={t('policies.auth.basicUsername')} tip={t('policies.auth.basicUsernameTip')} value={u.username} readOnly={readOnly} onChange={(v) => updateUser(i, { username: v })} />
             <div className="form-group pol-field">
               <span className="form-label" title={t('policies.auth.basicHashTip')}>
                 {t('policies.auth.basicHash')}
               </span>
-              <span className="pol-mono" title={u.passwordHash} data-testid={`basic-user-hash-${i}`}>
+              <span className="pol-mono pol-basic-hash" title={u.passwordHash} data-testid={`basic-user-hash-${i}`}>
                 {valid ? shortPasswordHash(u.passwordHash) : u.passwordHash ? u.passwordHash.slice(0, 16) + '…' : ''}
               </span>{' '}
               <Badge tone={valid ? 'success' : 'danger'} title={valid ? t('policies.auth.basicHashValidTip') : t('policies.auth.basicHashInvalidTip')}>

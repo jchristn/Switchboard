@@ -146,7 +146,7 @@ namespace Switchboard.Core.Models
 
         /// <summary>
         /// HTTP method to use when performing a healthcheck.
-        /// Default is HEAD.
+        /// Default is GET (7.4.0; HEAD before, which differed from the settings file).
         /// </summary>
         public string HealthCheckMethod
         {
@@ -188,7 +188,7 @@ namespace Switchboard.Core.Models
 
         /// <summary>
         /// Number of consecutive successful health checks before marking an origin as healthy.
-        /// Default is 1.
+        /// Default is 2 (7.4.0; 1 before, which differed from the settings file).
         /// </summary>
         public int HealthyThreshold
         {
@@ -443,10 +443,10 @@ namespace Switchboard.Core.Models
         private string _Hostname = "localhost";
         private int _Port = 8000;
         private int _HealthCheckIntervalMs = 10000;
-        private string _HealthCheckMethod = "HEAD";
+        private string _HealthCheckMethod = "GET";
         private string _HealthCheckUrl = "/";
         private int _UnhealthyThreshold = 2;
-        private int _HealthyThreshold = 1;
+        private int _HealthyThreshold = 2;
         private int _MaxParallelRequests = 10;
         private int _RateLimitRequestsThreshold = 30;
         private int _MaxCaptureRequestBodySize = 65536;

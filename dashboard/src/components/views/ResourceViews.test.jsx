@@ -538,6 +538,7 @@ describe('OriginsView', () => {
     expectFieldTip('Type', en.origins.typeTip);
     expectFieldTip('Health from', en.origins.healthFromTip);
     type(screen.getByLabelText('Type'), 'Tcp');
+    fireEvent.click(screen.getByTestId('origin-nav-health'));
     // The picker offers existing origins, without the origin itself or origins that follow another one.
     const picker = screen.getByRole('combobox', { name: 'Health from' });
     fireEvent.focus(picker);
@@ -546,6 +547,7 @@ describe('OriginsView', () => {
     expect(screen.queryByRole('option', { name: /Follower/ })).toBeNull();
     fireEvent.mouseDown(option);
     fireEvent.click(option);
+    fireEvent.click(screen.getByTestId('origin-nav-labels'));
     fireEvent.click(screen.getByRole('button', { name: /Add label/ }));
     const keys = screen.getAllByLabelText('Label key');
     const values = screen.getAllByLabelText('Label value');
@@ -726,9 +728,11 @@ describe('OriginsView', () => {
       expect(screen.getByLabelText('Unhealthy Threshold')).toBeInTheDocument();
       expect(screen.getByLabelText('Ejection Duration (ms)')).toBeInTheDocument();
       expect(screen.getByLabelText('Health from')).toBeInTheDocument();
-      expect(screen.getByText(en.origins.sectionResilienceTcp)).toBeInTheDocument();
+      expect(screen.getByTestId('origin-nav-resilience')).toHaveTextContent(en.origins.sectionResilienceTcp);
+      expect(screen.queryByTestId('origin-nav-tls')).toBeNull();
+      expect(screen.queryByTestId('origin-nav-logging')).toBeNull();
       // Connection settings shrink to DNS: refresh and address expansion, no HTTP pool or protocol settings.
-      fireEvent.click(screen.getByText(en.policies.origin.connectionTcp));
+      fireEvent.click(screen.getByTestId('origin-nav-connection'));
       expect(screen.getByLabelText(en.policies.origin.dnsRefreshSeconds)).toHaveValue(60);
       expect(screen.getByLabelText(en.policies.origin.expandAddresses)).toBeChecked();
       expect(screen.queryByLabelText(en.policies.origin.idleConnectionSeconds)).toBeNull();
@@ -836,6 +840,7 @@ describe('OriginsView', () => {
     mocks.auth.apiClient = c;
     render(<OriginsView />);
     fireEvent.click(await screen.findByText('Origin'));
+    fireEvent.click(screen.getByTestId('origin-nav-labels'));
     expect(screen.getByRole('button', { name: /Add label/ })).toBeDisabled();
     fireEvent.click(screen.getAllByRole('button', { name: 'Remove' })[0]);
     expect(screen.getByRole('button', { name: /Add label/ })).not.toBeDisabled();

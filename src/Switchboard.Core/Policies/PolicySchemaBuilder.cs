@@ -8,6 +8,7 @@ namespace Switchboard.Core.Policies
     using System.Linq;
     using System.Reflection;
     using System.Runtime.Serialization;
+    using System.Text.Json.Serialization;
 
     /// <summary>
     /// Builds OpenAPI 3 component schemas for policy types by reflection, so the management API document
@@ -47,6 +48,7 @@ namespace Switchboard.Core.Policies
             typeof(HistoryRedactionPolicy),
             typeof(RedactionRule),
             typeof(EndpointHooksPolicy),
+            typeof(GatewayResponseModeRule),
             typeof(LoadBalancingKeyPolicy),
             typeof(ErrorResponseTemplate),
             typeof(ForwardingSettings),
@@ -88,7 +90,9 @@ namespace Switchboard.Core.Policies
         }
 
         /// <summary>
-        /// Build an object schema for a type from its public read/write instance properties.
+        /// Build an object schema for a type from its public read/write instance properties, plus its public read-only
+        /// properties (computed values such as <see cref="RateLimitPolicy.EffectiveBurst"/>) marked readOnly. Properties
+        /// marked <see cref="JsonIgnoreAttribute"/> (always) are left out.
         /// </summary>
         /// <param name="type">Type.</param>
         /// <returns>Schema.</returns>
@@ -99,8 +103,12 @@ namespace Switchboard.Core.Policies
             Dictionary<string, object> props = new Dictionary<string, object>();
             foreach (PropertyInfo p in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
-                if (!p.CanRead || !p.CanWrite || p.GetIndexParameters().Length > 0) continue;
-                props[p.Name] = BuildPropertySchema(p.PropertyType, IsNullable(p));
+                if (!p.CanRead || p.GetGetMethod() == null || p.GetIndexParameters().Length > 0) continue;
+                JsonIgnoreAttribute? ignore = p.GetCustomAttribute<JsonIgnoreAttribute>();
+                if (ignore != null && ignore.Condition == JsonIgnoreCondition.Always) continue;
+                Dictionary<string, object> schema = BuildPropertySchema(p.PropertyType, IsNullable(p));
+                if (!p.CanWrite || p.GetSetMethod() == null) schema["readOnly"] = true;
+                props[p.Name] = schema;
             }
 
             return new Dictionary<string, object>

@@ -2102,7 +2102,7 @@ One class or enum per file, under `src/Switchboard.Core/Models/Analytics/`, name
 | Reset | `AnalyticsResetResponse` |
 | Live | `AnalyticsLiveResponse`, `AnalyticsLiveListener`, `AnalyticsLiveConnection`, `AnalyticsLiveDrainingOrigin`, `AnalyticsLiveInstanceDrain`, `AnalyticsLiveInstance` |
 | Slow requests | `SlowRequest`, `SlowRequestEnumerationQuery` (derives from `EnumerationQuery`) |
-| Management history | `ManagementHistoryRecord`, `ManagementHistoryEnumerationQuery`, `ManagementHistoryStats`, `ManagementHistoryBreakdownRow` |
+| Management history | `ManagementHistoryRecord`, `ManagementHistoryEnumerationQuery`, `ManagementHistoryStats`, `ManagementHistoryBreakdownRow` (OpenAPI: `ManagementHistoryTimeSeries`, `ManagementHistoryBreakdown`) |
 | TCP sessions | `TcpSessionRecord`, `TcpSessionEnumerationQuery`, `TcpActiveSession`, `TcpActiveSessionEnumerationQuery`, `TcpSessionTimeSeriesBucket` |
 | Settings | `Settings/AnalyticsSettings.cs`, `Settings/ManagementHistorySettings.cs`, `Settings/TcpSessionHistorySettings.cs`; `TcpListenerSettings.CaptureSni` |
 

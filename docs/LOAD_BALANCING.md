@@ -167,7 +167,7 @@ There are two ways to run a canary, and they answer different questions.
 stable build at a large weight, set the endpoint to `Weighted`, and roughly that fraction of requests goes to
 the canary. Raise the weight to widen the rollout; drop it to 0 to drain instantly.
 
-**Header routing** answers "which specific requests?" Set a `canaryHeader` and `canaryValue` on the canary
+**Header routing** answers "which specific requests?" Set a `CanaryHeader` and `CanaryValue` on the canary
 mapping, and any request carrying that header is pinned to the canary regardless of weight. This is the tool
 for blue-green cutovers driven by a routing header, or for letting an internal client opt into the new build
 while everyone else stays on stable. The two compose: you can run a 5% weighted canary *and* let anyone with
@@ -178,9 +178,12 @@ The management API that takes this body listens on the management port (default 
 
 ```json
 POST /_sb/v1.0/mappings
-{ "endpointIdentifier": "checkout", "endpointGUID": "…", "originIdentifier": "checkout-v2", "originGUID": "…",
-  "weight": 5, "priority": 0, "canaryHeader": "X-Canary", "canaryValue": "on" }
+{ "EndpointIdentifier": "checkout", "OriginIdentifier": "checkout-v2",
+  "Weight": 5, "Priority": 0, "CanaryHeader": "X-Canary", "CanaryValue": "on" }
 ```
+
+Field names are PascalCase and case-sensitive: the management API ignores any other spelling. The mapping's
+`EndpointGUID` and `OriginGUID` are filled in from the identifiers.
 
 ## Sticky sessions
 
@@ -738,8 +741,8 @@ applications.
 ## Configuration reference
 
 Every field is exposed through the management API, `sb.json`, and the OpenAPI document, and all of them
-survive a live configuration reload without a restart. Field names are PascalCase (the management API also
-accepts camelCase for endpoints, origins, and mappings). The homes:
+survive a live configuration reload without a restart. Field names are PascalCase, in `sb.json` and in management
+API bodies alike, and case-sensitive: any other spelling is ignored. The homes:
 
 **Origin server** (`origin_servers`): `HealthCheckIntervalMs` (default 10000, minimum 250, refused below it rather
 than clamped), `UnhealthyThreshold` and `HealthyThreshold`, `SlowStartMs` (default 0), `MaxFailures` (default 5, 0 disables),

@@ -18,6 +18,7 @@
 
 .pol-nav__item {
   display: flex;
+  flex-wrap: wrap; /* a long label and its badge stack instead of breaking the label mid-word */
   justify-content: space-between;
   align-items: center;
   gap: var(--spacing-2);
@@ -100,6 +101,15 @@
   gap: var(--spacing-3);
 }
 
+/* SRV discovery: the record name and the resolver list hold long values, so each takes a full row. */
+.pol-grid--srv {
+  margin-block-start: var(--spacing-3);
+}
+
+.pol-grid--srv > :nth-child(-n + 2) {
+  grid-column: 1 / -1;
+}
+
 .pol-field {
   margin: 0;
   min-inline-size: 0;
@@ -160,7 +170,9 @@
 }
 
 .pol-row--match {
-  grid-template-columns: 110px minmax(0, 1fr) 130px minmax(0, 1fr) auto auto;
+  /* The policy editor sits in a modal, so a fixed six-column row squeezed the name and value fields to slivers:
+     let the fields wrap at a readable width instead (the remove button stays at the end of the last line). */
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
 }
 
 /* Composable match expression: a tree of All / Any / Not groups, each indented under a colored rule. */
@@ -262,7 +274,7 @@
   gap: var(--spacing-2);
 }
 
-/* Deeply nested conditions have less room: let their fields wrap instead of squeezing. */
+/* Deeply nested conditions have less room: allow narrower fields. */
 .pol-mexpr__children .pol-mexpr__children .pol-row--match {
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
 }
@@ -279,6 +291,19 @@
 
 .pol-row--key {
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr) minmax(0, 1.2fr) auto auto;
+}
+
+/* A Basic authentication user: name, stored hash (one line, full value in the tooltip), active, remove. */
+.pol-row--basic-user {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto auto;
+}
+
+.pol-basic-hash {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-block-end: var(--spacing-1);
 }
 
 .pol-row--template {
@@ -490,6 +515,7 @@
   .pol-row--match,
   .pol-row--header,
   .pol-row--key,
+  .pol-row--basic-user,
   .pol-row--template {
     grid-template-columns: 1fr 1fr;
   }
@@ -713,4 +739,12 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--spacing-1);
   }
+}
+
+/* An origin policy part shown open in its own pane of the origin form. */
+.pol-origin__title {
+  margin-block: var(--spacing-4) var(--spacing-3);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  color: var(--color-text-secondary);
 }

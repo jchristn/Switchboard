@@ -1,8 +1,13 @@
 namespace Switchboard.Core.Services
 {
     using System;
+    using System.Collections;
     using System.Collections.Generic;
+    using System.Linq;
+    using System.Reflection;
+    using System.Text.Json.Serialization;
     using Switchboard.Core.Policies;
+    using Switchboard.Core.Settings;
 
     /// <summary>
     /// OpenAPI descriptions of the request history time series, settings, and restart routes.
@@ -30,10 +35,17 @@ namespace Switchboard.Core.Services
                 ["buckets"] = new Dictionary<string, object> { ["type"] = "array", ["items"] = bucket, ["maxItems"] = 1000 }
             });
 
-            Dictionary<string, object> section = new Dictionary<string, object> { ["type"] = "object" };
+            // Each section is described from its settings type by reflection (property names, enums, nullability), the way the
+            // management API reads a PUT body: case-sensitive PascalCase names, and an enum without a string converter as its number.
             Dictionary<string, object> settingsProps = new Dictionary<string, object>();
             foreach (string name in SettingsSections)
-                settingsProps[name] = new Dictionary<string, object>(section) { ["description"] = "The " + name + " section of the settings file (PascalCase)." };
+            {
+                PropertyInfo sectionProperty = typeof(SwitchboardSettings).GetProperty(name, BindingFlags.Public | BindingFlags.Instance)
+                    ?? throw new InvalidOperationException("SwitchboardSettings has no section " + name + ".");
+                Dictionary<string, object> sectionSchema = SettingsTypeSchema(sectionProperty.PropertyType, new HashSet<Type>());
+                sectionSchema["description"] = "The " + name + " section of the settings file (PascalCase).";
+                settingsProps[name] = sectionSchema;
+            }
             settingsProps["Webserver"] = new Dictionary<string, object>
             {
                 ["type"] = "object",
@@ -47,16 +59,8 @@ namespace Switchboard.Core.Services
                 ["maxItems"] = 200,
                 ["description"] = "Templated bodies for errors Switchboard generates, at most one per status code."
             };
-            settingsProps["RequestHistory"] = new Dictionary<string, object>
-            {
-                ["type"] = "object",
-                ["description"] = "The RequestHistory section of the settings file (PascalCase). Redaction (7.4.0) is replaced only when the body's RequestHistory includes it.",
-                ["properties"] = new Dictionary<string, object>
-                {
-                    ["Redaction"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/RequestHistoryRedactionSettings" }
-                },
-                ["additionalProperties"] = true
-            };
+            ((Dictionary<string, object>)settingsProps["RequestHistory"])["description"] =
+                "The RequestHistory section of the settings file (PascalCase). Redaction (7.4.0) is replaced only when the body's RequestHistory includes it.";
             schemas["RequestHistoryRedactionSettings"] = Obj(new Dictionary<string, object>
             {
                 ["Rules"] = new Dictionary<string, object>
@@ -69,6 +73,16 @@ namespace Switchboard.Core.Services
                 ["HashKey"] = Prop("string", "HMAC-SHA256 key for Hash rules, at least 16 characters; masked as ******** in responses, and a masked value keeps the stored key. Null derives a key from Management.SecretEncryptionKey.", nullable: true)
             });
             settingsProps["AffinityCookieSecret"] = Prop("string", "Secret for signed affinity cookies; masked as ******** in responses.", nullable: true);
+            settingsProps["BlockedHeaders"] = new Dictionary<string, object>
+            {
+                ["type"] = "array",
+                ["writeOnly"] = true,
+                ["items"] = new Dictionary<string, object> { ["type"] = "string" },
+                ["description"] = "PUT only: replaces the global blocked headers when the body includes it. GET leaves it out; enumerate them through /headers."
+            };
+            settingsProps["sharedStateStoreInUse"] = Prop("string", "The shared state store the running instance uses, when it differs from SharedState (a restart is pending).", nullable: true, readOnly: true);
+            settingsProps["learnedAffinityStoreInUse"] = Prop("string", "The learned affinity store the running instance uses, when it differs from the configured one (a restart is pending).", nullable: true, readOnly: true);
+            settingsProps["restartRequiredNote"] = Prop("string", "Set on a PUT response when a saved change takes effect only after a restart.", nullable: true, readOnly: true);
             settingsProps["restartRequiredSettings"] = new Dictionary<string, object>
             {
                 ["type"] = "array",
@@ -115,7 +129,6 @@ namespace Switchboard.Core.Services
             Dictionary<string, object> settings = Obj(settingsProps);
             settings["description"] = "The server configuration with secrets masked as ********. Endpoints, Origins, BlockedHeaders, and TcpEndpoints are left out; "
                 + "read them from /endpoints, /origins, /headers, and /tcp-endpoints. Each section's fields are listed in REST_API.md (Get Settings) and README.md (Configuration).";
-            settings["additionalProperties"] = true;
             schemas["SettingsResponse"] = settings;
 
             schemas["RestartResponse"] = Obj(new Dictionary<string, object>
@@ -209,8 +222,128 @@ namespace Switchboard.Core.Services
         private static readonly string[] SettingsSections = new string[]
         {
             "Logging", "Listeners", "Shutdown", "OpenApi", "Database", "Management", "RequestHistory", "TcpSessionHistory", "Analytics",
-            "ManagementHistory", "Telemetry", "Forwarding", "Cors", "ResponseCache", "Acme", "SharedState"
+            "ManagementHistory", "Telemetry", "Forwarding", "Cors", "ResponseCache", "Acme", "SharedState", "HookBuffers"
         };
+
+        // Settings types published as named component schemas: a section property of one of these types is a $ref.
+        private static readonly Dictionary<Type, string> _NamedSettingsSchemas = new Dictionary<Type, string>
+        {
+            [typeof(RequestHistoryRedactionSettings)] = "RequestHistoryRedactionSettings"
+        };
+
+        private static Dictionary<string, object> SettingsTypeSchema(Type type, HashSet<Type> path)
+        {
+            Type t = Nullable.GetUnderlyingType(type) ?? type;
+
+            if (t == typeof(string)) return new Dictionary<string, object> { ["type"] = "string" };
+            if (t == typeof(bool)) return new Dictionary<string, object> { ["type"] = "boolean" };
+            if (t == typeof(int) || t == typeof(short) || t == typeof(byte) || t == typeof(ushort))
+                return new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int32" };
+            if (t == typeof(long) || t == typeof(uint) || t == typeof(ulong))
+                return new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64" };
+            if (t == typeof(double) || t == typeof(float) || t == typeof(decimal)) return new Dictionary<string, object> { ["type"] = "number" };
+            if (t == typeof(Guid)) return new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" };
+            if (t == typeof(DateTime) || t == typeof(DateTimeOffset)) return new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time" };
+            if (t == typeof(TimeSpan)) return new Dictionary<string, object> { ["type"] = "string" };
+            if (t.IsEnum) return SettingsEnumSchema(t, null);
+            if (_NamedSettingsSchemas.TryGetValue(t, out string named)) return new Dictionary<string, object> { ["$ref"] = "#/components/schemas/" + named };
+            if (PolicySchemaBuilder.PolicyTypes.Contains(t)) return new Dictionary<string, object> { ["$ref"] = "#/components/schemas/" + t.Name };
+
+            if (t.IsGenericType && (t.GetGenericTypeDefinition() == typeof(Dictionary<,>) || t.GetGenericTypeDefinition() == typeof(IDictionary<,>)))
+                return new Dictionary<string, object> { ["type"] = "object", ["additionalProperties"] = SettingsTypeSchema(t.GetGenericArguments()[1], path) };
+
+            if (typeof(IEnumerable).IsAssignableFrom(t))
+            {
+                Type item = t.IsArray ? t.GetElementType()! : (t.IsGenericType ? t.GetGenericArguments()[0] : typeof(object));
+                return new Dictionary<string, object> { ["type"] = "array", ["items"] = SettingsTypeSchema(item, path) };
+            }
+
+            // Types outside Switchboard and the web server library (certificates, sockets) are described as opaque objects.
+            string ns = t.Namespace ?? "";
+            if (t == typeof(object) || !t.IsClass || ns.StartsWith("System", StringComparison.Ordinal) || ns.StartsWith("Microsoft", StringComparison.Ordinal) || path.Contains(t))
+                return new Dictionary<string, object> { ["type"] = "object" };
+
+            path.Add(t);
+            Dictionary<string, PropertyInfo> chosen = new Dictionary<string, PropertyInfo>(StringComparer.Ordinal);
+            foreach (PropertyInfo p in t.GetProperties(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (!p.CanRead || p.GetGetMethod() == null || p.GetIndexParameters().Length > 0) continue;
+                JsonIgnoreAttribute ignore = p.GetCustomAttribute<JsonIgnoreAttribute>();
+                if (ignore != null && ignore.Condition == JsonIgnoreCondition.Always) continue;
+                string jsonName = p.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? p.Name;
+
+                // A property redeclared with 'new' (HttpListenerSettings.IO) appears once per declaring type; the most derived wins.
+                if (chosen.TryGetValue(jsonName, out PropertyInfo existing)
+                    && !(p.DeclaringType != null && existing.DeclaringType != null && p.DeclaringType.IsSubclassOf(existing.DeclaringType)))
+                    continue;
+                chosen[jsonName] = p;
+            }
+
+            Dictionary<string, object> props = new Dictionary<string, object>();
+            foreach (KeyValuePair<string, PropertyInfo> entry in chosen)
+            {
+                PropertyInfo p = entry.Value;
+                Dictionary<string, object> schema;
+                if (p.GetCustomAttribute<JsonConverterAttribute>() is JsonConverterAttribute converter)
+                {
+                    Type underlying = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+                    schema = underlying.IsEnum ? SettingsEnumSchema(underlying, converter) : new Dictionary<string, object> { ["type"] = "object" };
+                }
+                else
+                {
+                    schema = SettingsTypeSchema(p.PropertyType, path);
+                }
+
+                if (IsNullableProperty(p))
+                {
+                    if (schema.ContainsKey("$ref")) schema = new Dictionary<string, object> { ["nullable"] = true, ["allOf"] = new List<object> { schema } };
+                    else schema["nullable"] = true;
+                }
+
+                if (p.GetSetMethod() == null && !IsPopulated(p)) schema["readOnly"] = true;
+                props[entry.Key] = schema;
+            }
+
+            path.Remove(t);
+            return new Dictionary<string, object> { ["type"] = "object", ["properties"] = props };
+        }
+
+        private static Dictionary<string, object> SettingsEnumSchema(Type enumType, JsonConverterAttribute propertyConverter)
+        {
+            JsonConverterAttribute converter = propertyConverter ?? enumType.GetCustomAttribute<JsonConverterAttribute>();
+            bool asString = converter != null && converter.ConverterType != null
+                && converter.ConverterType.Name.StartsWith("JsonStringEnumConverter", StringComparison.Ordinal);
+            if (asString) return new Dictionary<string, object> { ["type"] = "string", ["enum"] = PolicySchemaBuilder.EnumNames(enumType) };
+
+            List<object> values = new List<object>();
+            List<string> names = new List<string>();
+            foreach (FieldInfo f in enumType.GetFields(BindingFlags.Public | BindingFlags.Static))
+            {
+                values.Add(Convert.ToInt64(f.GetRawConstantValue(), System.Globalization.CultureInfo.InvariantCulture));
+                names.Add(f.Name + " = " + Convert.ToInt64(f.GetRawConstantValue(), System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            return new Dictionary<string, object>
+            {
+                ["type"] = "integer",
+                ["enum"] = values,
+                ["description"] = enumType.Name + " as its number in the management API (" + String.Join(", ", names) + "); the settings file also accepts the name."
+            };
+        }
+
+        private static bool IsNullableProperty(PropertyInfo p)
+        {
+            if (Nullable.GetUnderlyingType(p.PropertyType) != null) return true;
+            if (p.PropertyType.IsValueType) return false;
+            NullabilityInfo info = new NullabilityInfoContext().Create(p);
+            return info.WriteState == NullabilityState.Nullable || info.ReadState == NullabilityState.Nullable;
+        }
+
+        private static bool IsPopulated(PropertyInfo p)
+        {
+            JsonObjectCreationHandlingAttribute handling = p.GetCustomAttribute<JsonObjectCreationHandlingAttribute>();
+            return handling != null && handling.Handling == JsonObjectCreationHandling.Populate;
+        }
 
         #endregion
     }

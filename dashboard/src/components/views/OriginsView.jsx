@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import PropTypes from 'prop-types';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
@@ -89,10 +90,10 @@ const EMPTY_FORM = {
   healthFrom: '',
   labels: [],
   healthCheckUrl: '/',
-  healthCheckMethod: 'HEAD',
+  healthCheckMethod: 'GET',
   healthCheckIntervalMs: 10000,
   unhealthyThreshold: 2,
-  healthyThreshold: 1,
+  healthyThreshold: 2,
   maxParallelRequests: 10,
   rateLimitRequestsThreshold: 30,
   slowStartMs: 0,
@@ -311,6 +312,19 @@ function drainOptionsPayload(options) {
   };
 }
 
+// Sections of the origin create/edit form, in order. A Tcp origin has no TLS, logging, or capture settings.
+function originFormSections(tcp, t) {
+  return [
+    { id: 'general', label: t('policies.general') },
+    { id: 'health', label: t('origins.sectionHealth') },
+    { id: 'resilience', label: tcp ? t('origins.sectionResilienceTcp') : t('origins.sectionResilience') },
+    { id: 'connection', label: tcp ? t('policies.origin.connectionTcp') : t('policies.origin.connection') },
+    ...(tcp ? [] : [{ id: 'tls', label: t('policies.origin.tls') }]),
+    { id: 'labels', label: t('origins.sectionLabels') },
+    ...(tcp ? [] : [{ id: 'logging', label: t('origins.sectionLogging') }]),
+  ];
+}
+
 export default function OriginsView() {
   const { t } = useTranslation();
   const fmt = useFormatters();
@@ -332,6 +346,8 @@ export default function OriginsView() {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [form, setForm] = useState(() => originToForm(null));
+  // The create/edit form shows one section at a time (ORIGIN_FORM_SECTIONS); a new form opens on the first.
+  const [formSection, setFormSection] = useState('general');
   const [saving, setSaving] = useState(false);
   const [formErrors, setFormErrors] = useState([]);
   const [formServerError, setFormServerError] = useState(null);
@@ -403,6 +419,7 @@ export default function OriginsView() {
     setFormErrors([]);
     setFormServerError(null);
     setTypeReset(false);
+    setFormSection('general');
     setFormOpen(true);
   };
 
@@ -415,6 +432,7 @@ export default function OriginsView() {
     setFormServerError(null);
     setTypeReset(false);
     setForm({ ...originToForm(rest), identifier: '' });
+    setFormSection('general');
     setFormOpen(true);
   };
 
@@ -425,6 +443,7 @@ export default function OriginsView() {
     setTypeReset(false);
     // Keep the whole record (policies and any fields not edited here) so a save round-trips it.
     setForm(originToForm(row));
+    setFormSection('general');
     setFormOpen(true);
   };
 
@@ -801,7 +820,8 @@ export default function OriginsView() {
       <Modal
         open={formOpen}
         onClose={() => setFormOpen(false)}
-        size="large"
+        size="full"
+        className="ov-origin-modal"
         title={editing ? t('origins.editTitle') : t('origins.createTitle')}
         footer={
           <>
@@ -825,7 +845,32 @@ export default function OriginsView() {
           </>
         }
       >
-        <form id="origin-form" onSubmit={submit}>
+        <form
+          id="origin-form"
+          className="ov-form"
+          onSubmit={submit}
+          onInvalidCapture={(e) => {
+            // A required field in a hidden section cannot be focused: show its section before the browser reports it.
+            const pane = e.target.closest?.('[data-origin-section]');
+            if (pane && pane.hidden) flushSync(() => setFormSection(pane.dataset.originSection));
+          }}
+        >
+          <nav className="pol-nav ov-form__nav" aria-label={editing ? t('origins.editTitle') : t('origins.createTitle')}>
+            {originFormSections(tcp, t).map((sec) => (
+              <button
+                key={sec.id}
+                type="button"
+                className={`pol-nav__item${formSection === sec.id ? ' pol-nav__item--active' : ''}`}
+                aria-current={formSection === sec.id ? 'true' : undefined}
+                data-testid={`origin-nav-${sec.id}`}
+                onClick={() => setFormSection(sec.id)}
+              >
+                <span>{sec.label}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="ov-form__panes">
+          <section className="ov-form__pane" data-origin-section="general" hidden={formSection !== 'general'}>
           <div className="rv-form-grid">
             <TextField
               id="o-identifier"
@@ -938,6 +983,9 @@ export default function OriginsView() {
             )}
           </div>
 
+          </section>
+
+          <section className="ov-form__pane" data-origin-section="health" hidden={formSection !== 'health'}>
           <h4 className="rv-form-section-title" title={tcp ? t('origins.sectionHealthTcpTip') : t('origins.sectionHealthTip')}>
             {t('origins.sectionHealth')}
           </h4>
@@ -1045,6 +1093,10 @@ export default function OriginsView() {
             />
           </div>
 
+          <OriginPolicyEditor form={form} setForm={setForm} section="health" />
+          </section>
+
+          <section className="ov-form__pane" data-origin-section="resilience" hidden={formSection !== 'resilience'}>
           <h4 className="rv-form-section-title" title={tcp ? t('origins.sectionResilienceTcpTip') : t('origins.sectionResilienceTip')}>
             {tcp ? t('origins.sectionResilienceTcp') : t('origins.sectionResilience')}
           </h4>
@@ -1108,6 +1160,9 @@ export default function OriginsView() {
             </div>
           )}
 
+          </section>
+
+          <section className="ov-form__pane" data-origin-section="labels" hidden={formSection !== 'labels'}>
           <h4 className="rv-form-section-title" title={t('origins.sectionLabelsTip')}>
             {t('origins.sectionLabels')}
           </h4>
@@ -1157,8 +1212,10 @@ export default function OriginsView() {
             </button>
           </div>
 
+          </section>
+
           {!tcp && (
-            <>
+            <section className="ov-form__pane" data-origin-section="logging" hidden={formSection !== 'logging'}>
               <h4 className="rv-form-section-title" title={t('origins.sectionLoggingTip')}>
                 {t('origins.sectionLogging')}
               </h4>
@@ -1246,13 +1303,21 @@ export default function OriginsView() {
                   max={INT_MAX}
                 />
               </div>
-            </>
+            </section>
           )}
 
-          <OriginPolicyEditor form={form} setForm={setForm} />
+          <section className="ov-form__pane" data-origin-section="connection" hidden={formSection !== 'connection'}>
+            <OriginPolicyEditor form={form} setForm={setForm} section="connection" />
+          </section>
+          {!tcp && (
+            <section className="ov-form__pane" data-origin-section="tls" hidden={formSection !== 'tls'}>
+              <OriginPolicyEditor form={form} setForm={setForm} section="tls" />
+            </section>
+          )}
 
           <ValidationList title={t('policies.validationTitle')} errors={formErrors} />
           {formServerError && <ValidationList title={t('policies.serverError')} errors={[formServerError]} />}
+          </div>
         </form>
       </Modal>
 

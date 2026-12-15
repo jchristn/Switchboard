@@ -478,6 +478,17 @@ describe('key conversion for v6 policy payloads', () => {
     expect(keysToPascalCase({ tags: { tenant: 'acme', plan: null } })).toEqual({ Tags: { tenant: 'acme', plan: null } });
   });
 
+  it('keeps OpenApi.SecuritySchemes names and listener DefaultHeaders names untouched in a settings round trip', () => {
+    const server = {
+      OpenApi: { Enable: true, SecuritySchemes: { bearerAuth: { Type: 'http', Scheme: 'bearer' } } },
+      Listeners: { Http: [{ Id: 'default', Port: 8000, Headers: { DefaultHeaders: { 'x-frame-options': 'DENY' } } }], Tcp: [] },
+    };
+    const camel = keysToCamelCase(server);
+    expect(camel.openApi.securitySchemes).toEqual({ bearerAuth: { Type: 'http', Scheme: 'bearer' } });
+    expect(camel.listeners.http[0].headers.defaultHeaders).toEqual({ 'x-frame-options': 'DENY' });
+    expect(settingsKeysToPascalCase(camel)).toEqual(server);
+  });
+
   it('only treats Headers as opaque under HealthCheckRules', () => {
     expect(keysToCamelCase({ Other: { Headers: { 'X-A': { Inner: 1 } } } })).toEqual({ other: { headers: { 'x-a': { inner: 1 } } } });
   });

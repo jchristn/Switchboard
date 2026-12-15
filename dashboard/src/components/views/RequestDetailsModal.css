@@ -100,6 +100,12 @@
   min-width: 0;
 }
 
+/* A badge under a value (the Redacted mark) keeps its own width instead of stretching across the cell. */
+.rd-idgrid__row > .sb-badge {
+  align-self: flex-start;
+  max-inline-size: 100%;
+}
+
 .rd-idgrid__label {
   font-size: var(--font-size-xs);
   font-weight: 600;

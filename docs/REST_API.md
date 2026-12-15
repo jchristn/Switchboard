@@ -175,10 +175,12 @@ Capitalization is **not uniform** across the API, so match these conventions exa
 
 ### Request bodies
 
-Send request-body fields in **PascalCase** (matching the resource models). Origins and endpoints
-accept either case, but routes, mappings, rewrites, and blocked headers are **case-sensitive and
-require PascalCase**: a camelCase body for those resources fails. When in doubt, use PascalCase
-everywhere; it is accepted by every endpoint.
+Send request-body fields in **PascalCase**, spelled exactly as the models in this document (`GUID`,
+`EndpointGUID`, `UserGUID`, `Id`). Request bodies are **case-sensitive**: the server ignores a member spelled any
+other way, without an error, so a camelCase body is read as if those members were absent. A camelCase
+`POST /routes` fails with `Endpoint '' does not exist`; a camelCase `POST /origins` or `POST /endpoints` succeeds
+but creates a resource with a generated identifier and default values. The one exception is the enumeration query
+body (`POST .../enumerate`), whose member names are matched in any case.
 
 The official dashboard converts automatically (PascalCase on the wire, camelCase internally), so it is
 consistent with the shapes documented here.
@@ -314,6 +316,7 @@ headers, and origins/health.
 
 Members appear in this order:
 
+<!-- schema: OriginServerConfigEnumerationResult -->
 ```json
 {
   "Success": true,
@@ -426,6 +429,7 @@ list that hits its cap holds the first entries in the stated order.
 
 Error responses are **PascalCase**:
 
+<!-- schema: ApiErrorResponse -->
 ```json
 {
   "Error": "NotFound",
@@ -584,6 +588,7 @@ an unauthenticated liveness probe use `GET /_sb/health` above.
 
 Returns the health status of the Switchboard instance. Response fields are **camelCase**:
 
+<!-- schema: HealthResponse -->
 ```json
 {
   "status": "healthy",
@@ -653,6 +658,7 @@ Content-Type: application/json
 
 `Username` may also be the user's email address. Response `200`:
 
+<!-- schema: LoginResponse -->
 ```json
 {
   "Token": "sbs_0Yx2...",
@@ -696,6 +702,7 @@ A request with an ended session returns `401` with a description saying the sess
 administrator set it), a session may only call `GET /me`, `PUT /me/password`, and `POST /logout`. Every other
 route returns `403`:
 
+<!-- schema: ApiErrorResponse -->
 ```json
 {
   "Error": "PasswordChangeRequired",
@@ -810,6 +817,7 @@ addressed by its name (`api%4010.0.0.7`) or its GUID.
 
 **Request body (optional, `POST .../drain` only):**
 
+<!-- body: POST /_sb/v1.0/origins/{guid}/drain -->
 ```json
 {
   "DeadlineMs": 60000,
@@ -824,6 +832,7 @@ user who is not an administrator (POST only), `404` when no origin matches.
 
 **Example:**
 
+<!-- schema: OriginDrainStatus -->
 ```json
 {
   "Identifier": "backend-api-1",
@@ -888,6 +897,7 @@ identifier.
 
 **Example:**
 
+<!-- schema: OriginServerHealthStatus -->
 ```json
 {
   "Identifier": "backend-api-1",
@@ -956,6 +966,7 @@ managed through the API. Every endpoint the API
 returns has `Source`: `SettingsFile` for an endpoint in this instance's settings file, `Database` otherwise.
 `PUT` and `DELETE` on a `SettingsFile` endpoint are refused, and nothing is stored:
 
+<!-- schema: ApiErrorResponse -->
 ```json
 {
   "Error": "SettingsFileEndpoint",
@@ -1025,6 +1036,7 @@ Hashes a password for an endpoint's [HTTP Basic users](POLICIES.md#authenticatio
 with `PUT /endpoints/{guid}` or in `sb.json`, so a plaintext password never enters the configuration. Requires
 write access (any user or credential that may change endpoints). Body ([BasicPasswordHashRequest](#schema-index)):
 
+<!-- body: POST /_sb/v1.0/auth/basic/hash -->
 ```json
 { "Password": "correct horse battery staple" }
 ```
@@ -1032,6 +1044,7 @@ write access (any user or credential that may change endpoints). Body ([BasicPas
 Response `200` ([BasicPasswordHashResponse](#schema-index)), sent with `Cache-Control: no-store`. A new random
 salt is used each time, so the same password gives a different hash:
 
+<!-- schema: BasicPasswordHashResponse -->
 ```json
 {
   "PasswordHash": "pbkdf2-sha256$210000$Zm9vYmFyYmF6cXV4MTIzNA==$k1Zb0x3Yd2t8n4oQyK8Jt5zU0e8hV3qXq2c9yW1fP6E=",
@@ -1194,6 +1207,7 @@ the problem), `403` for a non-administrator or a read-only credential, `404` for
 letters, digits, and symbols, without look-alike characters), sets `MustChangePassword`, and ends the user's
 sessions. Response `200`; the temporary password is shown only here:
 
+<!-- schema: PasswordResetResponse -->
 ```json
 {
   "UserGUID": "770e8400-e29b-41d4-a716-446655440002",
@@ -1240,6 +1254,7 @@ Administrators only. Tokens are stored encrypted (AES-256-GCM, a random nonce pe
 `Management.SecretEncryptionKey`) when a credential is created or regenerated, so an administrator can read
 one again. No body. Response `200`, sent with `Cache-Control: no-store`:
 
+<!-- schema: CredentialRevealResponse -->
 ```json
 {
   "CredentialGUID": "880e8400-e29b-41d4-a716-446655440003",
@@ -1354,6 +1369,7 @@ GET /_sb/v1.0/history/stats
 
 Response fields are **camelCase**:
 
+<!-- schema: HistoryStats -->
 ```json
 {
   "totalRequests": 10000,
@@ -1376,6 +1392,7 @@ Query parameters are optional: `end` defaults to now, `start` to 24 hours before
 `400`; use a shorter window or a larger interval. Rows are aggregated as they are read, a page at a time. The
 response wrapper and buckets are **camelCase**:
 
+<!-- schema: HistoryTimeSeries -->
 ```json
 {
   "startUtc": "2026-07-28T00:00:00.0000000Z",
@@ -1462,6 +1479,7 @@ instance's connection counts.
 
 **Response:** [EnumerationResult](#response) of [TcpEndpointStatus](#tcpendpointstatus)
 
+<!-- schema: TcpEndpointStatus -->
 ```json
 {
   "Identifier": "resp",
@@ -1655,6 +1673,7 @@ to apply the new name everywhere).
 
 **Response:** [ListenerInfo](#listenerinfo)
 
+<!-- schema: ListenerInfo -->
 ```json
 {
   "Id": "s3",
@@ -1688,6 +1707,7 @@ when no listener has that ID.
 
 **Response:** [ListenerReferences](#listenerreferences)
 
+<!-- schema: ListenerReferences -->
 ```json
 {
   "ListenerId": "public",
@@ -1720,6 +1740,7 @@ governed by the [`Shutdown` settings](#get-settings).
 
 **Response:** [InstanceStatus](#instancestatus)
 
+<!-- schema: InstanceStatus -->
 ```json
 {
   "State": "Drained",
@@ -1888,6 +1909,7 @@ The v6 policy settings apply immediately (they are read on every request). See
 | `ErrorResponses` | array | `[]` | Templates `{ "StatusCode", "ContentType", "Body" }` for responses Switchboard generates; one per status code (400-599) |
 | `AffinityCookieSecret` | string | null | HMAC secret for affinity cookies (secret; masked). Null generates a random per-process secret |
 
+<!-- body: PUT /_sb/v1.0/settings -->
 ```json
 {
   "Forwarding": { "TrustedProxies": [ "10.0.0.0/8" ], "TrustXForwardedHeaders": true, "TrustForwardedHeader": true,
@@ -1930,6 +1952,7 @@ An application that embeds Switchboard with no settings file (`SwitchboardHostOp
 nothing and answers `409 Conflict` with `SettingsFileDisabled`, after authentication and the read-only check and
 before the body is read; `GET /settings` still works. A standalone server never returns it.
 
+<!-- schema: ApiErrorResponse -->
 ```json
 {
   "Error": "SettingsFileDisabled",
@@ -1950,6 +1973,7 @@ Endpoints name listeners by `Id` (HTTP endpoints in `Listeners`, TCP endpoints i
 and keep what names it, send the new `Listeners` with a `ListenerRenames` list (not part of the settings tree, and
 only with `Listeners`):
 
+<!-- body: PUT /_sb/v1.0/settings -->
 ```json
 {
   "Listeners": { "Http": [ { "Id": "edge", "Hostname": "*", "Port": 8000 } ], "Tcp": [] },
@@ -2001,6 +2025,7 @@ disk (settings given in code), when configuration endpoints or TCP endpoints nam
 and [`GET /listeners/{id}/references?to=`](#get-listener-references) lists the same reasons in `RenameConflicts`
 beforehand:
 
+<!-- schema: ApiErrorResponse -->
 ```json
 {
   "Error": "Conflict",
@@ -2024,6 +2049,7 @@ the TSIG key and algorithm must be well formed whatever the challenge type). Not
 also listed in the error's `Context`, one object per problem with the field it concerns, so a client can show each
 at its field:
 
+<!-- schema: ApiErrorResponse -->
 ```json
 {
   "Error": "BadRequest",
@@ -2051,6 +2077,7 @@ POLICIES.md). Responses are **camelCase**.
 GET /_sb/v1.0/cache
 ```
 
+<!-- schema: CacheStats -->
 ```json
 {
   "store": "memory",
@@ -2092,6 +2119,7 @@ optional:
 
 `Path` and `Prefix` together return `400`. An empty body (or `{}`) deletes everything.
 
+<!-- body: POST /_sb/v1.0/cache/purge -->
 ```json
 { "EndpointIdentifier": "catalog", "Prefix": "/api/items/" }
 ```
@@ -2120,6 +2148,7 @@ Status of, and renewing, the listener certificate obtained through ACME (see
 GET /_sb/v1.0/acme
 ```
 
+<!-- schema: AcmeStatus -->
 ```json
 {
   "Enabled": true,
@@ -2221,9 +2250,12 @@ POST /_sb/v1.0/config/validate
 ```
 
 Validates the current configuration, or a proposed one supplied in the request body
-(`{ "endpoints": [...], "origins": [...], "routes": [...], "mappings": [...], "tcpEndpoints": [...] }`). Response fields are
-**camelCase**:
+(`{ "Endpoints": [...], "Origins": [...], "Routes": [...], "Mappings": [...], "TcpEndpoints": [...] }`,
+[ConfigValidationRequest](#schema-index); PascalCase like every request body: with any other spelling the lists are
+ignored and the stored configuration is validated). A list the body leaves out is validated as empty. Response fields
+are **camelCase**:
 
+<!-- schema: ConfigValidationResult -->
 ```json
 {
   "valid": false,
@@ -2320,10 +2352,10 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `CacheStats` | [Get Cache Statistics](#get-cache-statistics) |
 | `CachePurgeRequest` | [Purge Cached Responses](#purge-cached-responses) |
 | `AcmeStatus`, `AcmeCertificateInfo`, `AcmeRenewalInfoStatus` | [Get Certificate Status](#get-certificate-status) |
-| `ConfigValidationResult`, `ConfigValidationIssue` | [Configuration Validation](#configuration-validation) |
+| `ConfigValidationRequest`, `ConfigValidationResult`, `ConfigValidationIssue` | [Configuration Validation](#configuration-validation) |
 | `RestartResponse` | [Restart Server](#restart-server) |
 | `TcpSessionRecord`, `TcpActiveSession`, `TcpSessionStats`, `TcpSessionTimeSeries` | [ANALYTICS.md, TCP sessions](ANALYTICS.md#tcp-sessions) |
-| `ManagementHistoryRecord`, `ManagementHistoryStats` | [ANALYTICS.md, Management history](ANALYTICS.md#management-history) |
+| `ManagementHistoryRecord`, `ManagementHistoryStats`, `ManagementHistoryTimeSeries`, `ManagementHistoryBreakdown` | [ANALYTICS.md, Management history](ANALYTICS.md#management-history) |
 | `SlowRequest` | [ANALYTICS.md, Slow requests](ANALYTICS.md#slow-requests) |
 | `AnalyticsSeriesResponse`, `AnalyticsSeries`, `AnalyticsSeriesPoint`, `AnalyticsSeriesTotals`, `AnalyticsInstanceStatus`, `LatencySummary` | [ANALYTICS.md, `GET /analytics/series`](ANALYTICS.md#get-analyticsseries) |
 | `AnalyticsBreakdownResponse`, `AnalyticsBreakdownRow` | [ANALYTICS.md, `GET /analytics/breakdown`](ANALYTICS.md#get-analyticsbreakdown) |
@@ -2350,7 +2382,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `LoadBalancingKeyPolicy` | [POLICIES.md, LoadBalancingKey](POLICIES.md#loadbalancingkey) (7.4.0) |
 | `OriginSrvSettings` | [POLICIES.md, Connection.Srv](POLICIES.md#connectionsrv) (7.4.0) |
 | `HistoryPolicy` | [POLICIES.md, History](POLICIES.md#history) |
-| `EndpointHooksPolicy` | [POLICIES.md, Hooks](POLICIES.md#hooks) |
+| `EndpointHooksPolicy`, `GatewayResponseModeRule` | [POLICIES.md, Hooks](POLICIES.md#hooks) |
 | `HealthCheckRules` | [POLICIES.md, HealthCheckRules](POLICIES.md#healthcheckrules) |
 | `OriginConnectionSettings`, `OriginTlsSettings` | [POLICIES.md, Connection](POLICIES.md#connection) |
 | `ForwardingSettings` | [POLICIES.md, Forwarding](POLICIES.md#forwarding-trusted-proxies) |
@@ -2370,10 +2402,10 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `HealthFrom` | string | No | null | Identifier of another origin whose health, passive ejection, and drain state this origin uses; this origin then runs no health check. The source must exist, must not be this origin, and must not have a `HealthFrom` of its own |
 | `Labels` | object | No | `{}` | Telemetry labels (string to string), added as attributes to this origin's metrics and spans. At most 4; keys match `^[a-z][a-z0-9_]{0,31}$` and may not be a built-in metric attribute name; values up to 64 characters. Stored in the `origin_labels` table |
 | `HealthCheckIntervalMs` | integer | No | 10000 | Health check interval in ms (min: 250 since v7.2.0, 1000 before; a smaller value is refused with `400`). A check never starts while the previous one is still running |
-| `HealthCheckMethod` | string | No | `"HEAD"` | HTTP method for health checks |
+| `HealthCheckMethod` | string | No | `"GET"` | HTTP method for health checks (the default was `"HEAD"` before 7.4.0, unlike the settings file) |
 | `HealthCheckUrl` | string | No | `"/"` | URL path for health checks |
 | `UnhealthyThreshold` | integer | No | 2 | Failed checks before marking unhealthy |
-| `HealthyThreshold` | integer | No | 1 | Successful checks before marking healthy |
+| `HealthyThreshold` | integer | No | 2 | Successful checks before marking healthy (the default was 1 before 7.4.0, unlike the settings file) |
 | `MaxParallelRequests` | integer | No | 10 | Maximum concurrent requests |
 | `RateLimitRequestsThreshold` | integer | No | 30 | Total requests before rate limiting |
 | `SlowStartMs` | integer | No | 0 | Slow-start ramp window in ms after becoming healthy (0 disables; max 600000) |
@@ -2439,6 +2471,7 @@ Saving an https origin whose certificate files cannot be read is rejected with `
 
 **Example:**
 
+<!-- schema: OriginServerConfig -->
 ```json
 {
   "GUID": "550e8400-e29b-41d4-a716-446655440000",
@@ -2621,6 +2654,7 @@ A single health check result within the rolling history window.
 The policy objects are summarized below with their defaults. Every field, range, and behavior is in
 [POLICIES.md](POLICIES.md#endpoint-policies). Enum values are strings.
 
+<!-- schema: ApiEndpointConfig -->
 ```json
 {
   "Hosts": [],
@@ -2689,6 +2723,7 @@ The policy objects are summarized below with their defaults. Every field, range,
 
 **Example:**
 
+<!-- schema: ApiEndpointConfig -->
 ```json
 {
   "GUID": "660e8400-e29b-41d4-a716-446655440001",
@@ -2721,6 +2756,7 @@ The policy objects are summarized below with their defaults. Every field, range,
 
 **Example:**
 
+<!-- schema: EndpointRoute -->
 ```json
 {
   "Id": 1,
@@ -2758,6 +2794,7 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 
 **Example:**
 
+<!-- schema: EndpointOriginMapping -->
 ```json
 {
   "Id": 1,
@@ -2791,6 +2828,7 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 
 **Example:**
 
+<!-- schema: UrlRewrite -->
 ```json
 {
   "Id": 1,
@@ -2815,6 +2853,7 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 
 **Example:**
 
+<!-- schema: BlockedHeader -->
 ```json
 {
   "Id": 1,
@@ -2850,6 +2889,7 @@ The password hash is never returned and is ignored in request bodies.
 
 **Example:**
 
+<!-- schema: UserMaster -->
 ```json
 {
   "GUID": "770e8400-e29b-41d4-a716-446655440002",
@@ -2889,6 +2929,7 @@ The password hash is never returned and is ignored in request bodies.
 
 **Example:**
 
+<!-- schema: Credential -->
 ```json
 {
   "GUID": "880e8400-e29b-41d4-a716-446655440003",
@@ -2938,6 +2979,7 @@ The password hash is never returned and is ignored in request bodies.
 
 **Example:**
 
+<!-- schema: RequestHistory -->
 ```json
 {
   "Id": 0,
@@ -3071,7 +3113,7 @@ curl -X POST http://localhost:9000/_sb/v1.0/endpoints \
   }'
 ```
 
-The endpoint's `GUID` is derived from its `Identifier`; read it from the response for the next steps.
+The endpoint's `GUID` is derived from its `Identifier`. Routes, mappings, and rewrites name the endpoint (and origin) by identifier; the server fills in `EndpointGUID` and `OriginGUID`.
 
 #### 3. Create Routes
 
@@ -3081,7 +3123,6 @@ curl -X POST http://localhost:9000/_sb/v1.0/routes \
   -H "Content-Type: application/json" \
   -d '{
     "EndpointIdentifier": "my-api",
-    "EndpointGUID": "<endpoint-guid>",
     "HttpMethod": "GET",
     "UrlPattern": "/api/users/{id}",
     "RequiresAuthentication": true
@@ -3093,7 +3134,6 @@ curl -X POST http://localhost:9000/_sb/v1.0/routes \
   -H "Content-Type: application/json" \
   -d '{
     "EndpointIdentifier": "my-api",
-    "EndpointGUID": "<endpoint-guid>",
     "HttpMethod": "GET",
     "UrlPattern": "/api/files/{*path}",
     "RequiresAuthentication": true
@@ -3108,9 +3148,7 @@ curl -X POST http://localhost:9000/_sb/v1.0/mappings \
   -H "Content-Type: application/json" \
   -d '{
     "EndpointIdentifier": "my-api",
-    "EndpointGUID": "<endpoint-guid>",
-    "OriginIdentifier": "my-backend",
-    "OriginGUID": "<origin-guid>"
+    "OriginIdentifier": "my-backend"
   }'
 ```
 

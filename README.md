@@ -900,12 +900,11 @@ Run Switchboard as an independent server using a configuration file:
 ```json
 {
   "Logging": {
-    "SyslogServerIp": null,
-    "SyslogServerPort": 514,
-    "MinimumSeverity": "Info",
-    "LogRequests": true,
-    "LogResponses": false,
-    "ConsoleLogging": true
+    "Servers": [],
+    "LogDirectory": "./logs/",
+    "LogFilename": "switchboard.log",
+    "ConsoleLogging": true,
+    "MinimumSeverity": 1
   },
   "Endpoints": [
     {
@@ -1181,7 +1180,6 @@ Example `sb.sqlite.json` (recommended starting point):
 ```json
 {
   "Database": {
-    "Enable": true,
     "Type": "Sqlite",
     "Filename": "./data/switchboard.db"
   },
@@ -2531,7 +2529,6 @@ Add the following to your `sb.json`:
 ```json
 {
   "Database": {
-    "Enable": true,
     "Type": "Sqlite",
     "Filename": "switchboard.db"
   },
@@ -2554,7 +2551,7 @@ curl -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.0/origin
 # Create a new origin
 curl -X POST -H "Authorization: Bearer your-token" \
   -H "Content-Type: application/json" \
-  -d '{"identifier":"api-1","hostname":"api.example.com","port":443,"ssl":true}' \
+  -d '{"Identifier":"api-1","Hostname":"api.example.com","Port":443,"Ssl":true}' \
   http://localhost:9000/_sb/v1.0/origins
 
 # Check system health
@@ -2782,7 +2779,6 @@ Example PostgreSQL configuration:
 ```json
 {
   "Database": {
-    "Enable": true,
     "Type": "Postgres",
     "Hostname": "localhost",
     "Port": 5432,

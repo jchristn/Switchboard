@@ -772,7 +772,19 @@ namespace Switchboard.Core.Services
                             ["maxProperties"] = 4,
                             ["additionalProperties"] = new Dictionary<string, object> { ["type"] = "string", ["maxLength"] = 64 },
                             ["description"] = "Telemetry labels added as attributes to this origin's metrics and spans. At most 4. Keys match ^[a-z][a-z0-9_]{0,31}$ and may not shadow an existing metric attribute (error InvalidOriginLabels)."
-                        }
+                        },
+                        ["LogRequest"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Log requests sent to this origin." },
+                        ["LogRequestBody"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Log request bodies sent to this origin." },
+                        ["LogResponse"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Log responses from this origin." },
+                        ["LogResponseBody"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Log response bodies from this origin." },
+                        ["CaptureRequestBody"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Capture request bodies in request history." },
+                        ["CaptureResponseBody"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Capture response bodies in request history." },
+                        ["CaptureRequestHeaders"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = true, ["description"] = "Capture request headers in request history." },
+                        ["CaptureResponseHeaders"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = true, ["description"] = "Capture response headers in request history." },
+                        ["MaxCaptureRequestBodySize"] = new Dictionary<string, object> { ["type"] = "integer", ["minimum"] = 0, ["default"] = 65536, ["description"] = "Largest request body captured, in bytes. A negative value is refused." },
+                        ["MaxCaptureResponseBodySize"] = new Dictionary<string, object> { ["type"] = "integer", ["minimum"] = 0, ["default"] = 65536, ["description"] = "Largest response body captured, in bytes. A negative value is refused." },
+                        ["CreatedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["readOnly"] = true },
+                        ["ModifiedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true, ["readOnly"] = true }
                     }
                 },
                 ["HealthCheckRecord"] = new Dictionary<string, object>
@@ -852,6 +864,20 @@ namespace Switchboard.Core.Services
                         ["StickySessionHeader"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Header whose value is the affinity key; null uses client IP." },
                         ["MaxRetries"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "Additional origins to try on failure (idempotent methods only)." },
                         ["RetryOn5xx"] = new Dictionary<string, object> { ["type"] = "boolean", ["description"] = "Treat upstream 5xx as retryable." },
+                        ["IncludeAuthContextHeader"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = true, ["description"] = "Add the authentication context header to authenticated requests sent to the origin." },
+                        ["AuthContextHeader"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["default"] = "x-sb-auth-context", ["description"] = "Name of the authentication context header." },
+                        ["UseGlobalBlockedHeaders"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = true, ["description"] = "Remove the global blocked headers from requests to this endpoint." },
+                        ["LogRequestFull"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Log the full request." },
+                        ["LogRequestBody"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Log request bodies." },
+                        ["LogResponseBody"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Log response bodies." },
+                        ["CaptureRequestBody"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Capture request bodies in request history." },
+                        ["CaptureResponseBody"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false, ["description"] = "Capture response bodies in request history." },
+                        ["CaptureRequestHeaders"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = true, ["description"] = "Capture request headers in request history." },
+                        ["CaptureResponseHeaders"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = true, ["description"] = "Capture response headers in request history." },
+                        ["MaxCaptureRequestBodySize"] = new Dictionary<string, object> { ["type"] = "integer", ["minimum"] = 0, ["default"] = 65536, ["description"] = "Largest request body captured, in bytes. A negative value is refused." },
+                        ["MaxCaptureResponseBodySize"] = new Dictionary<string, object> { ["type"] = "integer", ["minimum"] = 0, ["default"] = 65536, ["description"] = "Largest response body captured, in bytes. A negative value is refused." },
+                        ["CreatedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["readOnly"] = true },
+                        ["ModifiedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true, ["readOnly"] = true },
                         ["Listeners"] = new Dictionary<string, object>
                         {
                             ["type"] = "array",
@@ -873,11 +899,14 @@ namespace Switchboard.Core.Services
                     ["type"] = "object",
                     ["properties"] = new Dictionary<string, object>
                     {
-                        ["Id"] = new Dictionary<string, object> { ["type"] = "integer" },
-                        ["EndpointGuid"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" },
+                        ["Id"] = new Dictionary<string, object> { ["type"] = "integer", ["readOnly"] = true },
+                        ["EndpointIdentifier"] = new Dictionary<string, object> { ["type"] = "string", ["description"] = "Identifier of the endpoint the route belongs to. Required: an endpoint that does not exist is refused with 400." },
+                        ["EndpointGUID"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid", ["readOnly"] = true, ["description"] = "GUID of the endpoint, derived from EndpointIdentifier. Ignored on create and update." },
                         ["HttpMethod"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["UrlPattern"] = new Dictionary<string, object> { ["type"] = "string", ["description"] = "URL pattern. {name} matches one segment; {*name} as the entire last segment is a catch-all matching zero or more remaining segments. Routes without a catch-all take precedence over catch-all routes." },
-                        ["RequiresAuthentication"] = new Dictionary<string, object> { ["type"] = "boolean" }
+                        ["RequiresAuthentication"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false },
+                        ["SortOrder"] = new Dictionary<string, object> { ["type"] = "integer", ["default"] = 0, ["description"] = "Matching priority; lower values are matched first." },
+                        ["CreatedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["readOnly"] = true }
                     }
                 },
                 ["EndpointOriginMapping"] = new Dictionary<string, object>
@@ -894,7 +923,8 @@ namespace Switchboard.Core.Services
                         ["Weight"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "Relative routing weight (0 drains the origin)." },
                         ["Priority"] = new Dictionary<string, object> { ["type"] = "integer", ["description"] = "Priority tier; lower is preferred, higher tiers are backups." },
                         ["CanaryHeader"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Header name that pins matching requests to this origin." },
-                        ["CanaryValue"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Required value of the canary header." }
+                        ["CanaryValue"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Required value of the canary header." },
+                        ["CreatedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["readOnly"] = true }
                     }
                 },
                 ["UrlRewrite"] = new Dictionary<string, object>
@@ -902,11 +932,14 @@ namespace Switchboard.Core.Services
                     ["type"] = "object",
                     ["properties"] = new Dictionary<string, object>
                     {
-                        ["Id"] = new Dictionary<string, object> { ["type"] = "integer" },
-                        ["EndpointGuid"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" },
-                        ["HttpMethod"] = new Dictionary<string, object> { ["type"] = "string" },
+                        ["Id"] = new Dictionary<string, object> { ["type"] = "integer", ["readOnly"] = true },
+                        ["EndpointIdentifier"] = new Dictionary<string, object> { ["type"] = "string", ["description"] = "Identifier of the endpoint the rewrite belongs to. Required: an endpoint that does not exist is refused with 400." },
+                        ["EndpointGUID"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid", ["readOnly"] = true, ["description"] = "GUID of the endpoint, derived from EndpointIdentifier. Ignored on create and update." },
+                        ["HttpMethod"] = new Dictionary<string, object> { ["type"] = "string", ["description"] = "HTTP method the rewrite applies to; empty applies it to every method." },
                         ["SourcePattern"] = new Dictionary<string, object> { ["type"] = "string", ["description"] = "Pattern matched against the request path. Supports {name} parameters and a final {*name} catch-all." },
-                        ["TargetPattern"] = new Dictionary<string, object> { ["type"] = "string", ["description"] = "Path sent to the origin. {name} or {*name} placeholders are replaced with values captured by the source pattern." }
+                        ["TargetPattern"] = new Dictionary<string, object> { ["type"] = "string", ["description"] = "Path sent to the origin. {name} or {*name} placeholders are replaced with values captured by the source pattern." },
+                        ["SortOrder"] = new Dictionary<string, object> { ["type"] = "integer", ["default"] = 0, ["description"] = "Order in which rewrites are tried; lower values first." },
+                        ["CreatedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["readOnly"] = true }
                     }
                 },
                 ["BlockedHeader"] = new Dictionary<string, object>
@@ -914,8 +947,9 @@ namespace Switchboard.Core.Services
                     ["type"] = "object",
                     ["properties"] = new Dictionary<string, object>
                     {
-                        ["Id"] = new Dictionary<string, object> { ["type"] = "integer" },
-                        ["HeaderName"] = new Dictionary<string, object> { ["type"] = "string" }
+                        ["Id"] = new Dictionary<string, object> { ["type"] = "integer", ["readOnly"] = true },
+                        ["HeaderName"] = new Dictionary<string, object> { ["type"] = "string" },
+                        ["CreatedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["readOnly"] = true }
                     }
                 },
                 ["UserMaster"] = new Dictionary<string, object>
@@ -929,7 +963,8 @@ namespace Switchboard.Core.Services
                         ["FirstName"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["LastName"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["IsAdmin"] = new Dictionary<string, object> { ["type"] = "boolean" },
-                        ["Active"] = new Dictionary<string, object> { ["type"] = "boolean" }
+                        ["Active"] = new Dictionary<string, object> { ["type"] = "boolean" },
+                        ["ModifiedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true, ["readOnly"] = true }
                     }
                 },
                 ["Credential"] = new Dictionary<string, object>
@@ -938,11 +973,16 @@ namespace Switchboard.Core.Services
                     ["properties"] = new Dictionary<string, object>
                     {
                         ["GUID"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" },
-                        ["UserGuid"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" },
-                        ["Name"] = new Dictionary<string, object> { ["type"] = "string" },
+                        ["UserGUID"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid", ["description"] = "GUID of the user the credential belongs to." },
+                        ["Name"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true },
+                        ["Description"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true },
                         ["BearerToken"] = new Dictionary<string, object> { ["type"] = "string" },
-                        ["Active"] = new Dictionary<string, object> { ["type"] = "boolean" },
-                        ["IsReadOnly"] = new Dictionary<string, object> { ["type"] = "boolean" }
+                        ["Active"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = true },
+                        ["IsReadOnly"] = new Dictionary<string, object> { ["type"] = "boolean", ["default"] = false },
+                        ["ExpiresUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true, ["description"] = "When the credential expires; null never expires." },
+                        ["LastUsedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true, ["readOnly"] = true },
+                        ["CreatedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["readOnly"] = true },
+                        ["ModifiedUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["nullable"] = true, ["readOnly"] = true }
                     }
                 },
                 ["RequestHistory"] = new Dictionary<string, object>
@@ -952,15 +992,28 @@ namespace Switchboard.Core.Services
                     {
                         ["Id"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64" },
                         ["GUID"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" },
-                        ["Timestamp"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time" },
-                        ["EndpointGuid"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" },
-                        ["OriginGuid"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid" },
-                        ["ListenerId"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "HTTP listener that received the request; null for records written before v7." },
+                        ["RequestId"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid", ["description"] = "Request identifier (the x-sb-request-id header)." },
+                        ["TimestampUtc"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "date-time", ["description"] = "When the request was received." },
                         ["HttpMethod"] = new Dictionary<string, object> { ["type"] = "string" },
-                        ["RequestUrl"] = new Dictionary<string, object> { ["type"] = "string" },
-                        ["ResponseStatusCode"] = new Dictionary<string, object> { ["type"] = "integer" },
+                        ["RequestPath"] = new Dictionary<string, object> { ["type"] = "string", ["description"] = "Request path, without the query string." },
+                        ["QueryString"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Query string, without the leading '?'." },
+                        ["EndpointIdentifier"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true },
+                        ["EndpointGUID"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid", ["nullable"] = true },
+                        ["OriginIdentifier"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true },
+                        ["OriginGUID"] = new Dictionary<string, object> { ["type"] = "string", ["format"] = "uuid", ["nullable"] = true },
+                        ["ClientIp"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true },
+                        ["ListenerId"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "HTTP listener that received the request; null for records written before v7." },
+                        ["RequestBodySize"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64" },
+                        ["RequestBody"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Request body, when captured." },
+                        ["RequestHeaders"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Request headers as a JSON object in a string, when captured." },
+                        ["StatusCode"] = new Dictionary<string, object> { ["type"] = "integer" },
+                        ["ResponseBodySize"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64" },
+                        ["ResponseBody"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Response body, when captured." },
+                        ["ResponseHeaders"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true, ["description"] = "Response headers as a JSON object in a string, when captured." },
                         ["DurationMs"] = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64" },
-                        ["Success"] = new Dictionary<string, object> { ["type"] = "boolean" },
+                        ["WasAuthenticated"] = new Dictionary<string, object> { ["type"] = "boolean" },
+                        ["ErrorMessage"] = new Dictionary<string, object> { ["type"] = "string", ["nullable"] = true },
+                        ["Success"] = new Dictionary<string, object> { ["type"] = "boolean", ["description"] = "True for a 2xx or 3xx status." },
                         ["Tags"] = new Dictionary<string, object>
                         {
                             ["type"] = "object",
@@ -997,7 +1050,8 @@ namespace Switchboard.Core.Services
                         ["StatusCode"] = new Dictionary<string, object> { ["type"] = "integer" },
                         ["Error"] = new Dictionary<string, object> { ["type"] = "string" },
                         ["Description"] = new Dictionary<string, object> { ["type"] = "string" },
-                        ["Context"] = new Dictionary<string, object> { ["type"] = "object" }
+                        ["Message"] = new Dictionary<string, object> { ["type"] = "string", ["description"] = "Human-readable text for the Error code." },
+                        ["Context"] = new Dictionary<string, object> { ["nullable"] = true, ["description"] = "Extra detail for some errors, or null: an object, or an array of issues (for example one { code, message, listener, field } entry per invalid listener setting)." }
                     }
                 },
                 ["HealthResponse"] = new Dictionary<string, object>

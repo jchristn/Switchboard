@@ -42,6 +42,26 @@ namespace Switchboard.Core.Services
                 ["description"] = description
             };
 
+            Dictionary<string, object> listOf(string schema, string description) => new Dictionary<string, object>
+            {
+                ["type"] = "array",
+                ["nullable"] = true,
+                ["items"] = new Dictionary<string, object> { ["$ref"] = "#/components/schemas/" + schema },
+                ["description"] = description
+            };
+
+            schemas["ConfigValidationRequest"] = Obj(new Dictionary<string, object>
+            {
+                ["Endpoints"] = listOf("ApiEndpointConfig", "Proposed endpoints."),
+                ["Origins"] = listOf("OriginServerConfig", "Proposed origins."),
+                ["Routes"] = listOf("EndpointRoute", "Proposed routes."),
+                ["Mappings"] = listOf("EndpointOriginMapping", "Proposed endpoint-to-origin mappings."),
+                ["TcpEndpoints"] = listOf("TcpEndpointConfig", "Proposed TCP endpoints.")
+            });
+            ((Dictionary<string, object>)schemas["ConfigValidationRequest"])["description"] =
+                "A proposed configuration (PascalCase, like the resource routes). When no list is present, the stored configuration is validated; "
+                    + "a list left out is validated as empty.";
+
             schemas["ConfigValidationResult"] = Obj(new Dictionary<string, object>
             {
                 ["valid"] = Prop("boolean", "True when there are no errors (warnings do not count)."),
@@ -55,25 +75,27 @@ namespace Switchboard.Core.Services
 
         private void AddConfigValidationPaths(Dictionary<string, object> paths, string basePath)
         {
-            paths[basePath + "/config/validate"] = new Dictionary<string, object>
-            {
-                ["post"] = Operation(
+            Dictionary<string, object> validate = Operation(
                     "System",
                     "Validate the configuration",
                     "Validates the stored configuration, or a proposed one in the body "
-                        + "({ \"endpoints\": [...], \"origins\": [...], \"routes\": [...], \"mappings\": [...], \"tcpEndpoints\": [...] }). "
-                        + "errors and warnings each hold at most 1000 entries; errorCount and warningCount are the full counts and "
+                        + "({ \"Endpoints\": [...], \"Origins\": [...], \"Routes\": [...], \"Mappings\": [...], \"TcpEndpoints\": [...] }, PascalCase: "
+                        + "other spellings are ignored and the stored configuration is validated instead). "
+                        + "The response is camelCase. errors and warnings each hold at most 1000 entries; errorCount and warningCount are the full counts and "
                         + "truncated is true when either list was cut.",
                     secured: true,
-                    requestSchema: null,
+                    requestSchema: "ConfigValidationRequest",
                     successCode: "200",
                     successDescription: "Validation result",
                     successSchema: "ConfigValidationResult",
                     errors: new Dictionary<string, string>
                     {
                         ["401"] = "Unauthorized"
-                    })
-            };
+                    });
+
+            // The body is optional: an empty body validates the stored configuration.
+            if (validate["requestBody"] is Dictionary<string, object> requestBody) requestBody["required"] = false;
+            paths[basePath + "/config/validate"] = new Dictionary<string, object> { ["post"] = validate };
         }
 
         #endregion

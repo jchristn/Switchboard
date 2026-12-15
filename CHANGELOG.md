@@ -94,6 +94,14 @@ and the plan in `TLS_IMPROVEMENTS.md`.
   settings: a 7.3.x instance does not know them.
 - OCSP stapling is not available: Watson's TLS layer builds the certificate context offline. Revocation is handled
   through renewal information.
+- Management API consistency fixes:
+  - `Database.Type` is now returned as a name (`"Sqlite"`, `"Postgres"`) by `GET /settings`, as in the settings
+    file; it was a number. `PUT /settings` accepts the name (refused before) or the number.
+  - Origins created through the management API or the dashboard without `HealthCheckMethod` or `HealthyThreshold`
+    now default to `GET` and `2`, the same as the settings file and the runtime; they defaulted to `HEAD` and `1`.
+  - Postman requests, `docs/REST_API.md`, `LOAD_BALANCING.md`, and README examples use the PascalCase field names the
+    API reads (some used camelCase, which the API ignores), and `scripts/check-api-docs.py` now checks every request
+    body example against the OpenAPI schema.
 
 ### Changes in v7.3.1
 

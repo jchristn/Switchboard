@@ -303,9 +303,10 @@ describe('OriginsView with policies', () => {
     mocks.auth.apiClient = c;
     render(<OriginsView />);
     fireEvent.click(await screen.findByText('Origin'));
-    fireEvent.click(screen.getByRole('button', { name: 'Health check rules' }));
+    // The origin form shows one section at a time: open the health section.
+    fireEvent.click(screen.getByTestId('origin-nav-health'));
     type(screen.getByLabelText('Expected status codes'), '200-299,301');
-    fireEvent.click(screen.getByRole('button', { name: 'Connection settings' }));
+    fireEvent.click(screen.getByTestId('origin-nav-connection'));
     type(screen.getByLabelText('Max connections'), '50');
     fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     await waitFor(() => expect(c.updateOrigin).toHaveBeenCalledTimes(1));
@@ -321,7 +322,8 @@ describe('OriginsView with policies', () => {
     mocks.auth.apiClient = c;
     render(<OriginsView />);
     fireEvent.click(await screen.findByText('Origin'));
-    fireEvent.click(screen.getByRole('button', { name: 'Health check rules' }));
+    // The origin form shows one section at a time: open the health section.
+    fireEvent.click(screen.getByTestId('origin-nav-health'));
     type(screen.getByLabelText('Expected status codes'), '2xx');
     fireEvent.click(screen.getByRole('button', { name: 'Update' }));
     expect(await screen.findByRole('alert')).toHaveTextContent("Expected status codes '2xx' are not valid");

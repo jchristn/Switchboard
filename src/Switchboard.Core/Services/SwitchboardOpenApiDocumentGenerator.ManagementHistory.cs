@@ -42,6 +42,50 @@ namespace Switchboard.Core.Services
                 ["failedRequests"] = Prop("integer", "Calls with a status of 400 or more.", format: "int64"),
                 ["successRate"] = Prop("number", "Successful calls as a percentage (0 to 100), rounded to two decimals; 0 when there are none.", format: "double")
             });
+
+            schemas["ManagementHistoryTimeSeries"] = Obj(new Dictionary<string, object>
+            {
+                ["startUtc"] = Prop("string", "Window start (UTC).", format: "date-time"),
+                ["endUtc"] = Prop("string", "Window end (UTC).", format: "date-time"),
+                ["intervalMinutes"] = Prop("integer", "Bucket width in minutes.", format: "int32"),
+                ["distinctPrincipals"] = Prop("integer", "Distinct non-null principals in the window.", format: "int64"),
+                ["buckets"] = new Dictionary<string, object>
+                {
+                    ["type"] = "array",
+                    ["maxItems"] = 1000,
+                    ["items"] = Obj(new Dictionary<string, object>
+                    {
+                        ["bucketStartUtc"] = Prop("string", "Bucket start (UTC).", format: "date-time"),
+                        ["total"] = Prop("integer", "Calls in the bucket.", format: "int64"),
+                        ["success"] = Prop("integer", "Calls with a status below 400.", format: "int64"),
+                        ["failure"] = Prop("integer", "Calls with a status of 400 or more.", format: "int64"),
+                        ["avgDurationMs"] = Prop("number", "Mean duration in milliseconds; 0 when the bucket is empty.", format: "double")
+                    })
+                }
+            });
+
+            schemas["ManagementHistoryBreakdown"] = Obj(new Dictionary<string, object>
+            {
+                ["startUtc"] = Prop("string", "Window start (UTC).", format: "date-time"),
+                ["endUtc"] = Prop("string", "Window end (UTC).", format: "date-time"),
+                ["groupBy"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "routeGroup", "route", "principal" } },
+                ["totalRequests"] = Prop("integer", "Calls in the window.", format: "int64"),
+                ["failedRequests"] = Prop("integer", "Calls in the window with a status of 400 or more.", format: "int64"),
+                ["distinctPrincipals"] = Prop("integer", "Distinct non-null principals in the window.", format: "int64"),
+                ["rows"] = new Dictionary<string, object>
+                {
+                    ["type"] = "array",
+                    ["items"] = Obj(new Dictionary<string, object>
+                    {
+                        ["key"] = Prop("string", "The route group, route template, or principal; (other) for the rows past top, (unmatched) and (none) as described for the route."),
+                        ["total"] = Prop("integer", "Calls.", format: "int64"),
+                        ["success"] = Prop("integer", "Calls with a status below 400.", format: "int64"),
+                        ["failure"] = Prop("integer", "Calls with a status of 400 or more.", format: "int64"),
+                        ["avgDurationMs"] = Prop("number", "Mean duration in milliseconds.", format: "double"),
+                        ["lastUtc"] = Prop("string", "Most recent call.", format: "date-time", nullable: true)
+                    })
+                }
+            });
         }
 
         private void AddManagementHistoryPaths(Dictionary<string, object> paths, string basePath)
@@ -83,7 +127,7 @@ namespace Switchboard.Core.Services
                 requestSchema: null,
                 successCode: "200",
                 successDescription: "Buckets",
-                successSchema: null,
+                successSchema: "ManagementHistoryTimeSeries",
                 errors: readErrors);
             timeseries["parameters"] = new List<object>
             {
@@ -103,7 +147,7 @@ namespace Switchboard.Core.Services
                 requestSchema: null,
                 successCode: "200",
                 successDescription: "Rows",
-                successSchema: null,
+                successSchema: "ManagementHistoryBreakdown",
                 errors: readErrors);
             breakdown["parameters"] = new List<object>
             {

@@ -243,6 +243,7 @@ namespace Switchboard.Core.Services
                 ["Enable"] = Prop("boolean", "Analytics.Enable now."),
                 ["CaptureClients"] = Prop("boolean", "Analytics.CaptureClients now."),
                 ["InstanceId"] = Prop("string", "The answering instance."),
+                ["GrafanaUrl"] = Prop("string", "Telemetry.GrafanaUrl when telemetry and metrics export are enabled; null when no Grafana URL is set or metrics are not exported.", nullable: true),
                 ["Protocols"] = ArrayOf(EnumSchema<AnalyticsProtocolEnum>("Protocol.", false), 8, "Every protocol value, in order."),
                 ["Listeners"] = ArrayOf(SchemaRef("AnalyticsCatalogListener"), AnalyticsQueryService.MaxCatalogValues, "By Count descending, then configured listeners without records."),
                 ["ListenerCount"] = Prop("integer", "Full count.", format: "int32"),

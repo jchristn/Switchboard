@@ -35,7 +35,17 @@ upgrading across several versions, start with the oldest section that applies an
 
 No action is required. Settings files, the management API, the dashboard, and embedding code from v7.3.x keep
 working: every new setting is off by default, and a configuration that uses none of them behaves as before. The one database
-change, a nullable `request_history.redactions` column, is added automatically at startup.
+change, a nullable `request_history.redactions` column, is added automatically at startup. Two management API details
+changed for consistency with the settings file: `Database.Type` is returned as a name, and new origins default to a
+`GET` health check with a healthy threshold of 2 (see below).
+
+### Management API: database type and origin defaults
+
+- `GET /settings` returns `Database.Type` as a name (`"Sqlite"` or `"Postgres"`) instead of a number. A client that
+  compares it with `0` or `2` should compare with the name; `PUT /settings` accepts either.
+- An origin created through the management API (or the dashboard) without `HealthCheckMethod` or `HealthyThreshold`
+  now gets `GET` and `2`, the settings-file defaults, instead of `HEAD` and `1`. Stored origins keep their values. Send
+  the fields explicitly to keep the old behavior for new origins.
 
 ### Composable match expressions
 
@@ -934,7 +944,7 @@ When `ConnectionString` is provided, it takes precedence over individual paramet
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `Enable` | boolean | `false` | Enable the Management API |
+| `Enable` | boolean | `true` | Enable the Management API |
 | `BasePath` | string | `"/_sb/v1.0/"` | Base path for API endpoints |
 | `AdminToken` | string | `"sbadmin"` | Initial admin bearer token |
 | `RequireAuthentication` | boolean | `true` | Require authentication for API access |
