@@ -291,10 +291,7 @@ namespace Switchboard.Core.Services
             OriginServer target = configured == null ? null : OriginSelector.AvailableForwardTarget(configured, DateTime.UtcNow);
             if (target == null)
             {
-                _Logging.Warn(_Header + "response rule " + rule.LabelAt(ruleIndex) + " on endpoint " + endpoint.Identifier + " forwards to origin " + targetId
-                    + (configured == null ? ", which does not exist" : ", which is unavailable") + "; request " + requestGuid.ToString());
-                if (await TryServeStaleOnErrorAsync(ctx, facts, endpoint, captureContext, requestGuid, state, "forward origin unavailable").ConfigureAwait(false)) return;
-                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "The fallback origin for this response is unavailable", captureContext, captureMessage: "Response rule forward origin unavailable", policy: TelemetryLabels.Policy.ResponseRuleForwardFailed).ConfigureAwait(false);
+                await SendForwardUnavailableAsync(configured == null ? ", which does not exist" : ", which is unavailable").ConfigureAwait(false);
                 return;
             }
 
@@ -322,6 +319,22 @@ namespace Switchboard.Core.Services
             }
 
             Interlocked.Increment(ref target.PendingRequests);
+            if (!OriginSelector.MayStart(target, SelectionReasonEnum.None, 0, DateTime.UtcNow))
+            {
+                // A drain started after the origin was chosen.
+                Interlocked.Decrement(ref target.PendingRequests);
+                await SendForwardUnavailableAsync(", which is draining").ConfigureAwait(false);
+                return;
+            }
+
+            async Task SendForwardUnavailableAsync(string why)
+            {
+                _Logging.Warn(_Header + "response rule " + rule.LabelAt(ruleIndex) + " on endpoint " + endpoint.Identifier + " forwards to origin " + targetId
+                    + why + "; request " + requestGuid.ToString());
+                if (await TryServeStaleOnErrorAsync(ctx, facts, endpoint, captureContext, requestGuid, state, "forward origin unavailable").ConfigureAwait(false)) return;
+                await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "The fallback origin for this response is unavailable", captureContext, captureMessage: "Response rule forward origin unavailable", policy: TelemetryLabels.Policy.ResponseRuleForwardFailed).ConfigureAwait(false);
+            }
+
             state.TimeoutPhase = null;
             state.RequestNotSent = false;
             ProxyOutcome outcome = await ProxyRequest(requestGuid, ctx, match, target, authContext, facts, state, captureContext, true, 0, null).ConfigureAwait(false);

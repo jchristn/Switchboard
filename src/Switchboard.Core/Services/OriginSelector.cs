@@ -432,6 +432,19 @@ namespace Switchboard.Core.Services
             return IsUpAndNotEjected(origin, nowUtc);
         }
 
+        // 7.4.1: whether a request may still be sent to the origin chosen for it. Called after the request was counted in the
+        // origin's InFlightRequests: a drain that started between the selection and the count is seen here, so a drain that
+        // reports no requests in flight gets none afterwards. A learned or cookie pin stays valid until the drain's deadline.
+        internal static bool MayStart(OriginServer origin, SelectionReasonEnum reason, int drainTimeoutMs, DateTime nowUtc)
+        {
+            OriginServer? source = origin.DrainSource;
+            if (source == null) return true;
+            if (reason != SelectionReasonEnum.Learned && reason != SelectionReasonEnum.Cookie) return false;
+            drainTimeoutMs = source.DrainDeadlineMs ?? drainTimeoutMs;
+            DateTime? started = source.DrainStartedUtc;
+            return started.HasValue && drainTimeoutMs > 0 && nowUtc < started.Value.AddMilliseconds(drainTimeoutMs);
+        }
+
         // 7.4.0: whether a response rule may forward to an origin (or one of its DNS or SRV instances): not draining, up,
         // and not ejected. The origin, or the first available instance of an expanded origin; null when none.
         internal static OriginServer? AvailableForwardTarget(OriginServer origin, DateTime nowUtc)

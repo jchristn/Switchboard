@@ -931,6 +931,16 @@
                     }
 
                     Interlocked.Increment(ref origin.PendingRequests);
+                    if (!OriginSelector.MayStart(origin, selection.Reason, endpoint.Affinity.DrainTimeoutMs, DateTime.UtcNow))
+                    {
+                        // A drain started after the selection: give the count back and select again, as the same attempt.
+                        Interlocked.Decrement(ref origin.PendingRequests);
+                        triedOrigins.Remove(origin.Identifier);
+                        if (attempt == 0) facts.OriginId = null;
+                        else state.RetryReserved = true;
+                        attempt--;
+                        continue;
+                    }
 
                     bool lastAttempt = (attempt == maxAttempts - 1);
                     state.TimeoutPhase = null;
