@@ -2274,7 +2274,7 @@ GET /_sb/v1.0/tls
   },
   "InternalCa": {
     "Enabled": true,
-    "RootSubject": "CN=Switchboard Internal CA Root",
+    "RootSubject": "CN=Switchboard Internal CA",
     "RootSha256": "9F2C...",
     "RootNotAfterUtc": "2036-12-11T10:00:00Z",
     "IntermediateSubject": "CN=Switchboard Internal CA Intermediate 2026-12-14",
