@@ -185,6 +185,27 @@ namespace Switchboard.Core.Services
                     slow.ExcludeStatus = Value(get, "excludeStatus");
                     break;
 
+                case TlsCertificateEnumerationQuery certificate:
+                    string? certificateIssuer = Value(get, "issuer");
+                    if (certificateIssuer != null)
+                    {
+                        if (!Enum.TryParse(certificateIssuer.Trim(), true, out Switchboard.Core.Settings.CertificateIssuerEnum parsedIssuer)
+                            || !Enum.IsDefined(typeof(Switchboard.Core.Settings.CertificateIssuerEnum), parsedIssuer)
+                            || Int32.TryParse(certificateIssuer.Trim(), out _))
+                            return Fail(out error, "issuer", certificateIssuer, "one of Acme, Internal");
+                        certificate.Issuer = parsedIssuer;
+                    }
+                    string? certificateSource = Value(get, "source");
+                    if (certificateSource != null)
+                    {
+                        if (!Enum.TryParse(certificateSource.Trim(), true, out CertificateSourceEnum parsedSource)
+                            || !Enum.IsDefined(typeof(CertificateSourceEnum), parsedSource)
+                            || Int32.TryParse(certificateSource.Trim(), out _))
+                            return Fail(out error, "source", certificateSource, "one of Configured, OnDemand");
+                        certificate.Source = parsedSource;
+                    }
+                    break;
+
                 case TcpSessionEnumerationQuery session:
                     session.ListenerId = Value(get, "listener");
                     session.TcpEndpointIdentifier = Value(get, "tcpEndpoint");

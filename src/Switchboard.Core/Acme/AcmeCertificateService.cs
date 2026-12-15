@@ -736,6 +736,60 @@ namespace Switchboard.Core.Acme
             }
         }
 
+        /// <summary>
+        /// Order a certificate for the given names with this service's account, key type, and challenge provider, and
+        /// return it as a PKCS#12 (7.4.0, used by the per-name certificate manager). Serves nothing and changes no state
+        /// of this service. A stored account the ACME service no longer knows is replaced, as for the listener certificate.
+        /// </summary>
+        /// <param name="hostNames">Names for one certificate (DNS names; wildcards need DNS-01).</param>
+        /// <param name="replaces">ARI certificate identifier of the certificate this one replaces; null for none.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>PKCS#12 bytes: the leaf with its key, then the intermediates.</returns>
+        /// <exception cref="AcmeException">Thrown when the ACME service refuses or the order fails.</exception>
+        internal async Task<byte[]> OrderPfxAsync(IReadOnlyList<string> hostNames, string? replaces, CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(hostNames);
+            using AcmeClient client = _ClientFactory();
+            AcmeAccount account = await GetAccountAsync(client, token).ConfigureAwait(false);
+            using AsymmetricAlgorithm key = AcmeCertificates.CreateKey(_Acme.KeyType);
+            IAcmeChallengeProvider challenges = ResolveChallengeProvider();
+            string chain;
+            try
+            {
+                try
+                {
+                    chain = await client.OrderCertificateAsync(account, hostNames, key, challenges, _Acme.UseRenewalInfo ? replaces : null, token).ConfigureAwait(false);
+                }
+                catch (AcmeException e) when (e.ProblemType == "urn:ietf:params:acme:error:accountDoesNotExist" || (e.ProblemType == "urn:ietf:params:acme:error:unauthorized" && e.StatusCode == 401))
+                {
+                    _Logging?.Warn(_Header + "the ACME service rejected the stored account (" + e.Message + "); creating a new account");
+                    account.Dispose();
+                    account = await client.CreateAccountAsync(token).ConfigureAwait(false);
+                    await _Store.WriteAccountAsync(client.DirectoryUrl, account, token).ConfigureAwait(false);
+                    chain = await client.OrderCertificateAsync(account, hostNames, key, challenges, null, token).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                account.Dispose();
+            }
+            return AcmeCertificates.Assemble(chain, key);
+        }
+
+        /// <summary>
+        /// Ask the ACME service for its renewal information (ARI) about a certificate (7.4.0, per-name certificates).
+        /// </summary>
+        /// <param name="certificate">Certificate.</param>
+        /// <param name="token">Cancellation token.</param>
+        /// <returns>The window, or null when the service offers no renewal information.</returns>
+        /// <exception cref="AcmeException">Thrown when the request fails.</exception>
+        internal async Task<AcmeRenewalInfo?> GetRenewalInfoAsync(X509Certificate2 certificate, CancellationToken token)
+        {
+            ArgumentNullException.ThrowIfNull(certificate);
+            using AcmeClient client = _ClientFactory();
+            return await client.GetRenewalInfoAsync(certificate, token).ConfigureAwait(false);
+        }
+
         private async Task<AcmeAccount> GetAccountAsync(AcmeClient client, CancellationToken token)
         {
             AcmeAccount? account = null;

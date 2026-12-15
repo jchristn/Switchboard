@@ -239,6 +239,15 @@ namespace Switchboard.Core.Telemetry
         private static readonly Counter<long> _AcmeRenewalsTotal = Meter.CreateCounter<long>(
             "switchboard_acme_renewals_total", "{attempt}", "Attempts to obtain a TLS certificate with ACME, by result (success, failure).");
 
+        private static readonly Counter<long> _TlsSelectionsTotal = Meter.CreateCounter<long>(
+            "switchboard_tls_certificate_selections_total", "{handshake}", "TLS handshakes on listeners that choose certificates per name, by what was served (exact, wildcard, on_demand, default).");
+
+        private static readonly Counter<long> _TlsOnDemandTotal = Meter.CreateCounter<long>(
+            "switchboard_tls_on_demand_total", "{name}", "On-demand TLS decisions for names without a certificate, by result (issued, refused, negative_cache, rate_limited, failed, timeout, limit_reached).");
+
+        private static readonly Counter<long> _TlsIssuancesTotal = Meter.CreateCounter<long>(
+            "switchboard_tls_certificate_issuances_total", "{certificate}", "Per-name certificates obtained or renewed, by issuer (acme, internal) and result (success, failure).");
+
         private static readonly Counter<long> _CachePurgedTotal = Meter.CreateCounter<long>(
             "switchboard_cache_purged_total", "{entry}", "Cache entries deleted by purges and by invalidation after unsafe requests, by reason (purge, invalidation).");
 
@@ -1037,6 +1046,34 @@ namespace Switchboard.Core.Telemetry
         public static void RecordAcmeRenewal(string result)
         {
             _AcmeRenewalsTotal.Add(1, new KeyValuePair<string, object?>("result", result));
+        }
+
+        /// <summary>
+        /// Count a certificate selection for <c>switchboard_tls_certificate_selections_total</c> (7.4.0).
+        /// </summary>
+        /// <param name="result">A <see cref="TelemetryLabels.TlsSelection"/> value.</param>
+        public static void RecordTlsSelection(string result)
+        {
+            _TlsSelectionsTotal.Add(1, new KeyValuePair<string, object?>("result", result));
+        }
+
+        /// <summary>
+        /// Count an on-demand TLS decision for <c>switchboard_tls_on_demand_total</c> (7.4.0).
+        /// </summary>
+        /// <param name="result">A <see cref="TelemetryLabels.TlsOnDemand"/> value.</param>
+        public static void RecordTlsOnDemand(string result)
+        {
+            _TlsOnDemandTotal.Add(1, new KeyValuePair<string, object?>("result", result));
+        }
+
+        /// <summary>
+        /// Count a per-name certificate issuance for <c>switchboard_tls_certificate_issuances_total</c> (7.4.0).
+        /// </summary>
+        /// <param name="issuer"><c>acme</c> or <c>internal</c>.</param>
+        /// <param name="result">A <see cref="TelemetryLabels.AcmeResult"/> value (<c>success</c>, <c>failure</c>).</param>
+        public static void RecordTlsIssuance(string issuer, string result)
+        {
+            _TlsIssuancesTotal.Add(1, new KeyValuePair<string, object?>("issuer", issuer), new KeyValuePair<string, object?>("result", result));
         }
 
         /// <summary>

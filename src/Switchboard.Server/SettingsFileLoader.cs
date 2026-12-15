@@ -22,6 +22,7 @@ namespace Switchboard.Server
             Serializer serializer = new Serializer();
             serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateJsonConverter());
             serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateCollectionJsonConverter());
+            serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateSelectorJsonConverter());
             return serializer;
         }
 

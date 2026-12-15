@@ -227,6 +227,42 @@ namespace Switchboard.Core.Telemetry
         }
 
         /// <summary>
+        /// Values of the <c>result</c> label on <c>switchboard_tls_certificate_selections_total</c> (7.4.0).
+        /// </summary>
+        public static class TlsSelection
+        {
+            /// <summary>A stored certificate for the exact name (a cache hit).</summary>
+            public const string Exact = "exact";
+            /// <summary>A stored wildcard certificate (a cache hit).</summary>
+            public const string Wildcard = "wildcard";
+            /// <summary>A certificate obtained on demand during the handshake.</summary>
+            public const string OnDemand = "on_demand";
+            /// <summary>The listener's own certificate (ACME, PFX, or default).</summary>
+            public const string Default = "default";
+        }
+
+        /// <summary>
+        /// Values of the <c>result</c> label on <c>switchboard_tls_on_demand_total</c> (7.4.0).
+        /// </summary>
+        public static class TlsOnDemand
+        {
+            /// <summary>A certificate was issued and stored.</summary>
+            public const string Issued = "issued";
+            /// <summary>A gate refused the name.</summary>
+            public const string Refused = "refused";
+            /// <summary>The name was refused or failed recently (negative cache).</summary>
+            public const string NegativeCache = "negative_cache";
+            /// <summary>This minute's issuance allowance was used up.</summary>
+            public const string RateLimited = "rate_limited";
+            /// <summary>Issuance failed.</summary>
+            public const string Failed = "failed";
+            /// <summary>The handshake stopped waiting (issuance may finish in the background).</summary>
+            public const string Timeout = "timeout";
+            /// <summary>Certificates.MaxCertificates is reached and nothing can be evicted.</summary>
+            public const string LimitReached = "limit_reached";
+        }
+
+        /// <summary>
         /// Values of the <c>reason</c> label on <c>switchboard_compression_skipped_total</c>: why an endpoint with
         /// compression enabled relayed a response uncompressed.
         /// </summary>

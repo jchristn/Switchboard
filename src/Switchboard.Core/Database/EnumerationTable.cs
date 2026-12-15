@@ -99,6 +99,9 @@ namespace Switchboard.Core.Database
             new[] { "client_address", "sni_hostname" }, typeof(TcpSessionEnumerationQuery),
             r => ((TcpSessionRecord)r).Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
+        private static readonly EnumerationTable _TlsCertificates = new EnumerationTable("tls_certificates", "name", false, "created_utc", "name",
+            new[] { "name", "host_names" }, typeof(TlsCertificateEnumerationQuery), r => ((TlsCertificateRecord)r).Name);
+
         private static readonly EnumerationTable _SlowRequests = new EnumerationTable("analytics_slow_requests", "id", false, "created_utc", "COALESCE(total_ms, 0)",
             new[] { "path", "endpoint_identifier" }, typeof(SlowRequestEnumerationQuery), r => ((SlowRequest)r).Id.ToString("D"));
 
@@ -152,6 +155,7 @@ namespace Switchboard.Core.Database
             if (type == typeof(ManagementHistoryRecord)) return _ManagementHistory;
             if (type == typeof(TcpSessionRecord)) return _TcpSessions;
             if (type == typeof(SlowRequest)) return _SlowRequests;
+            if (type == typeof(TlsCertificateRecord)) return _TlsCertificates;
             throw new NotSupportedException("Type " + type.Name + " cannot be enumerated.");
         }
 

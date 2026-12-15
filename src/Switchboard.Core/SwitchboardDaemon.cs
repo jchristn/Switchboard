@@ -96,6 +96,16 @@
         }
 
         /// <summary>
+        /// Per-name certificates (7.4.0): SNI selection, on-demand TLS, and the internal CA. Null when
+        /// <c>Certificates</c> has no host names, on-demand TLS is off, and the internal CA is off (TLS listeners then
+        /// work exactly as before).
+        /// </summary>
+        public Switchboard.Core.Certificates.CertificateManager Certificates
+        {
+            get => _Certificates;
+        }
+
+        /// <summary>
         /// The management listener's web server (management API, dashboard backend, OpenAPI documents, Swagger UI, and
         /// liveness). Null when <c>Management.Enable</c> is false.
         /// </summary>
@@ -356,6 +366,7 @@
         private Switchboard.Core.SharedState.ISharedStateStore _SharedState = null;
         private Switchboard.Core.SharedState.ISharedStateStore _LearnedAffinityStore = null;
         private AcmeCertificateService _AcmeService = null;
+        private Switchboard.Core.Certificates.CertificateManager _Certificates = null;
         private AcmeChallengeListener _AcmeListener = null;
         private ConfigurationReloadService _ConfigurationReloadService = null;
         private OriginAddressExpansionService _OriginExpansion = null;
@@ -476,6 +487,9 @@
 
                     _OriginExpansion?.Dispose();
                     _OriginExpansion = null;
+
+                    _Certificates?.Dispose();
+                    _Certificates = null;
 
                     _AcmeService?.Dispose();
                     _AcmeService = null;
@@ -1158,7 +1172,7 @@
             // turned that off or has no settings file). ACME needs one as well, for the account key and the certificate's
             // private key.
             string keyFilePath = _Options.PersistGeneratedSecrets ? _Options.SettingsFilePath : null;
-            _Client.TokenCipher = Switchboard.Core.Security.SecretEncryptionKeyLoader.Resolve(_Settings.Management, keyFilePath, _Logging, _Settings.Management.Enable || _Settings.Acme.Enable);
+            _Client.TokenCipher = Switchboard.Core.Security.SecretEncryptionKeyLoader.Resolve(_Settings.Management, keyFilePath, _Logging, _Settings.Management.Enable || _Settings.Acme.Enable || _Settings.Certificates.IsActive);
 
             _Logging.Info(_Header + "database initialized successfully");
 
@@ -1314,6 +1328,8 @@
                 _Logging.Warn(_Header + "settings: " + problem + " The first " + AcmeSettings.MaxHostNames + " in name order go into the certificate order.");
             foreach (string problem in PolicyValidator.ValidateAcmeDns(_Settings.Acme, _Options.DnsProvider != null))
                 _Logging.Warn(_Header + "settings: " + problem);
+            foreach (ListenerValidationIssue issue in CertificatesSettingsValidator.Validate(_Settings.Certificates, _Settings.Acme, _Options.OnDemandTlsAllowed != null))
+                _Logging.Warn(_Header + "settings: " + issue.Code + ": " + issue.Message);
 
             WarnHistoryRedaction();
 
@@ -1356,6 +1372,7 @@
                     _ManagementService.ResponseCache = _ResponseCache;
                     _ManagementService.HostSharedStateStoreName = Switchboard.Core.SharedState.HostSharedStateStore.DisplayName(_Options.SharedStateStore);
                     _ManagementService.HostDnsProvider = _Options.DnsProvider != null;
+                    _ManagementService.HostOnDemandGate = _Options.OnDemandTlsAllowed != null;
                     _ManagementService.HostLearnedAffinityStoreName = Switchboard.Core.SharedState.HostSharedStateStore.DisplayName(_Options.LearnedAffinityStore ?? _Options.SharedStateStore);
                     _ManagementService.SharedStateSharing = EffectiveSharedStateSharing;
                     _ManagementService.AnalyticsRecorder = _AnalyticsRecorder;
@@ -1402,6 +1419,25 @@
                 _AcmeService.DnsProvider = _Options.DnsProvider;
                 await _AcmeService.InitializeAsync(token).ConfigureAwait(false);
                 if (_ManagementService != null) _ManagementService.Acme = _AcmeService;
+            }
+
+            #endregion
+
+            #region Certificates
+
+            // Per-name certificates (7.4.0): only when a feature needs them, so other configurations run as before.
+            if (_Settings.Certificates.IsActive && _Client != null)
+            {
+                _Certificates = new Switchboard.Core.Certificates.CertificateManager(
+                    _Settings,
+                    _Client.TlsCertificates,
+                    _Client.AcmeRecords,
+                    _Client.TokenCipher,
+                    _AcmeService,
+                    _Options.OnDemandTlsAllowed,
+                    _Logging);
+                await _Certificates.InitializeAsync(token).ConfigureAwait(false);
+                if (_ManagementService != null) _ManagementService.Certificates = _Certificates;
             }
 
             #endregion
@@ -1481,6 +1517,7 @@
                 StartAcmeChallengeListener();
                 _AcmeService.Start();
             }
+            _Certificates?.Start();
 
             #endregion
 

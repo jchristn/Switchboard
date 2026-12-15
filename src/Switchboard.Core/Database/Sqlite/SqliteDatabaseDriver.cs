@@ -374,6 +374,27 @@ namespace Switchboard.Core.Database.Sqlite
                     updated_utc TEXT NOT NULL
                 );
 
+                -- Per-name TLS certificates (7.4.0): one row per host name, wildcard, or IP; value is the encrypted PKCS#12
+                CREATE TABLE IF NOT EXISTS tls_certificates (
+                    name TEXT PRIMARY KEY,
+                    host_names TEXT NOT NULL,
+                    issuer TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    thumbprint TEXT NOT NULL,
+                    serial_number TEXT NOT NULL,
+                    not_before_utc TEXT NOT NULL,
+                    not_after_utc TEXT NOT NULL,
+                    created_utc TEXT NOT NULL,
+                    updated_utc TEXT NOT NULL,
+                    last_used_utc TEXT,
+                    renew_at_utc TEXT,
+                    renewal_info_check_utc TEXT,
+                    last_attempt_utc TEXT,
+                    last_error TEXT,
+                    value TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_tls_certificates_created ON tls_certificates(created_utc);
+
                 -- TCP endpoints (v7.0.0): one per TCP listener
                 CREATE TABLE IF NOT EXISTS tcp_endpoints (
                     identifier TEXT PRIMARY KEY,
@@ -1397,6 +1418,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(ManagementHistoryRecord) => "management_history",
                 nameof(SchemaVersion) => "schema_version",
                 nameof(AcmeRecord) => "acme_records",
+                nameof(TlsCertificateRecord) => "tls_certificates",
                 nameof(TcpEndpointConfig) => "tcp_endpoints",
                 nameof(TcpSessionRecord) => "tcp_session_history",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
@@ -1420,6 +1442,7 @@ namespace Switchboard.Core.Database.Sqlite
                 nameof(ManagementHistoryRecord) => "id",
                 nameof(SchemaVersion) => "version",
                 nameof(AcmeRecord) => "id",
+                nameof(TlsCertificateRecord) => "name",
                 nameof(TcpEndpointConfig) => "identifier",
                 nameof(TcpSessionRecord) => "id",
                 _ => throw new NotSupportedException($"Type {type.Name} is not supported.")
@@ -1579,6 +1602,25 @@ namespace Switchboard.Core.Database.Sqlite
                 case BlockedHeader h:
                     if (h.Id > 0) values["id"] = h.Id;
                     values["header_name"] = h.HeaderName;
+                    break;
+
+                case TlsCertificateRecord tc:
+                    values["name"] = tc.Name;
+                    values["host_names"] = System.Text.Json.JsonSerializer.Serialize(tc.HostNames);
+                    values["issuer"] = tc.Issuer.ToString();
+                    values["source"] = tc.Source.ToString();
+                    values["thumbprint"] = tc.Thumbprint;
+                    values["serial_number"] = tc.SerialNumber;
+                    values["not_before_utc"] = NormalizeUtc(tc.NotBeforeUtc).ToString("o");
+                    values["not_after_utc"] = NormalizeUtc(tc.NotAfterUtc).ToString("o");
+                    values["created_utc"] = NormalizeUtc(tc.CreatedUtc).ToString("o");
+                    values["updated_utc"] = NormalizeUtc(tc.UpdatedUtc).ToString("o");
+                    values["last_used_utc"] = NormalizeUtc(tc.LastUsedUtc)?.ToString("o");
+                    values["renew_at_utc"] = NormalizeUtc(tc.RenewAtUtc)?.ToString("o");
+                    values["renewal_info_check_utc"] = NormalizeUtc(tc.RenewalInfoCheckUtc)?.ToString("o");
+                    values["last_attempt_utc"] = NormalizeUtc(tc.LastAttemptUtc)?.ToString("o");
+                    values["last_error"] = tc.LastError;
+                    values["value"] = tc.EncryptedPfx;
                     break;
 
                 case AcmeRecord ar:
@@ -1958,6 +2000,30 @@ namespace Switchboard.Core.Database.Sqlite
                     RequestBody = ReadNullableString(reader, "request_body")
                 };
                 return (mh as T)!;
+            }
+
+            if (type == typeof(TlsCertificateRecord))
+            {
+                TlsCertificateRecord tc = new TlsCertificateRecord
+                {
+                    Name = reader.GetString(reader.GetOrdinal("name")),
+                    HostNames = System.Text.Json.JsonSerializer.Deserialize<List<string>>(reader.GetString(reader.GetOrdinal("host_names"))) ?? new List<string>(),
+                    Issuer = Enum.TryParse(reader.GetString(reader.GetOrdinal("issuer")), true, out Switchboard.Core.Settings.CertificateIssuerEnum issuer) ? issuer : Switchboard.Core.Settings.CertificateIssuerEnum.Acme,
+                    Source = Enum.TryParse(reader.GetString(reader.GetOrdinal("source")), true, out CertificateSourceEnum source) ? source : CertificateSourceEnum.Configured,
+                    Thumbprint = reader.GetString(reader.GetOrdinal("thumbprint")),
+                    SerialNumber = reader.GetString(reader.GetOrdinal("serial_number")),
+                    NotBeforeUtc = ReadUtc(reader, "not_before_utc"),
+                    NotAfterUtc = ReadUtc(reader, "not_after_utc"),
+                    CreatedUtc = ReadUtc(reader, "created_utc"),
+                    UpdatedUtc = ReadUtc(reader, "updated_utc"),
+                    LastUsedUtc = ReadNullableString(reader, "last_used_utc") is string lastusedText ? ParseUtc(lastusedText) : null,
+                    RenewAtUtc = ReadNullableString(reader, "renew_at_utc") is string renewatText ? ParseUtc(renewatText) : null,
+                    RenewalInfoCheckUtc = ReadNullableString(reader, "renewal_info_check_utc") is string renewalinfocheckText ? ParseUtc(renewalinfocheckText) : null,
+                    LastAttemptUtc = ReadNullableString(reader, "last_attempt_utc") is string lastattemptText ? ParseUtc(lastattemptText) : null,
+                    LastError = ReadNullableString(reader, "last_error"),
+                    EncryptedPfx = reader.GetString(reader.GetOrdinal("value"))
+                };
+                return (tc as T)!;
             }
 
             if (type == typeof(AcmeRecord))
