@@ -33172,6 +33172,10 @@
             Management API for automatic TLS (ACME): status and renewing on demand.
             </summary>
             <summary>
+            Keeps a caller who is not an administrator from becoming one (7.4.1): granting administrator rights, changing an
+            administrator's user record, and changing an administrator's credentials need an administrator.
+            </summary>
+            <summary>
             Management API: analytics (v7, F4 and F5; ANALYTICS.md is the contract). Reads accept read-only credentials:
             <c>GET /analytics/series</c>, <c>/analytics/breakdown</c>, <c>/analytics/histogram</c>, <c>/analytics/gauges</c>,
             <c>/analytics/catalog</c>, <c>/analytics/live</c>, and <c>/analytics/storage</c>.<c>DELETE /analytics?confirm=true</c> needs write access.

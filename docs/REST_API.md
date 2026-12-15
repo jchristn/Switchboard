@@ -80,10 +80,12 @@ Authorization: Bearer <token>
 
 All three are sent the same way. The admin token is compared in constant time.
 
-**Administrators.** A few routes are for administrators only: [setting and resetting user
-passwords](#user-passwords) and [revealing credential tokens](#reveal-a-credential-token). An administrator is
+**Administrators.** These are for administrators only: [setting and resetting user passwords](#user-passwords),
+[revealing credential tokens](#reveal-a-credential-token), `PUT /settings`, creating, changing, or deleting a user with
+`IsAdmin` or that user's credentials (7.4.1), draining and undraining an origin, renewing or deleting a TLS certificate, and
+every `/tcp-endpoints` and `/management-history` route. An administrator is
 the admin token, or a session or credential of a user with `IsAdmin`. Read-only credentials are refused
-(`403`) even when their user is an administrator.
+(`403`) even when their user is an administrator, except that they may read `/tcp-endpoints`.
 
 ### Example
 
@@ -1945,7 +1947,8 @@ capture, blocked headers, management options, `Forwarding`, `Cors`, `ErrorRespon
 listener's `Management.Hostname`, `Management.Port`, and `Management.Ssl`, the `ResponseCache` store, the `SharedState` store, and `HookBuffers`) are
 persisted but take effect only after a restart. `Listeners`, `Webserver`, `Shutdown`, and `HookBuffers` are replaced only when
 the body includes them. A masked secret value (`"********"`) is
-treated as "unchanged". The running `BlockedHeaders` list is replaced only when the body includes a `BlockedHeaders`
+treated as "unchanged", and since 7.4.1 so is an omitted `Management.AdminToken`, `Database`, or `TcpSessionHistory`.
+Only an administrator can send this request (`403` otherwise, 7.4.1). The running `BlockedHeaders` list is replaced only when the body includes a `BlockedHeaders`
 member, so sending back a `GET /settings` response (which omits it) leaves it unchanged. `Endpoints`, `Origins`, and
 `TcpEndpoints` in the body are ignored; they change only through their own routes.
 

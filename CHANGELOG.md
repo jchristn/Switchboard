@@ -6,9 +6,23 @@ v7.4.1
 
 ### Changes in v7.4.1
 
-A patch release: OpenAPI documentation for endpoints made through the management API or the dashboard, and three fixes.
-Settings files, clients, and embedding applications from v7.4.0 keep working, and no database change is made. See
+A patch release: a security fix for the management API, OpenAPI documentation for endpoints made through the management
+API or the dashboard, and three other fixes. Upgrade if anyone other than an administrator has a writable credential or a
+sign-in. Settings files, clients, and embedding applications from v7.4.0 keep working, and no database change is made. See
 [Upgrading from v7.4.0 to v7.4.1](docs/MIGRATION.md#upgrading-from-v740-to-v741).
+
+#### Security
+
+- **Only administrators can grant or use administrator rights.** In earlier versions, a signed-in user or a writable
+  credential without administrator rights could create an administrator, promote itself, create or regenerate an
+  administrator's credential and read its token, or set a new admin token with `PUT /settings`. These now answer `403`:
+  creating, promoting, changing, or deleting an administrator; creating, changing, regenerating, or deleting an
+  administrator's credentials; and every `PUT /settings`. Others can still manage users and credentials without
+  administrator rights. Read-only credentials were never affected.
+- **A partial `PUT /settings` keeps the admin token and the database.** A body without `Management.AdminToken` reset the
+  token to the public default `sbadmin`, and one without `Database` reset the database settings. Both are now kept, and so
+  is an omitted `TcpSessionHistory`. Other omitted sections still return to their defaults, as documented.
+- The body of a `403` from the management API carried `"StatusCode": 401`. It is now `403`, as documented.
 
 #### OpenAPI documentation
 
