@@ -53,7 +53,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="JavaScriptSharp" Version="1.0.0" />
+		<PackageReference Include="JavaScriptSharp" Version="1.0.1" />
 		<PackageReference Include="PythonSharp" Version="1.1.0" />
 	</ItemGroup>
 
