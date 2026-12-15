@@ -1459,7 +1459,7 @@ namespace Test.Shared
 
         private static readonly string[] EndpointPolicyNames = new[]
         {
-            "Hosts", "MatchConditions", "Match", "HeaderRules", "RateLimit", "Cors", "Affinity", "Authentication", "IpFilter", "Maintenance", "RetryPolicy", "Timeouts", "Compression", "Cache", "PinningRules", "History", "Hooks", "LoadBalancingKey"
+            "Hosts", "MatchConditions", "Match", "HeaderRules", "RateLimit", "Cors", "Affinity", "Authentication", "IpFilter", "Maintenance", "RetryPolicy", "Timeouts", "Compression", "Cache", "PinningRules", "History", "Hooks", "LoadBalancingKey", "Action", "Respond", "Redirect", "ResponseRules"
         };
 
         private static Dictionary<string, object> Props(Dictionary<string, object> schema)
