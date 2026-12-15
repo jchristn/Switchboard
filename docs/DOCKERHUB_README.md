@@ -38,6 +38,11 @@ New in v7.4.0:
   while no origin is available.
 - Wildcard certificates through ACME DNS-01 (Cloudflare, Route 53, RFC 2136, or a webhook) and ACME Renewal
   Information.
+- A certificate per host name, chosen by SNI, from Let's Encrypt or another ACME service or from a built-in internal
+  CA; on-demand TLS, so new names (such as SaaS customer domains) get a certificate on their first handshake, gated
+  by an allow-list and an ask URL; and a Certificates page in the dashboard with the root CA download.
+- Static responses and redirects from an endpoint (`robots.txt`, `410 Gone`, moved paths), and response rules that
+  replace, redirect, or forward an origin's error responses.
 - `proxy` and `validate` commands in the server: a reverse proxy from one command, and an offline settings check.
 - Everything new is off until configured, and nothing needs to change when upgrading.
 
@@ -230,7 +235,7 @@ so adding or changing one needs a restart.
 
 ## Tags
 
-- `v7.4.0`: forward and Basic authentication, match expressions, history redaction, a Prometheus endpoint, hash and first-available load balancing, DNS SRV discovery, waiting for an origin, DNS-01 wildcard certificates, ACME Renewal Information, and the `proxy` and `validate` commands
+- `v7.4.0`: forward and Basic authentication, match expressions, history redaction, a Prometheus endpoint, hash and first-available load balancing, DNS SRV discovery, waiting for an origin, DNS-01 wildcard certificates, ACME Renewal Information, certificates per host name with on-demand TLS and an internal CA, static responses, redirects, and response rules, and the `proxy` and `validate` commands
 - `v7.2.0`: shared session affinity across replicas from a host-supplied store, one drain deadline including WebSockets, response mode by content type and streamed transforms, larger inspection limits with a memory budget, 250 ms health checks
 - `v7.1.0`: hooks and lifecycle for applications that embed the library, inbound PROXY protocol v2 on TCP listeners, request history tags, and a `HEAD` fix
 - `v7.0.1`: fix release (the first start no longer prints the default password and bearer token to standard output)

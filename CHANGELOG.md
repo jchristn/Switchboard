@@ -6,11 +6,12 @@ v7.4.0
 
 ### Changes in v7.4.0
 
-Unreleased (2026-12-14; the NuGet package and Docker images are not published yet). Gateway, observability, load
-balancing, and automatic TLS features, all off by default: a settings file, management API client, dashboard, or
-embedding application from v7.3.x keeps working, and a configuration that uses none of the new settings behaves as in
-v7.3.1 (the `Compat` suite runs unchanged). One nullable database column, `request_history.redactions`, is added at
-startup on SQLite and PostgreSQL. See [Upgrading from v7.3.x to v7.4.0](docs/MIGRATION.md#upgrading-from-v73x-to-v740)
+Released 2026-12-14. Gateway, observability, load balancing, and automatic TLS features (a certificate per host name
+chosen by SNI, on-demand TLS, and an internal certificate authority), plus static responses, redirects, and response
+rules, all off by default: a settings file, management API client, dashboard, or embedding application from v7.3.x
+keeps working, and a configuration that uses none of the new settings behaves as in v7.3.1 (the `Compat` suite runs
+unchanged). One nullable database column, `request_history.redactions`, and one table, `tls_certificates`, are added
+at startup on SQLite and PostgreSQL. Requires Watson 8.1.0. See [Upgrading from v7.3.x to v7.4.0](docs/MIGRATION.md#upgrading-from-v73x-to-v740)
 and the plan in `TLS_IMPROVEMENTS.md`.
 
 #### New features
