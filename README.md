@@ -13,9 +13,9 @@
 ## Overview
 
 Switchboard sits in front of your HTTP and TCP services. It routes each request to a healthy origin, enforces the
-endpoint's policies (API keys, JWT, rate limits, CORS, IP filters, retries, caching), relays raw TCP connections
-for protocols such as Redis and PostgreSQL, and keeps request history and analytics in its own database, where the
-management API and a web dashboard in 14 languages can read them. You can run it as a container or a standalone
+endpoint's policies (API keys, JWT, rate limits, CORS, IP filters, retries, caching), gets and renews your TLS
+certificates, relays raw TCP connections for protocols such as Redis and PostgreSQL, and keeps request history and
+analytics in its own database, where the management API and a web dashboard in 14 languages can read them. You can run it as a container or a standalone
 server. You can also add the `SwitchboardApplicationProxy` NuGet package and run the same gateway inside your own
 .NET process, where your code decides, rewrites, and meters each request, WebSocket message, and TCP session.
 
@@ -35,18 +35,10 @@ no enterprise edition, and no feature held back: everything in this README, incl
 
 - [Why Switchboard](#why-switchboard)
 - [Quick Start](#quick-start)
-- [New in v7.4.0](#new-in-v740)
-- [New in v7.3.0](#new-in-v730)
-- [New in v7.2.2](#new-in-v722)
-- [New in v7.2.0](#new-in-v720)
-- [New in v7.1.0](#new-in-v710)
-- [New in v7.0.1](#new-in-v701)
-- [New in v7.0.0](#new-in-v700)
 - [Key Features](#key-features)
 - [How Switchboard Compares](#how-switchboard-compares)
 - [Who is it for?](#who-is-it-for)
 - [When to Use Switchboard](#when-to-use-switchboard)
-- [What It Does](#what-it-does)
 - [What It Doesn't Do](#what-it-doesnt-do)
 - [Installation](#installation)
 - [Usage Examples](#usage-examples)
@@ -114,26 +106,26 @@ no enterprise edition, and no feature held back: everything in this README, incl
 
 ## Why Switchboard
 
-The server and the Docker image are the library plus a settings file. A deployment can start as a container and
-later move into an application that needs its own logic per request, keeping its configuration, database, and
-dashboard. With a proxy library alone you would write the routing, health checks, admin API, and dashboard yourself;
-Switchboard includes them, and when no setting expresses what you need, a hook can.
+- **HTTPS that looks after itself.** Give Switchboard your host names and it gets trusted certificates from Let's
+  Encrypt or any ACME service, renews them, and redirects HTTP to HTTPS, with no certbot and no cron job. Wildcards work
+  through DNS (Cloudflare, Route 53, RFC 2136, or a webhook). On-demand TLS gives each customer's own domain a
+  certificate on its first visit. A built-in internal CA covers `localhost`, internal names, and IP addresses.
+  [Set it up](docs/CERTIFICATES.md).
+- **One front door, not four products.** Reverse proxy, API gateway, TCP proxy, and response cache in one process: route
+  by path, host, header, or client address, then apply API keys, JWT, Basic or forward authentication, rate limits, CORS,
+  and IP filters.
+- **You can see what happened.** Searchable request history and analytics by endpoint and origin are stored in
+  Switchboard's own database. OpenTelemetry, a Prometheus endpoint, and Grafana dashboards are there when you want them.
+- **Change it while it runs.** Origins, endpoints, and policies change through a web dashboard in 14 languages or a REST
+  API, without a restart.
+- **It survives bad days.** Active health checks, passive ejection, retries with a budget, failover tiers, canary
+  weights, origin draining, and several instances on one database.
+- **It is a .NET library too.** The server is the NuGet package plus a settings file. Embed the same gateway in your
+  application and let your own code decide, rewrite, and meter each request, WebSocket message, and TCP session.
+- **All of it is free.** MIT licensed, with no paid edition.
 
-| Area | What is built in |
-|---|---|
-| Gateway and policies | Routing by path pattern (`/users/{id}`, `/api/{*rest}`), host name, and header, query, cookie, method, path, or client IP range conditions combined with All, Any, and Not; API keys (static or scoped credentials), JWT validation (HMAC or JWKS), HTTP Basic, and forward authentication to an external service; per-client rate limits; CORS; IP allow and deny lists; header rules with templates; URL rewriting; static responses and redirects from an endpoint, and response rules that replace, redirect, or forward origin responses by status; maintenance mode and templated error bodies ([POLICIES.md](docs/POLICIES.md)) |
-| Traffic and resilience | Round-robin, random, least-connections, power-of-two-choices, weighted, latency-based (EWMA), hash by request key, and first-available balancing, origins discovered from DNS SRV records, and waiting briefly for an origin, with priority tiers, weighted canary, sticky sessions, signed affinity cookies, and pinning rules; active health checks and passive ejection; retries with backoff, jitter, `Retry-After`, and a retry budget; connect, header, and idle timeouts; origin drain; HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, server-sent events, and gRPC ([LOAD_BALANCING.md](docs/LOAD_BALANCING.md)) |
-| L4 TCP | TCP listeners and endpoints for Redis, databases, MQTT, or any TCP protocol, with half-close, connection limits, idle and lifetime limits, IP filters, draining, PROXY protocol v2 to origins and from a load balancer in front, SNI capture, and a history row per connection ([TCP Proxy](#tcp-proxy)) |
-| Caching and shared state | RFC 9111 response cache per endpoint (revalidation, `Vary`, stale-while-revalidate, stale-if-error, miss coalescing, purge API) in memory, Redis, or PepperX; rate limits and learned affinity (for example `MCP-Session-Id`) shared across instances ([CACHING.md](docs/CACHING.md), [REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)) |
-| Security and TLS | TLS and mTLS per listener; certificates from Let's Encrypt or any ACME service, issued and renewed automatically (HTTP-01 or DNS-01 with wildcard names, and ACME Renewal Information); a certificate per host name chosen by SNI, on-demand TLS for names not known in advance, and a built-in internal CA for `localhost`, internal names, and IP addresses ([CERTIFICATES.md](docs/CERTIFICATES.md)); origin TLS with a private CA, server name, and client certificates; trusted proxies for forwarded headers; secrets masked in API responses ([Automatic TLS](#automatic-tls-acme--lets-encrypt)) |
-| Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
-| Operations and dashboard | Management REST API with an OpenAPI document and Swagger UI; React dashboard in 14 languages (Arabic and Persian right to left) with dark mode, a setup wizard, and an API explorer; configuration in a JSON file and in SQLite or PostgreSQL, with API and dashboard changes applied live; liveness and readiness probes, instance drain, and graceful shutdown; several instances on one database ([DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md), [HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md)) |
-| Embedding and extensibility | The NuGet package with an explicit lifecycle (`SwitchboardHostOptions`, `StartAsync`, `StopAsync`) and configuration built in code; a decision hook that can allow, deny, answer, or rewrite each request and read small bodies; request body filters that inspect or refuse uploads as they stream; response and server-sent event transforms; WebSocket message interception; TCP session handlers; completion callbacks for metering and audit; origin drain from code ([EMBEDDING.md](docs/EMBEDDING.md)) |
-
-Switchboard has no scripting language, service mesh control plane, or web application firewall.
-[What It Doesn't Do](#what-it-doesnt-do) lists the gaps, and
-[How Switchboard Compares](#how-switchboard-compares) sets it next to NGINX, Traefik, HAProxy, Envoy, Caddy, Kong,
-and YARP feature by feature.
+[Key Features](#key-features) has the full list, [How Switchboard Compares](#how-switchboard-compares) sets it next to
+NGINX, Traefik, HAProxy, Envoy, Caddy, Kong, and YARP, and [What It Doesn't Do](#what-it-doesnt-do) lists the gaps.
 
 <details>
 <summary><strong>📸 Screenshots: a tour of the management dashboard</strong></summary>
@@ -231,7 +223,8 @@ From another terminal, `curl http://localhost:8000/_sb/health` answers `200`. Ad
 dotnet add package SwitchboardApplicationProxy
 ```
 
-Use version 7.2.2 or later (7.3.1 for request body filters, 7.4.0 for the features in [New in v7.4.0](#new-in-v740)); the 7.2.0 package contains the 7.1.0 assembly.
+Use the latest version, and not 7.2.0, whose package contains the 7.1.0 assembly. The [changelog](CHANGELOG.md) says which
+version added each feature.
 
 [Integrated (Library)](#integrated-library) shows a complete program. To see every hook working first, run the
 sample gateway from a clone (`cd src/SampleGateway && dotnet run`): it brings its own origins and prints a `curl`,
@@ -247,250 +240,18 @@ with endpoints needs a `Listeners` section before v7 will start.
 
 ---
 
-## New in v7.4.0
-
-Gateway, observability, load balancing, and automatic TLS features. Everything is off by default; nothing needs to
-change when upgrading ([MIGRATION.md](docs/MIGRATION.md#upgrading-from-v73x-to-v740)).
-
-- **Forward authentication**: put Authelia, oauth2-proxy, Authentik, or your own service in front of any endpoint for
-  single sign-on. Switchboard asks the service before proxying, passes its identity headers to the origin (client
-  copies are removed so they cannot be forged), and relays its login redirects ([details](#forward-authentication)).
-- **HTTP Basic authentication**: protect staging sites and internal tools with users and PBKDF2-hashed passwords,
-  hashed for you by the management API and the dashboard ([details](#http-basic-authentication)).
-- **Match expressions**: route on `Any`, `All`, and `Not` groups, for example "header `X-Beta: 1`, or a client in
-  `10.0.0.0/8` without the `legacy` cookie", with new method, path, host, and client IP range conditions
-  ([details](docs/POLICIES.md#match)).
-- **Request history redaction**: delete, hash, mask, or rewrite headers, query values, client addresses, paths, and
-  bodies before they are stored, globally or per endpoint; slow requests, client breakdowns, logs, and spans follow
-  the same rules ([details](#request-history-redaction)).
-- **Prometheus without a Collector**: scrape `/metrics` on the management port, with the metric names the bundled
-  Grafana dashboards use ([details](#scraping-switchboard-directly-prometheus)).
-- **Hash and first-available load balancing**: keep each tenant, user, or path on the same origin across instances
-  with no shared state, moving only the keys of an origin that leaves; or route active-passive in list order. Both
-  work on TCP endpoints too ([details](docs/LOAD_BALANCING.md#hash-load-balancing)).
-- **DNS SRV discovery and waiting for an origin**: build an origin's instances from SRV records (priority as failover
-  tiers, weight as weights, health checked per instance), and hold requests for a few seconds while no origin is
-  available instead of failing them with `502` ([details](docs/LOAD_BALANCING.md#origins-discovered-from-dns-srv)).
-- **Wildcard certificates with DNS-01**: Cloudflare, Route 53, RFC 2136, a webhook, or your own `IDnsProvider` when
-  embedding, with no extra dependencies; and ACME Renewal Information, so certificates renew when the CA suggests and
-  are replaced at once when revoked ([details](#automatic-tls-acme--lets-encrypt)).
-- **A certificate per host name, on demand**: each name gets its own certificate, chosen by SNI and issued by Let's
-  Encrypt or another ACME service (wildcards through DNS-01) or a built-in internal CA; new names can get one during
-  their first handshake, gated by an allow-list and an ask URL, which is how SaaS customer domains get HTTPS
-  ([guide](docs/CERTIFICATES.md)).
-- **Internal CA**: HTTPS for `localhost`, internal names, and IP addresses with no external service, with a
-  name-constrained intermediate and a root you download from the dashboard ([guide](docs/CERTIFICATES.md)). Try every
-  certificate path locally with `Docker/tls-local`.
-- **Static responses and redirects**: serve `robots.txt`, `security.txt`, a `410 Gone` for a retired API, or a
-  moved-docs redirect straight from an endpoint, with no origin and with every endpoint policy applied
-  ([details](#static-responses-and-redirects)).
-- **Response rules**: turn an origin's `404` into a friendly page, hide origin error pages behind Switchboard's error
-  template, or fall back to another origin, decided after retries and before any byte reaches the client
-  ([details](#response-rules)).
-- **`switchboard proxy` and `switchboard validate`**: a working reverse proxy from one command with no settings file,
-  and an offline check of `sb.json` for CI with readable or JSON output ([details](#command-line)).
-
-See the [changelog](CHANGELOG.md) for every setting, metric, and validation code.
-
----
-
-## New in v7.3.0
-
-Request body filters for applications that embed Switchboard. Off until configured; nothing needs to change when
-upgrading.
-
-- A decision can put the application's filter between the client and the origin (`Hooks.RequestBodyFilter`,
-  `GatewayDecision.RequestBodyFilterMode`, `Callbacks.RequestBodyFilters`). The filter is a `Stream` that wraps the
-  request body, so it sees every byte before the origin does: verify a signature over each chunk of an upload, check
-  a declared checksum, scan for malware, enforce a limit of your own, or change the bytes on the way.
-- A filter can refuse the body part way through (`GatewayRequestBodyRejectedException`). The upstream request is
-  aborted, so the origin never receives a complete body, and the client gets the filter's response, over HTTP/1.1,
-  HTTP/2, and HTTP/3. Memory stays independent of the body's size.
-- Endpoints and decisions that do not ask for a filter run exactly as in v7.2.2.
-- v7.3.1 fixes a rejection thrown from the filter delegate itself (not from a read): the client now gets the
-  rejection's response instead of `500`.
-
-See [docs/EMBEDDING.md](docs/EMBEDDING.md#request-body-filters) and the [changelog](CHANGELOG.md).
-
----
-
-## New in v7.2.2
-
-A patch release; nothing needs to change when upgrading.
-
-- Content headers a client sends on a request with no body (`Content-Type`, `Content-Language`,
-  `Content-Disposition`, `Content-MD5`) now reach the origin. An object-store copy that replaces an object's
-  metadata kept its old content type through v7.2.1. Requests with no content header are unchanged.
-- TCP proxy reads and writes that wait for the socket no longer allocate, which matters to TCP session handlers
-  with tight allocation budgets.
-- The NuGet package is built by `scripts/pack-release.sh`, which checks that the package holds the assembly,
-  documentation, and symbols of the version it names. The 7.2.0 package held the 7.1.0 assembly; for the v7.2.0
-  features install 7.2.1 or later (7.2.2 recommended).
-
-See the [changelog](CHANGELOG.md).
-
----
-
-## New in v7.2.0
-
-v7.2.0 is for deployments that run several Switchboard replicas behind a load balancer and for applications that
-rewrite bodies as they stream. Everything new is off until configured, and nothing needs to change when upgrading
-([upgrade notes](docs/MIGRATION.md#upgrading-from-v71x-to-v720)).
-
-**Several replicas**
-- Learned session affinity across replicas on any store: an embedding application passes its own `ISharedStateStore`
-  (`SwitchboardHostOptions.SharedStateStore`, or `LearnedAffinityStore` for affinity only), so a stateful session
-  (for example an MCP `MCP-Session-Id`) reaches the origin that holds it through any replica
-- Explicit behavior when the store fails (`Affinity.LearnedOnStoreFailure`: `Balance`, `LocalFallback`, or
-  `Reject503`), when an origin is briefly unavailable on one replica (`LearnedOnOriginUnavailable`: `Keep` leaves
-  the route for the others), and fewer store writes (`LearnedRefreshIntervalSeconds`)
-- Learned affinity from code (`SwitchboardDaemon.LearnedAffinity`): look up, record, or forget a session's route,
-  for applications that end or create sessions themselves
-- One drain deadline for an origin (`POST /origins/{id}/drain` body, the dashboard's drain dialog, or
-  `SwitchboardOrigins.DrainAsync` with `OriginDrainOptions`) that moves affinity pins, closes TCP sessions, and
-  optionally closes WebSockets at the same moment on every instance; `Shutdown.CloseWebSocketsAtDrainTimeout` does
-  the same on shutdown
-- Origin health checks every 250 ms or more, with a warning when a check's timeout exceeds its interval
-
-**Streaming and inspection (embedding)**
-- The response mode chosen when the origin's headers arrive (`ResponseMode = ByContentType`, rules by
-  `Content-Type`), so a reply that switches from JSON to server-sent events is rewritten in both cases
-- Transforms for streamed bodies one chunk or one line at a time (`Stream`, `Callbacks.TransformChunk`), for example
-  newline-delimited JSON; event and chunk transforms can add items (`EmitBefore`, `EmitAfter`) and are told when the
-  stream ends (`NotifyStreamEnd`)
-- Decision and transform delegates registered per handler key (`Callbacks.DecisionHandlers`, `ResponseTransforms`,
-  `EventTransforms`, `ChunkTransforms`)
-- Inspection limits up to 256 MiB for request bodies, buffered responses, and WebSocket messages, with a memory
-  budget across all of them (`HookBuffers.MaxTotalBytes`), and buffering of bodies sent without a `Content-Length`
-- Opt-in preservation of `.` and `..` path segments for origins that treat the path as an opaque key
-  (`PreservePathDotSegments`, for object stores)
-
-The [change log](CHANGELOG.md#changes-in-v720) lists every addition.
-
-## New in v7.1.0
-
-v7.1.0 is for applications that run Switchboard in their own process: they can now put their own code at each
-step of a request, a WebSocket conversation, and a TCP session. A configuration that
-assigns no hook behaves as it did in v7.0.x, apart from the `HEAD` fix below, and nothing needs to change when
-upgrading ([upgrade notes](docs/MIGRATION.md#upgrading-from-v70x-to-v710)). [docs/EMBEDDING.md](docs/EMBEDDING.md)
-documents all of it.
-
-**Hooks**
-- A decision hook (`Callbacks.DecideRequest`, named in an endpoint's `Hooks` policy) sees each request after
-  authentication and can let it through, refuse it, answer it with any status and body, or rewrite its path, query,
-  and headers. It can also set an identity for rate limits and affinity, and tag the request in history. With
-  `Hooks.DecisionBodyLimitBytes` it reads and can replace request bodies up to a bounded size; larger bodies keep
-  streaming
-- Response transforms (`ResponseMode`, `Callbacks.TransformResponse`): change the status, headers, or body of the
-  origin's response, or each server-sent event (`Callbacks.TransformEvent`), before it reaches the client
-- WebSocket message interception (`Hooks.WebSocketInterceptor`): forward, replace, drop, answer, or close on each
-  message in either direction
-- TCP session handlers (a TCP endpoint's `Handler`): the application owns the connection, for example to answer a
-  login itself, and dials origins and relays with `TcpRelay.PumpAsync`
-- Completion callbacks (`Callbacks.RequestCompleted`, `Callbacks.TcpSessionCompleted`): one summary per request and
-  per TCP session, delivered off the request path, for metering and audit
-
-**Embedding**
-- An explicit lifecycle: `new SwitchboardDaemon(settings, SwitchboardHostOptions)` with `AutoStart = false`, then
-  `StartAsync` and `StopAsync`, so callbacks are in place before the first connection. Options turn off the default
-  administrator and every settings file read and write
-- Configuration in code: `ApplyConfigurationAsync` validates and swaps origins, endpoints, and TCP endpoints in
-  one step, and `"Filename": ":memory:"` keeps the database in memory for the life of the daemon
-- Origin status and drain from code (`SwitchboardDaemon.Origins`), the same operations as the management API
-- `src/SampleGateway`, a runnable multi-tenant gateway that uses every hook, and a rewritten
-  [embedding guide](docs/EMBEDDING.md) whose code is checked against the sample in CI
-
-**TCP and operations**
-- Inbound PROXY protocol v2 on TCP listeners (`AcceptProxyProtocol`, `TrustedProxies`): behind an L4 load
-  balancer, IP filters, session history, and analytics see the real client
-  ([Behind a load balancer](#behind-a-load-balancer-inbound-proxy-protocol))
-- Hook metrics (`switchboard_hook_invocations_total`, `switchboard_hook_duration_seconds`,
-  `switchboard_hook_errors_total`) with spans and Grafana panels; request history tags in the API and dashboard
-- With no hook assigned, benchmarks found no measurable difference from v7.0.1, and the CI
-  benchmark gate runs its routing and integrity probes through an embedded daemon with no hook assigned. Each hook's
-  measured cost is in [EMBEDDING.md](docs/EMBEDDING.md#performance)
-
-**Fixes**
-- A proxied `HEAD` now carries the origin's `Content-Length` instead of `0`, over HTTP/1.1, HTTP/2, and HTTP/3
-- Health checks stop with the daemon, and other fixes listed in the [change log](CHANGELOG.md#changes-in-v710)
-
-## New in v7.0.1
-
-v7.0.1 is a fix release; nothing to change when upgrading from v7.0.0
-([upgrade notes](docs/MIGRATION.md#upgrading-from-v700-to-v701)):
-
-- The first start no longer prints the default administrator's password and bearer token to standard output. One
-  log warning names the account instead.
-- For embedding applications, assigning a new `SwitchboardDaemon.Callbacks` after construction now takes effect.
-
-## New in v7.0.0
-
-v7.0.0 is a major release with breaking changes. Read
-[docs/V6_TO_V7_MIGRATION.md](docs/V6_TO_V7_MIGRATION.md) before upgrading: a v6 `sb.json` with endpoints needs a
-`Listeners` section before v7 will start, and the management API moves to its own port (9000 by default). The
-[change log](CHANGELOG.md#breaking-changes-in-v700) lists every change, breaking changes first.
-
-**Listeners and protocols**
-- Any number of HTTP listeners (`Listeners.Http`), each with its own address, port, TLS, mTLS, and HTTP/2 or
-  HTTP/3 settings; endpoints name the listeners they serve ([Listeners](#listeners))
-- The management API, OpenAPI document, and Swagger UI on a listener of their own (`Management.Port`)
-- A TCP (Layer 4) proxy: TCP listeners and TCP endpoints with half-close, connection limits, IP filters,
-  draining, and PROXY protocol v2 to origins ([TCP Proxy](#tcp-proxy))
-- Keep-alive on by default for HTTP listeners
-
-**Origins and load balancing**
-- Origin `Type` (`Http` or `Tcp`), and `HealthFrom`, so related origins share one health and drain state
-- Origin draining through the management API; requests pinned by affinity keep reaching a draining origin
-  until `Affinity.DrainTimeoutMs`
-- Origins expanded from DNS: one instance per A and AAAA address, each with its own health checks and drain state
-- Telemetry labels per origin, and passive ejection that ends early once active health checks pass
-
-**Shared state and affinity**
-- A shared state store (`SharedState`: `Memory`, `Redis`, or [PepperX](https://github.com/jchristn/pepperx) over RESP); see [Using Redis or PepperX](docs/REDIS_AND_PEPPERX.md)
-- Rate limits shared across Switchboard instances (`RateLimit.Scope` `Shared`)
-- Affinity learned from a response header such as `MCP-Session-Id` (`Affinity.LearnFromResponseHeader`)
-
-**Operations**
-- Readiness (`/_sb/ready`), instance drain, and graceful shutdown ([Graceful shutdown](#graceful-shutdown))
-- Built-in analytics for every listener, protocol, endpoint, and origin, stored in the configured database,
-  with an Analytics page in the dashboard ([Analytics](#analytics))
-- A history of TCP connections and of management API calls
-- `PreserveHost` to send the client's `Host` to the origin, and request history sampling per endpoint or listener
-- Grafana dashboards organized by protocol (HTTP, TCP, and shared)
-
-v6.0.0 added endpoint policies: host and header routing, built-in API keys and JWT validation, IP filters,
-trusted proxies, CORS, header rules, per-client rate limits, signed affinity cookies and pinning, retries and
-timeouts, response caching, and automatic TLS. They are summarized under [Policies](#policies) and documented
-field by field in **[POLICIES.md](docs/POLICIES.md)**. v6.0.1 fixed large request and response bodies (see
-[Large Request and Response Bodies](#large-request-and-response-bodies)).
-
----
-
 ## Key Features
 
-- ✅ **Intelligent Load Balancing**: Round-robin, random, least-connections, power-of-two-choices, weighted, latency-based (EWMA), hash by any request key (weighted rendezvous), and first-available, with origins discovered from DNS SRV records, holding requests briefly until an origin is available, priority tiers, stable sticky sessions (rendezvous hashing), signed affinity cookies, pinning rules, slow start, passive ejection, retries/failover with backoff and budgets, and weighted canary ([details](docs/LOAD_BALANCING.md))
-- ✅ **Observability**: OpenTelemetry metrics + traces over OTLP, a native Prometheus scrape endpoint, and a bundled Prometheus/Tempo/Loki/Grafana stack ([details](#observability))
-- ✅ **Automatic Health Checks**: Continuous monitoring with configurable thresholds, expected status codes, body match, custom headers, `Host`, and port
-- ✅ **Response Caching**: RFC 9111 caching per endpoint with revalidation, `Vary`, stale serving, miss coalescing, and a purge API, in memory, Redis, or PepperX ([details](docs/CACHING.md))
-- ✅ **Rate Limiting**: Per-client token buckets (by IP, header, identity, and more), limits shared across instances through Redis or [PepperX](https://github.com/jchristn/pepperx) ([setup](docs/REDIS_AND_PEPPERX.md)), and per-origin concurrency limits
-- ✅ **Listeners**: Any number of HTTP listeners, each with its own port, TLS, and protocols, and a separate management listener ([details](#listeners))
-- ✅ **TCP Proxy**: Layer 4 relay with half-close, connection limits, IP filters, draining, and PROXY protocol v2 to origins and from a load balancer in front ([details](#tcp-proxy))
-- ✅ **Analytics**: Traffic, latency, errors, and connections per listener, endpoint, and origin, stored in the database ([details](docs/ANALYTICS.md))
-- ✅ **Authentication**: Built-in API keys, JWT validation (HMAC or JWKS), HTTP Basic, and forward authentication to an external service (Authelia, oauth2-proxy, Authentik), or callback-based auth/authz, with context forwarding
-- ✅ **Access Control**: Per-endpoint IP allow and deny lists, trusted proxies, and configurable CORS
-- ✅ **URL Rewriting**: Transform URLs before proxying to backends
-- ✅ **Protocol Support**: HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, server-sent events
-- ✅ **Smart Routing**: Parameterized URLs (`/users/{id}`), catch-all routes (`/api/{*rest}`), host names, and header/query/cookie/method/path/client IP conditions combined with All, Any, and Not ([details](#route-patterns-and-catch-all-routes))
-- ✅ **Header Management**: Add, set, and remove request and response headers with template variables; forwarded headers; blocked headers
-- ✅ **Maintenance and Error Pages**: Per-endpoint maintenance mode and templated error bodies ([details](docs/POLICIES.md))
-- ✅ **Logging**: Built-in syslog integration with multiple severity levels
-- ✅ **Docker Ready**: Server and Dashboard available on Docker Hub ([switchboard](https://hub.docker.com/r/jchristn77/switchboard), [switchboard-ui](https://hub.docker.com/r/jchristn77/switchboard-ui))
-- ✅ **Embeddable**: Integrate directly into your application via NuGet, with a request decision hook for custom authentication, policy engines, and multi-tenant routing, response and server-sent event transforms, streaming request body filters that can verify or refuse an upload part way through, WebSocket message interception for per-message authorization and rewriting, TCP session handlers, and completion callbacks with one summary per request and TCP session for metering and audit ([details](docs/EMBEDDING.md))
-- ✅ **OpenAPI Support**: Auto-generate OpenAPI 3.0.3 docs with Swagger UI
-- ✅ **Management API**: RESTful API for runtime configuration changes
-- ✅ **Web Dashboard**: React-based UI for configuration and monitoring
-- ✅ **Database Backend**: Store config in SQLite (the default) or PostgreSQL
-- ✅ **Request History**: Track and analyze requests with searchable history and redaction rules, plus TCP session and management API history
+| Area | What is built in |
+|---|---|
+| Automatic TLS and security | Certificates from Let's Encrypt or any ACME service, issued and renewed automatically (HTTP-01 or DNS-01 with wildcard names, and ACME Renewal Information); a certificate per host name chosen by SNI, on-demand TLS for names not known in advance, and a built-in internal CA for `localhost`, internal names, and IP addresses ([CERTIFICATES.md](docs/CERTIFICATES.md)); origin TLS with a private CA, server name, and client certificates; trusted proxies for forwarded headers; TLS and mTLS per listener; secrets masked in API responses ([Automatic TLS](#automatic-tls-acme--lets-encrypt)) |
+| Gateway and policies | Routing by path pattern (`/users/{id}`, `/api/{*rest}`), host name, and header, query, cookie, method, path, or client IP range conditions combined with All, Any, and Not; API keys (static or scoped credentials), JWT validation (HMAC or JWKS), HTTP Basic, and forward authentication to an external service; the caller's identity and JWT claims forwarded to the origin; per-client rate limits; CORS; IP allow and deny lists; header rules with templates, and blocked headers; URL rewriting; Brotli, gzip, and deflate response compression; static responses and redirects from an endpoint, and response rules that replace, redirect, or forward origin responses by status; maintenance mode and templated error bodies ([POLICIES.md](docs/POLICIES.md)) |
+| Traffic and resilience | Round-robin, random, least-connections, power-of-two-choices, weighted, latency-based (EWMA), hash by request key, and first-available balancing, origins discovered from DNS SRV records, and waiting briefly for an origin, with priority tiers, weighted canary, slow start, concurrency limits per origin, sticky sessions, signed affinity cookies, and pinning rules; active health checks and passive ejection; retries with backoff, jitter, `Retry-After`, and a retry budget; connect, header, and idle timeouts; origin drain; HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, server-sent events, and gRPC ([LOAD_BALANCING.md](docs/LOAD_BALANCING.md)) |
+| L4 TCP | TCP listeners and endpoints for Redis, databases, MQTT, or any TCP protocol, with half-close, connection limits, idle and lifetime limits, IP filters, draining, PROXY protocol v2 to origins and from a load balancer in front, SNI capture, and a history row per connection ([TCP Proxy](#tcp-proxy)) |
+| Caching and shared state | RFC 9111 response cache per endpoint (revalidation, `Vary`, stale-while-revalidate, stale-if-error, miss coalescing, purge API) in memory, Redis, or PepperX; rate limits and learned affinity (for example `MCP-Session-Id`) shared across instances ([CACHING.md](docs/CACHING.md), [REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)) |
+| Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags and redaction rules, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, a Prometheus scrape endpoint, syslog logging, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
+| Operations and dashboard | Management REST API with an OpenAPI document and Swagger UI; a separate OpenAPI 3.0.3 document and Swagger UI for your own routes; `switchboard validate` to check a settings file in CI and `switchboard proxy` to start without one; React dashboard in 14 languages (Arabic and Persian right to left) with dark mode, a setup wizard, and an API explorer; configuration in a JSON file and in SQLite or PostgreSQL, with API and dashboard changes applied live; liveness and readiness probes, instance drain, and graceful shutdown; several instances on one database ([DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md), [HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md)) |
+| Embedding and extensibility | The NuGet package with an explicit lifecycle (`SwitchboardHostOptions`, `StartAsync`, `StopAsync`) and configuration built in code; a decision hook that can allow, deny, answer, or rewrite each request and read small bodies; request body filters that inspect or refuse uploads as they stream; response and server-sent event transforms; WebSocket message interception; TCP session handlers; completion callbacks for metering and audit; origin drain from code ([EMBEDDING.md](docs/EMBEDDING.md)) |
 
 ---
 
@@ -525,6 +286,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 | HTTP/2 to clients | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | HTTP/3 to clients | ✅ [13] | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ✅ |
 | mTLS (client certificates) on the listener | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ [15] | ✅ |
+| Automatic TLS certificates (ACME / Let's Encrypt) | ✅ | ⚠️ [25] | ✅ | ✅ [26] | ⚠️ [27] | ✅ | ✅ | ⚠️ [28] |
 | OpenTelemetry metrics and traces | ✅ | ⚠️ [16] | ✅ | ⚠️ [16] | ✅ | ⚠️ [16] | ⚠️ [16] | ⚠️ [7] |
 | Built-in management REST API (read and write) | ✅ | ⚠️ [1] [2] | ⚠️ [17] | ⚠️ [18] | ⚠️ [19] | ✅ | ✅ | ❌ |
 | Built-in web dashboard | ✅ | ⚠️ [1] | ⚠️ [17] | ⚠️ [20] | ❌ | ❌ | ✅ | ❌ |
@@ -578,6 +340,10 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 23. Microsoft publishes YARP as a NuGet package and a preview-tagged container image
     (`mcr.microsoft.com/dotnet/nightly/yarp`); there is no stable image, so most deployments build their own.
 24. Envoy's `api_key_auth` HTTP filter (keys from a header, query parameter, or cookie) is marked alpha.
+25. Through NGINX's official ACME module, a dynamic module that is installed or built separately.
+26. HAProxy 3.2 and later.
+27. Through an external ACME client that delivers certificates to Envoy, for example over SDS.
+28. Through the third-party LettuceEncrypt library, which is archived, or other code in the host application.
 
 This table reflects the publicly documented capabilities of each project as of late 2026 and is meant as a
 starting point. Check each project's documentation for your version. Switchboard's own column lists only
@@ -601,8 +367,7 @@ Switchboard is a good fit for:
 
 ## When to Use Switchboard
 
-**Perfect for:**
-
+- Serving HTTPS with certificates that are issued and renewed for you, including customers' own domains
 - Routing requests to multiple backend microservices
 - Load balancing across identical service instances
 - Centralizing authentication and authorization
@@ -614,53 +379,47 @@ Switchboard is a good fit for:
 - Issuing and validating API keys or JWTs at the edge
 - Embedding a gateway directly into your .NET application
 
-**Not ideal for:**
-
-- Simple single-backend scenarios (use a direct connection)
-- Plugin-driven or scriptable gateways (use Kong, Envoy, or NGINX)
-- UDP load balancing (use a Layer 4 load balancer such as HAProxy, NGINX, or a cloud load balancer)
-
----
-
-## What It Does
-
-Switchboard provides:
-
-1. **Request Routing**: Match incoming requests to API endpoints by URL pattern, host name, and header, query, cookie, method, path, or client IP range conditions, combined with All, Any, and Not
-2. **Load Balancing**: Distribute traffic across origin servers with round-robin, random, least-connections, power-of-two-choices, weighted, latency-based, hash, or first-available selection, origins discovered from DNS SRV records, plus priority tiers, sticky sessions, affinity cookies, learned affinity, pinning rules, and weighted canary (see [LOAD_BALANCING.md](docs/LOAD_BALANCING.md))
-3. **Health Monitoring**: Actively probe origins, passively eject misbehaving ones, drain origins through the API, and expand an origin's host name into one instance per DNS address
-4. **Rate Limiting**: Token-bucket limits per client, sliding-window limits shared across instances, and concurrency limits per origin
-5. **Authentication**: Validate API keys, JWTs, and HTTP Basic credentials, delegate to an external service (forward authentication), or invoke custom callbacks for auth/authz decisions
-6. **Access Control**: Allow or deny client IP ranges, answer CORS preflights, and identify clients behind trusted proxies
-7. **Header Rewriting**: Add, set, and remove request and response headers; forward auth context and JWT claims
-8. **URL Transformation**: Rewrite URLs before forwarding to backends
-9. **Error Handling and Static Responses**: Structured JSON errors by default, replaceable with templates; per-endpoint maintenance mode; endpoints that answer with a fixed response or a redirect; response rules that replace an origin's error responses
-10. **Protocol Handling**: HTTP/1.1, HTTP/2, and HTTP/3 clients, WebSockets, chunked transfer encoding, server-sent events, and raw TCP relayed from TCP listeners
-11. **Retries and Timeouts**: Retry idempotent requests with backoff, jitter, `Retry-After`, and a retry budget; separate connect, header, and idle timeouts
-12. **Response Compression**: Brotli, gzip, or deflate for clients that accept it, including streamed responses
-13. **Logging and Telemetry**: Request history (with redaction), TCP session history, built-in analytics, syslog logging, OpenTelemetry metrics and traces, and a Prometheus scrape endpoint
-14. **TLS Certificates**: Let's Encrypt or any ACME service (HTTP-01, or DNS-01 for wildcards), a certificate per host name chosen by SNI, on-demand TLS, and a built-in internal CA (see [CERTIFICATES.md](docs/CERTIFICATES.md))
-15. **Extensibility**: When embedded, runs the application's own code at each hook point: request decisions, request body filters, response and event transforms, WebSocket messages, TCP sessions, and completion summaries (see [EMBEDDING.md](docs/EMBEDDING.md))
-
 ---
 
 ## What It Doesn't Do
 
-Switchboard is **intentionally lightweight**. As of v7.4.0 it does not include:
+As of v7.4.0, Switchboard does not include:
 
-- ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](docs/POLICIES.md#grpc-proxying))
-- ❌ Body transformation from the settings file: the standalone server passes origin bodies through unchanged (headers and URLs can be rewritten; response rules can replace a whole response by status and headers, and endpoints can answer with a fixed body). An application that embeds Switchboard can rewrite or filter request bodies (also while they stream), responses, server-sent events, and streamed bodies chunk by chunk or line by line in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
-- ❌ Traffic mirroring or shadowing
-- ❌ OCSP stapling (certificate contexts are built offline; automatic TLS handles revocation through ACME Renewal Information)
-- ❌ An ACME directory for other servers: the internal CA issues certificates for Switchboard's own listeners only
-- ❌ Service discovery through Consul or the Kubernetes API: origins are configured explicitly. An origin can expand its host name into one instance per A or AAAA address (`Connection.ExpandAddresses`) or discover its instances from DNS SRV records (`Connection.Srv`)
-- ❌ A web application firewall or bot detection (an embedding application's decision hook can read request bodies up to 256 MiB and refuse requests, but no rules ship with Switchboard)
-- ❌ A plugin or scripting system (extend Switchboard in .NET code when embedding it; see [EMBEDDING.md](docs/EMBEDDING.md))
-- ❌ OAuth flows or token issuance (Switchboard validates JWTs and can delegate sign-in to an identity proxy through forward authentication; it does not issue tokens)
-- ❌ GraphQL federation or service mesh control planes
-- ❌ UDP proxying (TCP is proxied; see [TCP Proxy](#tcp-proxy)), and TLS termination or SNI routing on TCP listeners (TCP bytes are relayed unchanged)
+**Protocols**
 
-For these, pair Switchboard with specialized tools or use a full-featured gateway.
+- UDP proxying
+- TLS termination or routing by SNI on TCP listeners: TCP bytes are relayed unchanged
+- WebSocket upgrades from clients over HTTP/2 or HTTP/3: WebSockets work over HTTP/1.1
+- gRPC-Web translation ([gRPC itself is proxied](docs/POLICIES.md#grpc-proxying), streaming calls included)
+
+**Traffic and content**
+
+- Traffic mirroring (shadowing)
+- Body rewriting from settings. Headers, URLs, and whole responses can be changed from settings; editing the content of a
+  body takes [code in an embedding application](docs/EMBEDDING.md#response-transforms)
+- Serving files from a directory. An endpoint can return a [fixed response](#static-responses-and-redirects)
+- GraphQL federation
+
+**Extending it**
+
+- Scripts or plugins loaded by the standalone server. Custom logic is .NET code in an application that
+  [embeds Switchboard](docs/EMBEDDING.md)
+
+**Identity and security**
+
+- Its own OAuth or OpenID Connect sign-in, or issuing tokens. It validates JWTs, and can hand sign-in to a service such as
+  Authelia or oauth2-proxy through [forward authentication](#forward-authentication)
+- Web application firewall rules or bot detection
+- OCSP stapling
+- Issuing certificates to other servers: the internal CA serves Switchboard's own listeners
+
+**Discovery and documentation**
+
+- Service discovery from Consul or the Kubernetes API. Origins can be discovered through
+  [DNS addresses and SRV records](docs/LOAD_BALANCING.md#origins-discovered-from-dns-srv)
+- Service mesh control planes
+- Detailed OpenAPI route descriptions for endpoints created through the management API or dashboard; they can be set in
+  `sb.json` or in code ([OpenAPI Documentation](#openapi-documentation))
 
 ---
 
@@ -1918,6 +1677,13 @@ Document individual routes with detailed metadata on each endpoint:
   ]
 }
 ```
+
+Write the method and URL pattern under `Routes` exactly as they appear in the endpoint's `ParameterizedUrls`; an entry that
+matches no route is ignored. Body schemas are described by type, format, and example, without property lists.
+
+The document is generated at startup. `OpenApiDocumentation` is read from `sb.json` (or set in code when embedding), not
+through the management API. Routes added through the management API or the dashboard appear after a restart, with the
+auto-generated description below.
 
 #### Auto-Generated Documentation
 
