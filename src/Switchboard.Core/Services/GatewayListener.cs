@@ -213,24 +213,13 @@ namespace Switchboard.Core.Services
             _Accepting = false;
 
             // Requests in flight answer with Connection: close, since their connections end after this response.
-            foreach (HttpContextBase active in _Active.Keys) active.Request.Keepalive = false;
+            foreach (HttpContextBase active in _Active.Keys) CloseAfterResponse(active);
 
-            StopWebserver(_Webserver);
-        }
-
-        /// <summary>
-        /// Stop a web server, whatever its state. Its accept loop ends when the socket closes and then disposes and clears the
-        /// token source that <c>Stop</c> is about to cancel, so <c>Stop</c> can find it disposed or null (7.4.1). The socket is
-        /// closed by then, so nothing is left to stop.
-        /// </summary>
-        /// <param name="server">Web server. Cannot be null.</param>
-        internal static void StopWebserver(Webserver server)
-        {
             try
             {
-                server.Stop();
+                _Webserver.Stop();
             }
-            catch (Exception e) when (e is InvalidOperationException || (e is NullReferenceException && !server.IsListening))
+            catch (InvalidOperationException)
             {
             }
         }
@@ -266,6 +255,21 @@ namespace Switchboard.Core.Services
             _Webserver?.Dispose();
             _Webserver = null;
             _Connections.Dispose();
+        }
+
+        #endregion
+
+        #region Internal-Methods
+
+        /// <summary>
+        /// Answer a request in flight with <c>Connection: close</c>. A request that ended in the meantime is left alone: the
+        /// web server has cleared its context by then, so <c>Request</c> is null (7.4.1).
+        /// </summary>
+        /// <param name="ctx">HTTP context. Cannot be null.</param>
+        internal static void CloseAfterResponse(HttpContextBase ctx)
+        {
+            HttpRequestBase? request = ctx.Request;
+            if (request != null) request.Keepalive = false;
         }
 
         #endregion

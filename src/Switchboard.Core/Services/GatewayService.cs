@@ -1508,11 +1508,12 @@
             return authContext;
         }
 
+        // Both results must be Success: a caller who is not authenticated, or not authorized, never reaches the origin.
         private static bool CallbackSucceeded(AuthContext authContext)
         {
             if (authContext == null) return false;
             return authContext.Authentication.Result == SwitchboardAuthenticationResultEnum.Success
-                || authContext.Authorization.Result == SwitchboardAuthorizationResultEnum.Success;
+                && authContext.Authorization.Result == SwitchboardAuthorizationResultEnum.Success;
         }
 
         private async Task SendCallbackFailureAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, AuthContext authContext, RequestCaptureContext captureContext, bool forbidden = false)

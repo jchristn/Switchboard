@@ -63,6 +63,8 @@ also change the admin token and regenerate the administrators' credentials. Upgr
 
 What you may notice:
 
+- An embedding application's `AuthenticateAndAuthorize` callback must return `Success` for both authentication and
+  authorization. A request with only one of them is now refused.
 - The management API answers `403` when a caller who is not an administrator sends `PUT /settings`, or changes an
   administrator or an administrator's credentials. A script that updates settings needs the admin token, or a writable
   credential of an administrator.

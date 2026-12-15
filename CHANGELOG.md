@@ -53,15 +53,15 @@ database change is made. See [SCRIPTING.md](docs/SCRIPTING.md) and
 #### Documentation
 
 - Every guide was checked against the code, claim by claim, and corrected. The corrections that matter most: the default
-  credentials stay active when only `AdminToken` is changed, a legacy authentication callback must deny both authentication
-  and authorization, setting names in the load balancing guide, the order in which policies run, and what does not apply to
+  credentials stay active when only `AdminToken` is changed, setting names in the load balancing guide, the order in which policies run, and what does not apply to
   gRPC calls and WebSocket upgrades.
 
 ### Changes in v7.4.1
 
-A patch release: a security fix for the management API, OpenAPI documentation for endpoints made through the management
+A patch release: two security fixes, OpenAPI documentation for endpoints made through the management
 API or the dashboard, and fixes. Upgrade if anyone other than an administrator has a writable credential or a
-sign-in. Settings files, clients, and embedding applications from v7.4.0 keep working, and no database change is made. See
+sign-in, or if you embed Switchboard with an `AuthenticateAndAuthorize` callback. Settings files and clients from v7.4.0
+keep working, and no database change is made. See
 [Upgrading from v7.4.0 to v7.4.1](docs/MIGRATION.md#upgrading-from-v740-to-v741).
 
 #### Security
@@ -76,6 +76,11 @@ sign-in. Settings files, clients, and embedding applications from v7.4.0 keep wo
   token to the public default `sbadmin`, and one without `Database` reset the database settings. Both are now kept, and so
   is an omitted `TcpSessionHistory`. Other omitted sections still return to their defaults, as documented.
 - The body of a `403` from the management API carried `"StatusCode": 401`. It is now `403`, as documented.
+
+- **The `AuthenticateAndAuthorize` callback must allow both.** A request reaches the origin only when the authentication and
+  the authorization result are both `Success`. In earlier versions one of them was enough, so a caller who was
+  authenticated but not authorized got through. The answer is `401`, or `403` with `LegacyDenialStatus`
+  `DistinguishForbidden`.
 
 #### OpenAPI documentation
 
@@ -102,8 +107,8 @@ sign-in. Settings files, clients, and embedding applications from v7.4.0 keep wo
   another instance deleted the session brought it back. A refresh now only extends an entry that still exists
   (`ISharedStateStore.RefreshAsync`, telemetry operation `expire`). Host stores that do not implement it keep working
   through a default implementation.
-- **Shutdown**: stopping a listener could now and then fail with a null reference, which ended the shutdown early and left the
-  other listeners, WebSockets, and stores to the process exit.
+- **Shutdown**: a request that ended at the moment its listener stopped could fail the shutdown with a null reference, which
+  left the other listeners, WebSockets, and stores to the process exit.
 - **Origin drain**: a request whose origin was chosen just before a drain started could reach the origin after it was
   reported idle. Such a request now goes to another origin. `InFlightRequests` also no longer misses a request that is
   moving from waiting to active.

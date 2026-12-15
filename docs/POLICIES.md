@@ -911,7 +911,8 @@ are never authenticated.
 | `ForwardAuth` | object | disabled | Forward authentication through an external service (v7.4.0) |
 | `InvokeCallback` | bool | `false` | After built-in authentication succeeds, also call the `AuthenticateAndAuthorize` callback, which must succeed too (for example to apply authorization rules) |
 
-When no built-in method is enabled, the `AuthenticateAndAuthorize` callback alone decides, exactly as in v5.
+When no built-in method is enabled, the `AuthenticateAndAuthorize` callback alone decides. Its authentication and
+authorization results must both be `Success`.
 When any is enabled, a request must satisfy at least one enabled method. They are tried in this order, and the
 first success authenticates the request:
 

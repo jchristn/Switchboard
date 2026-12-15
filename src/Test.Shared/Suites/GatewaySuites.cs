@@ -101,7 +101,7 @@ namespace Test.Shared
                             }
                         }),
 
-                    new TestCaseDescriptor("Gateway", "AuthEitherDimensionPasses", "Success in either auth dimension is allowed through",
+                    new TestCaseDescriptor("Gateway", "AuthNeedsBothDimensions", "Authentication success with authorization denied does not reach the origin",
                         executeAsync: async ct =>
                         {
                             ProxyHarness h = TestHarnesses.GatewayErrors;
@@ -118,7 +118,7 @@ namespace Test.Shared
                             {
                                 using (RestRequest req = new RestRequest(h.Url("/authenticated")))
                                 using (RestResponse resp = await req.SendAsync())
-                                    Check.Equal(200, resp.StatusCode, "authenticated-only success passes");
+                                    Check.Equal(401, resp.StatusCode, "authenticated but not authorized is refused");
                             }
                             finally
                             {

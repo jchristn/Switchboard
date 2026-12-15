@@ -697,7 +697,7 @@ Every member is optional. With none assigned, Switchboard behaves exactly like t
 
 | Member | Type | Default | Purpose |
 |---|---|---|---|
-| `AuthenticateAndAuthorize` | `Func<HttpContextBase, Task<AuthContext>>` | `null` | The legacy authentication callback, for routes in an endpoint's `Authenticated` group. Unchanged since 7.0 |
+| `AuthenticateAndAuthorize` | `Func<HttpContextBase, Task<AuthContext>>` | `null` | The legacy authentication callback, for routes in an endpoint's `Authenticated` group. Both results must be `Success` |
 | `LegacyDenialStatus` | `LegacyDenialStatusEnum` | `AlwaysUnauthorized` | How a denial from `AuthenticateAndAuthorize` is answered; see [Telling 401 from 403](#telling-401-from-403-in-the-legacy-callback) |
 | `DecideRequest` | `Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>` | `null` | The [decision hook](#the-decision-hook), for endpoints whose `Hooks.DecisionHandler` names a key with no `DecisionHandlers` entry, and for unmatched requests |
 | `DecisionHandlers` | `IDictionary<string, Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>>` | empty | Decision hooks by key (v7.2.0); the entry under an endpoint's `Hooks.DecisionHandler` runs instead of `DecideRequest` |
@@ -951,13 +951,13 @@ timeout; keep such routes short, as the sample does by bounding its waits.
 
 ### Telling 401 from 403 in the legacy callback
 
-`AuthenticateAndAuthorize` returns both an authentication and an authorization result. **To deny a request, set both
-`Authentication.Result` and `Authorization.Result` to something other than `Success`.** Both start as `Success`, and by
-default a request is allowed when either one is `Success`, so a callback that denies only one of them lets the request
-through. A denial is answered 401. With `LegacyDenialStatus = LegacyDenialStatusEnum.DistinguishForbidden`, a result whose
-authentication succeeded and whose authorization was denied is answered 403 `Forbidden` instead of being
-allowed. Failed authentication still needs both results set. When an endpoint has both the legacy callback (on an `Authenticated` route) and a decision handler, the legacy
-callback runs first, a denial ends the request, and the hook sees the allowed result in `LegacyAuth`.
+`AuthenticateAndAuthorize` returns both an authentication and an authorization result. The request is allowed only when
+both are `Success`, which is also what each starts as, so set the one that fails. By default a denial is answered 401.
+With `LegacyDenialStatus = LegacyDenialStatusEnum.DistinguishForbidden`, a result whose authentication succeeded and
+whose authorization was denied is answered 403 `Forbidden`; every other denial stays 401.
+
+When an endpoint has both the legacy callback (on an `Authenticated` route) and a decision handler, the legacy callback
+runs first, a denial ends the request, and the hook sees the allowed result in `LegacyAuth`.
 
 ### Decision failures
 
