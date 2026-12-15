@@ -67,6 +67,9 @@ function process(req) {
 
 ```json
 {
+  "Listeners": {
+    "Http": [ { "Id": "default", "Hostname": "localhost", "Port": 8000 } ]
+  },
   "Scripting": {
     "Scripts": [
       { "Name": "tenant", "Language": "Python", "File": "tenant.py" }
@@ -85,6 +88,8 @@ function process(req) {
   ]
 }
 ```
+
+For the JavaScript version, use `"Language": "JavaScript", "File": "tenant.js"`.
 
 For an endpoint you made in the dashboard, open it, choose **Hooks** among its policies, and pick the script under
 **Script to run**.
@@ -120,26 +125,26 @@ it as `module.exports = function (req) { ... }` or `export function process(req)
 |---|---|---|
 | `stage` | both | `"request"` or `"response"` |
 | `script` | both | Name of the script |
-| `requestId`, `traceId` | both | Identifiers, as in logs and request history |
+| `requestId`, `traceId` | both | Identifiers, as in logs and request history. `traceId` is null when tracing is off |
 | `listener`, `endpoint` | both | Identifiers of the listener and endpoint |
-| `method`, `path` | both | Request method and path. In the response stage, the path the client asked for |
+| `method`, `path` | both | Request method and path. In the response stage, the path the client asked for. Escapes such as `%20` are not decoded |
 | `headers` | both | Headers of the request, or of the response in the response stage. Names are in lower case. A repeated header is one value, separated by commas |
 | `body` | both | The body as text, or null when there is none, it is not text, or it was [not handed to the script](#request-bodies) |
 | `bodyBase64` | both | A body that is not text, in base64. Null otherwise |
 | `contentLength` | both | Length the sender announced. Negative when it did not |
 | `queryString` | request | Query string without the `?` |
 | `query` | request | Query parameters. Of a repeated one, the first value; `queryString` has them all |
-| `routeParameters` | request | Values of the placeholders in the route, such as `id` for `/orders/{id}` |
+| `routeParameters` | request | Values of the placeholders in the route, such as `id` for `/orders/{id}`. Not decoded either |
 | `clientIp` | request | Client address, with [trusted proxies](../README.md#trusted-proxies-and-forwarded-headers) taken into account |
 | `scheme`, `host`, `httpVersion` | request | How the client connected |
 | `webSocket` | request | True for a WebSocket upgrade |
-| `bodyState` | request | Why `body` is or is not there: `None`, `Buffered`, `Streamed`, or `TooLarge` |
+| `bodyState` | request | Why `body` is or is not there: `None` (there is none), `Buffered` (it is), `Streamed`, `TooLarge`, or `OverBudget` |
 | `status`, `contentType` | response | Status code and content type from the origin |
 | `origin` | response | Identifier of the origin that answered |
 | `state` | response | What the request stage returned in `state` |
 
 Scripts run after the endpoint's IP filter, maintenance mode, and authentication, so a request that one of those refuses never
-reaches a script. Rate limits come after scripts, so they can count by the `identity` a script returns.
+reaches a script. Rate limits come after scripts, so a limit with the `AuthIdentity` key can count by the `identity` a script returns.
 
 ### Request bodies
 
@@ -150,9 +155,10 @@ held in memory on the endpoint:
 "Hooks": { "DecisionHandler": "tenant", "DecisionBodyLimitBytes": 65536 }
 ```
 
-A longer body still reaches the origin in full. The script gets `bodyState` `TooLarge` and no body, so a script that must
-check every body has to refuse that state. [POLICIES.md](POLICIES.md#request-bodies-in-the-hook) has the details, including
-bodies without a length.
+A longer body still reaches the origin in full, and the script gets `bodyState` `TooLarge` and no body. A body sent without a
+length (chunked) is `Streamed`, also without a body for the script, unless you set `DecisionBodyBufferUnknownLength`. A script
+that must check every body has to refuse every state except `None` and `Buffered`.
+[POLICIES.md](POLICIES.md#request-bodies-in-the-hook) has the details.
 
 ## What a script returns
 
@@ -170,14 +176,17 @@ In the **request stage**:
 | `removeHeaders` | List of headers to remove |
 | `body` or `bodyBase64` | New request body. Needs [`DecisionBodyLimitBytes`](#request-bodies) |
 | `contentType` | Content type of the new body |
-| `identity` | Who the caller is, for rate limits and request history |
+| `identity` | Who the caller is, for rate limits with the `AuthIdentity` key, sticky sessions, and the `AuthContextHeader`. Request history marks the request as authenticated |
 | `claims` | Names and text values about the caller, sent to the origin in the endpoint's [`AuthContextHeader`](../README.md#authentication-context-forwarding) |
-| `tags` | Up to 8 names and text values to store with the request in history, where you can filter by them |
-| `captureBodies` | `true` or `false`: whether request history keeps the bodies of this request |
-| `cacheVaryKey` | Text that keeps responses apart in the response cache, such as a tenant |
+| `tags` | Up to 8 names and text values to store with the request in history, where you can filter by them. A name has 1 to 32 letters, digits, `_`, `.`, or `-`; a value at most 128 characters |
+| `captureBodies` | `false` keeps the bodies of this request out of request history |
+| `cacheVaryKey` | Text of 1 to 256 characters that keeps responses apart in the response cache, such as a tenant. A request whose path, query, headers, or body a script changes uses the cache only when you set this |
 | `state` | Any value; the response stage of the same request gets it back |
 
 With `respond`, the fields that change the request have no effect. A `body` that is an object or a list is sent as JSON. Text is sent as `text/plain`. Set `contentType` for anything else.
+
+`Host` and the headers that frame a message, such as `Content-Length` and `Transfer-Encoding`, cannot be set. In `respond` and
+in the response stage, use `contentType` instead of a `Content-Type` header. Anything else makes the script fail.
 
 ## Changing responses
 
@@ -186,14 +195,14 @@ Set `OnResponse` on the script to have it run for responses too:
 | `OnResponse` | The script gets | Use it to |
 |---|---|---|
 | `None` (default) | Nothing | |
-| `HeadersOnly` | Status and headers. The body passes through without being held in memory | Add, change, or remove headers; change the status |
-| `Buffered` | Status, headers, and the body, up to `MaxResponseBodyBytes` | Change the body |
+| `HeadersOnly` | Status and headers. The body passes through without being held in memory | Add, change, or remove headers |
+| `Buffered` | Status, headers, and the body, up to `MaxResponseBodyBytes` | Change the status or the body |
 
 In the **response stage** a script can return:
 
 | Field | Description |
 |---|---|
-| `status` | New status code, 200 to 599 |
+| `status` | New status code, 200 to 599. Needs `Buffered` |
 | `setHeaders`, `removeHeaders` | As for requests |
 | `body` or `bodyBase64` | New body. Needs `Buffered` |
 | `contentType` | New content type |
@@ -218,6 +227,10 @@ function process(req) {
 Some bodies cannot be handed to a script: those larger than `MaxResponseBodyBytes`, event streams, and those compressed in a
 way Switchboard cannot decode. By default the client gets `502` instead, so a script that removes data from responses cannot
 be bypassed. Set `OnUnbufferableResponse` to `PassThrough` to relay such a body unchanged; the script then runs without it.
+
+Responses without a body (to `HEAD` requests, and `204` and `304`) and bodies that were passed through reach the script with
+`body` and `bodyBase64` null. For these it can change only headers; returning `status` or `body` makes it fail. Check for null
+first, as the example does.
 
 Use one script for both stages when they belong together. `state` carries a value from the first to the second:
 
@@ -245,12 +258,13 @@ interpreter to run it. `OnFailure` says what happens then:
 | `Reject` (default) | The client gets `500`. Keep this for a script that decides who may do what |
 | `Continue` | The request goes on as if the script had changed nothing |
 
-Clients never see the error. The server log has the full text, with the line of the script, and the
+Clients never see the error. The server log has the error, with the line of the script, and the
 [script status](#watching-scripts) has the last one. A script that runs too long is stopped, and the next request gets a
 fresh process.
 
 A problem with one script does not stop the server or the other scripts. If a script's settings are wrong, for example its
-file does not exist, it is left out, and endpoints that name it answer `503`.
+file does not exist, it is left out, and endpoints that name it answer `503`. So are all scripts of a language when a file named in its settings,
+such as `Executable`, does not exist. `OnFailure` does not apply to these.
 
 An endpoint's own `Hooks.DecisionTimeoutMs`, if you set it, should be longer than `TimeoutMs`. Otherwise it ends a slow
 request with `504` before `OnFailure` can act. `switchboard validate` warns about it.
@@ -330,7 +344,11 @@ An interpreter starts only if a script uses it.
 ```
 
 The first start creates the environment and installs the packages, which can take a minute. Later starts use what is there. To
-install a changed `requirements.txt`, delete the environment's directory and restart.
+install a changed `requirements.txt`, delete the contents of the environment's directory and restart.
+
+If the installation fails, the server logs a warning and starts without the missing packages, and scripts that import them
+fail. Fix the cause, delete the contents of the directory, and restart: the installation is not tried again while there is an
+environment in it.
 
 **JavaScript.** Put a `package.json` in the script directory:
 
@@ -338,7 +356,8 @@ install a changed `requirements.txt`, delete the environment's directory and res
 "JavaScript": { "PackageFile": "./scripts/package.json" }
 ```
 
-The first start runs `npm install`. To install changed packages, delete `node_modules` and restart.
+The first start runs `npm install` without development packages, or `npm ci` if there is a `package-lock.json`. To install changed packages, delete `node_modules` and restart. If the installation fails, the
+scripts of the language fail until a restart installs them; the log says so.
 
 The server does not accept requests until its packages are installed.
 
@@ -356,12 +375,12 @@ services:
       - ./scripts/:/app/scripts/
 ```
 
-The compose files in [`Docker/`](../Docker) do this already, with two sample scripts. To try one, add it to the `Scripting`
-section of `Docker/sb.json`.
+The `compose*.yaml` files in [`Docker/`](../Docker) do this already, with two sample scripts. To try one, add it to the
+`Scripting` section of the settings file that your compose file mounts, which is `Docker/sb.json` for `compose.yaml`.
 
-If you install packages, also mount a directory for them, so a new container does not install them again. For Python, for
-example, mount `./venv/:/app/venv/` and set `VirtualEnvironmentPath` to `/app/venv/env`. The environment must be a directory
-that does not exist yet, which is why it is one level below the mounted one.
+If you install packages, also mount a directory for them, so a new container does not install them again. For Python,
+mount `./venv/:/app/venv/` and set `VirtualEnvironmentPath` to `/app/venv`. JavaScript packages are installed next to
+`package.json`, so they are kept when that file is in the mounted `scripts` directory.
 
 ## Watching scripts
 
@@ -376,7 +395,7 @@ and failures, and last error.
 
 | Metric | Labels | Description |
 |---|---|---|
-| `switchboard_script_invocations_total` | `script`, `language`, `stage` (`request`, `response`), `outcome` (`ok`, `error`, `timeout`, `invalid_result`) | Calls |
+| `switchboard_script_invocations_total` | `script`, `language`, `stage` (`request`, `response`), `outcome` (`ok`, `error`, `timeout`, `invalid_result`, or `cancelled` when the client left first) | Calls |
 | `switchboard_script_duration_seconds` (histogram) | `script`, `language`, `stage` | Time per call, including the wait for a free process |
 
 Scripts run as [hooks](POLICIES.md#hooks), so the `switchboard_hook_*` metrics count them too.

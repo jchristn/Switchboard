@@ -31,6 +31,7 @@ namespace Switchboard.Scripting
         private const string _Ok = "ok";
         private const string _Error = "error";
         private const string _Timeout = "timeout";
+        private const string _Cancelled = "cancelled";
         private const int _MaxLoggedCharacters = 4096;
         private const int _MaxStatusCharacters = 256;
 
@@ -288,9 +289,9 @@ namespace Switchboard.Scripting
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                // The client went away, or the endpoint's DecisionTimeoutMs passed: the gateway reports it.
-                outcome = _Timeout;
-                error = "the call was cancelled, or ran past the endpoint's hook timeout";
+                // The client went away, or the endpoint's DecisionTimeoutMs passed: the gateway reports it, and it is not a
+                // failure of the script.
+                outcome = _Cancelled;
                 throw;
             }
             catch (Exception e)
@@ -305,7 +306,8 @@ namespace Switchboard.Scripting
             }
             finally
             {
-                entry.RecordCall(error);
+                if (outcome == _Cancelled) entry.RecordCancelled();
+                else entry.RecordCall(error);
                 ScriptTelemetry.Record(entry.Settings.Name, entry.Settings.Language.ToString(), stage, outcome, Stopwatch.GetElapsedTime(started).TotalSeconds);
             }
         }

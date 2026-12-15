@@ -25,6 +25,7 @@ namespace Switchboard.Scripting
         #region Private-Members
 
         private readonly PythonRunner _Runner;
+        private volatile bool _Starting = false;
 
         #endregion
 
@@ -51,7 +52,15 @@ namespace Switchboard.Scripting
             // What scripts print is logged by the script host with the name of the script.
             _Runner.Logging.LogConsoleOutput = false;
             _Runner.Logging.LogErrorOutput = false;
-            if (logging != null) _Runner.Logging.Logger = (severity, message) => logging.Debug(message);
+            if (logging != null)
+            {
+                _Runner.Logging.Logger = (severity, message) =>
+                {
+                    // Packages that could not be installed. The script host reports the failures of a script itself.
+                    if (_Starting && severity >= PythonSharp.Severity.Warn) logging.Warn(message);
+                    else logging.Debug(message);
+                };
+            }
         }
 
         #endregion
@@ -59,9 +68,19 @@ namespace Switchboard.Scripting
         #region Public-Methods
 
         /// <inheritdoc />
-        public Task StartAsync(CancellationToken token)
+        public async Task StartAsync(CancellationToken token)
         {
-            return _Runner.StartAsync(token);
+            _Starting = true;
+            _Runner.Logging.LogErrorOutput = true;
+            try
+            {
+                await _Runner.StartAsync(token).ConfigureAwait(false);
+            }
+            finally
+            {
+                _Runner.Logging.LogErrorOutput = false;
+                _Starting = false;
+            }
         }
 
         /// <inheritdoc />

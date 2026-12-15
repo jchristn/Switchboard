@@ -43324,7 +43324,7 @@
             <param name="script">Name of the script.</param>
             <param name="language">Language.</param>
             <param name="stage"><c>request</c> or <c>response</c>.</param>
-            <param name="outcome"><c>ok</c>, <c>error</c>, <c>timeout</c>, or <c>invalid_result</c>.</param>
+            <param name="outcome"><c>ok</c>, <c>error</c>, <c>timeout</c>, <c>invalid_result</c>, or <c>cancelled</c>.</param>
             <param name="seconds">Duration in seconds.</param>
         </member>
         <member name="T:Switchboard.Core.Telemetry.SharedStateTelemetry">

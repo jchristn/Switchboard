@@ -588,7 +588,7 @@ models (`Scripting/`), `ScriptTelemetry`, and `GET /scripts`; it has no interpre
   registers each script under its name in `Callbacks.DecisionHandlers` and `Callbacks.ResponseTransforms`, and sets
   `daemon.ScriptHost`. A script with a configuration error is left out; its endpoints answer `503`.
 - `ScriptInput` builds the JSON a script gets, `ScriptOutput` checks what it returns (unknown fields fail), and
-  `ScriptException.Outcome` (`error`, `timeout`, `invalid_result`) feeds the metrics. `OnFailure` decides between `500` and going on.
+  `ScriptException.Outcome` (`error`, `timeout`, `invalid_result`) feeds the metrics (`cancelled` when the client left, which is no failure). `OnFailure` decides between `500` and going on.
 - The `Scripting` section changes only in the settings file: `PUT /settings` answers `400` when it differs, and the values of
   `EnvironmentVariables` are masked. Never add a way to set scripts or interpreters over the API.
 - To add a language: a `ScriptLanguageEnum` value, a settings class and `ScriptingSettings.ForLanguage`, a runner, and the

@@ -15,7 +15,7 @@ namespace Switchboard.Core.Telemetry
         #region Private-Members
 
         private static readonly Counter<long> _InvocationsTotal = SwitchboardTelemetry.Meter.CreateCounter<long>(
-            "switchboard_script_invocations_total", "{invocation}", "Script calls, by script, language, stage (request, response), and outcome (ok, error, timeout, invalid_result).");
+            "switchboard_script_invocations_total", "{invocation}", "Script calls, by script, language, stage (request, response), and outcome (ok, error, timeout, invalid_result, cancelled).");
         private static readonly Histogram<double> _DurationSeconds = SwitchboardTelemetry.Meter.CreateHistogram<double>(
             "switchboard_script_duration_seconds", "s", "Time a script call took in seconds, including the wait for a free worker, by script, language, and stage.");
 
@@ -29,7 +29,7 @@ namespace Switchboard.Core.Telemetry
         /// <param name="script">Name of the script.</param>
         /// <param name="language">Language.</param>
         /// <param name="stage"><c>request</c> or <c>response</c>.</param>
-        /// <param name="outcome"><c>ok</c>, <c>error</c>, <c>timeout</c>, or <c>invalid_result</c>.</param>
+        /// <param name="outcome"><c>ok</c>, <c>error</c>, <c>timeout</c>, <c>invalid_result</c>, or <c>cancelled</c>.</param>
         /// <param name="seconds">Duration in seconds.</param>
         public static void Record(string script, string language, string stage, string outcome, double seconds)
         {

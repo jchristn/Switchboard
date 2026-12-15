@@ -313,6 +313,29 @@ namespace Test.Shared
                     Check.Equal(1, counter.Count(rig.Language + "|response|error"), "response");
                 });
 
+            Both(cases, "ClientLeaves", "A client that leaves during a call is counted as cancelled, not as a failure of the script",
+                "import time\ndef process(req):\n  if req['query'].get('wait'): time.sleep(1.5)",
+                "async function process(req) { if (req.query.wait) await new Promise(r => setTimeout(r, 1500)); }",
+                settings =>
+                {
+                    settings.Scripting.Scripts[0].Name = "left-" + settings.Scripting.Scripts[0].Language;
+                    settings.Endpoints[0].Hooks.DecisionHandler = settings.Scripting.Scripts[0].Name;
+                }, async rig =>
+                {
+                    using ScriptCounter counter = new ScriptCounter("left-" + rig.Language);
+                    await rig.GetAsync("/s/text").ConfigureAwait(false);
+                    using (CancellationTokenSource leave = new CancellationTokenSource(300))
+                    {
+                        await Check.ThrowsAsync<OperationCanceledException>(() => _Http.GetAsync(rig.Harness.Url("/s/text?wait=1"), leave.Token), "the client gives up").ConfigureAwait(false);
+                    }
+
+                    for (int i = 0; i < 100 && rig.Status().Invocations < 2; i++) await Task.Delay(50).ConfigureAwait(false);
+                    ScriptStatus status = rig.Status();
+                    Check.Equal("2|0|Ready", status.Invocations + "|" + status.Failures + "|" + status.State, "status");
+                    Check.Equal(1, counter.Count(rig.Language + "|request|cancelled"), "metric");
+                    Check.Equal(200, (await rig.GetAsync("/s/text").ConfigureAwait(false)).Status, "the next request");
+                });
+
             Both(cases, "MissingInterpreter", "Without its interpreter a script fails by its OnFailure, and the gateway still starts",
                 "def process(req):\n  pass",
                 "function process(req) { }",

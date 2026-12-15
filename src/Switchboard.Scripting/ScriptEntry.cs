@@ -57,6 +57,11 @@ namespace Switchboard.Scripting
             }
         }
 
+        internal void RecordCancelled()
+        {
+            lock (_Lock) _Status.Invocations++;
+        }
+
         internal ScriptStatus GetStatus()
         {
             lock (_Lock)

@@ -36,6 +36,7 @@ database change is made. See [SCRIPTING.md](docs/SCRIPTING.md) and
   dependencies.
 - The server image now has Python 3 (with `venv` and `pip`) and Node.js 24 (with `npm`), and is about 260 MB larger. The compose
   files mount `Docker/scripts/`, which has two samples.
+- `Docker/compose-up.sh`, `compose-down.sh`, and `run.sh` had Windows line endings, which Linux shells refuse.
 
 ### Changes in v7.4.1
 
