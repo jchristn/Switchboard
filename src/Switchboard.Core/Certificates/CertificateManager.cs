@@ -82,6 +82,7 @@ namespace Switchboard.Core.Certificates
         private readonly ConcurrentDictionary<string, Lazy<Task<Entry?>>> _InFlight = new ConcurrentDictionary<string, Lazy<Task<Entry?>>>(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, SemaphoreSlim> _NameLocks = new ConcurrentDictionary<string, SemaphoreSlim>(StringComparer.Ordinal);
         private readonly List<DefaultTarget> _Defaults = new List<DefaultTarget>();
+        private readonly ConcurrentDictionary<string, HashSet<string>> _ListenerNames = new ConcurrentDictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         private readonly Func<SslCertificateSelectionContext, CancellationToken, ValueTask<SslStreamCertificateContext?>> _Selector;
         private readonly Dictionary<string, string> _PendingErrors = new Dictionary<string, string>(StringComparer.Ordinal);
 
@@ -291,7 +292,8 @@ namespace Switchboard.Core.Certificates
                 return entry.Context;
             }
 
-            if (_Certificates.OnDemand.Enable && CertificateNames.IsValidCertificateName(name) && !CertificateNames.IsWildcard(name) && !_Disposed)
+            if (_Certificates.OnDemand.Enable && CertificateNames.IsValidCertificateName(name) && !CertificateNames.IsWildcard(name) && !_Disposed
+                && !CoveredByListenerCertificate(name))
             {
                 Entry? issued = await OnDemandAsync(name, token).ConfigureAwait(false);
                 if (issued != null)
@@ -1306,6 +1308,48 @@ namespace Switchboard.Core.Certificates
             {
                 Interlocked.Exchange(ref LastUsedTicks, now.Ticks);
             }
+        }
+
+        // True when a TLS listener's own certificate (its PfxCertificateFile, the Acme certificate or its placeholder,
+        // or the internal default) already names the server name, so on-demand TLS does not issue a second one for it.
+        private bool CoveredByListenerCertificate(string name)
+        {
+            List<X509Certificate2> own = new List<X509Certificate2>();
+            lock (_StateLock)
+            {
+                foreach (DefaultTarget d in _Defaults)
+                {
+                    X509Certificate2? c = d.Ssl.SslCertificate;
+                    if (c != null) own.Add(c);
+                }
+            }
+
+            string? wildcard = CertificateNames.WildcardFor(name);
+            foreach (X509Certificate2 c in own)
+            {
+                HashSet<string> names;
+                try
+                {
+                    names = _ListenerNames.GetOrAdd(c.Thumbprint, _ => NamesOf(c));
+                }
+                catch (CryptographicException)
+                {
+                    continue;
+                }
+                if (names.Contains(name) || (wildcard != null && names.Contains(wildcard))) return true;
+            }
+            if (_ListenerNames.Count > 64) _ListenerNames.Clear();
+            return false;
+        }
+
+        private static HashSet<string> NamesOf(X509Certificate2 certificate)
+        {
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            X509SubjectAlternativeNameExtension? san = certificate.Extensions.OfType<X509SubjectAlternativeNameExtension>().FirstOrDefault();
+            if (san == null) return names;
+            foreach (string dns in san.EnumerateDnsNames()) names.Add(CertificateNames.Normalize(dns));
+            foreach (IPAddress ip in san.EnumerateIPAddresses()) names.Add(CertificateNames.Normalize(ip.ToString()));
+            return names;
         }
 
         private sealed class DefaultTarget

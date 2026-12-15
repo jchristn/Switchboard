@@ -49,7 +49,16 @@ namespace Switchboard.Core.Client.Implementations
             record.UpdatedUtc = DateTime.UtcNow;
             if (await _Database.ExistsAsync<AcmeRecord>(record.Id, token).ConfigureAwait(false))
                 return await _Database.UpdateAsync(record, token).ConfigureAwait(false);
-            return await _Database.InsertAsync(record, token).ConfigureAwait(false);
+            try
+            {
+                return await _Database.InsertAsync(record, token).ConfigureAwait(false);
+            }
+            catch (System.Data.Common.DbException)
+            {
+                // Another writer (an instance on the same database) may have inserted it between the check and the insert.
+                if (!await _Database.ExistsAsync<AcmeRecord>(record.Id, token).ConfigureAwait(false)) throw;
+                return await _Database.UpdateAsync(record, token).ConfigureAwait(false);
+            }
         }
 
         /// <summary>

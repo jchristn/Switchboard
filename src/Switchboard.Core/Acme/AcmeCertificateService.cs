@@ -71,6 +71,7 @@ namespace Switchboard.Core.Acme
         private readonly LoggingModule? _Logging;
         private readonly Func<AcmeClient> _ClientFactory;
         private readonly SemaphoreSlim _Gate = new SemaphoreSlim(1, 1);
+        private readonly SemaphoreSlim _AccountGate = new SemaphoreSlim(1, 1);
         private readonly object _StateLock = new object();
         private readonly CancellationTokenSource _Stop = new CancellationTokenSource();
         private readonly SemaphoreSlim _WakeSignal = new SemaphoreSlim(0, 1);
@@ -791,6 +792,21 @@ namespace Switchboard.Core.Acme
         }
 
         private async Task<AcmeAccount> GetAccountAsync(AcmeClient client, CancellationToken token)
+        {
+            // One at a time: the listener certificate and per-name certificates (CertificateManager) order through this
+            // service concurrently, and both would otherwise create and store an account on a fresh database.
+            await _AccountGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                return await GetOrCreateAccountAsync(client, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                _AccountGate.Release();
+            }
+        }
+
+        private async Task<AcmeAccount> GetOrCreateAccountAsync(AcmeClient client, CancellationToken token)
         {
             AcmeAccount? account = null;
             try

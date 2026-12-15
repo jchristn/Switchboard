@@ -512,6 +512,63 @@ In-house RFC 8555 client for `SwitchboardSettings.Acme` (`AcmeSettings`), create
   `offline: true` and only when a chain is set; stapling would need Watson to accept a caller-built context or an
   online flag.
 
+### Per-name certificates (`Switchboard.Core/Certificates`, namespace `Switchboard.Core.Certificates`, 7.4.0)
+
+`SwitchboardSettings.Certificates` (`CertificatesSettings`: `HostNames`, `Issuer`, `IssuerRules`, `MaxCertificates`,
+`CheckIntervalSeconds`, `OnDemand` = `OnDemandTlsSettings`, `InternalCa` = `InternalCaSettings`; `IsActive`, not
+serialized). User guide: `docs/CERTIFICATES.md`; local stack: `Docker/tls-local/`.
+
+- `CertificateManager` (`SwitchboardDaemon.Certificates`, created in `InitializeGlobals` after ACME when
+  `Certificates.IsActive`, `InitializeAsync` there, `Start` with the ACME loop, disposed before ACME; it needs the
+  `TokenCipher`). `InitializeAsync`: load or create the internal CA (`internal-ca:root` and
+  `internal-ca:intermediate` in `acme_records`, insert-if-absent so instances agree on one root), load
+  `tls_certificates`, issue missing configured names, give TLS targets without `PfxCertificateFile` or ACME an
+  internal default leaf (localhost, loopback, the listener host name; a placeholder without the CA), then set
+  Watson 8.1's `SslSettings.CertificateSelector` on every target (`SelectTargets`: `Ssl.Enable` listeners and
+  `Management.Ssl`). `SelectAsync(sni, localAddress, token)`: exact name (or the local IP without SNI), wildcard
+  one label up, then on demand, else null (Watson serves `SslCertificate`/`SslCertificateChain`). Contexts are
+  built once per certificate (`SslStreamCertificateContext.Create(leaf, intermediates, offline: true)`). On demand:
+  database lookup first (another instance may have issued it), then `OnDemandTlsGate.CheckAsync`, the rate slot,
+  `EnforceLimitAsync` (evicts the least recently used on-demand record), and one coalesced issuance per name
+  (`_InFlight` lazy tasks on the manager's stop token; the handshake waits `HandshakeTimeoutMs`). Renewal loop every
+  `CheckIntervalSeconds`: reload changed records, rotate the intermediate with a third left, renew due records
+  (internal: a third left; ACME: `RenewBeforeDays` or the ARI time via `AcmeCertificateService.GetRenewalInfoAsync`),
+  backoff `max(60, Acme.RetryAfterFailureSeconds)` from `LastAttemptUtc`. `RenewAsync` (throws
+  `CertificateIssuanceException`), `DeleteAsync`, `RootCertificatePem`, `Status` (`TlsStatus`). ACME issuance goes
+  through `AcmeCertificateService.OrderPfxAsync(names, replaces, token)` (same account, challenge type, and
+  challenge providers). Keys are encrypted with `TokenCipher` under id `tls:` + name. `LastUsedUtc` is written at
+  most hourly.
+- `OnDemandTlsGate` (internal): `AllowedNames` AND `AskUrl` (`GET ?domain=`, only 200) AND the host hook
+  (`SwitchboardHostOptions.OnDemandTlsAllowed`); with none, only names an `IssuerRules` entry sends to `Internal`.
+  Fails closed; per-minute window; concurrency semaphore; negative cache (refusals and failures, capped at
+  `MaxNegativeEntries`).
+- `InternalCertificateAuthority` (public static): root (P-384, path length 1), intermediate (P-256, path length
+  0, EKU serverAuth, critical name constraints from `PermittedNames`, DER built with `System.Formats.Asn1`), server
+  leaf (P-256, SAN DNS and IP, 16-byte serial, backdated 5 minutes, never past the intermediate; PKCS#12 with the
+  intermediate), `Permits` (RFC 5280 semantics), `RenewalDue` (a third left).
+- `CertificateNames` (public static): normalization, `IsValidCertificateName`, wildcard for a name, the pattern
+  syntax (`*.suffix` any depth, `IP`, IP, CIDR), `IssuerFor`.
+- `CertificatesSettingsValidator.Validate(certificates, acme, hostGate)` (`ListenerValidationIssue`s), used by
+  `ConfigurationValidator`, the daemon's startup log, and `PUT /settings` (errors refuse). Codes
+  `InvalidCertificateSettings`, `CertificateInternalCaDisabled`, `CertificateAcmeDisabled`,
+  `CertificateNameNotCertifiable`, `OnDemandTlsWithoutGate`.
+- Storage: `tls_certificates` (both drivers, `CREATE TABLE IF NOT EXISTS`; `TlsCertificateRecord`, key `name`,
+  `EncryptedPfx` never serialized), `EnumerationTable` entry with `issuer`/`source` filters
+  (`TlsCertificateEnumerationQuery`); client `SwitchboardClient.TlsCertificates` (`ITlsCertificateMethods`).
+- Watson's `SslSettings` has no `[JsonIgnore]` on `CertificateSelector`: every serializer of settings registers
+  `Settings/CertificateSelectorJsonConverter` (writes null, skips on read): management `_JsonOptions` and
+  `CreateSerializer`, Server `SettingsFileLoader`, Test.Shared `SettingsFileFixture`, Test.BenchmarkHost.
+- Management: `ManagementService.Certificates.cs` (`GET /tls`, `GET /tls/root-ca` PEM or 409, `GET /tls/certificates`
+  and `POST .../enumerate`, `GET`/`DELETE /tls/certificates/{name}`, `POST .../{name}/renew`; reads need
+  authentication, renew and delete an administrator). `PUT /settings` replaces `Certificates` only when the body
+  names it (restart required). OpenAPI: `SwitchboardOpenApiDocumentGenerator.Certificates.cs`.
+- Telemetry: `switchboard_tls_certificate_selections_total{result}`, `switchboard_tls_on_demand_total{result}`,
+  `switchboard_tls_certificate_issuances_total{issuer,result}` (`TelemetryLabels.TlsSelection`, `TlsOnDemand`).
+- Tests: `V74CertificateSuites.cs` (`V74Unit_Certificates`: names, patterns, CA chain and constraints, the gate,
+  the manager on a `TempDatabase` with a movable clock) and `.Integration.cs` (`V74Int_Certificates`: `SslStream`
+  probes with SNI against real listeners, on-demand through the internal CA and through Pebble, the ask URL, two
+  instances on one database, HTTP/2, the routes).
+
 ### Configuration
 
 Settings are configured via JSON files (typically `sb.json`) or programmatically via `SwitchboardSettings`.
@@ -562,6 +619,7 @@ Key configuration areas:
 - **ResponseCache**: response cache store (`Memory` with `MemoryMaxBytes`, `PepperX` with `Url`, `Container`,
   `TimeoutMs`, or `Redis` with `Endpoint`, `Password`, `Database`, `KeyPrefix`, `TimeoutMs`); restart required
 - **Acme**: automatic TLS (`Enable`, `DirectoryUrl`, `AcceptTermsOfService`, `HostNames`, ...); restart required
+- **Certificates** (7.4.0): per-name certificates chosen by SNI, on-demand TLS, and the internal CA; restart required
 - **RequestHistory**: capture switches and body limits, `RetentionDays`, `MaxRecords`, `CleanupIntervalSeconds`,
   `QueueCapacity`, `BatchSize`, `BatchMaxWaitMs`
 - **ManagementHistory** (`Settings/ManagementHistorySettings.cs`): management API call history; applies immediately

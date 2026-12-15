@@ -461,6 +461,32 @@ namespace Test.Shared
                     Check.Equal(1L, after.OnDemand.NegativeCacheHits, "then served from the negative cache");
                 }),
 
+                PolicyTestKit.AsyncCase(s, "OnDemandSkipsListenerNames", "On-demand TLS does not issue for a name the listener's own certificate already covers (exact or wildcard); other names are issued", async () =>
+                {
+                    DateTime now = DateTime.UtcNow;
+                    using X509Certificate2 root = InternalCertificateAuthority.CreateRoot("Listener Root", 3650, now);
+                    using X509Certificate2 inter = InternalCertificateAuthority.CreateIntermediate(root, "Listener Intermediate", 365, null, now);
+                    X509Certificate2 own = AcmeCertificates.Load(InternalCertificateAuthority.IssueServerCertificate(inter, new List<string> { "www.localtest.me", "*.static.localtest.me" }, 30, now));
+                    await using ManagerRig rig = await ManagerRig.CreateAsync(c =>
+                    {
+                        c.InternalCa.Enable = true;
+                        c.OnDemand.Enable = true;
+                        c.IssuerRules.Add(new CertificateIssuerRule("*.localtest.me", CertificateIssuerEnum.Internal));
+                    }, settings =>
+                    {
+                        HttpListenerSettings tls = new HttpListenerSettings("tls", "*", 18443, true);
+                        tls.Ssl.PfxCertificateFile = "./own.pfx";
+                        tls.Ssl.SslCertificate = own;
+                        settings.Listeners.Http.Add(tls);
+                    });
+                    await rig.Manager.InitializeAsync();
+                    Check.True(await rig.Manager.SelectAsync("WWW.localtest.me", null, CancellationToken.None) == null, "exact name on the listener certificate: served by it");
+                    Check.True(await rig.Manager.SelectAsync("a.static.localtest.me", null, CancellationToken.None) == null, "wildcard on the listener certificate: served by it");
+                    Check.Equal(0L, rig.Manager.Status().OnDemand.Issued, "nothing issued for them");
+                    Check.True(await rig.Manager.SelectAsync("other.localtest.me", null, CancellationToken.None) != null, "another name is issued");
+                    Check.Equal(1L, rig.Manager.Status().OnDemand.Issued, "one issued");
+                }),
+
                 PolicyTestKit.AsyncCase(s, "OnDemandLimits", "MaxIssuancesPerMinute defers issuance; MaxCertificates evicts the least recently used on-demand certificate and never a configured one", async () =>
                 {
                     await using ManagerRig rig = await ManagerRig.CreateAsync(c =>
@@ -584,6 +610,17 @@ namespace Test.Shared
                     Check.False(EnumerationQueryParser.TryParse(new System.Collections.Specialized.NameValueCollection { { "issuer", "letsencrypt" } }, out TlsCertificateEnumerationQuery _, out string? error), "bad issuer");
                     Check.Contains(error!, "issuer", "names the parameter");
                     Check.False(EnumerationQueryParser.TryParse(new System.Collections.Specialized.NameValueCollection { { "source", "1" } }, out TlsCertificateEnumerationQuery _, out _), "numbers are not enum names");
+                }),
+
+                PolicyTestKit.AsyncCase(s, "AcmeRecordWriteRace", "Concurrent writes of one new ACME record (the account on a fresh database, written by the listener certificate and per-name orders at once) all succeed", async () =>
+                {
+                    await using TempDatabase db = await TempDatabase.CreateAsync();
+                    Task[] writes = Enumerable.Range(0, 16)
+                        .Select(i => Task.Run(() => db.Client.AcmeRecords.WriteAsync(new AcmeRecord("account:race", "{\"n\":" + i + "}"))))
+                        .ToArray();
+                    await Task.WhenAll(writes);
+                    AcmeRecord stored = (await db.Client.AcmeRecords.GetAsync("account:race"))!;
+                    Check.Contains(stored.Value, "\"n\":", "one record stored");
                 }),
 
                 PolicyTestKit.Case(s, "SelectorJson", "Settings JSON writes the installed selector as null and ignores it when read", () =>
