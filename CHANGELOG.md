@@ -6,9 +6,9 @@ v7.5.0
 
 ### Changes in v7.5.0
 
-Scripting: small Python and JavaScript programs that check, answer, or change the requests and responses of an endpoint. It is
-off until you configure a script. Settings files, clients, and embedding applications from v7.4.x keep working, and no
-database change is made. See [SCRIPTING.md](docs/SCRIPTING.md) and
+Released 2026-12-15. Scripting: small Python and JavaScript programs that check, answer, or change the requests and
+responses of an endpoint. It is off until you configure a script. Settings files, clients, and embedding applications from
+v7.4.x keep working, and no database change is made. See [SCRIPTING.md](docs/SCRIPTING.md) and
 [Upgrading from v7.4.x to v7.5.0](docs/MIGRATION.md#upgrading-from-v74x-to-v750).
 
 #### Scripting
@@ -53,8 +53,8 @@ database change is made. See [SCRIPTING.md](docs/SCRIPTING.md) and
 #### Documentation
 
 - Every guide was checked against the code, claim by claim, and corrected. The corrections that matter most: the default
-  credentials stay active when only `AdminToken` is changed, setting names in the load balancing guide, the order in which policies run, and what does not apply to
-  gRPC calls and WebSocket upgrades.
+  credentials stay active when only `AdminToken` is changed, setting names in the load balancing guide, the order in which
+  policies run, and what does not apply to gRPC calls and WebSocket upgrades.
 
 ### Changes in v7.4.1
 
