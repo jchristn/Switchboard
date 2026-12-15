@@ -82,6 +82,8 @@ no enterprise edition, and no feature held back: everything in this README, incl
   - [Retries and Timeouts](#retries-and-timeouts)
   - [Response Compression](#response-compression)
   - [Maintenance Mode and Error Templates](#maintenance-mode-and-error-templates)
+  - [Static Responses and Redirects](#static-responses-and-redirects)
+  - [Response Rules](#response-rules)
   - [Request History Redaction](#request-history-redaction)
   - [Origin Health Checks and Connections](#origin-health-checks-and-connections)
   - [HTTP/2, HTTP/3, and mTLS](#http2-http3-and-mtls)
@@ -271,6 +273,12 @@ change when upgrading ([MIGRATION.md](docs/MIGRATION.md#upgrading-from-v73x-to-v
 - **Wildcard certificates with DNS-01**: Cloudflare, Route 53, RFC 2136, a webhook, or your own `IDnsProvider` when
   embedding, with no extra dependencies; and ACME Renewal Information, so certificates renew when the CA suggests and
   are replaced at once when revoked ([details](#automatic-tls-acme--lets-encrypt)).
+- **Static responses and redirects**: serve `robots.txt`, `security.txt`, a `410 Gone` for a retired API, or a
+  moved-docs redirect straight from an endpoint, with no origin and with every endpoint policy applied
+  ([details](#static-responses-and-redirects)).
+- **Response rules**: turn an origin's `404` into a friendly page, hide origin error pages behind Switchboard's error
+  template, or fall back to another origin, decided after retries and before any byte reaches the client
+  ([details](#response-rules)).
 - **`switchboard proxy` and `switchboard validate`**: a working reverse proxy from one command with no settings file,
   and an offline check of `sb.json` for CI with readable or JSON output ([details](#command-line)).
 
@@ -632,7 +640,7 @@ Switchboard provides:
 Switchboard is **intentionally lightweight**. As of v7.4.0 it does not include:
 
 - ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](docs/POLICIES.md#grpc-proxying))
-- ❌ Body transformation from the settings file: the standalone server passes bodies through unchanged (headers and URLs can be rewritten). An application that embeds Switchboard can rewrite or filter request bodies (also while they stream), responses, server-sent events, and streamed bodies chunk by chunk or line by line in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
+- ❌ Body transformation from the settings file: the standalone server passes origin bodies through unchanged (headers and URLs can be rewritten; response rules can replace a whole response by status and headers, and endpoints can answer with a fixed body). An application that embeds Switchboard can rewrite or filter request bodies (also while they stream), responses, server-sent events, and streamed bodies chunk by chunk or line by line in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
 - ❌ Traffic mirroring or shadowing
 - ❌ OCSP stapling (Watson's TLS layer does not staple; automatic TLS handles revocation through ACME Renewal Information)
 - ❌ Service discovery through Consul or the Kubernetes API: origins are configured explicitly. An origin can expand its host name into one instance per A or AAAA address (`Connection.ExpandAddresses`) or discover its instances from DNS SRV records (`Connection.Srv`)

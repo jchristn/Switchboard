@@ -77,9 +77,24 @@ and the plan in `TLS_IMPROVEMENTS.md`.
   `switchboard validate [path] [--json]` checks a settings file without binding ports and exits 0 (valid), 1
   (errors), or 2 (unreadable file or bad usage); also `--help`, `help <topic>`, and `--version`. The new public
   `SwitchboardSettingsValidator.Validate` runs the same checks in process.
+- **Static response and redirect endpoints**: endpoint `Action` (`Proxy` default, `Respond`, `Redirect`) answers
+  from the endpoint itself after its policies (IP filter, maintenance, authentication, decision hook, rate limit, and
+  body size run first; CORS, response header rules, compression, and `RateLimit-*` headers still apply), with
+  templated bodies, headers, and `Location` (route parameters by name, including catch-alls, and `{status}`), escaped
+  for their context (JSON, HTML, URL parts, header values) and guarded against open redirects and header injection.
+  HEAD gets headers only. Such endpoints take no origins (`400 InvalidEndpointAction`). Analytics source `Static`,
+  counter `StaticResponses`, metric `switchboard_static_responses_total`, history tag `sb.action`.
+- **Response rules** (`ResponseRules` on endpoints, up to 32, first match wins): replace the final origin response
+  (after retries, failover, and stale-if-error) that matches a status list or range and an optional header condition
+  with a static response, a redirect, Switchboard's error template, or a single forward to another origin. The
+  origin body is discarded unread. Intercepted responses are never cached; an intercepted `5xx` still counts toward
+  passive ejection; gRPC and WebSockets are excluded. Analytics source `Intercepted`, counter `ResponseRuleMatches`,
+  metric `switchboard_response_rules_total`, history tags `sb.response_rule`, `sb.rule_action`, `sb.origin_status`.
+  New validation codes `InvalidEndpointAction`, `InvalidResponseRule`, `ResponseRuleOriginNotFound`,
+  `StaticEndpointIgnoredPolicy`, and `TemplateRouteParameterUnknown`.
 - **Dashboard**: Basic and forward authentication in the endpoint Authentication tab (passwords hashed by the server),
   a nested match expression editor with a readable summary, redaction rule editors and "Redacted" badges in request
-  details, Prometheus settings, the Hash and First available modes with a key editor, SRV discovery and wait-for-origin
+  details, Prometheus settings, an endpoint action selector with Respond and Redirect editors, Static and Redirect badges, a Response rules section, the Hash and First available modes with a key editor, SRV discovery and wait-for-origin
   fields, DNS-01 provider settings with the renewal information toggle, and the new ACME status rows. Strings in all
   14 languages. Version 7.4.0.
 - Postman examples and requests for every new route and policy field.
@@ -88,10 +103,11 @@ and the plan in `TLS_IMPROVEMENTS.md`.
 
 - New enum values were appended (`LoadBalancingMode`, `RequestKeySourceEnum`, match condition sources and
   operators); clients that switch over them should handle the new values.
-- `IEndpointPolicies` has new members (`Match`, `LoadBalancingKey`); a class outside Switchboard that implements it
+- `IEndpointPolicies` has new members (`Match`, `LoadBalancingKey`, `Action`, `Respond`, `Redirect`, `ResponseRules`); a class outside Switchboard that implements it
   must add them.
 - When several instances share a database, upgrade them all before using `Hash`, `FirstAvailable`, or the other new
-  settings: a 7.3.x instance does not know them.
+  settings: a 7.3.x instance does not know them (it would proxy a `Respond` or `Redirect` endpoint, which has no
+  origins, and answer `502`).
 - OCSP stapling is not available: Watson's TLS layer builds the certificate context offline. Revocation is handled
   through renewal information.
 - Management API consistency fixes:

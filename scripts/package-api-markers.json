@@ -28,6 +28,11 @@
     "T:Switchboard.Core.SwitchboardSettingsValidator",
     "F:Switchboard.Core.LoadBalancingMode.Hash",
     "P:Switchboard.Core.SwitchboardHostOptions.DnsProvider",
-    "P:Switchboard.Core.Settings.AcmeSettings.UseRenewalInfo"
+    "P:Switchboard.Core.Settings.AcmeSettings.UseRenewalInfo",
+    "T:Switchboard.Core.Policies.EndpointActionEnum",
+    "T:Switchboard.Core.Policies.StaticResponse",
+    "T:Switchboard.Core.Policies.RedirectResponse",
+    "T:Switchboard.Core.Policies.ResponseRule",
+    "P:Switchboard.Core.Policies.EndpointPolicySet.ResponseRules"
   ]
 }
