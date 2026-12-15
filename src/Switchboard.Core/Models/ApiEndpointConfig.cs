@@ -404,6 +404,40 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
+        /// What the endpoint does with a request its policies let through (7.4.0): <see cref="EndpointActionEnum.Proxy"/>
+        /// (the default) sends it to an origin; <see cref="EndpointActionEnum.Respond"/> answers it from <see cref="Respond"/>
+        /// and <see cref="EndpointActionEnum.Redirect"/> from <see cref="Redirect"/>, without an origin. Policies still apply
+        /// first (IP filter, maintenance, authentication, the decision hook, rate limit, body size), and the response gets
+        /// the endpoint's response decorations (request ID, CORS, response header rules, compression, rate limit headers).
+        /// An endpoint that does not proxy must not list origins.
+        /// </summary>
+        public EndpointActionEnum Action { get; set; } = EndpointActionEnum.Proxy;
+
+        /// <summary>
+        /// The response of an endpoint whose <see cref="Action"/> is <see cref="EndpointActionEnum.Respond"/> (7.4.0). Null
+        /// (the default) answers such an endpoint with an empty 200.
+        /// </summary>
+        public StaticResponse? Respond { get; set; } = null;
+
+        /// <summary>
+        /// The redirect of an endpoint whose <see cref="Action"/> is <see cref="EndpointActionEnum.Redirect"/> (7.4.0); required
+        /// by validation for that action. Default is null.
+        /// </summary>
+        public RedirectResponse? Redirect { get; set; } = null;
+
+        /// <summary>
+        /// Origin response interception (7.4.0): rules evaluated in order on the final origin response; the first whose
+        /// <c>Match</c> holds replaces the response (<see cref="ResponseRule"/>). Empty (the default) relays every response.
+        /// At most 32 entries (<see cref="Switchboard.Core.Policies.PolicyValidator.MaxResponseRules"/>); the management API
+        /// rejects more with 400. Null sets an empty list. Never null.
+        /// </summary>
+        public List<ResponseRule> ResponseRules
+        {
+            get => _ResponseRules;
+            set => _ResponseRules = value ?? new List<ResponseRule>();
+        }
+
+        /// <summary>
         /// Identifiers of the HTTP listeners (<c>Listeners.Http[].Id</c>) this endpoint serves. Empty (the default) serves
         /// every HTTP listener. A listener this instance does not have is not an error: the endpoint is inactive on such an
         /// instance. Stored in the <c>listeners</c> column. At most 64 entries
@@ -446,6 +480,7 @@ namespace Switchboard.Core.Models
         private List<PinningRule> _PinningRules = new List<PinningRule>();
         private EndpointHooksPolicy _Hooks = new EndpointHooksPolicy();
         private LoadBalancingKeyPolicy _LoadBalancingKey = new LoadBalancingKeyPolicy();
+        private List<ResponseRule> _ResponseRules = new List<ResponseRule>();
         private List<string> _Listeners = new List<string>();
 #nullable restore
 

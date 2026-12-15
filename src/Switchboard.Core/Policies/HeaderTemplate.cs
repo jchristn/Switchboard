@@ -30,6 +30,22 @@ namespace Switchboard.Core.Policies
         /// <returns>Expanded text; never null.</returns>
         public static string Expand(string? template, RequestFacts? facts, IDictionary<string, string?>? extra = null, bool forHeader = true)
         {
+            return Expand(template, facts, extra, forHeader ? (Func<string, string>)StripLineBreaks : null);
+        }
+
+        /// <summary>
+        /// Expand a template, passing every expanded value through an encoder (7.4.0), for example JSON or HTML escaping
+        /// of values inserted into a body. Literal template text is never encoded.
+        /// </summary>
+        /// <param name="template">Template; may be null (returns an empty string).</param>
+        /// <param name="facts">Request facts; may be null (request variables expand to empty).</param>
+        /// <param name="extra">Additional variables by name (without braces); may be null. They take precedence over the
+        /// built-in variables.</param>
+        /// <param name="encode">Encoder applied to each expanded value (never null when called); null inserts values as
+        /// they are.</param>
+        /// <returns>Expanded text; never null.</returns>
+        public static string Expand(string? template, RequestFacts? facts, IDictionary<string, string?>? extra, Func<string, string>? encode)
+        {
             if (String.IsNullOrEmpty(template)) return "";
             if (template.IndexOf('{') < 0) return template;
 
@@ -47,7 +63,7 @@ namespace Switchboard.Core.Policies
                         if (TryResolve(name, facts, extra, out string? value))
                         {
                             string v = value ?? "";
-                            if (forHeader) v = v.Replace("\r", "").Replace("\n", "");
+                            if (encode != null) v = encode(v) ?? "";
                             sb.Append(v);
                             i = close + 1;
                             continue;
@@ -99,9 +115,54 @@ namespace Switchboard.Core.Policies
             return true;
         }
 
+        /// <summary>
+        /// Determine whether a variable name (without braces) is one of the built-in variables or prefixed forms
+        /// (<c>{host}</c>, <c>{header:Name}</c>, <c>{route:name}</c>, ...), as opposed to a bare route parameter name.
+        /// </summary>
+        /// <param name="name">Variable name; may be null.</param>
+        /// <returns>True for a built-in variable.</returns>
+        public static bool IsBuiltIn(string? name)
+        {
+            return !String.IsNullOrEmpty(name) && IsKnown(name);
+        }
+
+        /// <summary>
+        /// The variable names a template references (without braces), in order, duplicates included. Literal braces that
+        /// cannot be variables (JSON objects, for example) are skipped as <see cref="Validate"/> skips them.
+        /// </summary>
+        /// <param name="template">Template; may be null.</param>
+        /// <returns>Names; never null.</returns>
+        public static List<string> VariableNames(string? template)
+        {
+            List<string> names = new List<string>();
+            if (String.IsNullOrEmpty(template)) return names;
+            int i = 0;
+            while (i < template.Length)
+            {
+                int open = template.IndexOf('{', i);
+                if (open < 0) break;
+                int close = template.IndexOf('}', open + 1);
+                if (close < 0) break;
+                string name = template.Substring(open + 1, close - open - 1);
+                if (!LooksLikeVariable(name))
+                {
+                    i = open + 1;
+                    continue;
+                }
+                if (name.Length > 0) names.Add(name);
+                i = close + 1;
+            }
+            return names;
+        }
+
         #endregion
 
         #region Private-Methods
+
+        private static string StripLineBreaks(string value)
+        {
+            return value.Replace("\r", "").Replace("\n", "");
+        }
 
         private static bool LooksLikeVariable(string name)
         {

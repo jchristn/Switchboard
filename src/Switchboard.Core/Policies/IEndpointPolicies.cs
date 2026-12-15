@@ -111,5 +111,33 @@ namespace Switchboard.Core.Policies
         /// it (<see cref="LoadBalancingKeyPolicy"/>; 7.4.0). Ignored by the other modes. Never null.
         /// </summary>
         LoadBalancingKeyPolicy LoadBalancingKey { get; set; }
+
+        /// <summary>
+        /// What the endpoint does with a request its policies let through (7.4.0): <see cref="EndpointActionEnum.Proxy"/>
+        /// (the default) sends it to an origin; <see cref="EndpointActionEnum.Respond"/> and
+        /// <see cref="EndpointActionEnum.Redirect"/> answer it from <see cref="Respond"/> or <see cref="Redirect"/> without an
+        /// origin. An endpoint that does not proxy must not list origins.
+        /// </summary>
+        EndpointActionEnum Action { get; set; }
+
+        /// <summary>
+        /// The response of an endpoint whose <see cref="Action"/> is <see cref="EndpointActionEnum.Respond"/> (7.4.0). Null
+        /// (the default) answers such an endpoint with an empty 200.
+        /// </summary>
+        StaticResponse? Respond { get; set; }
+
+        /// <summary>
+        /// The redirect of an endpoint whose <see cref="Action"/> is <see cref="EndpointActionEnum.Redirect"/> (7.4.0); required
+        /// by validation for that action. Default is null.
+        /// </summary>
+        RedirectResponse? Redirect { get; set; }
+
+        /// <summary>
+        /// Origin response interception (7.4.0): rules evaluated in order on the final origin response; the first whose
+        /// <c>Match</c> holds replaces the response (<see cref="ResponseRule"/>). Empty (the default) relays every response.
+        /// At most <see cref="Switchboard.Core.Policies.PolicyValidator.MaxResponseRules"/> entries; the management API
+        /// rejects more with 400.
+        /// </summary>
+        List<ResponseRule> ResponseRules { get; set; }
     }
 }
