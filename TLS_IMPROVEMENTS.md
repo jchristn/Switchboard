@@ -62,7 +62,7 @@ Group A is paused (see Grouping below).
 | Local automatic-TLS test setup (`Docker/` compose with Pebble and challtestsrv: HTTP-01, DNS-01 wildcard, on-demand with an ask service, internal CA), with a step-by-step README so the owner can test it without a public domain | ✅ Done: `Docker/tls-local/` (every README command run from a clean start) |
 | Full suite on PostgreSQL after the group B merge | ✅ 4043 total, 2 failures: a new test assumed SQLite (fixed), and the cache stale-while-revalidate case, a timing flake that predates group B (2 of 6 runs failed on the commit before it); its freshness window was widened |
 | Review stack: rebuilt images, HTTPS listener on port 19443 with per-name certificates, on-demand for `*.localtest.me`, and the internal CA; UX pass of the Certificates page and settings | ✅ Done; fixed the Renews column, which was always empty (new computed `RenewalDueUtc` on certificate records) |
-| Full suites on SQLite and PostgreSQL after the group A merge | 🔄 In flight |
+| Full suites on SQLite and PostgreSQL after the group A merge | ✅ SQLite 4072 total, 0 failures; PostgreSQL 4072 total, 1 failure: a TCP close-reason case where the health check marked the refusing origin unhealthy first (`NoHealthyOrigin`), no TCP code changed in 7.4.0, 23 / 23 on three reruns |
 | Publish Docker images (`jchristn77/switchboard:v7.4.0`, `switchboard-ui:v7.4.0`) and the NuGet package (`scripts/pack-release.sh`) | ⏳ Owner (not done by Claude) |
 
 ## Grouping
