@@ -13,25 +13,25 @@ Scoring:
 
 ## Status
 
-Built in **v7.4.0** (branch `v7.4.0-standalone-improvements`): every item that could be done by itself. The rest need
-to be done together for real value (see Grouping below).
+Built in **v7.4.0** (branch `v7.4.0-standalone-improvements`): every item that could be done by itself, and group B.
+Group A is paused (see Grouping below).
 
 | # | Item | Status |
 |---|---|---|
 | 1 | Forward authentication | ✅ Done in 7.4.0 |
-| 2 | On-demand TLS | ⏳ Not started (group A) |
+| 2 | On-demand TLS | ⏸️ Paused (group A): Watson 8.1.0 with the SNI certificate selector is released; the Switchboard part is not started |
 | 3 | DNS-01 challenges and wildcard certificates | ✅ Done in 7.4.0 |
 | 4 | Access log and history redaction | ✅ Done in 7.4.0 |
 | 5 | Hash-based load balancing | ✅ Done in 7.4.0 (with `FirstAvailable`) |
-| 6 | Static response and redirect endpoints | ⏳ Not started (group B) |
+| 6 | Static response and redirect endpoints | ✅ Done in 7.4.0 (endpoint `Action`: `Respond`, `Redirect`) |
 | 7 | Native Prometheus scrape endpoint | ✅ Done in 7.4.0 |
 | 8 | HTTP Basic authentication | ✅ Done in 7.4.0 |
 | 9 | OCSP stapling and certificate lifecycle hardening | 🟡 Partly done in 7.4.0: ACME Renewal Information and revocation-triggered renewal; OCSP stapling blocked on Watson |
 | 10 | DNS SRV discovery and hold-until-available | ✅ Done in 7.4.0 |
 | 11 | Command-line quick proxy and config validation | ✅ Done in 7.4.0 |
-| 12 | Origin response interception | ⏳ Not started (group B) |
+| 12 | Origin response interception | ✅ Done in 7.4.0 (endpoint `ResponseRules`) |
 | 13 | Composable match expressions | ✅ Done in 7.4.0 |
-| 14 | Internal certificate authority | ⏳ Not started (group A) |
+| 14 | Internal certificate authority | ⏸️ Paused (group A), with item 2 |
 
 ## v7.4.0 release progress
 
@@ -44,7 +44,7 @@ to be done together for real value (see Grouping below).
 | API docs and Postman coverage, Grafana query check, embedding guide check | ✅ Pass |
 | Version 7.4.0, package release notes and API markers, CHANGELOG, README, Docker Hub notes, compose tags | ✅ Done |
 | Full integration suite on SQLite | ✅ 4003 total, 3990 pass, 0 fail, 13 skipped (HTTP/3 on macOS, PepperX, Release-only) |
-| Full suite on PostgreSQL (the new `request_history.redactions` migration) | 🔄 In flight |
+| Full suite on PostgreSQL (the new `request_history.redactions` migration) | ✅ 4003 total, 3977 pass, 0 fail, 26 skipped |
 | Build server and dashboard Docker images locally (no push) and start the local stack | ✅ Done (review stack on ports 13000, 18000, 19000, 13001) |
 | Live smoke test of every feature over real HTTP (hash, match, Basic, forward auth, wait for origin, redaction, `/metrics`) | ✅ Pass |
 | Consistency audit: server vs Postman, OpenAPI, docs, dashboard client, C# client; body checks added to `check-api-docs.py` | ✅ Done (15 Postman bodies, docs that claimed case-insensitive bodies, broken README `sb.json` samples, OpenAPI field names and missing schemas, a dashboard settings-save bug) |
@@ -52,7 +52,12 @@ to be done together for real value (see Grouping below).
 | Visual QA script | ✅ 386 screenshots, 0 findings |
 | Management API fixes: `Database.Type` returned as a name (was a number, which the dashboard could not show or save); API origins default to a `GET` health check and healthy threshold 2, like the settings file | ✅ Done (server, schema defaults, dashboard, REST docs, CHANGELOG, MIGRATION, new `V74Unit_ApiConsistency` and `V74Int_ApiConsistency` suites) |
 | Origin create and edit dialog: 95% of the screen, a section list with one section at a time, two-column fields | ✅ Done (dashboard tests 1059 / 1059) |
-| Rebuild, rerun every check after the fixes, rebuild the local images | ⏳ Next |
+| Rebuild, rerun every check after the fixes, rebuild the local images | ✅ Done; three schema unit tests updated for computed `readOnly` properties |
+| Security: `Microsoft.Bcl.Cryptography` pinned to 10.0.16 (CVE-2026-128145); Docker images built on .NET runtime 10.0.16 | ✅ Done |
+| Group B: static response and redirect endpoints (6) and response rules (12), end to end | ✅ Merged; unit 2226 / 2226, new suites 36 / 36, Compat unchanged, dashboard 1081 / 1081, live demo on the review stack, UX pass (two spacing and heading fixes) |
+| Full suite on SQLite after the Group B merge | 🔄 In flight |
+| Group A: Watson 8.1.0 (`Settings.Ssl.CertificateSelector`, per-handshake certificate selection by SNI) | ✅ Released by the owner to NuGet (commit `5403102` on Watson `main`) |
+| Group A: per-host-name certificate store, SNI selection, on-demand TLS (2), internal CA (14) in Switchboard | ⏸️ Paused, awaiting the owner's go-ahead (Switchboard still references Watson 8.0.1) |
 | Publish Docker images (`jchristn77/switchboard:v7.4.0`, `switchboard-ui:v7.4.0`) and the NuGet package (`scripts/pack-release.sh`) | ⏳ Owner (not done by Claude) |
 
 ## Grouping
@@ -71,12 +76,16 @@ to be done together for real value (see Grouping below).
 
 ## What is left
 
-1. Group A: per-host-name certificate storage, SNI certificate selection in Watson, issuer abstraction, then on-demand
-   TLS (2) and the internal CA (14).
-2. Group B: static response and redirect endpoints (6), then origin response interception (12).
-3. OCSP stapling (rest of 9): needs Watson to accept a caller-built `SslStreamCertificateContext` (or an online
-   stapling flag) in `SslSettings`; Watson's internal `ServerCertificateProvider` builds the context with
-   `offline: true` and only when a chain is set. Low priority now that Let's Encrypt has ended OCSP.
+1. Group A in Switchboard: move to Watson 8.1.0 and install a certificate selector, per-host-name certificate
+   storage, an issuer abstraction, then on-demand TLS (2) and the internal CA (14). The Watson part (SNI selection,
+   asynchronous, HTTP/1.1, HTTP/2, and HTTP/3) is released in Watson 8.1.0.
+2. Group B follow-ups: response rules match status and headers only (no body inspection); `Forward` sends to one
+   named origin once, with no selection, retry, or failover, and is skipped for a streamed request body. History
+   tags and the `Template` `ErrorResponses` override are covered by unit tests only, and gRPC and WebSocket exclusion
+   is untested. Switching an endpoint to `Respond` or `Redirect` in the dashboard removes its origin mappings after a
+   warning in the form, with no separate confirmation.
+3. OCSP stapling (rest of 9): Watson 8.1.0's `CertificateSelector` returns a caller-built
+   `SslStreamCertificateContext`, so Switchboard can now build one with stapling (`offline: false`); not done. Low priority now that Let's Encrypt has ended OCSP.
 4. Follow-ups noted while building 7.4.0:
    - DNS-01 providers Cloudflare and Route 53 are tested against recorded request and response shapes only, not the
      live APIs; Azure DNS is not built in (use the webhook or an `IDnsProvider`).
@@ -150,7 +159,7 @@ only a URL; whether a failing auth service fails closed (default) or can be conf
 
 **Value 9 · Simplicity 5 · Total 14**
 
-**Status:** ⏳ Not started; group A.
+**Status:** ⏸️ Paused; group A. Watson 8.1.0 adds the asynchronous SNI certificate selector this needs; the Switchboard part is not started.
 
 **What.** When a TLS handshake arrives for a host name that has no certificate, Switchboard asks a configured
 check whether the name is allowed, obtains a certificate for it through ACME during the handshake, stores it, and
@@ -264,7 +273,7 @@ gives simple active/passive failover without priority tiers.
 
 **Value 6 · Simplicity 8 · Total 14**
 
-**Status:** ⏳ Not started; group B (build before item 12).
+**Status:** ✅ Done in 7.4.0: endpoint `Action` (`Proxy`, `Respond`, `Redirect`) with templated bodies, headers, and `Location`; endpoints that answer without an origin take no mappings (`400 InvalidEndpointAction`).
 
 **What.** An endpoint type that needs no origin: it answers with a configured status, headers, and body (templated
 like error templates), or with a redirect (`301`, `302`, `307`, `308`) to a templated URL.
@@ -406,7 +415,7 @@ warnings, and exits with a status code.
 
 **Value 6 · Simplicity 5 · Total 11**
 
-**Status:** ⏳ Not started; group B (after item 6).
+**Status:** ✅ Done in 7.4.0: endpoint `ResponseRules` (status and header match; `Respond`, `Redirect`, `Template`, `Forward` to one named origin), evaluated on the final response after retries and before the cache; intercepted responses are not cached and an intercepted `5xx` still counts toward ejection.
 
 **What.** Rules that match an origin's response (status code or range, header presence or value) and replace it:
 with an error template, a static response, a redirect, or a request to another origin or endpoint.
@@ -451,7 +460,7 @@ scripting language, which Switchboard deliberately does not ship.
 
 **Value 5 · Simplicity 4 · Total 9**
 
-**Status:** ⏳ Not started; group A.
+**Status:** ⏸️ Paused; group A, with item 2.
 
 **What.** Switchboard creates and keeps a private root and intermediate CA, issues certificates for `localhost`,
 private IPs, and internal names without any external service, and optionally serves an ACME directory so internal
