@@ -153,7 +153,7 @@ describe('EndpointsView with policies', () => {
     fireEvent.click(await screen.findByRole('radio', { name: 'Policies' }));
     fireEvent.click(screen.getByRole('tab', { name: /^Hooks/ }));
     const panel = screen.getByRole('tabpanel');
-    expect(panel).toHaveTextContent("Set by the application that embeds Switchboard; hooks run only in that application's process.");
+    expect(panel).toHaveTextContent('Scripts are chosen here. Other hooks are set by the application that embeds Switchboard.');
     expect(panel).toHaveTextContent('tenant-auth');
     expect(panel.querySelectorAll('input, select, textarea')).toHaveLength(0);
     fireEvent.click(screen.getByRole('tab', { name: /^Maintenance/ }));
@@ -375,6 +375,7 @@ describe('SettingsView with v6 settings', () => {
       cors: { enabled: false, allowedOrigins: [], allowedMethods: ['GET'], allowedHeaders: ['*'], exposedHeaders: [], allowCredentials: false, maxAgeSeconds: 600 },
       errorResponses: [],
       affinityCookieSecret: SECRET,
+      scripting: { scripts: [{ name: 'tenant', language: 'Python', file: 'tenant.py' }], python: { environmentVariables: { SB_KEY: SECRET } } },
       futureSetting: { a: 1 },
       restartRequiredSettings: ['Management.Hostname', 'Management.Port', 'Management.Ssl', 'Listeners'],
       runtimeEditableSettings: ['Forwarding', 'Cors', 'ErrorResponses', 'AffinityCookieSecret'],
@@ -793,6 +794,8 @@ describe('SettingsView with v6 settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
     expect(c.updateSettings.mock.calls[0][0].affinityCookieSecret).toBe('shared-secret-value');
+    // Scripts come only from the settings file (7.5.0); the server refuses a changed section.
+    expect(c.updateSettings.mock.calls[0][0]).not.toHaveProperty('scripting');
   });
 
   it('shows every section expanded with a titled heading and no collapse toggles', async () => {

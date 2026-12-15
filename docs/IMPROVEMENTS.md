@@ -5,7 +5,9 @@ or estimated effect on a named metric) and simplicity (size and risk). Each entr
 [`benchmarks/RESULTS.md`](../benchmarks/RESULTS.md) and, once built, the measured result. One change per round,
 compared with `compare` against the previous round on the same machine.
 
-Nothing here has been changed in the product yet. Product changes go through `V7_PLAN.md` like any other item.
+Items 1 and 2 were built in v7.0.0 (see [`RESULTS.md`](../benchmarks/RESULTS.md)), and the history writes in item 3
+are now batched (`RequestHistory.BatchSize`). Items 4 and 5 are open. The plan they went through is
+[`archive/V7_PLAN.md`](../archive/V7_PLAN.md).
 
 ## 1. Keep client connections alive on gateway listeners by default
 

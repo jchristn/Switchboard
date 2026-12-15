@@ -49,7 +49,9 @@
     "analytics": "Analytics",
     "analyticsTip": "Traffico, latenza, errori e connessioni di ogni listener, protocollo, endpoint e server di origine, con la cronologia richieste come prima scheda.",
     "certificates": "Certificati",
-    "certificatesTip": "Certificati TLS che questo server conserva per nome host: nomi configurati, certificati su richiesta, la CA interna, il rinnovo e il download della CA radice."
+    "certificatesTip": "Certificati TLS che questo server conserva per nome host: nomi configurati, certificati su richiesta, la CA interna, il rinnovo e il download della CA radice.",
+    "scripts": "Script",
+    "scriptsTip": "Script Python e JavaScript che esaminano e modificano richieste e risposte, con il loro stato e il numero di errori."
   },
   "topbar": {
     "roleAdmin": "Amministratore",
@@ -1520,7 +1522,7 @@
       "affinity": "Un cookie di affinità firmato mantiene ogni client sulla stessa origine.",
       "hosts": "Solo le richieste per i nomi Host elencati corrispondono a questo endpoint.",
       "headerRules": "Le regole sugli header aggiungono, impostano o rimuovono header di richiesta o di risposta.",
-      "hooks": "Gli hook dell'applicazione ospitante vedono le richieste o i messaggi WebSocket di questo endpoint.",
+      "hooks": "Uno script, o un hook dell'applicazione che incorpora Switchboard, vede le richieste o i messaggi WebSocket di questo endpoint.",
       "match": "Solo le richieste che soddisfano anche {{summary}} usano questo endpoint.",
       "respond": "Risponde con una risposta statica configurata; nessuna origine viene contattata.",
       "redirect": "Risponde con un reindirizzamento; nessuna origine viene contattata.",
@@ -3650,7 +3652,7 @@
       "compression": "Comprime le risposte dell'origine (Brotli, gzip, Deflate) per i client che la supportano e, facoltativamente, decomprime i corpi delle richieste compressi. Disattivata per impostazione predefinita.",
       "cache": "Memorizza le risposte dell'origine e risponde alle richieste ripetute dalla cache, seguendo Cache-Control, Expires, ETag, Last-Modified e Vary dell'origine.",
       "history": "Quante richieste di questo endpoint vengono salvate nella cronologia delle richieste.",
-      "hooks": "Hook di codice indicati dall'applicazione che incorpora Switchboard. Qui sono in sola lettura.",
+      "hooks": "Lo script eseguito per questo endpoint e gli hook di codice indicati dall'applicazione che incorpora Switchboard.",
       "responseRules": "Regole ordinate sulla risposta dell'origine: la prima che corrisponde la sostituisce con una pagina statica, un reindirizzamento o il modello di errore, oppure invia la richiesta a un'altra origine."
     },
     "badgeTips": {
@@ -3863,9 +3865,9 @@
       "alwaysRecordErrorsTip": "Registra ogni risposta 4xx e 5xx qualunque sia la frequenza di campionamento."
     },
     "hooks": {
-      "help": "Impostato dall'applicazione che incorpora Switchboard; gli hook vengono eseguiti solo nel processo di quell'applicazione.",
+      "help": "Gli script si scelgono qui. Gli altri hook sono impostati dall'applicazione che incorpora Switchboard.",
       "readOnly": "Sola lettura",
-      "readOnlyTip": "Gli hook si impostano nel codice dell'applicazione ospitante, nel suo file di impostazioni o tramite l'API di gestione. La dashboard non può modificarli e il salvataggio di questo endpoint li mantiene invariati. Qui si possono modificare solo le regole della modalità di risposta qui sotto.",
+      "readOnlyTip": "Gli hook dell'applicazione che incorpora Switchboard si impostano nel suo codice, nel suo file di impostazioni o con l'API di gestione. Salvando questo endpoint restano invariati. Qui si possono modificare lo script e le regole della modalità di risposta.",
       "none": "Nessun hook",
       "noneTip": "Nessun hook di decisione, nessun corpo della richiesta per un hook e nessun intercettore WebSocket. Le richieste passano solo per le policy integrate.",
       "notSet": "Non impostato",
@@ -3922,7 +3924,16 @@
       "addRule": "Aggiungi regola",
       "addRuleTip": "Aggiunge una regola in fondo all'elenco. Corrisponde a ogni tipo di contenuto finché non la modifichi.",
       "removeRuleTip": "Rimuovi questa regola.",
-      "rulesMax": "È stato raggiunto il massimo di {{max}} regole."
+      "rulesMax": "È stato raggiunto il massimo di {{max}} regole.",
+      "script": "Script",
+      "scriptTip": "Uno script Python o JavaScript che può rispondere a ogni richiesta di questo endpoint, modificarla o lasciarla passare, e modificarne le risposte.",
+      "scriptName": "Script da eseguire",
+      "scriptNone": "Nessuno",
+      "scriptNoneTip": "Nessuno script e nessun gestore delle decisioni.",
+      "scriptOther": "{{name}} (gestore dell'applicazione)",
+      "scriptOtherTip": "Un gestore delle decisioni dell'applicazione che incorpora Switchboard, oppure uno script che questo server non ha.",
+      "scriptBodyLimit": "Corpo della richiesta per lo script (byte)",
+      "scriptBodyLimitTip": "Dimensione massima del corpo della richiesta letto in memoria e passato allo script. Con 0 non riceve il corpo. Fino a 256 MiB."
     },
     "redaction": {
       "title": "Oscuramento della cronologia delle richieste",
@@ -6447,6 +6458,54 @@
     "pendingTip": "Nomi configurati che non hanno ancora un certificato. Vengono ritentati a ogni controllo; vedi l'ultimo errore per il motivo.",
     "lastError": "Ultimo errore: {{error}}",
     "lastErrorTip": "L'errore più recente dell'archivio dei certificati."
+  },
+  "scripts": {
+    "title": "Script",
+    "subtitle": "Python e JavaScript eseguiti per richieste e risposte",
+    "loadError": "Impossibile caricare gli script",
+    "refreshTip": "Ricarica lo stato degli interpreti e degli script.",
+    "viewTitle": "Script",
+    "interpreters": "Interpreti",
+    "interpreterTip": "Un interprete in uso su questo server, la sua versione e quanti script esegue contemporaneamente.",
+    "workers": "Processi: {{n}}",
+    "colName": "Nome",
+    "colNameTip": "Il nome che gli endpoint usano per eseguire lo script.",
+    "colLanguage": "Linguaggio",
+    "colLanguageTip": "L'interprete che esegue lo script.",
+    "colFile": "File",
+    "colFileTip": "Il file dello script, relativo alla directory degli script del suo linguaggio.",
+    "colRuns": "Eseguito per",
+    "colRunsTip": "Se lo script vede le richieste, le risposte o entrambe.",
+    "onRequest": "Richieste",
+    "onRequestTip": "Eseguito per ogni richiesta prima dell'invio a un'origine.",
+    "onResponse": "Intestazioni di risposta",
+    "onResponseTip": "Eseguito per ogni risposta, con stato e intestazioni.",
+    "onResponseBody": "Risposte",
+    "onResponseBodyTip": "Eseguito per ogni risposta, con stato, intestazioni e corpo.",
+    "colOnFailure": "In caso di errore",
+    "colOnFailureTip": "Cosa succede a una richiesta quando lo script non riesce.",
+    "failureReject": "Rispondi 500",
+    "failureContinue": "Continua senza",
+    "colState": "Stato",
+    "colStateTip": "Se lo script è stato caricato e se l'ultima chiamata è riuscita.",
+    "states": {
+      "Ready": "Pronto",
+      "Failed": "Non riuscito",
+      "NotLoaded": "Non caricato"
+    },
+    "stateTips": {
+      "Ready": "Lo script è stato caricato e l'ultima chiamata è riuscita.",
+      "Failed": "Lo script non è stato caricato oppure l'ultima chiamata non è riuscita.",
+      "NotLoaded": "Questo server non esegue lo script."
+    },
+    "colCalls": "Chiamate",
+    "colCallsTip": "Chiamate dall'avvio del server.",
+    "colFailures": "Errori",
+    "colFailuresTip": "Chiamate non riuscite dall'avvio del server.",
+    "colLastError": "Ultimo errore",
+    "colLastErrorTip": "L'ultimo errore. I dettagli sono nel log del server.",
+    "empty": "Nessuno script configurato",
+    "emptyHint": "Aggiungi gli script a Scripting nel file di impostazioni del server, poi riavvialo."
   },
   "apiDocs": {
     "tab": "Documentazione API",

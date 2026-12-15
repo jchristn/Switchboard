@@ -62,6 +62,8 @@ const META_KEYS = [
   'sharedStateStoreInUse',
   'learnedAffinityStoreInUse',
   'restartRequiredNote',
+  // Read only: the server takes scripts from its settings file alone (7.5.0).
+  'scripting',
 ];
 
 // Literal the server uses to mask stored secrets. Left untouched, it tells the

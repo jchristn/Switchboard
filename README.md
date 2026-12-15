@@ -17,7 +17,8 @@ endpoint's policies (API keys, JWT, rate limits, CORS, IP filters, retries, cach
 certificates, relays raw TCP connections for protocols such as Redis and PostgreSQL, and keeps request history and
 analytics in its own database, where the management API and a web dashboard in 14 languages can read them. You can run it as a container or a standalone
 server. You can also add the `SwitchboardApplicationProxy` NuGet package and run the same gateway inside your own
-.NET process, where your code decides, rewrites, and meters each request, WebSocket message, and TCP session.
+.NET process, where your code decides, rewrites, and meters each request, WebSocket message, and TCP session. And when a
+request needs a few lines of logic, you can [write them in Python or JavaScript](docs/SCRIPTING.md).
 
 It is meant for teams that want one front door for their services without putting together a separate reverse
 proxy, API gateway, TCP load balancer, and metrics pipeline. One container with a SQLite file is a complete
@@ -94,6 +95,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - [Contributing](#contributing)
 - [License](#license)
 - [Policy Reference](docs/POLICIES.md)
+- [Scripting with Python and JavaScript](docs/SCRIPTING.md)
 - [Embedding Switchboard](docs/EMBEDDING.md)
 - [Response Caching](docs/CACHING.md)
 - [Using Redis or PepperX](docs/REDIS_AND_PEPPERX.md)
@@ -114,6 +116,9 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - **One front door, not four products.** Reverse proxy, API gateway, TCP proxy, and response cache in one process: route
   by path, host, header, or client address, then apply API keys, JWT, Basic or forward authentication, rate limits, CORS,
   and IP filters.
+- **Script it in Python or JavaScript.** Put a small script on an endpoint to check, answer, or change its requests and
+  responses. It uses the packages you already know, reloads when you save it, and runs in a process that stays warm.
+  [Write one](docs/SCRIPTING.md).
 - **You can see what happened.** Searchable request history and analytics by endpoint and origin are stored in
   Switchboard's own database. OpenTelemetry, a Prometheus endpoint, and Grafana dashboards are there when you want them.
 - **Change it while it runs.** Origins, endpoints, and policies change through a web dashboard in 14 languages or a REST
@@ -251,6 +256,7 @@ with endpoints needs a `Listeners` section before v7 will start.
 | Caching and shared state | RFC 9111 response cache per endpoint (revalidation, `Vary`, stale-while-revalidate, stale-if-error, miss coalescing, purge API) in memory, Redis, or PepperX; rate limits and learned affinity (for example `MCP-Session-Id`) shared across instances ([CACHING.md](docs/CACHING.md), [REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)) |
 | Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags and redaction rules, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, a Prometheus scrape endpoint, syslog logging, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
 | Operations and dashboard | Management REST API with an OpenAPI document and Swagger UI; a separate OpenAPI 3.0.3 document and Swagger UI for your own routes; `switchboard validate` to check a settings file in CI and `switchboard proxy` to start without one; React dashboard in 14 languages (Arabic and Persian right to left) with dark mode, a setup wizard, and an API explorer; configuration in a JSON file and in SQLite or PostgreSQL, with API and dashboard changes applied live; liveness and readiness probes, instance drain, and graceful shutdown; several instances on one database ([DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md), [HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md)) |
+| Scripting | Python and JavaScript scripts per endpoint that answer, change, or refuse requests and change response headers and bodies; pip and npm packages; reload on change; a time limit, and a choice of what happens when a script fails; state in the dashboard, metrics, and logs ([SCRIPTING.md](docs/SCRIPTING.md)) |
 | Embedding and extensibility | The NuGet package with an explicit lifecycle (`SwitchboardHostOptions`, `StartAsync`, `StopAsync`) and configuration built in code; a decision hook that can allow, deny, answer, or rewrite each request and read small bodies; request body filters that inspect or refuse uploads as they stream; response and server-sent event transforms; WebSocket message interception; TCP session handlers; completion callbacks for metering and audit; origin drain from code ([EMBEDDING.md](docs/EMBEDDING.md)) |
 
 ---
@@ -347,7 +353,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 
 This table reflects the publicly documented capabilities of each project as of late 2026 and is meant as a
 starting point. Check each project's documentation for your version. Switchboard's own column lists only
-what ships in v7.4.1; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
+what ships in v7.5.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
 
 ---
 
@@ -377,13 +383,14 @@ Switchboard is a good fit for:
 - Proxying server-sent events, chunked responses, or WebSockets
 - Fronting a service that exposes several HTTP and raw TCP ports, such as a database or cache cluster
 - Issuing and validating API keys or JWTs at the edge
+- Adding your own logic to requests and responses with a short Python or JavaScript script
 - Embedding a gateway directly into your .NET application
 
 ---
 
 ## What It Doesn't Do
 
-As of v7.4.1, Switchboard does not include:
+As of v7.5.0, Switchboard does not include:
 
 **Protocols**
 
@@ -396,14 +403,16 @@ As of v7.4.1, Switchboard does not include:
 
 - Traffic mirroring (shadowing)
 - Body rewriting from settings. Headers, URLs, and whole responses can be changed from settings; editing the content of a
-  body takes [code in an embedding application](docs/EMBEDDING.md#response-transforms)
+  body takes [a script](docs/SCRIPTING.md) or [code in an embedding application](docs/EMBEDDING.md#response-transforms)
 - Serving files from a directory. An endpoint can return a [fixed response](#static-responses-and-redirects)
 - GraphQL federation
 
 **Extending it**
 
-- Scripts or plugins loaded by the standalone server. Custom logic is .NET code in an application that
-  [embeds Switchboard](docs/EMBEDDING.md)
+- Scripts for streams, WebSocket messages, or TCP connections. [Scripts](docs/SCRIPTING.md) see HTTP requests and whole
+  responses; the rest takes .NET code in an application that [embeds Switchboard](docs/EMBEDDING.md)
+- A sandbox for scripts: they run with the permissions of the server
+- Compiled plugins, such as .NET assemblies or WebAssembly, loaded by the standalone server
 
 **Identity and security**
 
@@ -439,16 +448,19 @@ Or via Package Manager Console:
 Install-Package SwitchboardApplicationProxy
 ```
 
+To run [Python and JavaScript scripts](docs/SCRIPTING.md#in-your-own-application) in your application, also add
+`SwitchboardApplicationProxy.Scripting`. The standalone server has it built in.
+
 ### Docker Images
 
 Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v7.4.1
+docker pull jchristn77/switchboard:v7.5.0
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v7.4.1
+docker pull jchristn77/switchboard-ui:v7.5.0
 ```
 
 Docker images:
@@ -701,6 +713,12 @@ Run Switchboard as an independent server using a configuration file:
           "DELETE": ["/users/{id}"]
         }
       },
+      "Authentication": {
+        "ApiKey": {
+          "Enabled": true,
+          "Keys": [ { "Name": "demo", "Key": "change-me-to-a-long-key" } ]
+        }
+      },
       "OriginServers": ["backend-1", "backend-2"]
     }
   ],
@@ -742,6 +760,9 @@ Run Switchboard as an independent server using a configuration file:
 }
 ```
 
+`Authenticated` routes need a method under `Authentication`, or an `AuthenticateAndAuthorize` callback when you embed
+Switchboard. Without one, every request to them gets `401`.
+
 Gateway traffic is served on the HTTP listeners in `Listeners.Http`; the management API is served on its own
 port (`Management.Port`, default 9000). See [Listeners](#listeners).
 
@@ -755,7 +776,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.4.1
+Switchboard Server v7.5.0
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/
@@ -849,7 +870,9 @@ This starts every service in the stack. Default URLs and credentials:
 > encryption key (`Management.SecretEncryptionKey`, which the demo sets to the all-zero placeholder
 > `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`) in `sb.json`. Generate a key with `openssl rand -base64 32`,
 > or remove the line and Switchboard generates one on first start. The server logs a warning while the
-> placeholder key is in use. In Grafana, `Dashboards → Switchboard → 00 Overview` is
+> placeholder key is in use. Changing `AdminToken` is not enough: the first start also creates the user `admin`
+> (password `password`) and a credential whose token is `sbadmin`, and both keep working. Change that password,
+> and regenerate or delete the credential named `Default Admin Credential`. In Grafana, `Dashboards → Switchboard → 00 Overview` is
 > pre-provisioned; panels fill once traffic flows through the proxy. See the
 > [Observability](#observability) section for details.
 
@@ -903,7 +926,8 @@ docker compose -f compose.redis.yaml up -d
 ```
 
 Each file reads its settings from `Docker/cache/<name>/sb.json` (the same as `sb.json` apart from
-`ResponseCache`). To use your own Redis or PepperX instead, set `ResponseCache` in `sb.json` (for example
+`ResponseCache`, `SharedState` in the `redis` and `pepperx-ram-resp` files, and the `Scripting` section, which they do
+not have). To use your own Redis or PepperX instead, set `ResponseCache` in `sb.json` (for example
 `Redis.Endpoint` and `Password`) and restart Switchboard. [docs/REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)
 shows how to run Redis or [PepperX](https://github.com/jchristn/pepperx) and configure each for caching and shared
 state. [CACHING.md](docs/CACHING.md) covers caching end to end:
@@ -1004,10 +1028,21 @@ The compose files mount these directories:
 | `./sb.*.json:/app/sb.json` | Server configuration |
 | `./logs/:/app/logs/` | Log files |
 | `./data/:/app/data/` | SQLite database and data files |
+| `./scripts/:/app/scripts/` | [Python and JavaScript scripts](docs/SCRIPTING.md); the image has both interpreters |
 
 #### Manual Docker Run (Server Only)
 
-To run just the Switchboard server without compose:
+To run just the Switchboard server without compose, create `sb.json` first. If it does not exist, Docker creates a
+directory with that name and the server cannot start. Inside a container the listeners must use `"Hostname": "*"`, and
+the database file must be in the mounted `data` directory:
+
+```json
+{
+  "Listeners": { "Http": [ { "Id": "default", "Hostname": "*", "Port": 8000 } ] },
+  "Management": { "Hostname": "*", "Port": 9000 },
+  "Database": { "Type": "Sqlite", "Filename": "./data/switchboard.db" }
+}
+```
 
 ```bash
 docker run -d \
@@ -1017,7 +1052,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v7.4.1
+  jchristn77/switchboard:v7.5.0
 ```
 
 #### Container Health Check
@@ -1120,6 +1155,7 @@ For standalone deployment, customize `sb.json` with:
 - **Cors**: Default CORS policy for endpoints without their own
 - **ErrorResponses**: Templates for responses Switchboard generates (401, 403, 429, 502, 503, 504, ...)
 - **AffinityCookieSecret**: Secret for signing affinity cookies; set the same value on every instance
+- **Scripting**: Python and JavaScript scripts, and their interpreters, directories, packages, and limits; see [SCRIPTING.md](docs/SCRIPTING.md#settings)
 - **SharedState**: Store for state shared between instances (`Memory`, `Redis`, or `PepperX` over RESP): shared rate limit counters and learned affinity
 - **Analytics**: Built-in traffic analytics: recording on or off, flush and sample intervals, retention per tier, `MaxSeries`, slow requests, and client capture; see [Analytics](#analytics)
 - **ManagementHistory** and **TcpSessionHistory**: Records of management API calls and of TCP connections, with their retention; see [ANALYTICS.md](docs/ANALYTICS.md#settings)
@@ -1127,7 +1163,8 @@ For standalone deployment, customize `sb.json` with:
 Endpoints and origins carry their own policies (header rules, rate limits, authentication, health check
 rules, and more). See [POLICIES.md](docs/POLICIES.md) for every field.
 
-Refer to the `Test` project for a comprehensive configuration example.
+See [`src/SampleApplication`](src/SampleApplication) for a minimal configuration and
+[`src/SampleGateway`](src/SampleGateway) for a full one.
 
 ### Listeners
 
@@ -1745,8 +1782,8 @@ without a restart. All of them are off by default. This section shows one exampl
 evaluation order, and status code).
 
 The order of evaluation for a request is: endpoint match (listener, host, conditions, path) → IP filter (`403`) →
-maintenance (`503`) → authentication (API key, JWT, Basic, forward auth: `401`, or the forward auth service's answer) → rate limit (`429`) → body size (`413`) → endpoint action (`Respond` or `Redirect` answer here) → WebSocket upgrade →
-origin selection (pinning, canary, health, priority, affinity cookie, sticky hash, mode) → proxy with
+maintenance (`503`) → HTTP/1.0 block → authentication (API key, JWT, Basic, forward auth: `401`, or the forward auth service's answer) → script or decision hook → rate limit (`429`) → body size (`413`) → endpoint action (`Respond` or `Redirect` answer here) → WebSocket upgrade →
+response cache → origin selection (pinning, canary, health, priority, affinity cookie, sticky hash, mode) → proxy with
 retries and timeouts (`502`/`504`) → response rules → response decoration (CORS, rate-limit headers, cookies, header rules).
 
 ### Host Routing and Match Conditions
@@ -2041,8 +2078,10 @@ sessions (and clients holding an affinity cookie for it) keep reaching it for `A
 "Timeouts": { "ConnectTimeoutMs": 2000, "ResponseHeadersTimeoutMs": 10000, "IdleTimeoutMs": 60000 }
 ```
 
-Only idempotent methods are retried, never after response bytes reached the client, and never once part of a
-streamed (chunked or large) request body was sent. The retry budget caps
+Idempotent methods (GET, HEAD, OPTIONS, PUT, DELETE, TRACE) are retried after any retryable failure. Other methods,
+such as POST, are retried only when the request never reached the origin (connection refused, DNS or TLS failure,
+connect timeout). Nothing is retried after response bytes reached the client, or once part of a streamed (chunked or
+large) request body was sent. The retry budget caps
 retries at a percentage of recent requests so a struggling pool is not flooded. A connect or response-header
 timeout on the last attempt returns `504 Gateway Timeout`; an idle timeout aborts a stalled stream or upload.
 `TimeoutMs` does not limit how long a large body takes to transfer (see
@@ -2412,6 +2451,7 @@ fallback for every name without one of its own.
   does (with `UseRenewalInfo`, in the ACME service's window).
 
 ```json
+"Acme": { "Enable": true, "AcceptTermsOfService": true },
 "Certificates": {
   "HostNames": [ "shop.example.com", "localhost" ],
   "IssuerRules": [ { "Pattern": "localhost", "Issuer": "Internal" } ],
@@ -2452,6 +2492,9 @@ Add the following to your `sb.json`:
   }
 }
 ```
+
+Your own `AdminToken` does not disable the default `admin` password or the default credential's `sbadmin` token; see
+Default credentials below.
 
 Once enabled, access the API on the management listener (`Management.Port`, default 9000) at
 `http://localhost:9000/_sb/v1.0/`:
@@ -2508,7 +2551,7 @@ curl -X POST -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.
 
 Every collection route (`/origins`, `/origins/health`, `/endpoints`, `/routes`, `/mappings`, `/rewrites`,
 `/headers`, `/users`, `/credentials`, `/history`, `/listeners`, `/tcp-endpoints`, `/tcp-endpoints/status`,
-`/tcp-sessions`, `/tcp-sessions/active`, `/management-history`, and `/analytics/slow-requests`) returns one page in
+`/tcp-sessions`, `/tcp-sessions/active`, `/management-history`, `/tls/certificates`, and `/analytics/slow-requests`) returns one page in
 an envelope, never an unbounded array:
 
 ```json
@@ -2956,7 +2999,9 @@ Every metric label takes values from a fixed list; raw client data (keys, IPs, p
 `switchboard_gateway_rejections_total{reason,endpoint,policy}` says which policy answered: `no_route`,
 `host_mismatch`, `predicate_mismatch`, `ip_filter`, `maintenance`, `http10_blocked`, `auth`, `rate_limit`,
 `body_too_large`, `bad_content_encoding`, `pinned_unavailable`, `affinity_store_unavailable`, `origin_capacity`, `timeout`, `no_origin`, `relay_failed`,
-`upgrade_unsupported`, `cors_preflight_rejected`, or `exception`. `switchboard_auth_failures_total{endpoint,scheme,reason}`
+`upgrade_unsupported`, `cors_preflight_rejected`, `not_cached`, `hook_respond`, `hook_error`, `hook_timeout`,
+`hook_not_registered`, `response_unbufferable`, `request_body_rejected`, `response_rule_forward_failed`,
+`redirect_invalid`, or `exception`. `switchboard_auth_failures_total{endpoint,scheme,reason}`
 covers built-in API key, JWT, Basic, and forward auth (use `scheme`; `method` is a compatibility alias),
 `switchboard_forward_auth_total{endpoint,outcome}` and `switchboard_forward_auth_duration_seconds` cover forward
 authentication subrequests, and
@@ -3020,7 +3065,7 @@ and is not a benchmark.
 
 ### Getting Help
 
-- **Documentation:** Check the [README](README.md) and code examples in the `Test` project
+- **Documentation:** Check the [README](README.md) and the samples in `src/SampleApplication` and `src/SampleGateway`
 - **GitHub Issues:** Report bugs or request features at [GitHub Issues](https://github.com/jchristn/switchboard/issues)
 - **GitHub Discussions:** Ask questions and share ideas at [GitHub Discussions](https://github.com/jchristn/switchboard/discussions)
 

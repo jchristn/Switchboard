@@ -997,7 +997,7 @@ describe('Hooks (read-only, set by the embedding application)', () => {
     ]) {
       const { unmount } = setup(initial, { initialSection: 'hooks' });
       expect(within(panel()).getByTestId('hooks-none')).toHaveTextContent('No hooks');
-      expect(panel()).toHaveTextContent("Set by the application that embeds Switchboard; hooks run only in that application's process.");
+      expect(panel()).toHaveTextContent('Scripts are chosen here. Other hooks are set by the application that embeds Switchboard.');
       expect(within(panel()).getByText('Read-only')).toBeInTheDocument();
       expect(screen.getByRole('tab', { name: /^Hooks/ })).not.toHaveTextContent('Enabled');
       unmount();

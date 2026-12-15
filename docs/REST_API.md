@@ -36,6 +36,7 @@ below match exactly what the server sends and accepts.
   - [Response Cache](#response-cache)
   - [Automatic TLS (ACME)](#automatic-tls-acme)
   - [Per-Name Certificates (TLS)](#per-name-certificates-tls)
+  - [Scripts](#scripts)
   - [System](#system)
   - [Configuration Validation](#configuration-validation)
 - [Data Models](#data-models)
@@ -185,6 +186,12 @@ other way, without an error, so a camelCase body is read as if those members wer
 but creates a resource with a generated identifier and default values. The one exception is the enumeration query
 body (`POST .../enumerate`), whose member names are matched in any case.
 
+### Null members
+
+Members whose value is null are left out of responses, so treat a missing member as null, even where an example here
+shows `null`. These do appear as `null`: `ContinuationToken` in enumeration results, TLS status and certificate fields,
+`Scripting` interpreter settings, and most analytics and TCP session fields.
+
 The official dashboard converts automatically (PascalCase on the wire, camelCase internally), so it is
 consistent with the shapes documented here.
 
@@ -245,6 +252,10 @@ unbounded array. Each collection can be read in two equivalent ways:
 | `GET /_sb/v1.0/users` | `POST /_sb/v1.0/users/enumerate` | [UserMaster](#usermaster) |
 | `GET /_sb/v1.0/credentials` | `POST /_sb/v1.0/credentials/enumerate` | [Credential](#credential) |
 | `GET /_sb/v1.0/history` | `POST /_sb/v1.0/history/enumerate` | [RequestHistory](#requesthistory) |
+| `GET /_sb/v1.0/listeners` | `POST /_sb/v1.0/listeners/enumerate` | [Listeners](#listeners) |
+| `GET /_sb/v1.0/tls/certificates` | `POST /_sb/v1.0/tls/certificates/enumerate` | [Stored certificates](#per-name-certificates-tls) |
+| `GET /_sb/v1.0/tcp-endpoints` | `POST /_sb/v1.0/tcp-endpoints/enumerate` | [TcpEndpointConfig](#tcpendpointconfig) |
+| `GET /_sb/v1.0/tcp-endpoints/status` | `POST /_sb/v1.0/tcp-endpoints/status/enumerate` | [Live state](#live-state) |
 | `GET /_sb/v1.0/tcp-sessions` | `POST /_sb/v1.0/tcp-sessions/enumerate` | [TcpSessionRecord](ANALYTICS.md#list-1) |
 | `GET /_sb/v1.0/tcp-sessions/active` | `POST /_sb/v1.0/tcp-sessions/active/enumerate` | [TcpActiveSession](ANALYTICS.md#live-sessions) |
 | `GET /_sb/v1.0/analytics/slow-requests` | `POST /_sb/v1.0/analytics/slow-requests/enumerate` | [SlowRequest](ANALYTICS.md#slow-requests) |
@@ -503,7 +514,11 @@ A list over its [maximum](#embedded-list-limits) is reported as, for example,
 `Hosts has 65 entries; the maximum is 64.` Credentials are checked the same way on create and update
 (`Invalid credential: ApiKeyEndpoints has 257 entries; the maximum is 256.`).
 
-Out-of-range numbers are not errors: they are clamped to the documented range.
+Most out-of-range numbers are clamped to the documented range. These are refused with `400 Invalid request body`:
+
+- On origins: `Port` outside 0-65535, `HealthCheckIntervalMs` below 250, thresholds, `MaxParallelRequests`, and
+  `RateLimitRequestsThreshold` below 1, and negative capture sizes.
+- On endpoints: negative `TimeoutMs`, `MaxRequestBodySize`, and capture sizes.
 
 ### Origin Type, HealthFrom, and Labels Errors
 
@@ -622,6 +637,7 @@ Response fields are **camelCase**:
   "firstName": "John",
   "lastName": "Smith",
   "isAdmin": true,
+  "isReadOnly": false,
   "active": true,
   "hasPassword": true,
   "authMethod": "Session",
@@ -632,6 +648,8 @@ Response fields are **camelCase**:
 
 | Field | Description |
 |-------|-------------|
+| `isAdmin` | Whether the user is an administrator |
+| `isReadOnly` | True for a read-only credential, whose writes are refused even when `isAdmin` is true (7.5.0) |
 | `authMethod` | `AdminToken`, `Credential`, or `Session` |
 | `mustChangePassword` | True when a session must change its password before calling anything else. Always false for the admin token and credentials |
 | `sessionExpiresUtc` | When the session expires. Sessions only; omitted otherwise |
@@ -1082,7 +1100,7 @@ DELETE /_sb/v1.0/routes/{id}
 
 **Body / Response:** [EndpointRoute](#endpointroute); the list routes return an [EnumerationResult](#response)
 (`search` matches the URL pattern). The `{id}` is the integer primary key. Set
-`EndpointGUID` on create (it is required).
+`EndpointIdentifier` on create; `EndpointGUID` is filled in from it.
 
 `UrlPattern` uses `{name}` for a single segment and `{*name}` as the entire last segment for a
 catch-all that matches zero or more remaining segments (for example `/api/{*rest}` matches `/api`,
@@ -1119,7 +1137,7 @@ DELETE /_sb/v1.0/mappings/{id}
 
 **Body / Response:** [EndpointOriginMapping](#endpointoriginmapping); the list routes return an
 [EnumerationResult](#response) (`search` matches both identifiers). There is no `PUT` for mappings.
-Set both `EndpointGUID` and `OriginGUID` on create. An endpoint whose `Action` is `Respond` or `Redirect` (v7.4.0)
+Set `EndpointIdentifier` and `OriginIdentifier` on create; the GUIDs are filled in from them. An endpoint whose `Action` is `Respond` or `Redirect` (v7.4.0)
 takes no origins: creating a mapping to it is `400` with a description starting `InvalidEndpointAction:`, and so is
 changing an endpoint that has mappings to one of those actions (delete its mappings first).
 
@@ -1246,9 +1264,11 @@ POST   /_sb/v1.0/credentials/{guid}/regenerate
 
 > **Important:** `BearerToken` is only returned on creation and on `regenerate`. Store it securely, or
 > have an administrator [reveal](#reveal-a-credential-token) it later.
-> Read-only credentials cannot be updated, deleted, or regenerated.
+> A read-only credential can call only read routes. Its record can still be updated, regenerated, or deleted by a caller
+> with write access.
 
-An update without `BearerToken` keeps the stored token. An update with `BearerToken` sets that token.
+An update without `BearerToken`, or with an empty one as `GET` returns it, keeps the stored token. An update with a
+`BearerToken` sets that token. Keep `UserGUID` in the body.
 
 #### Reveal a Credential Token
 
@@ -1468,8 +1488,8 @@ DELETE /_sb/v1.0/tcp-endpoints/{id}
 
 `{id}` is the endpoint's `GUID` or its `Identifier` (URL-encoded). `GET` and `PUT` return the
 [TcpEndpointConfig](#tcpendpointconfig) (`PUT` validates like create and keeps the stored identifier);
-`DELETE` returns `204 No Content`. `404` when no endpoint matches. An endpoint defined in the settings file is
-the baseline: deleting its database copy takes effect after a restart, as for HTTP endpoints.
+`DELETE` returns `204 No Content`. `404` when no endpoint matches. An endpoint defined in the settings file
+cannot be updated or deleted here (`409 SettingsFileTcpEndpoint`).
 
 #### Live State
 
@@ -1642,8 +1662,8 @@ its own.
 ### Listeners
 
 The HTTP and TCP listeners this instance runs, read only. Listeners come from the `Listeners` section of the
-settings file and bind at startup; change them in the file (or with `PUT /settings`) and restart. Requires an
-admin credential, like the rest of the management API.
+settings file and bind at startup; change them in the file (or with `PUT /settings`) and restart. Any
+credential may read them.
 
 #### List Listeners
 
@@ -1770,10 +1790,12 @@ Returns the full server configuration with secrets (`Database.Password`, `Manage
 `Management.SecretEncryptionKey`, `Telemetry.Otlp.Headers`, `AffinityCookieSecret`, `RequestHistory.Redaction.HashKey` (v7.4.0), and the certificate password
 `Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry, `Acme.ExternalAccountHmacKey`, and
 the DNS-01 provider secrets (v7.4.0) `Acme.Dns.Cloudflare.ApiToken`, `Acme.Dns.Route53.SecretAccessKey`, `Acme.Dns.Route53.SessionToken`,
-`Acme.Dns.Rfc2136.TsigSecret`, and `Acme.Dns.Webhook.BearerToken`) masked as `"********"`. The top-level configuration objects
+`Acme.Dns.Rfc2136.TsigSecret`, and `Acme.Dns.Webhook.BearerToken`, `ResponseCache.Redis.Password`,
+`SharedState.Redis.Password`, `SharedState.PepperX.Password`, and the values in `Scripting.Python.EnvironmentVariables` and
+`Scripting.JavaScript.EnvironmentVariables` (v7.5.0)) masked as `"********"`. The top-level configuration objects
 are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
-`TcpSessionHistory`, `Analytics`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
-`SharedState`, `HookBuffers`, and the deprecated `Webserver`, null unless the settings file has one), plus two **camelCase**
+`TcpSessionHistory`, `ManagementHistory`, `Analytics`, `Certificates`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
+`SharedState`, `HookBuffers`, `Scripting` (v7.5.0), and the deprecated `Webserver`, absent unless the settings file has one), plus two **camelCase**
 metadata arrays.
 
 The unbounded configuration lists `Endpoints`, `Origins`, and `BlockedHeaders` are not included (since
@@ -1799,8 +1821,8 @@ otherwise and ignored when sent back in `PUT /settings`:
 
 The `OpenApi` block configures the gateway's own OpenAPI document (see the
 [README](../README.md#openapi-documentation)). `OpenApi.Schemas` (v7.4.1) maps schema names to JSON Schema objects, written to
-the document's `components.schemas` as given. `OpenApi.DocumentPath`, `OpenApi.EnableSwaggerUi`, and
-`OpenApi.SwaggerUiPath` need a restart; the other `OpenApi` settings show in the document at once.
+the document's `components.schemas` as given. `OpenApi.Enable`, `OpenApi.DocumentPath`,
+`OpenApi.EnableSwaggerUi`, and `OpenApi.SwaggerUiPath` need a restart; the other `OpenApi` settings show in the document at once.
 
 The `Telemetry` block configures OpenTelemetry export (see the [Observability](../README.md#observability)
 section of the README). All of its
@@ -1921,6 +1943,9 @@ The v6 policy settings apply immediately (they are read on every request). See
 | `AffinityCookieSecret` | string | null | HMAC secret for affinity cookies (secret; masked). Null generates a random per-process secret |
 
 <!-- body: PUT /_sb/v1.0/settings -->
+This shows only the members to change. Send them inside the full object from `GET /settings`: most other sections reset
+to their defaults when the body leaves them out.
+
 ```json
 {
   "Forwarding": { "TrustedProxies": [ "10.0.0.0/8" ], "TrustXForwardedHeaders": true, "TrustForwardedHeader": true,
@@ -1945,12 +1970,15 @@ sections are reset to their defaults). Runtime-editable fields (logging severity
 capture, blocked headers, management options, `Forwarding`, `Cors`, `ErrorResponses`,
 `AffinityCookieSecret`, `Shutdown`) apply immediately; restart-required fields (including `Listeners`, the management
 listener's `Management.Hostname`, `Management.Port`, and `Management.Ssl`, the `ResponseCache` store, the `SharedState` store, and `HookBuffers`) are
-persisted but take effect only after a restart. `Listeners`, `Webserver`, `Shutdown`, and `HookBuffers` are replaced only when
-the body includes them. A masked secret value (`"********"`) is
+persisted but take effect only after a restart. `Listeners`, `Webserver`, `Shutdown`, `HookBuffers`,
+`ManagementHistory`, `Analytics`, `Certificates`, and `RequestHistory.Redaction` are replaced only when the body includes them. A masked secret value (`"********"`) is
 treated as "unchanged", and since 7.4.1 so is an omitted `Management.AdminToken`, `Database`, or `TcpSessionHistory`.
 Only an administrator can send this request (`403` otherwise, 7.4.1). The running `BlockedHeaders` list is replaced only when the body includes a `BlockedHeaders`
 member, so sending back a `GET /settings` response (which omits it) leaves it unchanged. `Endpoints`, `Origins`, and
 `TcpEndpoints` in the body are ignored; they change only through their own routes.
+
+`Scripting` (v7.5.0) decides which programs the server runs, so it can be changed only in the settings file. Leave it out
+of the body or send it back as `GET /settings` returned it; a different one answers `400` and nothing is saved.
 
 The settings file is written with the settings this request owns. Its `Origins`, `Endpoints`, `TcpEndpoints`, and
 `BlockedHeaders` sections are written back exactly as the file has them (a section the file does not have stays
@@ -2225,8 +2253,8 @@ when it was last and will next be fetched, and `LastError` when the last fetch f
 to `RenewBeforeDays`; the served certificate is never affected); and `NextRenewalReason`, why the certificate
 will next be obtained: `NoCertificate`, `RenewBeforeDays`, `RenewalInfo`, `RenewalInfoImmediate` (the window is
 in the past, as for a revoked certificate: renewal is immediate), or `HostNamesChanged`. `RenewalDueUtc` is the
-time chosen in the window when renewal information is in use. With automatic TLS off the response is only
-`Enabled: false`, `DirectoryUrl`, `RenewBeforeDays`, `ChallengeType`, and `UseRenewalInfo`.
+time chosen in the window when renewal information is in use. With automatic TLS off the response has `Enabled: false`,
+the settings (`DirectoryUrl`, `RenewBeforeDays`, `ChallengeType`, `UseRenewalInfo`), and empty host name lists and zero counters.
 
 #### Renew Now
 
@@ -2246,8 +2274,8 @@ ACME services rate-limit issuance, so do not call this in a loop.
 7.4.0. Certificates chosen per server name (SNI) on every TLS listener: the names in `Certificates.HostNames`,
 names issued during the handshake (on-demand TLS), and the internal CA (see [CERTIFICATES.md](CERTIFICATES.md)).
 Certificates are stored in the database (keys encrypted with `Management.SecretEncryptionKey`), so every instance
-sharing it serves them. Reads need any credential; renewing and deleting need write access (`403` for a read-only
-credential). Key material is never returned.
+sharing it serves them. Reads need any credential; renewing and deleting need an administrator (`403`
+otherwise). Key material is never returned.
 
 #### Get TLS Status
 
@@ -2385,6 +2413,55 @@ credential.
 
 ---
 
+### Scripts
+
+7.5.0. The [Python and JavaScript scripts](SCRIPTING.md) in the settings file, and how they are doing on this instance.
+Scripts cannot be added or changed through the API. An endpoint runs one when its `Hooks.DecisionHandler` is the script's
+name.
+
+```
+GET /_sb/v1.0/scripts
+```
+
+Any credential can read it.
+
+<!-- schema: ScriptingStatus -->
+```json
+{
+  "Available": true,
+  "Languages": [
+    { "Language": "Python", "Version": "3.12.3", "WorkerCount": 4 }
+  ],
+  "Scripts": [
+    {
+      "Name": "tenant",
+      "Language": "Python",
+      "File": "tenant.py",
+      "OnRequest": true,
+      "OnResponse": "None",
+      "OnFailure": "Reject",
+      "State": "Ready",
+      "Invocations": 1520,
+      "Failures": 0
+    }
+  ]
+}
+```
+
+| Field | Description |
+|---|---|
+| `Available` | True when this instance runs scripts. False when no script is configured, and in an application that embeds Switchboard without the `SwitchboardApplicationProxy.Scripting` package |
+| `Languages[].Version` | Version of the interpreter. Absent until it has started |
+| `Languages[].WorkerCount` | Interpreter processes, which is how many scripts of the language run at the same time |
+| `Languages[].Error` | Why the interpreter could not be started. Absent when it was |
+| `Scripts[].State` | `Ready`, `Failed` (it did not load, or its last call failed), or `NotLoaded` (this instance does not run it) |
+| `Scripts[].Invocations`, `Scripts[].Failures` | Calls, and calls that failed, since the server started |
+| `Scripts[].LastError`, `Scripts[].LastErrorUtc` | The last failure, in short, and when it was. Absent when there was none |
+
+The other fields repeat the [settings](SCRIPTING.md#settings).
+
+---
+
 ### Configuration Validation
 
 ```
@@ -2430,7 +2507,7 @@ rest by count); `originCount` is the full count.
 | `InvalidResponseRule` | error | An endpoint's `ResponseRules` are invalid (status list, header condition, regex, name, missing settings for the action); one entry per problem, with `endpoint` (v7.4.0) |
 | `ResponseRuleOriginNotFound` | error | A `Forward` response rule names an origin that does not exist or is not an HTTP origin; with `endpoint` and `origin` (v7.4.0) |
 | `StaticEndpointIgnoredPolicy` | warning | A `Respond` or `Redirect` endpoint sets policies that only apply to origins (retries, timeouts, affinity, cache, pinning, response rules, response mode rules); they are kept and ignored; with `endpoint` and `fields` (v7.4.0) |
-| `TemplateRouteParameterUnknown` | warning | A `Respond`, `Redirect`, or response rule template uses a bare `{name}` that none of the endpoint's routes captures, so it expands to an empty string; with `endpoint` (v7.4.0) |
+| `TemplateRouteParameterUnknown` | warning | A `Respond`, `Redirect`, or response rule template uses a bare `{name}` that none of the endpoint's routes captures, so it is sent as written; with `endpoint` (v7.4.0) |
 | `OpenApiRouteNotFound` | warning | An endpoint's `OpenApiDocumentation` documents a method and pattern that is not one of its routes, so the entry is left out of the gateway OpenAPI document; with `endpoint`, `method`, and `pattern`. Not reported while the endpoint has no routes at all (v7.4.1) |
 | `OpenApiSchemaNotFound` | warning | A `$ref` to `#/components/schemas/Name` in an endpoint's documentation or in `OpenApi.Schemas` names a schema that is not in `OpenApi.Schemas`; with `field`, `reference`, and `endpoint` when it is in an endpoint (v7.4.1) |
 | `InvalidOriginPolicy` | error | An origin's `HealthCheckRules` are invalid (status list, header name, `HostHeader`); one entry per problem, with `origin` |
@@ -2443,7 +2520,15 @@ rest by count); `originCount` is the full count.
 | `SharedStateNotShared` | warning | An endpoint uses a `Shared` rate limit or learned affinity while the store it uses is not shared (`SharedState.Store` `Memory`, or a host store whose `IsShared` is false), so each instance keeps its own state; with `endpoint` |
 | `InvalidLearnedRefreshInterval` | error | An endpoint's `Affinity.LearnedRefreshIntervalSeconds` is positive and not less than half of `LearnedTtlSeconds` (v7.2.0); with `endpoint`. The endpoint routes answer `400` for it |
 | `HookHandlerNotRegistered` | warning | An endpoint's `Hooks.DecisionHandler` names a key this process cannot resolve (no delegate under the key in `Callbacks.DecisionHandlers` and no `Callbacks.DecideRequest` assigned), so its requests are answered with `503`, or its `Hooks.WebSocketInterceptor` names a key with no factory in `Callbacks.WebSocketInterceptors`, so its WebSocket upgrades are answered with `503`, or (v7.3.0) it sets `Hooks.RequestBodyFilter` while the key has no entry in `Callbacks.RequestBodyFilters` and no `Callbacks.FilterRequestBody` is assigned, so decisions that ask for a filter are answered with `500`; with `endpoint`, `handler`, and `hook` (`Decision`, `WebSocket`, or `RequestBodyFilter`). One warning per unresolved key. Expected on a standalone server reading a configuration written for an embedded one (v7.1.0) |
+| `InvalidScript` | error | The `Scripting` section or one of its `Scripts` is invalid: a missing, invalid, or duplicate name, a missing file name, or a file outside the script directory; the message names the script (v7.5.0) |
+| `ScriptFileNotFound` | error | The file of a script, or a file named in the settings of its interpreter, does not exist; the message has its path (v7.5.0) |
+| `ScriptSettingIgnored` | warning | A setting of an interpreter has no effect without another one, such as `RequirementsFile` without `VirtualEnvironmentPath`, a script runs for neither requests nor responses, or an endpoint's `Hooks.DecisionTimeoutMs` is not longer than its script's `TimeoutMs` (v7.5.0) |
 | `LargeHookBuffer` | warning | An endpoint's `Hooks.DecisionBodyLimitBytes` (with a `DecisionHandler`) or `Hooks.WebSocketMaxMessageBytes` (with a `WebSocketInterceptor`) is above 64 MiB while `HookBuffers.MaxTotalBytes` is `0`, so concurrent requests can hold that much memory each with no total limit; with `endpoint`. A decision's own `ResponseBufferLimitBytes` is set per request in code and is not checked (v7.2.0) |
+| `InvalidCertificateSettings` | error | The `Certificates` section is invalid (a host name, rule, gate, or lifetime); one entry per problem, with `field` (v7.4.0) |
+| `CertificateInternalCaDisabled` | error | A host name or rule uses the internal CA while `Certificates.InternalCa.Enable` is false; a warning for on-demand rules (v7.4.0) |
+| `CertificateAcmeDisabled` | warning | A host name or rule uses ACME while `Acme.Enable` is false (v7.4.0) |
+| `CertificateNameNotCertifiable` | warning | A public ACME service cannot issue a certificate for the name (v7.4.0) |
+| `OnDemandTlsWithoutGate` | warning | On-demand TLS is on with no `AllowedNames`, `AskUrl`, or host callback, so only names an issuer rule sends to the internal CA are issued (v7.4.0) |
 | `InvalidEndpointListeners` | error | An endpoint's `Listeners` is invalid (an ID that is not letters, digits, `-`, `_`; a duplicate; more than 64) |
 | `ListenerIdRequired` | error | A listener has no `Id`; with `listener` and `field` |
 | `ListenerIdInvalid` | error | A listener `Id` is not letters, digits, `-`, `_` (up to 64) |
@@ -2501,6 +2586,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `CacheStats` | [Get Cache Statistics](#get-cache-statistics) |
 | `CachePurgeRequest` | [Purge Cached Responses](#purge-cached-responses) |
 | `AcmeStatus`, `AcmeCertificateInfo`, `AcmeRenewalInfoStatus` | [Get Certificate Status](#get-certificate-status) |
+| `ScriptingStatus`, `ScriptLanguageStatus`, `ScriptStatus` | [Scripts](#scripts) (7.5.0) |
 | `TlsStatus`, `TlsOnDemandStatus`, `TlsInternalCaStatus`, `TlsCertificateRecord` | [Per-Name Certificates (TLS)](#per-name-certificates-tls) |
 | `ConfigValidationRequest`, `ConfigValidationResult`, `ConfigValidationIssue` | [Configuration Validation](#configuration-validation) |
 | `RestartResponse` | [Restart Server](#restart-server) |
@@ -2798,6 +2884,7 @@ A single health check result within the rolling history window.
 | `RetryPolicy` | object | No | v5 behavior | Retry status list (at most 64 `RetryOnStatusCodes`), backoff, budget, `Retry-After`, and (7.4.0) `WaitForOriginMs`/`WaitForOriginPollMs` to hold a request until an origin is available |
 | `Timeouts` | object | No | all 0 | Connect, response-headers, and idle timeouts |
 | `Compression` | object | No | disabled | Response compression (Brotli, gzip, deflate). At most 64 `ContentTypes` |
+| `Cache` | object | No | disabled | Response caching: `Enabled` false, `MaxEntryBytes` 1048576, `DefaultTtlSeconds` 0, `VaryHeaders` `[]`, `CacheAuthenticated` false, `StaleRetentionSeconds` 3600, `CoalesceMisses` true, `StaleWhileRevalidateSeconds` 0, `StaleIfErrorSeconds` 0. See [CACHING.md](CACHING.md) |
 | `PinningRules` | array | No | `[]` | Key-to-origin pinning rules. At most 64, each with at most 256 values |
 | `History` | object | No | null | Request history controls (`Enabled`, `SampleRate` 0.0 to 1.0, `AlwaysRecordErrors`); null inherits the default, which records every request (v7.0.0) |
 | `Hooks` | object | No | no hooks | Keys of the decision handler and WebSocket interceptor registered in code by an application that embeds Switchboard (each 1 to 64 letters, digits, `_`, `-`, `.`, or `:`), and their limits. A key with no registered handler answers `503`. `ResponseModeRules` (v7.2.0, at most 32 `{ "ContentType", "Mode" }` rules) choose the response transform mode for decisions that ask for `ByContentType`; an invalid rule is rejected with `400`. See [POLICIES.md, Hooks](POLICIES.md#hooks) (v7.1.0) |
@@ -2992,7 +3079,7 @@ An object with the same property twice in a `Schema` is refused with `400`.
 |-------|------|----------|---------|-------------|
 | `Id` | integer | No | Auto-generated | Primary key |
 | `EndpointIdentifier` | string | Yes | - | Parent endpoint identifier |
-| `EndpointGUID` | string (GUID) | Yes | - | Parent endpoint GUID (required on create) |
+| `EndpointGUID` | string (GUID) | No | - | Parent endpoint GUID, filled in from the identifier |
 | `HttpMethod` | string | Yes | `"GET"` | HTTP method |
 | `UrlPattern` | string | Yes | `"/"` | URL pattern. `{name}` matches one segment; `{*name}` as the last segment is a catch-all matching zero or more remaining segments |
 | `RequiresAuthentication` | boolean | No | false | Require authentication |
@@ -3025,9 +3112,9 @@ An object with the same property twice in a `Schema` is refused with `400`.
 |-------|------|----------|---------|-------------|
 | `Id` | integer | No | Auto-generated | Primary key |
 | `EndpointIdentifier` | string | Yes | - | Endpoint identifier |
-| `EndpointGUID` | string (GUID) | Yes | - | Endpoint GUID (required on create) |
+| `EndpointGUID` | string (GUID) | No | - | Endpoint GUID, filled in from the identifier |
 | `OriginIdentifier` | string | Yes | - | Origin server identifier |
-| `OriginGUID` | string (GUID) | Yes | - | Origin server GUID (required on create) |
+| `OriginGUID` | string (GUID) | No | - | Origin server GUID, filled in from the identifier |
 | `SortOrder` | integer | No | 0 | Ordering within the endpoint (lower = first) |
 | `Weight` | integer | No | 100 | Relative routing weight for this origin within the endpoint; 0 drains it (min 0; max 10000) |
 | `Priority` | integer | No | 0 | Priority tier; lower is preferred, higher tiers are backups (min 0; max 1000) |
@@ -3067,7 +3154,7 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 | `Id` | integer | No | Auto-generated | Primary key |
 | `EndpointIdentifier` | string | Yes | - | Parent endpoint identifier |
 | `EndpointGUID` | string (GUID) | No | - | Parent endpoint GUID |
-| `HttpMethod` | string | No | `""` | HTTP method this rewrite applies to; an empty value applies to any method |
+| `HttpMethod` | string | No | `"GET"` | HTTP method this rewrite applies to; send `""` to apply it to any method |
 | `SourcePattern` | string | Yes | - | URL pattern to match; supports `{name}` and a final `{*name}` catch-all |
 | `TargetPattern` | string | Yes | - | URL pattern to rewrite to; `{name}` or `{*name}` placeholders take values captured by the source |
 | `SortOrder` | integer | No | 0 | Evaluation order within the endpoint (lower first; equal values keep creation order). Method-specific rules are checked before any-method rules, and rules without a catch-all before catch-all rules; among matching catch-alls the most specific wins regardless of `SortOrder` |
@@ -3112,6 +3199,9 @@ another). See [LOAD_BALANCING.md](LOAD_BALANCING.md).
 **Default Blocked Headers:** `alt-svc`, `connection`, `date`, `host`, `keep-alive`,
 `proxy-authorization`, `proxy-connection`, `set-cookie`, `transfer-encoding`, `upgrade`, `via`,
 `x-forwarded-for`, `x-request-id`
+
+The built-in defaults count as settings-file headers. To unblock one, put a `BlockedHeaders` list without it in the file
+and restart.
 
 ---
 
@@ -3166,7 +3256,7 @@ The password hash is never returned and is ignored in request bodies.
 | `Description` | string | No | null | Description of token usage |
 | `BearerToken` | string | No* | Auto-generated | Bearer token value (returned only on create/regenerate) |
 | `Active` | boolean | No | true | Credential is active |
-| `IsReadOnly` | boolean | No | false | Cannot be modified/deleted |
+| `IsReadOnly` | boolean | No | false | The credential may only read: its writes are refused with `403` |
 | `ExpiresUtc` | datetime | No | null | Expiration timestamp (null = never) |
 | `ApiKeyEndpoints` | string[] | No | `[]` | Gateway endpoint identifiers (or `*`) this credential may call as an API key. Non-empty makes the credential gateway-only (rejected by the management API with `401`); empty means management API only. At most 256 entries |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
@@ -3373,7 +3463,7 @@ curl -X POST http://localhost:9000/_sb/v1.0/routes \
     "EndpointIdentifier": "my-api",
     "HttpMethod": "GET",
     "UrlPattern": "/api/users/{id}",
-    "RequiresAuthentication": true
+    "RequiresAuthentication": false
   }'
 
 # A catch-all route: everything under /api/files is sent to this endpoint
@@ -3384,7 +3474,7 @@ curl -X POST http://localhost:9000/_sb/v1.0/routes \
     "EndpointIdentifier": "my-api",
     "HttpMethod": "GET",
     "UrlPattern": "/api/files/{*path}",
-    "RequiresAuthentication": true
+    "RequiresAuthentication": false
   }'
 ```
 

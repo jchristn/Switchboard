@@ -2,7 +2,59 @@
 
 ## Current Version
 
-v7.4.1
+v7.5.0
+
+### Changes in v7.5.0
+
+Released 2026-12-15. Scripting: small Python and JavaScript programs that check, answer, or change the requests and
+responses of an endpoint. It is off until you configure a script. Settings files, clients, and embedding applications from
+v7.4.x keep working, and no database change is made. See [SCRIPTING.md](docs/SCRIPTING.md) and
+[Upgrading from v7.4.x to v7.5.0](docs/MIGRATION.md#upgrading-from-v74x-to-v750).
+
+#### Scripting
+
+- **Scripts** are files on the server, named in the new `Scripting` section of `sb.json` with a `Language` of `Python` or
+  `JavaScript`. An endpoint runs one when its `Hooks.DecisionHandler` is the script's name.
+- For a **request**, a script can answer it, change its path, query, headers, and body, and set the caller's identity,
+  claims, and history tags. For a **response**, it can change the status, headers, and body.
+- **Interpreter settings** per language: `Executable`, `ScriptDirectory`, `WorkerCount`, `TimeoutMs`, `ReloadOnChange`,
+  `EnvironmentVariables`; for Python `VirtualEnvironmentPath` and `RequirementsFile`; for JavaScript `PackageFile` and
+  `NpmCommand`. Interpreters keep running between requests, and a changed script file applies without a restart.
+- **`OnFailure`** on a script chooses between refusing the request (`Reject`, the default) and going on without the script
+  (`Continue`).
+- **Dashboard**: a **Scripts** page with each interpreter and script, its state, calls, failures, and last error, and a script
+  choice in the endpoint editor under Hooks, in all 14 languages.
+- **Management API**: `GET /_sb/v1.0/scripts`. Scripts and their settings cannot be changed through the API:
+  `PUT /settings` answers `400` to a changed `Scripting` section. Values of environment variables are masked.
+- **Validation codes** `InvalidScript`, `ScriptFileNotFound`, and `ScriptSettingIgnored`, also from `switchboard validate`.
+- **Metrics** `switchboard_script_invocations_total` and `switchboard_script_duration_seconds`.
+
+#### Packages and images
+
+- The standalone server runs scripts as it is. Applications that embed Switchboard add the new NuGet package
+  `SwitchboardApplicationProxy.Scripting` and call `ScriptHost.AttachAsync`. `SwitchboardApplicationProxy` has no new
+  dependencies.
+- The server image now has Python 3 (with `venv` and `pip`) and Node.js 24 (with `npm`), and is about 260 MB larger. The compose
+  files mount `Docker/scripts/`, which has two samples.
+- `Docker/compose-up.sh`, `compose-down.sh`, and `run.sh` had Windows line endings, which Linux shells refuse.
+
+#### Fixes
+
+- **Management API**: creating a duplicate origin, endpoint, user, or blocked header answers `409 Conflict` instead of `500`
+  with a database message. `PUT` on a route, rewrite, or user that does not exist answers `404` instead of `200`. A
+  credential can be sent back as `GET` returned it: an empty `BearerToken` keeps the stored token.
+- **`GET /me`** has `isReadOnly`. The dashboard shows a read-only credential of an administrator as **Read-only**.
+- **`switchboard validate`** reports ACME DNS-01 settings without a usable provider. `POST /config/validate` and
+  `ApplyConfigurationAsync` no longer warn `OnDemandTlsWithoutGate` when the host supplies `OnDemandTlsAllowed`.
+- **Default token warning**: every start logs a warning while a credential with the default token `sbadmin` still works. A
+  changed `Management.AdminToken` does not disable that credential.
+- **`/favicon.ico`** answered `500` when the server was started from another directory.
+
+#### Documentation
+
+- Every guide was checked against the code, claim by claim, and corrected. The corrections that matter most: the default
+  credentials stay active when only `AdminToken` is changed, setting names in the load balancing guide, the order in which
+  policies run, and what does not apply to gRPC calls and WebSocket upgrades.
 
 ### Changes in v7.4.1
 

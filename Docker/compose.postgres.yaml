@@ -25,13 +25,14 @@ services:
 
   switchboard:
     container_name: 'switchboard'
-    image: 'jchristn77/switchboard:v7.4.1'
+    image: 'jchristn77/switchboard:v7.5.0'
     ports:
       - "8000:8000"
       - "9000:9000"
     volumes:
       - ./sb.postgres.json:/app/sb.json
       - ./logs/:/app/logs/
+      - ./scripts/:/app/scripts/
     depends_on:
       postgres:
         condition: service_healthy
@@ -47,7 +48,7 @@ services:
 
   switchboard-ui:
     container_name: 'switchboard-ui'
-    image: 'jchristn77/switchboard-ui:v7.4.1'
+    image: 'jchristn77/switchboard-ui:v7.5.0'
     ports:
       - "3000:80"
     depends_on:

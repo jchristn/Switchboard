@@ -1,6 +1,6 @@
 # Switchboard Dashboard User Guide
 
-The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway. This guide covers the v7.2.0 dashboard.
+The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway. This guide covers the v7.5.0 dashboard.
 
 Everything the dashboard shows and changes goes through the Switchboard management API. Policy fields are described here by their dashboard labels; [POLICIES.md](POLICIES.md) documents the matching configuration fields, defaults, and ranges.
 
@@ -29,7 +29,7 @@ This starts:
 - **Switchboard Server** at `http://localhost:8000` (gateway) and `http://localhost:9000` (management API)
 - **Web Dashboard** at `http://localhost:3000`
 
-The images are `jchristn77/switchboard:v7.4.0` and `jchristn77/switchboard-ui:v7.4.0`, as named in the compose files.
+The images are `jchristn77/switchboard:v7.5.0` and `jchristn77/switchboard-ui:v7.5.0`, as named in the compose files.
 
 Stop the services:
 
@@ -96,7 +96,7 @@ Credentials with API key endpoints (see [Credentials](#credentials)) are gateway
 
 ### Roles
 
-An admin user (or the admin token) can change everything. A read-only principal can view every page except **Users** and **Credentials**, which are hidden; edit and delete actions are not offered, and forms open read-only. The top bar shows **Admin** or **Read-only**.
+An admin user (or the admin token) can change everything. A read-only principal can view every page except **TCP Endpoints**, **Users**, and **Credentials**, and the **Management API** tab of Analytics, which are hidden; edit and delete actions are not offered, and forms open read-only. The top bar shows **Admin** or **Read-only**.
 
 ## Layout
 
@@ -107,7 +107,7 @@ The sidebar groups the pages:
 | Group | Pages |
 |-------|-------|
 | Operate | Overview, Analytics, Observability |
-| Provision | Origin Servers, API Endpoints, TCP Endpoints, Listeners, Certificates, URL Rewrites |
+| Provision | Origin Servers, API Endpoints, TCP Endpoints, Listeners, Certificates, URL Rewrites, Scripts |
 | Govern | Users, Credentials, Blocked Headers |
 | System | Settings, API Explorer |
 
@@ -287,6 +287,7 @@ Every filter is applied by the server to all retained history, and the table pag
 - **Status** - Comma-separated terms: `200` (exact), `200,201` (list), `403-429` (range), `4xx` (class), `>=200,<=299` (comparisons), `!2xx` (exclude). An invalid expression is flagged and not sent
 - **Path contains** - Partial match on the path
 - **Endpoint** and **Origin** - Searchable lookups
+- **Listener** - The HTTP listener that received the request
 - **From** / **To** - Date and time range in your local timezone
 - **Tags** - Tags set by a decision hook, as comma-separated `key:value` terms that must all match. A key on its own, such as `plan`, matches any value of that key. `tenant:acme, plan` finds requests tagged for tenant `acme` that also carry a `plan` tag. An invalid term (a key longer than 32 characters or with characters other than letters, digits, `_`, `.`, and `-`, or a value over 128 characters) is flagged and not sent
 - **Failures only** - Requests the server recorded as failed. Clicking the **Failures** tile sets this filter and clears the others
@@ -382,7 +383,7 @@ Changes take effect immediately without restarting Switchboard. If the server re
 
 Administrators can take an origin out of rotation before restarting it:
 
-1. Choose **Drain** from the origin's action menu and confirm. The origin, and every origin that takes its health from it, gets no new requests or TCP connections. Requests in flight finish, and sessions already pinned to it by learned or cookie affinity keep reaching it until the endpoint's drain hold (**Drain hold for pinned sessions** in the Affinity policy) ends
+1. Choose **Drain** from the origin's action menu. Optionally set a **Deadline (ms)**, **Close WebSockets at the deadline**, and a **WebSocket close code**, then confirm. The origin, and every origin that takes its health from it, gets no new requests or TCP connections. Requests in flight finish, and sessions already pinned to it by learned or cookie affinity keep reaching it until the endpoint's drain hold (**Drain hold for pinned sessions** in the Affinity policy) ends
 2. The health column shows a **Draining** badge. The **Live** view of [Analytics](#analytics) has a drain monitor with the requests in flight, TCP connections still open, and when the affinity pins are released for each draining origin. The origin is done when it is idle and its pins are released
 3. Choose **Undrain** from the menu to let it take new requests again once healthy
 
@@ -425,6 +426,13 @@ Policy badges:
 | Affinity | The affinity cookie is enabled |
 | Hosts | The endpoint lists host names |
 | Header rules | The endpoint has header rules |
+| Match | A match expression or match conditions are set |
+| Compression | Response compression is on |
+| Cache | Response caching is on |
+| History | The endpoint has its own history policy |
+| Hooks | A script, a decision handler, or a WebSocket interceptor is set |
+| Response rules | The endpoint has response rules |
+| Static or Redirect | The endpoint answers by itself (its **Action**) |
 
 #### Adding an Endpoint
 
@@ -432,6 +440,7 @@ Policy badges:
 2. On the **General** tab, fill in:
    - **Identifier** - Unique name (cannot be changed later)
    - **Name** - Display name
+   - **Action** (7.4.0) - **Proxy to origins** (the default), **Static response**, or **Redirect**. The last two answer without an origin and take no origin mappings
    - **Load Balancing** - Round Robin, Random, Least Connections, Power of Two Choices, Weighted, Latency (EWMA), **Hash (by key)**, or **First available** (7.4.0). **First available** sends everything to the first available origin in list order. **Hash (by key)** shows three more fields: **Hash key source** (client IP, header, cookie, query, route parameter, authenticated identity, or path), **Hash key name** (for the sources that need one), and **Fallback mode** for requests without the key. See [Hash load balancing](LOAD_BALANCING.md#hash-load-balancing)
    - **Timeout (ms)** - Overall request timeout
    - **Max Request Body Size (bytes)**
@@ -472,7 +481,7 @@ it is corrected.
   endpoint.
 
 A saved change shows in the document within about 3 seconds, without a restart. It is served when **Enable OpenAPI** is on in
-**Settings**.
+**Settings**; turning that on needs a restart.
 
 #### Managing Routes
 
@@ -586,6 +595,14 @@ Phase-specific timeouts: **Connect timeout (ms)**, **Response headers timeout (m
 
 **Who gets what** previews the encoding a web browser, `curl --compressed`, a gzip-only client, and a client without `Accept-Encoding` would receive, and **Try a header** evaluates any `Accept-Encoding` value you type, q-values included. When compression is on, the section shows a reminder about BREACH. Endpoints with compression on show a **Compression** badge.
 
+#### Response Cache
+
+**Enable response caching**, the default lifetime, the largest stored body, extra vary headers, coalescing, stale serving, and caching of authenticated requests. See [CACHING.md](CACHING.md).
+
+#### Response Rules
+
+Ordered rules (7.4.0) that match the origin's response by status code or header and send a static response, a redirect, or an error template, or forward to another origin. See [POLICIES.md](POLICIES.md#responserules).
+
 #### Pinning Rules
 
 Route requests whose key matches one of the listed **Values** to a specific attached **Origin**. Each rule has a name, an Enabled flag, a key source, and a fallback **When the origin is unavailable**: **Use the normal pool** or **Reject with 503**. Rules can be reordered. Only origins attached to the endpoint can be selected; attach origins on the Origin Servers tab first.
@@ -596,7 +613,9 @@ Route requests whose key matches one of the listed **Values** to a specific atta
 
 #### Hooks
 
-The **Hooks** section is read-only. Hooks are code in the application that embeds Switchboard and run only in that application's process; the endpoint names them by key. The application sets them in its code, its settings file, or through the management API, and the dashboard cannot change them. Saving the endpoint from the dashboard sends the Hooks policy back exactly as it was loaded, so editing a rate limit cannot clear a hook by accident.
+Hooks are code that runs for the endpoint's requests. Under **Script to run**, choose one of the [scripts](#scripts) in the server's settings file. Once you have chosen one, **Request body for the script (bytes)** sets how much of a request body it gets; `0` gives it none. **None** removes the script.
+
+The rest of the section is read-only. It describes hooks written in .NET: code in the application that embeds Switchboard and run only in that application's process; the endpoint names them by key. The application sets them in its code, its settings file, or through the management API, and the dashboard cannot change them. Saving the endpoint from the dashboard sends the Hooks policy back exactly as it was loaded, so editing a rate limit cannot clear a hook by accident.
 
 An endpoint with nothing set shows **No hooks**. Otherwise the section lists the **Decision handler** key, the **Decision timeout** (or **Application default**, which is 5 seconds unless the application changed it), the **Request body for the hook** limit and the **Body routes** it applies to, the **WebSocket interceptor** key, and the **WebSocket message limit**. Endpoints with a decision handler or a WebSocket interceptor show a **Hooks** badge in the endpoint list. If the process you are connected to has no handler for the key, the endpoint's requests get `503` and the Overview flags it (see [Overview](#overview)). Requests a decision hook answers itself appear in Analytics with the response source **Decision hook**.
 
@@ -647,6 +666,14 @@ name on its TLS listeners: names from `Certificates.HostNames`, names issued on 
   issued again at the next check; an on-demand name at its next handshake).
 
 On a server older than 7.4 the page says the feature is not available.
+
+### Scripts
+
+Lists the Python and JavaScript scripts in the `Scripting` section of the server's settings file. The top of the page shows each interpreter in use, with its version and its number of workers, which is how many scripts it runs at the same time. The table shows each script's file, whether it runs for requests, responses, or both, what happens when it fails, its state, its calls and failures since the server started, and its last error.
+
+**Ready** means that the script loaded and its last call worked. **Failed** means that it did not load or its last call failed; the server log has the full error. **Not loaded** means that this server does not run it.
+
+Scripts are files on the server, so the page does not add or edit them. To add one, put it in the script directory, name it in `sb.json`, and restart the server. To use it, open an endpoint and choose it under [Hooks](#hooks). Changes to a script file apply by themselves. See [SCRIPTING.md](SCRIPTING.md).
 
 ### URL Rewrites
 
@@ -704,7 +731,7 @@ A credential with any API key endpoints is gateway-only: the management API and 
 
 ### Blocked Headers
 
-Manage headers that are stripped from proxied requests and responses.
+Manage request headers that are not forwarded to origins.
 
 1. Enter a header name and click **Add header**
 2. Choose **Delete** from a header's action menu to stop blocking it
@@ -725,6 +752,7 @@ Sections:
 - **Database** - Type (SQLite or PostgreSQL) and connection fields
 - **Management** - Enable, base path, admin token, require authentication
 - **Request History** - Enable, body and header capture, retention days, max records, cleanup interval
+- **Hook buffers** - **Total hook buffer limit (bytes)**, 0 for no limit. Restart required
 - **Management API history** - Enable, retention days, excluded paths, capture of write request bodies, and the
   largest stored body. Applies live
 - **Analytics** - Enable, instance ID, flush and gauge sample intervals, maximum series, recorder stripes, excluded

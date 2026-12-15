@@ -78,6 +78,22 @@
         }
 
         /// <summary>
+        /// What runs the scripts in <c>Scripting</c>, so the management API can report their state (<c>GET /scripts</c>).
+        /// The <c>Switchboard.Scripting</c> package sets it. The daemon does not dispose it. Null when nothing runs scripts.
+        /// Added in 7.5.0.
+        /// </summary>
+        public Switchboard.Core.Scripting.IScriptHost ScriptHost
+        {
+            get => _ScriptHost;
+            set
+            {
+                _ScriptHost = value;
+                ManagementService management = _ManagementService;
+                if (management != null) management.ScriptHost = value;
+            }
+        }
+
+        /// <summary>
         /// Whether the listeners have been started: true once the constructor (with
         /// <see cref="SwitchboardHostOptions.AutoStart"/> true) or <see cref="StartAsync"/> has bound them and readiness
         /// reports ready. Stays true after <see cref="StopAsync"/> and disposal.
@@ -367,6 +383,7 @@
         private Switchboard.Core.SharedState.ISharedStateStore _LearnedAffinityStore = null;
         private AcmeCertificateService _AcmeService = null;
         private Switchboard.Core.Certificates.CertificateManager _Certificates = null;
+        private Switchboard.Core.Scripting.IScriptHost _ScriptHost = null;
         private AcmeChallengeListener _AcmeListener = null;
         private ConfigurationReloadService _ConfigurationReloadService = null;
         private OriginAddressExpansionService _OriginExpansion = null;
@@ -731,7 +748,7 @@
             ConfigurationReplacement rows = ConfigurationProjection.ToRows(configuration, DateTime.UtcNow);
             List<ConfigurationIssue> issues = ConfigurationProjection.CheckIdentifiers(configuration);
             (bool storeShared, bool affinityShared) = EffectiveSharedStateSharing();
-            issues.AddRange(ConfigurationValidator.Validate(rows.Endpoints, rows.Origins, rows.Routes, rows.Mappings, rows.TcpEndpoints, _Settings, _Callbacks, storeShared, affinityShared));
+            issues.AddRange(ConfigurationValidator.Validate(rows.Endpoints, rows.Origins, rows.Routes, rows.Mappings, rows.TcpEndpoints, _Settings, _Callbacks, storeShared, affinityShared, _Options.OnDemandTlsAllowed != null));
             if (issues.Any(i => !i.IsWarning))
             {
                 _Logging?.Warn(_Header + "configuration not applied: " + issues.Count(i => !i.IsWarning) + " error(s)");
@@ -969,8 +986,8 @@
                 + ") and credential " + adminCredential.GUID + " with the documented default password and bearer token; change both before exposing Switchboard");
         }
 
-        // Warn about default credentials that still work: the default administrator's password always, and, when the host
-        // turned seeding off (E1.5), the default bearer token too, since a database seeded by an earlier start keeps both.
+        // Warn about default credentials that still work: the default administrator's password and the default bearer token.
+        // A changed Management.AdminToken disables neither, and with seeding off (E1.5) a database seeded earlier keeps both.
         // Neither the password nor the token is ever logged.
         private void WarnIfDefaultCredentials()
         {
@@ -981,7 +998,7 @@
                 if (admin != null && admin.Active && PasswordHasher.Verify(Constants.DefaultAdminPassword, admin.PasswordHash))
                     _Logging.Warn(_Header + "user '" + admin.Username + "' still has the default password" + seedingOff + "; change it on the Users page or with PUT /me/password, or deactivate the user, before exposing Switchboard");
 
-                if (!_Options.SeedDefaultAdmin && _Client.Credentials is Client.Implementations.CredentialMethods credentials)
+                if (_Client.Credentials is Client.Implementations.CredentialMethods credentials)
                 {
                     Models.Credential stale = credentials.FindUsableByBearerTokenAsync(Constants.DefaultAdminToken).GetAwaiter().GetResult();
                     if (stale != null)
@@ -1372,6 +1389,7 @@
                     _ManagementService.SettingsFileDisabled = _Options.SettingsFilePath == null;
                     _ManagementService.ResponseCache = _ResponseCache;
                     _ManagementService.HostSharedStateStoreName = Switchboard.Core.SharedState.HostSharedStateStore.DisplayName(_Options.SharedStateStore);
+                    _ManagementService.ScriptHost = _ScriptHost;
                     _ManagementService.HostDnsProvider = _Options.DnsProvider != null;
                     _ManagementService.HostOnDemandGate = _Options.OnDemandTlsAllowed != null;
                     _ManagementService.HostLearnedAffinityStoreName = Switchboard.Core.SharedState.HostSharedStateStore.DisplayName(_Options.LearnedAffinityStore ?? _Options.SharedStateStore);

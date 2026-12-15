@@ -1,0 +1,152 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Switchboard.Scripting</name>
+    </assembly>
+    <members>
+        <member name="T:Switchboard.Scripting.IScriptRunner">
+            <summary>
+            Runs the scripts of one language. To add a language, add a <see cref="T:Switchboard.Core.Settings.ScriptLanguageEnum"/> value, its settings in
+            <see cref="T:Switchboard.Core.Settings.ScriptingSettings"/>, and an implementation of this interface in <see cref="T:Switchboard.Scripting.ScriptRunnerFactory"/>.
+            Implementations are thread safe.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Scripting.JavaScriptScriptRunner">
+            <summary>
+            Runs JavaScript scripts with JavaScriptSharp.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Scripting.JavaScriptScriptRunner.InterpreterVersion">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.JavaScriptScriptRunner.StartAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.JavaScriptScriptRunner.LoadAsync(System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.JavaScriptScriptRunner.RunAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.JavaScriptScriptRunner.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Scripting.PythonScriptRunner">
+            <summary>
+            Runs Python scripts with PythonSharp.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Scripting.PythonScriptRunner.InterpreterVersion">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.PythonScriptRunner.StartAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.PythonScriptRunner.LoadAsync(System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.PythonScriptRunner.RunAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.PythonScriptRunner.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Scripting.ScriptEntry">
+            <summary>
+            One script of a running host, with its counters. Thread safe.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Scripting.ScriptException">
+            <summary>
+            A script failed, or returned something Switchboard cannot use. The message can contain what the script put in its
+            own error, so it goes to the server log and the management API, never to clients.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Scripting.ScriptException.Outcome">
+            <summary>
+            What went wrong, as reported in metrics: <c>error</c>, <c>timeout</c>, or <c>invalid_result</c>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Scripting.ScriptException.#ctor(System.String,System.String,System.Exception)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="outcome">What went wrong: <c>error</c>, <c>timeout</c>, or <c>invalid_result</c>.</param>
+            <param name="message">Message.</param>
+            <param name="innerException">Cause; may be null.</param>
+        </member>
+        <member name="T:Switchboard.Scripting.ScriptHost">
+            <summary>
+            Runs the scripts in <see cref="P:Switchboard.Core.SwitchboardSettings.Scripting"/>. <see cref="M:Switchboard.Scripting.ScriptHost.AttachAsync(Switchboard.Core.SwitchboardDaemon,Switchboard.Core.SwitchboardSettings,System.Threading.CancellationToken)"/> registers each script as a
+            decision handler and response transform under its name, so an endpoint runs it by naming it in
+            <c>Hooks.DecisionHandler</c>. Keep the host for as long as the daemon runs and dispose it after the daemon: that stops
+            the interpreters. Thread safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Scripting.ScriptHost.AttachAsync(Switchboard.Core.SwitchboardDaemon,Switchboard.Core.SwitchboardSettings,System.Threading.CancellationToken)">
+            <summary>
+            Run the scripts in <paramref name="settings"/> for a daemon: register them with the daemon's current
+            <see cref="P:Switchboard.Core.SwitchboardDaemon.Callbacks"/>, start the interpreters, and load every script, so the first request
+            does not wait and mistakes are logged now. Creating a virtual environment or installing packages can take minutes.
+            To have scripts in place before the first request, construct the daemon with
+            <see cref="P:Switchboard.Core.SwitchboardHostOptions.AutoStart"/> false, call this method, then start the daemon.
+            <para>
+            A script or interpreter that does not work is logged and reported by <see cref="M:Switchboard.Scripting.ScriptHost.GetStatus"/>; it does not throw.
+            The hook timeout (<see cref="P:Switchboard.Core.SwitchboardCallbacks.HookTimeoutMs"/>) is raised when it is not longer than the
+            scripts' own time limit, so that limit decides.
+            </para>
+            </summary>
+            <param name="daemon">Daemon. Cannot be null.</param>
+            <param name="settings">Settings the daemon was constructed with. Cannot be null.</param>
+            <param name="token">Cancellation token. Cancelling stops the wait and the interpreters.</param>
+            <returns>The running host, or null when no script is configured.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when an argument is null.</exception>
+            <exception cref="T:System.InvalidOperationException">Thrown when the application already registered a handler under the name of a script.</exception>
+            <exception cref="T:System.OperationCanceledException">Thrown when <paramref name="token"/> is cancelled.</exception>
+        </member>
+        <member name="M:Switchboard.Scripting.ScriptHost.GetStatus">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.ScriptHost.Dispose">
+            <summary>
+            Stop the interpreters. Scripts that are running are stopped, and later calls fail.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Scripting.ScriptInput">
+            <summary>
+            Builds the <c>req</c> a script gets. The fields are documented in docs/SCRIPTING.md.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Scripting.ScriptOutput">
+            <summary>
+            Applies what a script returns. Unknown and mistyped fields are refused, so a spelling mistake in a script is reported
+            instead of ignored. Messages name the field, never its value.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Scripting.ScriptOutput.ApplyToRequest(System.String,Switchboard.Core.GatewayDecision)">
+            <summary>
+            Apply the result of the request stage to a decision. A null or empty result changes nothing.
+            </summary>
+            <param name="data">JSON the script returned.</param>
+            <param name="decision">Decision to change.</param>
+            <returns>The state for the response stage as JSON, or null.</returns>
+        </member>
+        <member name="M:Switchboard.Scripting.ScriptOutput.ApplyToResponse(System.String,Switchboard.Core.GatewayResponseContext)">
+            <summary>
+            Apply the result of the response stage. A null or empty result changes nothing.
+            </summary>
+            <param name="data">JSON the script returned.</param>
+            <param name="context">Response to change.</param>
+        </member>
+        <member name="T:Switchboard.Scripting.ScriptRunnerFactory">
+            <summary>
+            Creates the runner of a language.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Scripting.ScriptRunResult">
+            <summary>
+            Result of one script call, whatever its language.
+            </summary>
+        </member>
+    </members>
+</doc>

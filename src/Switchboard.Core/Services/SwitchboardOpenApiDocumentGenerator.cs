@@ -651,6 +651,7 @@ namespace Switchboard.Core.Services
                 new Dictionary<string, object> { ["name"] = "Management History", ["description"] = "Requests received on the management listener: caller, route, status, and duration (administrators only)" },
                 new Dictionary<string, object> { ["name"] = "Analytics", ["description"] = "Traffic analytics: time series, breakdowns, histograms, gauges, the catalog, and the live view" },
                 new Dictionary<string, object> { ["name"] = "Cache", ["description"] = "Response cache statistics and purging" },
+                new Dictionary<string, object> { ["name"] = "Scripts", ["description"] = "Python and JavaScript scripts" },
                 new Dictionary<string, object> { ["name"] = "TLS", ["description"] = "Automatic TLS certificates (ACME)" },
                 new Dictionary<string, object> { ["name"] = "Listeners", ["description"] = "Configured HTTP and TCP listeners (read only; defined in the settings file)" },
                 new Dictionary<string, object> { ["name"] = "Instance", ["description"] = "This instance's readiness: drain and undrain" },
@@ -705,6 +706,7 @@ namespace Switchboard.Core.Services
             AddCacheSchemas(schemas);
             AddAcmeSchemas(schemas);
             AddCertificateSchemas(schemas);
+            AddScriptSchemas(schemas);
             AddDrainSchemas(schemas);
             AddManagementHistorySchemas(schemas);
             AddListenerSchemas(schemas);
@@ -1232,6 +1234,7 @@ namespace Switchboard.Core.Services
             AddCachePaths(paths, basePath);
             AddAcmePaths(paths, basePath);
             AddCertificatePaths(paths, basePath);
+            AddScriptPaths(paths, basePath);
             AddDrainPaths(paths, basePath);
             AddManagementHistoryPaths(paths, basePath);
             AddListenerPaths(paths, basePath);
@@ -2061,6 +2064,7 @@ namespace Switchboard.Core.Services
                                         ["firstName"] = new Dictionary<string, object> { ["type"] = "string" },
                                         ["lastName"] = new Dictionary<string, object> { ["type"] = "string" },
                                         ["isAdmin"] = new Dictionary<string, object> { ["type"] = "boolean" },
+                                        ["isReadOnly"] = new Dictionary<string, object> { ["type"] = "boolean" },
                                         ["active"] = new Dictionary<string, object> { ["type"] = "boolean" }
                                     }
                                 }

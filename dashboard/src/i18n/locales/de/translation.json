@@ -49,7 +49,9 @@
     "analytics": "Analytics",
     "analyticsTip": "Datenverkehr, Latenz, Fehler und Verbindungen für jeden Listener, jedes Protokoll, jeden Endpunkt und jeden Ursprungsserver, mit dem Anfrageverlauf als erstem Tab.",
     "certificates": "Zertifikate",
-    "certificatesTip": "TLS-Zertifikate dieses Servers pro Hostname: konfigurierte Namen, On-Demand-Zertifikate, die interne CA, Erneuerung und der Download der Stamm-CA."
+    "certificatesTip": "TLS-Zertifikate dieses Servers pro Hostname: konfigurierte Namen, On-Demand-Zertifikate, die interne CA, Erneuerung und der Download der Stamm-CA.",
+    "scripts": "Skripte",
+    "scriptsTip": "Python- und JavaScript-Skripte, die Anfragen und Antworten prüfen und ändern, mit Zustand und Fehlerzahl."
   },
   "topbar": {
     "roleAdmin": "Administrator",
@@ -1520,7 +1522,7 @@
       "affinity": "Ein signiertes Affinitäts-Cookie hält jeden Client beim selben Ursprungsserver.",
       "hosts": "Nur Anfragen für die aufgeführten Host-Namen passen auf diesen Endpunkt.",
       "headerRules": "Header-Regeln fügen Anfrage- oder Antwort-Header hinzu, setzen oder entfernen sie.",
-      "hooks": "Hooks der einbettenden Anwendung sehen die Anfragen oder WebSocket-Nachrichten dieses Endpunkts.",
+      "hooks": "Ein Skript oder ein Hook der einbettenden Anwendung sieht die Anfragen oder WebSocket-Nachrichten dieses Endpunkts.",
       "match": "Nur Anfragen, die außerdem {{summary}} erfüllen, verwenden diesen Endpunkt.",
       "respond": "Antwortet mit einer konfigurierten statischen Antwort; kein Origin wird kontaktiert.",
       "redirect": "Antwortet mit einer Weiterleitung; kein Origin wird kontaktiert.",
@@ -3647,7 +3649,7 @@
       "compression": "Komprimiert Antworten des Ursprungsservers (Brotli, gzip, Deflate) für Clients, die das unterstützen, und dekomprimiert optional komprimierte Anfragetexte. Standardmäßig aus.",
       "cache": "Speichert Antworten des Ursprungsservers und beantwortet wiederholte Anfragen aus dem Cache, gemäß Cache-Control, Expires, ETag, Last-Modified und Vary des Ursprungsservers.",
       "history": "Wie viele Anfragen dieses Endpunkts im Anfrageverlauf gespeichert werden.",
-      "hooks": "Code-Hooks, die die Anwendung benennt, in die Switchboard eingebettet ist. Hier nur lesbar.",
+      "hooks": "Das Skript, das für diesen Endpunkt läuft, und Code-Hooks, die die Anwendung benennt, in die Switchboard eingebettet ist.",
       "responseRules": "Geordnete Regeln für die Antwort des Origins: Die erste passende ersetzt sie durch eine statische Seite, eine Weiterleitung oder die Fehlervorlage oder schickt die Anfrage an einen anderen Origin."
     },
     "badgeTips": {
@@ -3860,9 +3862,9 @@
       "alwaysRecordErrorsTip": "Jede 4xx- und 5xx-Antwort unabhängig von der Stichprobenrate speichern."
     },
     "hooks": {
-      "help": "Von der Anwendung festgelegt, in die Switchboard eingebettet ist; Hooks laufen nur im Prozess dieser Anwendung.",
+      "help": "Skripte werden hier ausgewählt. Andere Hooks legt die Anwendung fest, in die Switchboard eingebettet ist.",
       "readOnly": "Nur lesbar",
-      "readOnlyTip": "Hooks werden im Code der einbettenden Anwendung, in ihrer Einstellungsdatei oder über die Management-API festgelegt. Das Dashboard kann sie nicht ändern, und beim Speichern dieses Endpunkts bleiben sie unverändert. Nur die Regeln für den Antwortmodus unten lassen sich hier bearbeiten.",
+      "readOnlyTip": "Hooks der einbettenden Anwendung werden in ihrem Code, in ihrer Einstellungsdatei oder über die Management-API festgelegt. Beim Speichern dieses Endpunkts bleiben sie unverändert. Das Skript und die Regeln für den Antwortmodus lassen sich hier bearbeiten.",
       "none": "Keine Hooks",
       "noneTip": "Kein Entscheidungs-Hook, kein Anfragetext für einen Hook und kein WebSocket-Interceptor. Anfragen durchlaufen nur die eingebauten Richtlinien.",
       "notSet": "Nicht gesetzt",
@@ -3919,7 +3921,16 @@
       "addRule": "Regel hinzufügen",
       "addRuleTip": "Eine Regel am Ende der Liste hinzufügen. Sie passt zu jedem Inhaltstyp, bis Sie sie ändern.",
       "removeRuleTip": "Diese Regel entfernen.",
-      "rulesMax": "Die Höchstzahl von {{max}} Regeln ist erreicht."
+      "rulesMax": "Die Höchstzahl von {{max}} Regeln ist erreicht.",
+      "script": "Skript",
+      "scriptTip": "Ein Python- oder JavaScript-Skript, das jede Anfrage dieses Endpunkts beantworten, ändern oder durchlassen und seine Antworten ändern kann.",
+      "scriptName": "Auszuführendes Skript",
+      "scriptNone": "Keines",
+      "scriptNoneTip": "Kein Skript und kein Entscheidungshandler.",
+      "scriptOther": "{{name}} (Handler der Anwendung)",
+      "scriptOtherTip": "Ein Entscheidungshandler der Anwendung, in die Switchboard eingebettet ist, oder ein Skript, das dieser Server nicht hat.",
+      "scriptBodyLimit": "Anfrageinhalt für das Skript (Bytes)",
+      "scriptBodyLimitTip": "Größter Anfrageinhalt, der in den Speicher gelesen und dem Skript übergeben wird. Bei 0 erhält es keinen Inhalt. Bis zu 256 MiB."
     },
     "redaction": {
       "title": "Schwärzung des Anfrageverlaufs",
@@ -6418,6 +6429,54 @@
     "pendingTip": "Konfigurierte Namen, die noch kein Zertifikat haben. Sie werden bei jeder Prüfung erneut versucht; den Grund zeigt der letzte Fehler.",
     "lastError": "Letzter Fehler: {{error}}",
     "lastErrorTip": "Der jüngste Fehler des Zertifikatsspeichers."
+  },
+  "scripts": {
+    "title": "Skripte",
+    "subtitle": "Python und JavaScript für Anfragen und Antworten",
+    "loadError": "Die Skripte konnten nicht geladen werden",
+    "refreshTip": "Den Zustand der Interpreter und Skripte erneut laden.",
+    "viewTitle": "Skript",
+    "interpreters": "Interpreter",
+    "interpreterTip": "Ein auf diesem Server verwendeter Interpreter, seine Version und wie viele Skripte er gleichzeitig ausführt.",
+    "workers": "Prozesse: {{n}}",
+    "colName": "Name",
+    "colNameTip": "Der Name, mit dem Endpunkte das Skript ausführen.",
+    "colLanguage": "Sprache",
+    "colLanguageTip": "Der Interpreter, der das Skript ausführt.",
+    "colFile": "Datei",
+    "colFileTip": "Die Skriptdatei, relativ zum Skriptverzeichnis ihrer Sprache.",
+    "colRuns": "Läuft bei",
+    "colRunsTip": "Ob das Skript Anfragen, Antworten oder beides sieht.",
+    "onRequest": "Anfragen",
+    "onRequestTip": "Läuft bei jeder Anfrage, bevor sie an einen Ursprung gesendet wird.",
+    "onResponse": "Antwort-Header",
+    "onResponseTip": "Läuft bei jeder Antwort, mit Status und Headern.",
+    "onResponseBody": "Antworten",
+    "onResponseBodyTip": "Läuft bei jeder Antwort, mit Status, Headern und Inhalt.",
+    "colOnFailure": "Bei Fehler",
+    "colOnFailureTip": "Was mit einer Anfrage geschieht, wenn das Skript fehlschlägt.",
+    "failureReject": "Mit 500 antworten",
+    "failureContinue": "Ohne Skript fortfahren",
+    "colState": "Zustand",
+    "colStateTip": "Ob das Skript geladen wurde und sein letzter Aufruf funktioniert hat.",
+    "states": {
+      "Ready": "Bereit",
+      "Failed": "Fehlgeschlagen",
+      "NotLoaded": "Nicht geladen"
+    },
+    "stateTips": {
+      "Ready": "Das Skript wurde geladen, und sein letzter Aufruf ist nicht fehlgeschlagen.",
+      "Failed": "Das Skript wurde nicht geladen, oder sein letzter Aufruf ist fehlgeschlagen.",
+      "NotLoaded": "Dieser Server führt das Skript nicht aus."
+    },
+    "colCalls": "Aufrufe",
+    "colCallsTip": "Aufrufe seit dem Start des Servers.",
+    "colFailures": "Fehler",
+    "colFailuresTip": "Fehlgeschlagene Aufrufe seit dem Start des Servers.",
+    "colLastError": "Letzter Fehler",
+    "colLastErrorTip": "Der letzte Fehler. Einzelheiten stehen im Serverprotokoll.",
+    "empty": "Keine Skripte konfiguriert",
+    "emptyHint": "Fügen Sie in der Einstellungsdatei des Servers unter Scripting Skripte hinzu und starten Sie den Server neu."
   },
   "apiDocs": {
     "tab": "API-Dokumentation",

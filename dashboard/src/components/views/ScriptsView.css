@@ -1,0 +1,37 @@
+/* Scripts page (7.5.0): the interpreters above the table of scripts. */
+
+.scripts-languages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--spacing-4);
+  margin-bottom: var(--spacing-5);
+}
+
+.scripts-language {
+  padding: var(--spacing-3) var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 6px);
+  background-color: var(--color-bg-primary);
+  min-width: 0;
+}
+
+.scripts-language__name {
+  margin: 0 0 var(--spacing-1);
+  font-size: var(--font-size-base, 1rem);
+  font-weight: 600;
+}
+
+.scripts-language p {
+  margin: 0;
+}
+
+.scripts-error {
+  color: var(--color-danger);
+  overflow-wrap: anywhere;
+}
+
+.scripts-runs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-1);
+}

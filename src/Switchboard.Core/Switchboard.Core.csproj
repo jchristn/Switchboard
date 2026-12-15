@@ -2,10 +2,10 @@
 
 	<PropertyGroup>
 		<Title>Switchboard is a lightweight application proxy combining reverse proxy and API gateway functionality.</Title>
-		<Version>7.4.1</Version>
+		<Version>7.5.0</Version>
 		<Description>Switchboard is a lightweight application proxy combining reverse proxy and API gateway functionality.</Description>
 		<Copyright>(c)2026 Joel Christner</Copyright>
-		<PackageReleaseNotes>v7.4.1: OpenAPI documentation of endpoints can be written through the management API and the dashboard (ApiEndpointConfig.OpenApiDocumentation), the gateway OpenAPI document follows route and documentation changes without a restart, request, response, and parameter schemas can be full JSON Schema objects (Schema) and shared (OpenApi.Schemas), and validation warns about documentation that matches no route or references a missing schema. Fixes: SwitchboardHostOptions.OnDemandTlsAllowed is called (7.4.0 ignored it); a late refresh of learned affinity no longer restores a session another instance deleted (new ISharedStateStore.RefreshAsync with a default implementation); a request no longer reaches an origin that started draining after the origin was chosen. No breaking changes; see CHANGELOG.md.</PackageReleaseNotes>
+		<PackageReleaseNotes>v7.5.0: Python and JavaScript scripts that check, answer, or change requests and responses, configured in the settings file. Applications add the SwitchboardApplicationProxy.Scripting package to run them. See CHANGELOG.md.</PackageReleaseNotes>
 
 		<TargetFrameworks>net10.0</TargetFrameworks>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>

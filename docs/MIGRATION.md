@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.4.x to v7.5.0](#upgrading-from-v74x-to-v750)
 - [Upgrading from v7.4.0 to v7.4.1](#upgrading-from-v740-to-v741)
 - [Upgrading from v7.3.x to v7.4.0](#upgrading-from-v73x-to-v740)
 - [Upgrading from v7.3.0 to v7.3.1](#upgrading-from-v730-to-v731)
@@ -29,6 +30,25 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.4.x to v7.5.0
+
+No action is required. Settings files, the management API, the dashboard, and embedding code from v7.4.x keep working, and
+the database does not change.
+
+- `sb.json` has a new optional `Scripting` section for [Python and JavaScript scripts](SCRIPTING.md). Without it, or with no
+  `Scripts` in it, no interpreter is started.
+- `GET /settings` returns the section. `PUT /settings` accepts a body without it, or with it unchanged, and answers `400` when it
+  differs. A client that sends back what it read keeps working.
+- Creating a duplicate origin, endpoint, user, or blocked header answers `409` instead of `500`, and `PUT` on a route,
+  rewrite, or user that does not exist answers `404` instead of `200`.
+- `switchboard validate` now reports ACME DNS-01 settings without a usable provider as an error. Issuing with them never worked.
+- The server image has Python and Node.js in it and is about 260 MB larger. To use scripts with your own compose file, mount a
+  directory over `/app/scripts`.
+- If you embed Switchboard and want scripts, add the `SwitchboardApplicationProxy.Scripting` package and follow
+  [SCRIPTING.md](SCRIPTING.md#in-your-own-application).
 
 ---
 
@@ -697,7 +717,8 @@ Install the .NET 10 runtime, or update the image tags in your compose files:
 | `jchristn77/switchboard` | `v6.0.1` |
 | `jchristn77/switchboard-ui` | `v6.0.1` |
 
-The compose files and `sb*.json` files in `Docker/` already reference `v6.0.1` and include the new
+The compose files and `sb*.json` files in `Docker/` on the main branch are for the current v7 release. For v6, take them
+from the `v6.0.0` tag and set both images to `v6.0.1`; they include the new
 `Forwarding`, `Cors`, `ErrorResponses`, and `AffinityCookieSecret` settings with their defaults.
 
 #### Step 3: Start v6 once against the existing database
@@ -714,7 +735,8 @@ required. They add:
 Existing endpoints, origins, and credentials load with default policies, which are disabled or reproduce v5
 behavior except for the breaking changes above.
 
-`sb.json` import still adds only endpoints and origins that do not exist in the database yet. To add
+In v6, `sb.json` import adds only endpoints and origins that do not exist in the database yet (v7 updates them from the
+file at every start and refuses API changes to them with `409`). In v6, to add
 policies to an endpoint or origin that already exists, use the dashboard (the **Policies** tab of the
 endpoint, or the origin editor) or the management API (`PUT /_sb/v1.0/endpoints/{guid}`,
 `PUT /_sb/v1.0/origins/{guid}`).
@@ -737,7 +759,7 @@ validated and applied without a restart.
 
 ```bash
 # Server is up and reports v6.0.1
-curl http://localhost:8000/_sb/v1.0/health
+curl -H "Authorization: Bearer your-token" http://localhost:8000/_sb/v1.0/health
 
 # Configuration, including endpoint and origin policies, is consistent
 curl -X POST -H "Authorization: Bearer your-token" \
@@ -821,6 +843,10 @@ settings that already passed through `sb.json`; nothing about them changed.
 
 ## Migrating from v3.x to v4.0
 
+> This section describes v4 to v6, where one port (8000) carries gateway traffic and the management API. On v7, gateway
+> traffic needs a `Listeners.Http` entry and the management API is on port 9000: also apply
+> [V6_TO_V7_MIGRATION.md](V6_TO_V7_MIGRATION.md) to the file you build here, and use port 9000 in the `/_sb/v1.0/` commands.
+
 
 ### What's New in v4.0
 
@@ -853,7 +879,7 @@ v4.0 adds new top-level configuration sections. Existing v3.x configurations wil
 
 #### API Endpoint Configuration
 
-The `Endpoints` array structure remains compatible. However, when using the database backend, endpoint configuration is stored in the database and the JSON `Endpoints` array is only used for initial seeding.
+The `Endpoints` array structure remains compatible. However, when using the database backend, endpoint configuration is stored in the database and, through v6, the JSON `Endpoints` array is only used for initial seeding. Since v7, the settings file stays the source of truth for the resources it defines.
 
 #### Origin Server Configuration
 
@@ -925,7 +951,7 @@ Start Switchboard normally. On first startup with the database enabled:
 
 ```bash
 # Check health
-curl http://localhost:8000/_sb/v1.0/health
+curl -H "Authorization: Bearer your-token" http://localhost:8000/_sb/v1.0/health
 
 # List imported origins
 curl -H "Authorization: Bearer your-token" \
@@ -938,7 +964,7 @@ curl -H "Authorization: Bearer your-token" \
 
 #### Step 5: (Optional) Remove JSON Configuration
 
-After verifying the database contains your configuration, you can optionally remove the `Endpoints` and `Origins` arrays from `sb.json`. The database becomes the source of truth.
+After verifying the database contains your configuration, you can optionally remove the `Endpoints` and `Origins` arrays from `sb.json`. The database becomes the source of truth. On v7, each resource you remove stays in the database, becomes editable through the API, and is named in a startup warning.
 
 ---
 
@@ -984,9 +1010,8 @@ Best for: Production deployments with complex query requirements.
 **Setup:**
 
 ```sql
-CREATE DATABASE switchboard;
 CREATE USER switchboard WITH PASSWORD 'your-password';
-GRANT ALL PRIVILEGES ON DATABASE switchboard TO switchboard;
+CREATE DATABASE switchboard OWNER switchboard;
 ```
 
 #### Using Connection Strings

@@ -49,7 +49,9 @@
     "analytics": "分析",
     "analyticsTip": "每个监听器、协议、端点和源服务器的流量、延迟、错误和连接，第一个选项卡是请求历史。",
     "certificates": "证书",
-    "certificatesTip": "此服务器按主机名持有的 TLS 证书：已配置的名称、按需证书、内部 CA、续期以及根 CA 下载。"
+    "certificatesTip": "此服务器按主机名持有的 TLS 证书：已配置的名称、按需证书、内部 CA、续期以及根 CA 下载。",
+    "scripts": "脚本",
+    "scriptsTip": "检查并修改请求和响应的 Python 与 JavaScript 脚本，以及它们的状态和错误数。"
   },
   "topbar": {
     "roleAdmin": "管理员",
@@ -1520,7 +1522,7 @@
       "affinity": "已签名的亲和性 Cookie 使每个客户端保持在同一个源服务器上。",
       "hosts": "仅针对所列 Host 名称的请求才匹配此端点。",
       "headerRules": "标头规则可添加、设置或移除请求头或响应头。",
-      "hooks": "嵌入应用程序的钩子可以看到此端点的请求或 WebSocket 消息。",
+      "hooks": "脚本或嵌入应用程序的钩子会看到此端点的请求或 WebSocket 消息。",
       "match": "只有同时满足 {{summary}} 的请求才会使用此端点。",
       "respond": "以配置的静态响应作答，不联系任何源服务器。",
       "redirect": "以重定向作答，不联系任何源服务器。",
@@ -3644,7 +3646,7 @@
       "compression": "为支持压缩的客户端压缩来自源站的响应（Brotli、gzip、Deflate），并可选择解压已压缩的请求体。默认关闭。",
       "cache": "存储源服务器的响应，并从缓存应答重复请求，遵循源服务器的 Cache-Control、Expires、ETag、Last-Modified 和 Vary。",
       "history": "此端点有多少请求写入请求历史记录。",
-      "hooks": "由嵌入 Switchboard 的应用程序指定的代码钩子。此处仅供查看。",
+      "hooks": "为此端点运行的脚本，以及嵌入 Switchboard 的应用程序指定的代码钩子。",
       "responseRules": "作用于源服务器响应的有序规则：第一条匹配的规则将其替换为静态页面、重定向或错误模板，或把请求发送到另一个源服务器。"
     },
     "badgeTips": {
@@ -3857,9 +3859,9 @@
       "alwaysRecordErrorsTip": "无论采样率如何，都记录每个 4xx 和 5xx 响应。"
     },
     "hooks": {
-      "help": "由嵌入 Switchboard 的应用程序设置；钩子只在该应用程序的进程中运行。",
+      "help": "脚本在此处选择。其他钩子由嵌入 Switchboard 的应用程序设置。",
       "readOnly": "只读",
-      "readOnlyTip": "钩子在嵌入应用程序的代码、其设置文件或管理 API 中设置。仪表板无法更改它们，保存此端点时会原样保留。 此处只能编辑下面的响应模式规则。",
+      "readOnlyTip": "嵌入应用程序的钩子在其代码、设置文件或管理 API 中设置。保存此端点时它们保持不变。此处可以编辑脚本和响应模式规则。",
       "none": "无钩子",
       "noneTip": "没有决策钩子，没有供钩子读取的请求正文，也没有 WebSocket 拦截器。请求只经过内置策略。",
       "notSet": "未设置",
@@ -3916,7 +3918,16 @@
       "addRule": "添加规则",
       "addRuleTip": "在列表末尾添加一条规则。在您修改之前，它匹配所有内容类型。",
       "removeRuleTip": "删除此规则。",
-      "rulesMax": "已达到 {{max}} 条规则的上限。"
+      "rulesMax": "已达到 {{max}} 条规则的上限。",
+      "script": "脚本",
+      "scriptTip": "一个 Python 或 JavaScript 脚本，可对此端点的每个请求直接应答、修改或放行，并可修改其响应。",
+      "scriptName": "要运行的脚本",
+      "scriptNone": "无",
+      "scriptNoneTip": "没有脚本，也没有决策处理程序。",
+      "scriptOther": "{{name}}（应用程序处理程序）",
+      "scriptOtherTip": "嵌入 Switchboard 的应用程序的决策处理程序，或此服务器没有的脚本。",
+      "scriptBodyLimit": "供脚本使用的请求正文（字节）",
+      "scriptBodyLimitTip": "读入内存并交给脚本的最大请求正文。0 表示不提供正文。最大 256 MiB。"
     },
     "redaction": {
       "title": "请求历史脱敏",
@@ -6389,6 +6400,54 @@
     "pendingTip": "尚无证书的已配置名称。每次检查时都会重试；原因请查看上次错误。",
     "lastError": "上次错误：{{error}}",
     "lastErrorTip": "证书存储最近一次的错误。"
+  },
+  "scripts": {
+    "title": "脚本",
+    "subtitle": "为请求和响应运行的 Python 与 JavaScript",
+    "loadError": "无法加载脚本",
+    "refreshTip": "重新加载解释器和脚本的状态。",
+    "viewTitle": "脚本",
+    "interpreters": "解释器",
+    "interpreterTip": "此服务器使用的解释器、其版本以及可同时运行的脚本数。",
+    "workers": "工作进程：{{n}}",
+    "colName": "名称",
+    "colNameTip": "端点运行该脚本时使用的名称。",
+    "colLanguage": "语言",
+    "colLanguageTip": "运行该脚本的解释器。",
+    "colFile": "文件",
+    "colFileTip": "脚本文件，相对于其语言的脚本目录。",
+    "colRuns": "运行时机",
+    "colRunsTip": "脚本处理请求、响应还是两者。",
+    "onRequest": "请求",
+    "onRequestTip": "在每个请求发送到源站之前运行。",
+    "onResponse": "响应标头",
+    "onResponseTip": "对每个响应运行，可看到状态和标头。",
+    "onResponseBody": "响应",
+    "onResponseBodyTip": "对每个响应运行，可看到状态、标头和正文。",
+    "colOnFailure": "失败时",
+    "colOnFailureTip": "脚本失败时如何处理请求。",
+    "failureReject": "返回 500",
+    "failureContinue": "跳过脚本继续",
+    "colState": "状态",
+    "colStateTip": "脚本是否已加载，以及上次调用是否成功。",
+    "states": {
+      "Ready": "就绪",
+      "Failed": "失败",
+      "NotLoaded": "未加载"
+    },
+    "stateTips": {
+      "Ready": "脚本已加载，且上次调用没有失败。",
+      "Failed": "脚本未能加载，或上次调用失败。",
+      "NotLoaded": "此服务器不运行该脚本。"
+    },
+    "colCalls": "调用次数",
+    "colCallsTip": "服务器启动以来的调用次数。",
+    "colFailures": "失败次数",
+    "colFailuresTip": "服务器启动以来失败的调用次数。",
+    "colLastError": "最近错误",
+    "colLastErrorTip": "最近一次失败。详细信息见服务器日志。",
+    "empty": "未配置脚本",
+    "emptyHint": "请在服务器设置文件的 Scripting 中添加脚本，然后重启服务器。"
   },
   "apiDocs": {
     "tab": "API 文档",

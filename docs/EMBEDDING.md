@@ -14,6 +14,10 @@ sample's source: `scripts/check-embedding-guide.py` fails CI when a code block h
 sample it quotes, and the `V71Int_EmbeddingGuide` test suite runs the sample end to end. Read from top to bottom,
 the guide shows every part of the sample that touches Switchboard.
 
+If the logic you need is small, a Python or JavaScript script may do. Add the `SwitchboardApplicationProxy.Scripting`
+package (v7.5.0) and scripts run as decision hooks and response transforms, next to your own. See
+[SCRIPTING.md](SCRIPTING.md#in-your-own-application).
+
 ## Contents
 
 - [The sample gateway](#the-sample-gateway)
@@ -198,7 +202,7 @@ check runs before your code had a chance to register anything, so expect the war
 
 ## Host options
 
-`SwitchboardHostOptions` holds eight settings. The defaults reproduce a standalone server exactly, so a host
+`SwitchboardHostOptions` holds nine settings. The defaults reproduce a standalone server exactly, so a host
 changes only what it needs. The daemon copies the options when it is constructed; changing the instance afterwards
 has no effect.
 
@@ -212,6 +216,7 @@ has no effect.
 | `LearnedAffinityStore` | `null` | 7.2.0: a store for learned affinity only; `null` uses `SharedStateStore` when set, else the store named by the settings |
 | `SharedStateStoreTimeoutMs` | `500` | 7.2.0: longest time one operation on a host store may take before it counts as a store failure. 50-60,000, clamped |
 | `DnsProvider` | `null` | 7.4.0: an `IDnsProvider` for ACME DNS-01 challenges, instead of the provider named by `Acme.Dns.Provider`; see [A DNS provider for ACME DNS-01](#a-dns-provider-for-acme-dns-01) |
+| `OnDemandTlsAllowed` | `null` | 7.4.0: a `Func<string, CancellationToken, Task<bool>>` asked before a certificate is issued on demand for a name. It applies in addition to `Certificates.OnDemand.AllowedNames` and `AskUrl`: every configured gate must allow the name. An exception, or no answer within `OnDemand.AskTimeoutMs`, refuses it. Called concurrently. (v7.4.0 never called it; use v7.4.1 or later.) See [CERTIFICATES.md](CERTIFICATES.md) |
 
 `SettingsFilePath = null` is the right choice for a host that builds `SwitchboardSettings` in code. Nothing is
 read from or written to a settings file, including a `sb.json` that happens to sit in the working directory. The
@@ -241,7 +246,7 @@ before it opens the database or binds anything. Set a token of your own, or turn
 sample does if your application has administration of its own.
 
 The secret encryption key (`Management.SecretEncryptionKey`) protects credential tokens and ACME keys stored in the
-database. When none is configured and the management API or ACME is on, the daemon generates one. With the
+database. When none is configured and the management API, ACME, or `Certificates` is on, the daemon generates one. With the
 defaults it then writes the key into the settings file, if one exists at `SettingsFilePath`, so stored tokens can
 still be revealed after a restart. With `PersistGeneratedSecrets = false` or `SettingsFilePath = null` the key lives
 only in memory and a warning says so; tokens stored under it cannot be revealed after the process exits. A host
@@ -617,7 +622,7 @@ configuration. Assign the callbacks before applying, as the sample does, so the 
 To check a whole settings object before constructing a daemon (7.4.0), call
 `SwitchboardSettingsValidator.Validate(settings, callbacks)`. It runs the same checks on the settings' origins,
 endpoints, and TCP endpoints, plus the listener and management port rules, the global policies `PUT /settings`
-refuses (`InvalidGlobalPolicy`, `InvalidAcmeSettings`), and the deprecated sections (`DeprecatedSetting` warnings,
+refuses (`InvalidGlobalPolicy`, `InvalidAcmeSettings`), the `Scripting` section (7.5.0), and the deprecated sections (`DeprecatedSetting` warnings,
 applied to the object as startup applies them). It binds no port, probes none, and opens no database; the standalone
 server's `validate` command is built on it.
 
@@ -657,7 +662,7 @@ analytics flush, janitor, or gauge sampling, and no storage measurement. A host 
 through `PUT /settings` gets its loops started then. A kind that was off at startup also gets no retention
 cleanup until it is switched on, so rows an earlier run left behind stay until then.
 
-An in-memory daemon with `SettingsFilePath = null`, an empty `Logging.LogFilename`, and these four off writes
+An in-memory daemon with `SettingsFilePath = null`, an empty `Logging.LogDirectory` and `Logging.LogFilename`, and these four off writes
 nothing to disk at all. The sample is such a daemon.
 
 ## Callbacks and handler keys
@@ -701,9 +706,11 @@ Every member is optional. With none assigned, Switchboard behaves exactly like t
 | `ResponseTransforms` | `IDictionary<string, Func<GatewayResponseContext, CancellationToken, Task>>` | empty | Response transforms by key (v7.2.0); the entry under the endpoint's key is used instead of `TransformResponse` |
 | `TransformEvent` | `Func<GatewayEventStreamContext, CancellationToken, Task>` | `null` | The [event transform](#transforming-server-sent-events), once per server-sent event of an `EventStream` decision, for keys with no `EventTransforms` entry |
 | `EventTransforms` | `IDictionary<string, Func<GatewayEventStreamContext, CancellationToken, Task>>` | empty | Event transforms by key (v7.2.0); the entry under the endpoint's key is used instead of `TransformEvent` |
+| `TransformChunk` | `Func<GatewayResponseChunkContext, CancellationToken, Task>` | `null` | The [chunk transform](#transforming-a-streamed-body) (v7.2.0), once per chunk or line of a `Stream` decision, for keys with no `ChunkTransforms` entry |
+| `ChunkTransforms` | `IDictionary<string, Func<GatewayResponseChunkContext, CancellationToken, Task>>` | empty | Chunk transforms by key (v7.2.0); the entry under the endpoint's key is used instead of `TransformChunk` |
 | `FilterRequestBody` | `Func<GatewayRequestBodyContext, Stream, Stream>` | `null` | The [request body filter](#request-body-filters) (7.3.0), for decisions that set `RequestBodyFilterMode`, for keys with no `RequestBodyFilters` entry |
 | `RequestBodyFilters` | `IDictionary<string, Func<GatewayRequestBodyContext, Stream, Stream>>` | empty | Request body filters by key (7.3.0); the entry under the endpoint's key is used instead of `FilterRequestBody` |
-| `HookTimeoutMs` | int | `5000` | Time the decision hook gets per request (an endpoint can override it), a WebSocket interceptor per message, the response transform per response, the event transform per event, and the request body filter per body already in memory; 100 to 60,000, clamped |
+| `HookTimeoutMs` | int | `5000` | Time the decision hook gets per request (an endpoint can override it), a WebSocket interceptor per message, the response transform per response, the event transform per event, the chunk transform per chunk or line, and the request body filter per body already in memory; 100 to 60,000, clamped |
 | `WebSocketInterceptors` | `IDictionary<string, IWebSocketInterceptorFactory>` | empty | [WebSocket interceptor](#websocket-interception) factories by key, for endpoints whose `Hooks.WebSocketInterceptor` names the key |
 | `TcpSessionHandlers` | `IDictionary<string, ITcpSessionHandlerFactory>` | empty | [TCP session handler](#tcp-session-handlers) factories by key, for TCP endpoints whose `Handler` names the key |
 | `RequestCompleted` | `Action<GatewayRequestSummary>` | `null` | Called once per HTTP request after it ended; see [Completion callbacks](#completion-callbacks) |
@@ -754,16 +761,16 @@ in bold. The full table, with every policy and the status code each one answers,
 | 2 | `OPTIONS`: a CORS preflight is answered from the CORS policy | None. Switchboard's own preflight answers never reach a hook; proxied `OPTIONS` requests do |
 | 3 | Endpoint match | **`DecideRequest`** for a request that matches nothing, with `DecideUnmatchedRequests` |
 | 4 | IP filter, maintenance, HTTP/1.0 block | |
-| 5 | Authentication, on routes in the endpoint's `Authenticated` group: built-in API key and JWT, then | **`AuthenticateAndAuthorize`** |
+| 5 | Authentication, on routes in the endpoint's `Authenticated` group: built-in API key, JWT, Basic, and forward authentication (7.4.0), then | **`AuthenticateAndAuthorize`** |
 | 6 | Request body read for the hook (`Hooks.DecisionBodyLimitBytes`), decoded when `Compression.DecompressRequests` applies | |
 | 7 | Decision, on every route of an endpoint whose `Hooks.DecisionHandler` names a key | **`DecideRequest`** |
-| 8 | Rate limit, body size limit, request decompression, affinity cookie | **`RequestBodyFilters`** (7.3.0) on a body already in memory, when the decision asked for a filter |
+| 8 | Rate limit and body size limit; an endpoint `Action` of `Respond` or `Redirect` answers here (7.4.0); otherwise request decompression, body filter, affinity cookie | **`RequestBodyFilters`** (7.3.0) on a body already in memory, when the decision asked for a filter |
 | 9 | WebSocket upgrade: tunnel to the origin | **`WebSocketInterceptors`**: the factory after the `101`, then the interceptor per message |
 | 10 | Response cache lookup | Skipped when the decision asks for a response transform |
 | 11 | Origin selection and the per-origin concurrency limit | |
 | 12 | Forwarded request: `RewriteUrls`, then the decision's `RewritePath` and `RewriteQuery`; request header rules, then the decision's header changes (blocked headers always win); the decision's replacement body | |
 | 13 | Proxy, with timeouts and retries | **`RequestBodyFilters`** (7.3.0) on a streamed body, as it is sent |
-| 14 | Response transform on the final origin response | **`TransformResponse`**, and **`TransformEvent`** per server-sent event |
+| 14 | `ResponseRules` (7.4.0) on the final origin response; when none replaces it, the response transform | **`TransformResponse`**, and **`TransformEvent`** per server-sent event |
 | 15 | Decoration (`x-sb-*`, CORS, `RateLimit-*`, affinity cookie, response header rules), then compression | |
 | 16 | Request history, metrics, analytics | |
 | 17 | Summary queued for the completion callback, which runs later off the request path | **`RequestCompleted`** |
@@ -825,7 +832,7 @@ if (tenant.Suspended) return Task.FromResult(Refuse(tenant, 403, "tenant suspend
 | `ContentLength` | Declared body length, or -1 |
 | `IsWebSocketUpgrade`, `IsGrpc` | Request kind |
 | `PreservePathDotSegments` | True when the endpoint sets `PreservePathDotSegments` (v7.2.0): the path goes to the origin as received, and `RewritePath` may contain `.` and `..` segments |
-| `BodyState`, `Body` | `None`, `Buffered`, `Streamed`, or `TooLarge`; `Body` holds the bytes only when `Buffered`. See [Request bodies](#request-bodies) |
+| `BodyState`, `Body` | `None`, `Buffered`, `Streamed`, `TooLarge`, or `OverBudget` (7.2.0); `Body` holds the bytes only when `Buffered`. See [Request bodies](#request-bodies) |
 | `LegacyAuth` | The allowed result of authentication on `Authenticated` routes, otherwise null |
 
 The cancellation token is the request's, linked to the timeout. Pass it to any I/O the hook does.
@@ -945,10 +952,12 @@ timeout; keep such routes short, as the sample does by bounding its waits.
 ### Telling 401 from 403 in the legacy callback
 
 `AuthenticateAndAuthorize` returns both an authentication and an authorization result. The request is allowed only when
-both are `Success`, which is also what each starts as. By default any failure is answered 401. With `LegacyDenialStatus = LegacyDenialStatusEnum.DistinguishForbidden`, a result whose
-authentication succeeded and whose authorization was denied is answered 403 `Forbidden`. Every other failure stays
-401. When an endpoint has both the legacy callback (on an `Authenticated` route) and a decision handler, the legacy
-callback runs first, a denial ends the request, and the hook sees the allowed result in `LegacyAuth`.
+both are `Success`, which is also what each starts as, so set the one that fails. By default a denial is answered 401.
+With `LegacyDenialStatus = LegacyDenialStatusEnum.DistinguishForbidden`, a result whose authentication succeeded and
+whose authorization was denied is answered 403 `Forbidden`; every other denial stays 401.
+
+When an endpoint has both the legacy callback (on an `Authenticated` route) and a decision handler, the legacy callback
+runs first, a denial ends the request, and the hook sees the allowed result in `LegacyAuth`.
 
 ### Decision failures
 
@@ -1453,6 +1462,9 @@ through the chunk transform under `Stream`. An event stream is never read this w
   transform runs once, on the response that is sent, and `OriginId` names the origin that sent it.
 - gRPC calls, which ignore `ResponseMode`, and WebSocket upgrades (use an [interceptor](#websocket-interception)).
 - `Respond` answers, cache hits, and responses Switchboard generates itself (errors, rejections).
+- Answers from an endpoint `Action` of `Respond` or `Redirect`, and from a `ResponseRules` entry that responds, redirects,
+  or uses a template: the rule replaces the origin response before the transform. The response of a `Forward` rule is
+  transformed.
 - Background stale-while-revalidate refreshes, which only store an origin response in the cache.
 - A body compressed in a coding Switchboard cannot decode, for `Buffered`, `EventStream`, and `Stream`: it follows
   `OnUnbufferableResponse`, and `Stream` there answers `502`, because a compressed stream cannot be cut into events
@@ -1489,7 +1501,7 @@ answers. Two rules keep one caller's response away from another:
   (`X-Cache: BYPASS`). A response transformed for one tenant is never stored and served to another, and a cached
   response never skips a transform.
 - A `Continue` decision that rewrites the request (`RewritePath`, `RewriteQuery`, `SetHeaders`, `RemoveHeaders`,
-  or `ReplaceBody`) bypasses the cache the same way, with no lookup, no store, and no stale-while-revalidate
+  `ReplaceBody`, or `RequestBodyFilterMode`) bypasses the cache the same way, with no lookup, no store, and no stale-while-revalidate
   refresh, unless it sets `CacheVaryKey`.
 
 `CacheVaryKey` opts a rewritten request back in. Set it to the value the rewrite depends on, such as
@@ -1509,7 +1521,7 @@ Compression works around the transforms in both directions:
 
 - On the way in, `Compression.DecompressRequests` decodes a buffered body before the decision hook sees it (see
   [Request bodies](#request-bodies)).
-- On the way to the origin, a `Buffered` or `EventStream` transform sends `Accept-Encoding: identity`, so the
+- On the way to the origin, a `Buffered`, `EventStream`, `Stream`, or `ByContentType` decision sends `Accept-Encoding: identity`, so the
   transform gets plain bytes. An origin that compresses a `Buffered` body anyway with gzip, deflate, or br has it
   decoded first (and `Content-Encoding` removed); another coding, or a compressed event stream, cannot be read and
   follows `OnUnbufferableResponse`. `HeadersOnly` leaves the client's `Accept-Encoding` alone.
@@ -1862,6 +1874,7 @@ the client address for the application's own records; Switchboard never logs it 
 | `StatusCode` | What the client got; 499 when the client left before a response started |
 | `StartedUtc`, `DurationMs`, `TimeToFirstByteMs` | When it arrived and how long it took |
 | `BytesIn`, `BytesOut` | Body bytes each way (for a WebSocket tunnel, the bytes through the tunnel; for an event stream transform, the bytes sent to the client) |
+| `RequestBodyBytesForwarded` | 7.3.0: bytes a request body filter handed to the origin; null when no filter ran |
 | `ClientIp` | The resolved client address, after `Forwarding.TrustedProxies` |
 | `Identity` | The authenticated identity, from built-in authentication, the legacy callback, or the decision |
 | `ResponseSource` | Who answered, as in analytics: `Origin`, `Cache`, `Hook`, or the policy (`IpFilter`, `RateLimited`, `Timeout`, `NoOrigin`, ...) |
@@ -1870,11 +1883,13 @@ the client address for the application's own records; Switchboard never logs it 
 | `HistoryTags` | The decision's history tags, whether or not request history keeps the request |
 | `State` | The decision's `State`, handed back unchanged; the summary's JSON leaves it out |
 
-`ErrorCategory` uses the `policy` values of `switchboard_gateway_rejections_total`: `no_route`, `ip_filter`,
+`ErrorCategory` uses the `policy` values of `switchboard_gateway_rejections_total`: `no_route`, `host_mismatch` and
+`predicate_mismatch` (an unmatched request whose host or match conditions ruled the endpoints out), `ip_filter`,
 `maintenance`, `http10_blocked`, `auth`, `rate_limit`, `origin_capacity`, `body_too_large`,
 `bad_content_encoding`, `pinned_unavailable`, `timeout`, `no_origin`, `relay_failed`, `upgrade_unsupported`,
 `hook_error`, `hook_timeout`, `hook_not_registered`, `response_unbufferable`, `cors_preflight_rejected`,
-`not_cached`, `affinity_store_unavailable` (7.2.0), and `exception`. A client that went away is `client_disconnected`
+`not_cached`, `affinity_store_unavailable` (7.2.0), `request_body_rejected` (7.3.0), `response_rule_forward_failed`
+and `redirect_invalid` (7.4.0), and `exception`. A client that went away is `client_disconnected`
 (`GatewayRequestSummary.ClientDisconnectedCategory`). A decision's `Respond` is not an error and has no category,
 and neither does a status an origin sent: an origin's 500 is `StatusCode` 500 with source `Origin` and no category.
 A CORS preflight Switchboard answered is reported with source `Cors`, allowed or not; only a refused one has the
@@ -2056,7 +2071,7 @@ Every hook reports on three shared metrics, told apart by the `hook` label: `dec
 
 | Metric | Labels and values |
 |---|---|
-| `switchboard_hook_invocations_total{hook,outcome}` | `decision`: `continue`, `respond`, `error`, `timeout`, `cancelled` (the client left; not an error), `not_registered`. `response`: `transform`, `unbufferable`, `error`, `timeout`. `event`: `forward`, `drop`, `error`, `timeout`. `chunk` (7.2.0): `forward`, `drop`, `transform`, `error`, `timeout`. `request_body` (7.3.0): `pass`, `reject`, `error`, `cancelled`. `websocket`: `forward`, `replace`, `drop`, `reply`, `close`, `error`, `timeout`. `tcp_session`: `ok`, `error`, `not_registered`. The completion callbacks: `ok`, `error` |
+| `switchboard_hook_invocations_total{hook,outcome}` | `decision`: `continue`, `respond`, `error`, `timeout`, `cancelled` (the client left; not an error), `not_registered`. `response`: `transform`, `unbufferable`, `error`, `timeout`. `event`: `forward`, `drop`, `unbufferable`, `error`, `timeout`. `chunk` (7.2.0): `forward`, `drop`, `transform`, `unbufferable`, `error`, `timeout`. `request_body` (7.3.0): `pass`, `reject`, `error`, `cancelled`. `websocket`: `forward`, `replace`, `drop`, `reply`, `close`, `error`, `timeout`, `not_registered`. `tcp_session`: `ok`, `error`, `not_registered`. The completion callbacks: `ok`, `error` |
 | `switchboard_hook_duration_seconds{hook}` | Time spent in the hook per call. Not recorded for `tcp_session`, whose time is on `switchboard_tcp_connection_duration_seconds` |
 | `switchboard_hook_errors_total{hook,reason}` | `exception`, `timeout`, `invalid_decision`, `invalid_response`, `event_too_large`, `item_too_large` (7.2.0, a stream line or emitted item over the limit), `invalid_verdict`, `invalid_length` (7.3.0, an `Inspect` filter changed the length), `not_registered`, `cancelled` (transforms and interceptors; the decision hook counts a client that left as outcome `cancelled` only), as in each hook's failure table |
 | `switchboard_gateway_rejections_total{policy}` | `hook_respond` (a `Respond` of 400 or more; a 2xx or 3xx answer is a completed request), `hook_error`, `hook_timeout`, `hook_not_registered`, `response_unbufferable`, `affinity_store_unavailable` (7.2.0, learned affinity `Reject503`), `request_body_rejected` (7.3.0, a request body filter refused the body) |

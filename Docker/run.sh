@@ -1,5 +1,5 @@
 if [ -z "${IMG_TAG}" ]; then
-  IMG_TAG='v7.4.1'
+  IMG_TAG='v7.5.0'
 fi
 
 echo Using image tag $IMG_TAG
@@ -13,6 +13,7 @@ fi
 # Items that require persistence
 #   sb.json
 #   logs/
+#   scripts/
 
 # Argument order matters!
 
@@ -24,5 +25,6 @@ docker run \
   -e "TERM=xterm-256color" \
   -v ./sb.json:/app/sb.json \
   -v ./logs/:/app/logs/ \
+  -v ./scripts/:/app/scripts/ \
   jchristn77/switchboard:$IMG_TAG
 

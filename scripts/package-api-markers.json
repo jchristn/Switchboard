@@ -61,5 +61,19 @@
     "P:Switchboard.Core.Settings.OpenApiDocumentSettings.Schemas",
     "P:Switchboard.Core.Models.ApiEndpointConfig.OpenApiDocumentation",
     "M:Switchboard.Core.SharedState.ISharedStateStore.RefreshAsync(System.String,System.TimeSpan,System.Threading.CancellationToken)"
+  ],
+  "7.5.0": [
+    "P:Switchboard.Core.SwitchboardSettings.Scripting",
+    "P:Switchboard.Core.SwitchboardDaemon.ScriptHost",
+    "T:Switchboard.Core.Scripting.IScriptHost",
+    "T:Switchboard.Core.Scripting.ScriptStateEnum",
+    "T:Switchboard.Core.Settings.ScriptLanguageEnum",
+    "T:Switchboard.Core.Settings.ScriptFailureEnum",
+    "T:Switchboard.Core.Settings.ScriptSettings",
+    "T:Switchboard.Core.Settings.ScriptLanguageSettings",
+    "T:Switchboard.Core.Settings.PythonScriptingSettings",
+    "T:Switchboard.Core.Settings.JavaScriptScriptingSettings",
+    "T:Switchboard.Core.Settings.ScriptingSettings",
+    "T:Switchboard.Core.Settings.ScriptingSettingsValidator"
   ]
 }

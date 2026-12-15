@@ -660,6 +660,7 @@ export function hooksAtDefaults(endpoint) {
 // Numeric ranges (inclusive) by dotted path, mirroring the C# clamps. Used for validation and the
 // min/max attributes of number inputs.
 export const RANGES = {
+  'hooks.decisionBodyLimitBytes': [0, 268435456],
   'rateLimit.permitLimit': [1, 1000000],
   'rateLimit.windowSeconds': [1, 86400],
   'rateLimit.burst': [0, 1000000],

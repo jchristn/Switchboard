@@ -81,6 +81,7 @@ namespace Switchboard.Core.Services
         /// instances (7.2.0: a host store's <c>IsShared</c>); null derives it from <c>SharedState.Store</c>.</param>
         /// <param name="affinityStoreIsShared">Whether the effective learned affinity store is shared with other
         /// instances; null uses <paramref name="storeIsShared"/>.</param>
+        /// <param name="hostOnDemandGate">Whether the host assigned <c>SwitchboardHostOptions.OnDemandTlsAllowed</c>.</param>
         /// <returns>Errors and warnings. Never null.</returns>
         internal static List<ConfigurationIssue> Validate(
             List<ApiEndpointConfig> endpoints,
@@ -91,7 +92,8 @@ namespace Switchboard.Core.Services
             SwitchboardSettings? settings,
             SwitchboardCallbacks? callbacks,
             bool? storeIsShared = null,
-            bool? affinityStoreIsShared = null)
+            bool? affinityStoreIsShared = null,
+            bool hostOnDemandGate = false)
         {
             List<ConfigurationIssue> issues = new List<ConfigurationIssue>();
 
@@ -404,6 +406,27 @@ namespace Switchboard.Core.Services
                 }
             }
 
+            // A hook timeout that is not longer than the script's own limit ends the request with 504 first (7.5.0).
+            if (settings != null)
+            {
+                foreach (ApiEndpointConfig endpoint in endpoints)
+                {
+                    int? hookTimeoutMs = endpoint.Hooks?.DecisionTimeoutMs;
+                    string? key = endpoint.Hooks?.DecisionHandler;
+                    if (hookTimeoutMs == null || String.IsNullOrEmpty(key)) continue;
+                    ScriptSettings? script = settings.Scripting.Scripts.Find(s => s != null && String.Equals(s.Name, key, StringComparison.Ordinal));
+                    if (script == null || !Enum.IsDefined(script.Language)) continue;
+                    int scriptTimeoutMs = settings.Scripting.ForLanguage(script.Language).TimeoutMs;
+                    if (hookTimeoutMs > scriptTimeoutMs) continue;
+                    issues.Add(new ConfigurationIssue(
+                        ScriptingSettingsValidator.ScriptSettingIgnoredCode,
+                        "Endpoint '" + endpoint.Identifier + "': Hooks.DecisionTimeoutMs (" + hookTimeoutMs + ") is not longer than Scripting." + script.Language + ".TimeoutMs ("
+                            + scriptTimeoutMs + "), so a slow script '" + key + "' is answered with 504 whatever its OnFailure is.",
+                        true,
+                        endpoint.Identifier));
+                }
+            }
+
             // D2: a TCP session handler key the running process cannot resolve closes every connection at accept.
             foreach (TcpEndpointConfig tcpEndpoint in tcpEndpoints.Where(t => t != null))
             {
@@ -481,7 +504,7 @@ namespace Switchboard.Core.Services
                 // The Prometheus scrape endpoint (v7.4.0) on the management listener.
                 listenerIssues.AddRange(PrometheusSettingsValidator.Validate(settings.Telemetry, settings.Management, settings.OpenApi));
                 // Per-name certificates (v7.4.0).
-                listenerIssues.AddRange(CertificatesSettingsValidator.Validate(settings.Certificates, settings.Acme));
+                listenerIssues.AddRange(CertificatesSettingsValidator.Validate(settings.Certificates, settings.Acme, hostOnDemandGate));
                 foreach (ListenerValidationIssue issue in listenerIssues)
                     issues.Add(FromListenerIssue(issue));
             }

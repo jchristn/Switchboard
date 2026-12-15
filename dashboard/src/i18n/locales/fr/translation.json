@@ -49,7 +49,9 @@
     "analytics": "Analytique",
     "analyticsTip": "Trafic, latence, erreurs et connexions de chaque listener, protocole, point de terminaison et serveur d'origine, avec l'historique des requêtes comme premier onglet.",
     "certificates": "Certificats",
-    "certificatesTip": "Certificats TLS détenus par ce serveur par nom d'hôte : noms configurés, certificats à la demande, la CA interne, le renouvellement et le téléchargement de la CA racine."
+    "certificatesTip": "Certificats TLS détenus par ce serveur par nom d'hôte : noms configurés, certificats à la demande, la CA interne, le renouvellement et le téléchargement de la CA racine.",
+    "scripts": "Scripts",
+    "scriptsTip": "Scripts Python et JavaScript qui examinent et modifient les requêtes et les réponses, avec leur état et leur nombre d'erreurs."
   },
   "topbar": {
     "roleAdmin": "Administrateur",
@@ -1520,7 +1522,7 @@
       "affinity": "Un cookie d'affinité signé maintient chaque client sur la même origine.",
       "hosts": "Seules les requêtes pour les noms d'hôte (Host) listés correspondent à ce point de terminaison.",
       "headerRules": "Les règles d'en-têtes ajoutent, définissent ou suppriment des en-têtes de requête ou de réponse.",
-      "hooks": "Les hooks de l'application hôte voient les requêtes ou les messages WebSocket de ce point de terminaison.",
+      "hooks": "Un script, ou un hook de l'application intégratrice, voit les requêtes ou les messages WebSocket de cet endpoint.",
       "match": "Seules les requêtes qui satisfont aussi {{summary}} utilisent ce point de terminaison.",
       "respond": "Répond avec une réponse statique configurée ; aucune origine n'est contactée.",
       "redirect": "Répond avec une redirection ; aucune origine n'est contactée.",
@@ -3650,7 +3652,7 @@
       "compression": "Compresse les réponses de l'origine (Brotli, gzip, Deflate) pour les clients qui l'acceptent, et décompresse éventuellement les corps de requête compressés. Désactivée par défaut.",
       "cache": "Stocke les réponses de l'origine et répond aux requêtes répétées depuis le cache, en suivant les en-têtes Cache-Control, Expires, ETag, Last-Modified et Vary de l'origine.",
       "history": "Combien de requêtes de ce point de terminaison sont enregistrées dans l'historique des requêtes.",
-      "hooks": "Hooks de code nommés par l'application qui intègre Switchboard. Affichés ici en lecture seule.",
+      "hooks": "Le script exécuté pour cet endpoint et les hooks de code nommés par l'application qui intègre Switchboard.",
       "responseRules": "Règles ordonnées appliquées à la réponse de l'origine : la première qui correspond la remplace par une page statique, une redirection ou le modèle d'erreur, ou envoie la requête à une autre origine."
     },
     "badgeTips": {
@@ -3863,9 +3865,9 @@
       "alwaysRecordErrorsTip": "Enregistrer chaque réponse 4xx et 5xx quel que soit le taux d'échantillonnage."
     },
     "hooks": {
-      "help": "Défini par l'application qui intègre Switchboard ; les hooks s'exécutent uniquement dans le processus de cette application.",
+      "help": "Les scripts se choisissent ici. Les autres hooks sont définis par l'application qui intègre Switchboard.",
       "readOnly": "Lecture seule",
-      "readOnlyTip": "Les hooks sont définis dans le code de l'application hôte, dans son fichier de paramètres ou via l'API de gestion. Le tableau de bord ne peut pas les modifier, et l'enregistrement de ce point de terminaison les conserve tels quels. Seules les règles de mode de réponse ci-dessous peuvent être modifiées ici.",
+      "readOnlyTip": "Les hooks de l'application intégratrice sont définis dans son code, dans son fichier de configuration ou par l'API de gestion. L'enregistrement de cet endpoint les conserve tels quels. Le script et les règles de mode de réponse peuvent être modifiés ici.",
       "none": "Aucun hook",
       "noneTip": "Aucun hook de décision, aucun corps de requête pour un hook et aucun intercepteur WebSocket. Les requêtes passent uniquement par les politiques intégrées.",
       "notSet": "Non défini",
@@ -3922,7 +3924,16 @@
       "addRule": "Ajouter une règle",
       "addRuleTip": "Ajouter une règle en fin de liste. Elle correspond à tout type de contenu jusqu'à ce que vous la modifiiez.",
       "removeRuleTip": "Supprimer cette règle.",
-      "rulesMax": "Le maximum de {{max}} règles est atteint."
+      "rulesMax": "Le maximum de {{max}} règles est atteint.",
+      "script": "Script",
+      "scriptTip": "Un script Python ou JavaScript qui peut répondre à chaque requête de cet endpoint, la modifier ou la laisser passer, et modifier ses réponses.",
+      "scriptName": "Script à exécuter",
+      "scriptNone": "Aucun",
+      "scriptNoneTip": "Ni script ni gestionnaire de décision.",
+      "scriptOther": "{{name}} (gestionnaire de l'application)",
+      "scriptOtherTip": "Un gestionnaire de décision de l'application qui intègre Switchboard, ou un script absent de ce serveur.",
+      "scriptBodyLimit": "Corps de requête pour le script (octets)",
+      "scriptBodyLimitTip": "Taille maximale du corps de requête lu en mémoire et transmis au script. Avec 0, il ne reçoit pas le corps. Jusqu'à 256 Mio."
     },
     "redaction": {
       "title": "Masquage de l’historique des requêtes",
@@ -6447,6 +6458,54 @@
     "pendingTip": "Noms configurés qui n'ont pas encore de certificat. Ils sont retentés à chaque vérification ; consultez la dernière erreur pour en connaître la raison.",
     "lastError": "Dernière erreur : {{error}}",
     "lastErrorTip": "L'erreur la plus récente du magasin de certificats."
+  },
+  "scripts": {
+    "title": "Scripts",
+    "subtitle": "Python et JavaScript exécutés pour les requêtes et les réponses",
+    "loadError": "Impossible de charger les scripts",
+    "refreshTip": "Recharger l'état des interpréteurs et des scripts.",
+    "viewTitle": "Script",
+    "interpreters": "Interpréteurs",
+    "interpreterTip": "Un interpréteur utilisé sur ce serveur, sa version et le nombre de scripts qu'il exécute en même temps.",
+    "workers": "Processus : {{n}}",
+    "colName": "Nom",
+    "colNameTip": "Le nom que les endpoints utilisent pour exécuter le script.",
+    "colLanguage": "Langage",
+    "colLanguageTip": "L'interpréteur qui exécute le script.",
+    "colFile": "Fichier",
+    "colFileTip": "Le fichier du script, relatif au répertoire de scripts de son langage.",
+    "colRuns": "S'exécute pour",
+    "colRunsTip": "Si le script voit les requêtes, les réponses ou les deux.",
+    "onRequest": "Requêtes",
+    "onRequestTip": "S'exécute pour chaque requête avant son envoi à une origine.",
+    "onResponse": "En-têtes de réponse",
+    "onResponseTip": "S'exécute pour chaque réponse, avec son statut et ses en-têtes.",
+    "onResponseBody": "Réponses",
+    "onResponseBodyTip": "S'exécute pour chaque réponse, avec son statut, ses en-têtes et son corps.",
+    "colOnFailure": "En cas d'échec",
+    "colOnFailureTip": "Ce qui arrive à une requête quand le script échoue.",
+    "failureReject": "Répondre 500",
+    "failureContinue": "Continuer sans lui",
+    "colState": "État",
+    "colStateTip": "Si le script est chargé et si son dernier appel a fonctionné.",
+    "states": {
+      "Ready": "Prêt",
+      "Failed": "En échec",
+      "NotLoaded": "Non chargé"
+    },
+    "stateTips": {
+      "Ready": "Le script est chargé et son dernier appel n'a pas échoué.",
+      "Failed": "Le script n'a pas pu être chargé, ou son dernier appel a échoué.",
+      "NotLoaded": "Ce serveur n'exécute pas le script."
+    },
+    "colCalls": "Appels",
+    "colCallsTip": "Appels depuis le démarrage du serveur.",
+    "colFailures": "Échecs",
+    "colFailuresTip": "Appels en échec depuis le démarrage du serveur.",
+    "colLastError": "Dernière erreur",
+    "colLastErrorTip": "Le dernier échec. Le journal du serveur contient les détails.",
+    "empty": "Aucun script configuré",
+    "emptyHint": "Ajoutez des scripts à Scripting dans le fichier de configuration du serveur, puis redémarrez-le."
   },
   "apiDocs": {
     "tab": "Documentation de l'API",

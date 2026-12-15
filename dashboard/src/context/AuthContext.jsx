@@ -19,6 +19,11 @@ const METHOD_KEY = 'switchboard_auth_method';
 
 export const AUTH_METHODS = Object.freeze({ TOKEN: 'token', SESSION: 'session' });
 
+// Administrator rights of the signed-in identity. A read-only credential of an administrator cannot write (7.5.0).
+function canAdminister(me) {
+  return me?.isAdmin === true && me?.isReadOnly !== true;
+}
+
 function readStorage(key) {
   try {
     return localStorage.getItem(key) || '';
@@ -61,7 +66,7 @@ export function AuthProvider({ children }) {
     }
     const me = user || fallbackUser;
     setCurrentUser(me);
-    setIsAdmin(me?.isAdmin === true);
+    setIsAdmin(canAdminister(me));
     setMustChangePassword(mustChange || me?.mustChangePassword === true);
     if (method) setAuthMethod(method);
     else if (me?.authMethod === 'Session') setAuthMethod(AUTH_METHODS.SESSION);
@@ -189,7 +194,7 @@ export function AuthProvider({ children }) {
         const me = await apiClient.getMe();
         if (me) {
           setCurrentUser(me);
-          setIsAdmin(me.isAdmin === true);
+          setIsAdmin(canAdminister(me));
           setMustChangePassword(me.mustChangePassword === true);
         }
       } catch {
@@ -211,7 +216,7 @@ export function AuthProvider({ children }) {
             const me = await client.getMe();
             if (!cancelled && me) {
               setCurrentUser(me);
-              setIsAdmin(me.isAdmin === true);
+              setIsAdmin(canAdminister(me));
               setMustChangePassword(me.mustChangePassword === true);
               setApiClient(client);
               setIsAuthenticated(true);

@@ -1,8 +1,8 @@
 {
     "info": {
         "name": "Switchboard Management API",
-        "description": "Management API for Switchboard (v7.4.0).\n\nRequest bodies are PascalCase, exactly as in the examples: the server reads body members case-sensitively and ignores any other spelling (a camelCase `identifier` is dropped, not read as `Identifier`). Enumeration query bodies (`POST .../enumerate`) are the only exception.\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:9000/_sb/v1.0`; the management listener, `Management.Port`, since v7).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n- `listenerToken`: set by the **Listeners** paging requests from the response's `ContinuationToken`.\n- `managementUrl`: the management listener's root (default `http://localhost:9000`), for **System > Prometheus metrics**.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
-        "version": "7.4.1",
+        "description": "Management API for Switchboard (v7.5.0).\n\nRequest bodies are PascalCase, exactly as in the examples: the server reads body members case-sensitively and ignores any other spelling (a camelCase `identifier` is dropped, not read as `Identifier`). Enumeration query bodies (`POST .../enumerate`) are the only exception.\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:9000/_sb/v1.0`; the management listener, `Management.Port`, since v7).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n- `listenerToken`: set by the **Listeners** paging requests from the response's `ContinuationToken`.\n- `managementUrl`: the management listener's root (default `http://localhost:9000`), for **System > Prometheus metrics**.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
+        "version": "7.5.0",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     },
     "auth": {
@@ -273,7 +273,7 @@
                                 "drain"
                             ]
                         },
-                        "description": "Drain state of the origin and the work still in flight on this Switchboard instance: Draining, DrainStartedUtc, InFlightRequests, TcpConnections (0 until the TCP proxy reports connections), WebSocketConnections and DeadlineUtc (7.2.0), and Idle. A rolling-restart script polls this until Idle is true. Followers lists the HealthFrom followers that drain with it; Instances lists DNS instances. Any credential. 404 when no origin matches."
+                        "description": "Drain state of the origin and the work still in flight on this Switchboard instance: Draining, DrainStartedUtc, InFlightRequests, TcpConnections, WebSocketConnections and DeadlineUtc (7.2.0), and Idle. A rolling-restart script polls this until Idle is true. Followers lists the HealthFrom followers that drain with it; Instances lists DNS instances. Any credential. 404 when no origin matches."
                     }
                 },
                 {
@@ -1412,7 +1412,7 @@
                     }
                 }
             ],
-            "description": "Rewrites change the path sent to the origin. `sourcePattern` supports `{name}` and a final `{*name}` catch-all; captured values replace `{name}` or `{*name}` placeholders in `targetPattern`. An empty `httpMethod` applies to any method. Create and update return 400 for an invalid source pattern."
+            "description": "Rewrites change the path sent to the origin. `SourcePattern` supports `{name}` and a final `{*name}` catch-all; captured values replace `{name}` or `{*name}` placeholders in `TargetPattern`. An empty `HttpMethod` applies to any method. Create and update return 400 for an invalid source pattern."
         },
         {
             "name": "Blocked Headers",
@@ -1898,7 +1898,7 @@
                                 }
                             }
                         },
-                        "description": "v6.0.0: a credential whose BearerToken is accepted as an API key (x-api-key header by default) by the listed gateway endpoints (or \"*\" for all) that enable Authentication.ApiKey with UseCredentialStore. The token also authenticates to the management API, so use a dedicated non-admin user and IsReadOnly."
+                        "description": "v6.0.0: a credential whose BearerToken is accepted as an API key (x-api-key header by default) by the listed gateway endpoints (or \"*\" for all) that enable Authentication.ApiKey with UseCredentialStore. The management API rejects the token (401): a credential with ApiKeyEndpoints works only on the gateway. Use a dedicated user per partner."
                     },
                     "description": "v6.0.0: a credential whose BearerToken is accepted as an API key (x-api-key header by default) by the listed gateway endpoints (or \"*\" for all) that enable Authentication.ApiKey with UseCredentialStore. A credential with ApiKeyEndpoints is gateway-only: the management API rejects it with 401. Creating or changing it here clears the gateway's credential cache immediately."
                 },
@@ -2209,16 +2209,22 @@
                         "method": "POST",
                         "header": [],
                         "url": {
-                            "raw": "{{baseUrl}}/history/cleanup",
+                            "raw": "{{baseUrl}}/history/cleanup?days=7",
                             "host": [
                                 "{{baseUrl}}"
                             ],
                             "path": [
                                 "history",
                                 "cleanup"
+                            ],
+                            "query": [
+                                {
+                                    "key": "days",
+                                    "value": "7"
+                                }
                             ]
                         },
-                        "description": "Delete records older than the days query parameter now, instead of waiting for the periodic cleanup. Returns { deletedRecords } (camelCase)."
+                        "description": "Delete records older than the days query parameter now, instead of waiting for the periodic cleanup. Returns { deletedRecords } (camelCase). Without days nothing is deleted."
                     }
                 }
             ],
@@ -3169,7 +3175,7 @@
                                 }
                             ]
                         },
-                        "description": "Sampled gauges over time (metric: 1 to 10 gauge names). A point with SampleCount 0 is a gap. Filters other than instance, listener, protocol, endpoint, origin, certificate are 400. Until the gauge sampler is running every point is a gap and Partial is true."
+                        "description": "Sampled gauges over time (metric: 1 to 10 gauge names). A point with SampleCount 0 is a gap. Filters other than instance, listener, protocol, endpoint, origin, certificate are 400."
                     },
                     "response": []
                 },
@@ -4016,14 +4022,14 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"_note\": \"PUT the whole object returned by GET /settings with your edits. Sections left out return to their defaults (see the description); masked secrets stay unchanged.\"\n}",
+                            "raw": "[ \"Replace this with the whole object returned by GET /settings, with your edits\" ]",
                             "options": {
                                 "raw": {
                                     "language": "json"
                                 }
                             }
                         },
-                        "description": "Replace the settings tree with the body. Start from the object returned by GET /settings and send it back with your edits: a section the body leaves out returns to its defaults (Management.AdminToken included), except BlockedHeaders, Listeners, Webserver, Shutdown, HookBuffers, ManagementHistory, and Analytics, which are replaced only when the body includes them, and RequestHistory.Redaction, replaced only when the body's RequestHistory includes it. Sending the example body as it is resets the other sections. Runtime-editable fields apply at once; Listeners and the Management bind settings take effect at the next restart. A masked secret (********) keeps its stored value. Needs write access. An instance embedded with no settings file (SwitchboardHostOptions.SettingsFilePath null) answers 409 SettingsFileDisabled and changes nothing."
+                        "description": "Replace the settings tree with the body. Start from the object returned by GET /settings and send it back with your edits: a section the body leaves out returns to its defaults except BlockedHeaders, Certificates, Database, Management.AdminToken, TcpSessionHistory, Listeners, Webserver, Shutdown, HookBuffers, ManagementHistory, and Analytics, which are replaced only when the body includes them, and RequestHistory.Redaction, replaced only when the body's RequestHistory includes it. The example body is not a settings object, so sending it unedited answers 400 and changes nothing. Runtime-editable fields apply at once; Listeners and the Management bind settings take effect at the next restart. A masked secret (********) keeps its stored value. Administrators only (403 otherwise). An instance embedded with no settings file (SwitchboardHostOptions.SettingsFilePath null) answers 409 SettingsFileDisabled and changes nothing."
                     }
                 },
                 {
@@ -4054,7 +4060,7 @@
                                 }
                             }
                         },
-                        "description": "v6.0.0: Forwarding, Cors, ErrorResponses, and AffinityCookieSecret apply immediately. Merge these blocks into the full object from GET /settings before sending; omitted sections reset to defaults. Invalid values return 400 (Invalid settings: ...)."
+                        "description": "Do not send as is: every section missing from the body returns to its default. Administrators only (403 otherwise). v6.0.0: Forwarding, Cors, ErrorResponses, and AffinityCookieSecret apply immediately. Merge these blocks into the full object from GET /settings before sending; omitted sections reset to defaults. Invalid values return 400 (Invalid settings: ...)."
                     }
                 },
                 {
@@ -4085,7 +4091,7 @@
                                 }
                             }
                         },
-                        "description": "v7.1: a TCP listener that reads the PROXY protocol v2 header from the load balancer in front of it. AcceptProxyProtocol is None (default), V2 (every connection must come from TrustedProxies with a valid header, or it is closed as ProxyProtocolRejected), or V2Optional (a trusted peer may send one). TrustedProxies takes addresses and CIDR ranges and is required unless the mode is None; ProxyHeaderTimeoutMs is 100 to 30000 (default 3000). Restart required. An empty TrustedProxies returns 400 with ProxyProtocolTrustedProxiesRequired, a bad entry ProxyProtocolTrustedProxyInvalid."
+                        "description": "Do not send as is: every section missing from the body returns to its default. Administrators only (403 otherwise). v7.1: a TCP listener that reads the PROXY protocol v2 header from the load balancer in front of it. AcceptProxyProtocol is None (default), V2 (every connection must come from TrustedProxies with a valid header, or it is closed as ProxyProtocolRejected), or V2Optional (a trusted peer may send one). TrustedProxies takes addresses and CIDR ranges and is required unless the mode is None; ProxyHeaderTimeoutMs is 100 to 30000 (default 3000). Restart required. An empty TrustedProxies returns 400 with ProxyProtocolTrustedProxiesRequired, a bad entry ProxyProtocolTrustedProxyInvalid."
                     }
                 },
                 {
@@ -4116,7 +4122,7 @@
                                 }
                             }
                         },
-                        "description": "v7.4.0: global request history redaction rules, applied before a record is stored and to slow requests, the client breakdown, log lines, and spans. Actions: Delete, Hash (hmac: and 16 hex digits, keyed by HashKey or a key derived from Management.SecretEncryptionKey), Mask (IP prefix), Replace (non-backtracking regex). Invalid rules answer 400 RequestHistoryRedactionInvalid. Endpoints add rules with History.Redaction."
+                        "description": "Do not send as is: every section missing from the body returns to its default. Administrators only (403 otherwise). v7.4.0: global request history redaction rules, applied before a record is stored and to slow requests, the client breakdown, log lines, and spans. Actions: Delete, Hash (hmac: and 16 hex digits, keyed by HashKey or a key derived from Management.SecretEncryptionKey), Mask (IP prefix), Replace (non-backtracking regex). Invalid rules answer 400 RequestHistoryRedactionInvalid. Endpoints add rules with History.Redaction."
                     }
                 }
             ],
@@ -4422,7 +4428,7 @@
                                 "renew"
                             ]
                         },
-                        "description": "Issue a new certificate for the name from its issuer now, store it, and serve it to new connections; returns the new record (200). 404 unknown name, 409 when per-name certificates are not active, 502 with the issuer's reason (the previous certificate keeps being served). Needs write access."
+                        "description": "Issue a new certificate for the name from its issuer now, store it, and serve it to new connections; returns the new record (200). 404 unknown name, 409 when per-name certificates are not active, 502 with the issuer's reason (the previous certificate keeps being served). Administrators only."
                     }
                 },
                 {
@@ -4441,7 +4447,30 @@
                                 "{{certificateName}}"
                             ]
                         },
-                        "description": "Delete the certificate and stop serving it (204). A configured name is issued again at the next check; an on-demand name at its next handshake if the gate allows it. Needs write access."
+                        "description": "Delete the certificate and stop serving it (204). A configured name is issued again at the next check; an on-demand name at its next handshake if the gate allows it. Administrators only."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Scripts",
+            "description": "Python and JavaScript scripts (v7.5.0) from the Scripting section of the settings file, and their state on this instance. Scripts cannot be added or changed through the API; an endpoint runs one when its Hooks.DecisionHandler is the name of the script. See docs/SCRIPTING.md.",
+            "item": [
+                {
+                    "name": "Get scripts",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/scripts",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "scripts"
+                            ]
+                        },
+                        "description": "The interpreters in use (Version, WorkerCount, and Error when one could not be started) and each script with its settings, State (Ready, Failed, or NotLoaded), Invocations, Failures, LastError, and LastErrorUtc. Available is false when no script is configured."
                     }
                 }
             ]
@@ -4480,7 +4509,7 @@
                         "auth": {
                             "type": "noauth"
                         },
-                        "description": "Unauthenticated. Username may be an email address. Returns { Token, ExpiresUtc, MustChangePassword, User }; put Token in the token variable to use the session. 401 for a wrong username or password, 403 for an inactive user, 429 with Retry-After when throttled.\n\nSigns in with the `email` and `password` collection variables (defaults `admin@switchboard` / `password`) and saves the returned `Token` in `sessionToken`."
+                        "description": "Unauthenticated. Username may be an email address. Returns { Token, ExpiresUtc, MustChangePassword, User }; set `accessToken` to the Token to use the session. 401 for a wrong username or password, 403 for an inactive user, 429 with Retry-After when throttled.\n\nSigns in with the `email` and `password` collection variables (defaults `admin@switchboard` / `password`) and saves the returned `Token` in `sessionToken`."
                     },
                     "event": [
                         {

@@ -21,12 +21,13 @@ docker run ^
   -e "TERM=xterm-256color" ^
   -v .\sb.json:/app/sb.json ^
   -v .\logs\:/app/logs/ ^
+  -v .\scripts\:/app/scripts/ ^
   jchristn77/switchboard:%1
 
 GOTO :Done
 
 :Usage
 ECHO Provide one argument indicating the tag. 
-ECHO Example: dockerrun.bat v7.4.1
+ECHO Example: dockerrun.bat v7.5.0
 :Done
 @echo on

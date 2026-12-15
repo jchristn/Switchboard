@@ -104,7 +104,7 @@ settings, `InvalidGlobalPolicy`, `InvalidAcmeSettings`; no port probe, no databa
 in the Server project. `Test.Shared` references the Server project (`InternalsVisibleTo`); tests `V74Unit_Cli`,
 `V74Int_Cli` (`Suites/V74CliSuites.cs`).
 
-### Package for NuGet (Switchboard.Core only)
+### Package for NuGet (Switchboard.Core and Switchboard.Scripting)
 ```bash
 # From the repository root: clean Release build, pack to artifacts/nuget/<version>/, check the package
 scripts/pack-release.sh          # refuses uncommitted changes; --ci skips that check
@@ -116,9 +116,10 @@ markers for its version in the same commit as the version change. Release steps:
 
 ### Docker
 ```bash
-# Build Docker image
-# From src/ directory:
-build-docker.bat  # or use docker build commands
+# Local image, from src/:
+docker build -f Switchboard.Server/Dockerfile -t switchboard:dev .
+# Release images, from the repository root: these PUSH the tag and `latest` to Docker Hub
+./build-server.sh v7.5.0      # also build-dashboard.sh, build-all.sh
 
 # Run with Docker Compose (from Docker/ directory)
 compose-up.bat    # Windows
@@ -144,6 +145,9 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 
 - **Switchboard.Core**: The main library containing all proxy logic, designed to be embedded in applications or used standalone
 - **Switchboard.Server**: A standalone executable server that uses Switchboard.Core
+- **Switchboard.Scripting**: Python and JavaScript decision hooks from script files (v7.5.0), a separate NuGet package so the core has no interpreter dependencies
+- **Test.Benchmark**, **Test.BenchmarkHost**: the benchmark harness and the daemon its hook arms run
+- **LoadGenerator**: sends traffic to a running gateway
 - **Test.Shared**: All test suite descriptors (Touchstone.Core only) plus the integration harness (proxy daemon + origin hosts). Single source of truth for coverage.
 - **Test.Automated**: Console test runner using Touchstone.Cli
 - **Test.Xunit**: xUnit host over the shared descriptors (Touchstone xUnit adapter)
@@ -447,7 +451,7 @@ v7 state shared between instances; the store is global `SwitchboardSettings.Shar
 or `Redis`; PepperX is reached over RESP), created once at startup by `SharedStateBootstrap.Start` (wired in
 `SwitchboardDaemon`), which sets `GatewayService.SharedRateLimiter` and `GatewayService.LearnedAffinity`.
 
-- `ISharedStateStore`: get, set with TTL, set-if-absent with TTL, increment with TTL, delete; failures throw
+- `ISharedStateStore`: get, set with TTL, set-if-absent with TTL, increment with TTL, TTL refresh (`RefreshAsync`, 7.4.1), delete; failures throw
   `SharedStateStoreException` (never carries keys). `MemorySharedStateStore` (injectable clock, entry cap),
   `RedisSharedStateStore` (Redis and PepperX; increment is one `MULTI` of `SET NX PX` plus `INCRBY`, since PepperX
   has no scripting), `InstrumentedSharedStateStore` (spans `{store} sharedstate.{op}`, counter, histogram).
@@ -576,6 +580,24 @@ serialized). User guide: `docs/CERTIFICATES.md`; local stack: `Docker/tls-local/
 `OpenApiDocumentationValidator` raises the warnings `OpenApiRouteNotFound` and `OpenApiSchemaNotFound`. In the dashboard,
 documentation and schemas bypass key camel-casing and keep exact numbers (`src/utils/exactJson.js`, opaque paths in
 `src/utils/api.js`). Suites: `V741Unit_OpenApi`, `V741Int_OpenApi`.
+
+### Scripting (`Switchboard.Scripting`, 7.5.0)
+
+Python and JavaScript scripts as decision handlers and response transforms (docs/SCRIPTING.md). Core holds only the
+settings (`Settings/ScriptingSettings` and its parts, `ScriptingSettingsValidator`), the `IScriptHost` interface and status
+models (`Scripting/`), `ScriptTelemetry`, and `GET /scripts`; it has no interpreter dependency.
+
+- `ScriptHost.AttachAsync(daemon, settings)` runs between the daemon's construction (`AutoStart = false`) and `StartAsync`. It
+  starts one `IScriptRunner` per language in use (`ScriptRunnerFactory`; PythonSharp and JavaScriptSharp in worker mode),
+  registers each script under its name in `Callbacks.DecisionHandlers` and `Callbacks.ResponseTransforms`, and sets
+  `daemon.ScriptHost`. A script with a configuration error is left out; its endpoints answer `503`.
+- `ScriptInput` builds the JSON a script gets, `ScriptOutput` checks what it returns (unknown fields fail), and
+  `ScriptException.Outcome` (`error`, `timeout`, `invalid_result`) feeds the metrics (`cancelled` when the client left, which is no failure). `OnFailure` decides between `500` and going on.
+- The `Scripting` section changes only in the settings file: `PUT /settings` answers `400` when it differs, and the values of
+  `EnvironmentVariables` are masked. Never add a way to set scripts or interpreters over the API.
+- To add a language: a `ScriptLanguageEnum` value, a settings class and `ScriptingSettings.ForLanguage`, a runner, and the
+  cases in `V75ScriptingSuites`, which run every integration case once per language.
+- Suites: `V75Unit_Scripting`, `V75Int_Scripting` (skipped with a reason when the interpreter is missing).
 
 ### Configuration
 
@@ -1095,7 +1117,7 @@ gateway-only (the management API rejects them); credential/user changes through 
 15. **Response Transform** (E5, `GatewayService.ResponseTransform.cs`): `RunDecisionHookAsync` turns a `Continue` decision with
     `ResponseMode` != `None` into `facts.ResponseTransform` (`ResponseTransformPlan`: mode, limit, unbufferable rule,
     the delegates read once, `HookTimeoutMs`, State); a missing delegate is an invalid decision (500 before the origin).
-    In `ProxyRequest` it is null for gRPC and stale-while-revalidate refreshes; `Buffered`/`EventStream` send
+    In `ProxyRequest` it is null for gRPC and stale-while-revalidate refreshes; `Buffered`/`EventStream`/`Stream`/`ByContentType` send
     `Accept-Encoding: identity`, and a `Buffered` length within `ResponseBufferLimitBytes` overrides the 1 MiB
     large-response relay. The `Response-Transform` region runs after the retry-deferral check, stale-if-error, the
     cache store, and the refresh return, before Capture, `LearnAsync` (which reads the origin's header captured

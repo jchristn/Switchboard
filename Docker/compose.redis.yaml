@@ -20,7 +20,7 @@ services:
 
   switchboard:
     container_name: 'switchboard'
-    image: 'jchristn77/switchboard:v7.4.1'
+    image: 'jchristn77/switchboard:v7.5.0'
     ports:
       - "8000:8000"
       - "9000:9000"
@@ -28,6 +28,7 @@ services:
       - ./cache/redis/sb.json:/app/sb.json
       - ./logs/:/app/logs/
       - ./data/:/app/data/
+      - ./scripts/:/app/scripts/
     depends_on:
       otel-collector:
         condition: service_started
@@ -48,7 +49,7 @@ services:
 
   switchboard-ui:
     container_name: 'switchboard-ui'
-    image: 'jchristn77/switchboard-ui:v7.4.1'
+    image: 'jchristn77/switchboard-ui:v7.5.0'
     ports:
       - "3000:80"
     depends_on:

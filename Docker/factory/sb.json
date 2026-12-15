@@ -103,6 +103,29 @@
   },
   "ErrorResponses": [],
   "AffinityCookieSecret": null,
+  "Scripting": {
+    "Python": {
+      "Executable": "/usr/bin/python3",
+      "ScriptDirectory": "./scripts/",
+      "VirtualEnvironmentPath": null,
+      "RequirementsFile": null,
+      "WorkerCount": 4,
+      "TimeoutMs": 3000,
+      "ReloadOnChange": true,
+      "EnvironmentVariables": {}
+    },
+    "JavaScript": {
+      "Executable": "/usr/local/bin/node",
+      "ScriptDirectory": "./scripts/",
+      "PackageFile": null,
+      "NpmCommand": null,
+      "WorkerCount": 4,
+      "TimeoutMs": 3000,
+      "ReloadOnChange": true,
+      "EnvironmentVariables": {}
+    },
+    "Scripts": []
+  },
   "Telemetry": {
     "Enable": true,
     "ServiceName": "switchboard",

@@ -63,6 +63,16 @@ RUN curl -fsSL -o /tmp/packages-microsoft-prod.deb "https://packages.microsoft.c
     && apt-get update && apt-get install -y --no-install-recommends libmsquic \
     && rm -rf /var/lib/apt/lists/*
 
+# Interpreters for scripts (Scripting in sb.json, docs/SCRIPTING.md): Python with venv and pip, and Node.js with npm. Ubuntu's
+# own Node.js is older than the version 20 that scripts need, so it comes from the official image.
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=node:24-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:24-bookworm-slim /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && node --version && npm --version && python3 --version
+
 WORKDIR /app
 COPY --from=publish /app/publish .
 # 8000: the default gateway listener (Listeners.Http). 9000: the management API, OpenAPI, and Swagger UI

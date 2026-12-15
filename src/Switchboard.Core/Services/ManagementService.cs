@@ -470,6 +470,7 @@ namespace Switchboard.Core.Services
             InitializeSlowRequestRoutes(webserver, basePath);
             InitializeAcmeRoutes(webserver, basePath);
             InitializeCertificateRoutes(webserver, basePath);
+            InitializeScriptRoutes(webserver, basePath);
             InitializeListenerRoutes(webserver, basePath);
             InitializeManagementHistoryRoutes(webserver, basePath);
             InitializeAnalyticsRoutes(webserver, basePath);
@@ -728,8 +729,45 @@ namespace Switchboard.Core.Services
             await ctx.Response.Send().ConfigureAwait(false);
         }
 
+        // PUT /credentials/{guid}: GET returns an empty BearerToken, so an empty one sent back means "not changed" (7.5.0).
+        private static Credential? ReadCredentialUpdate(HttpContextBase ctx)
+        {
+            byte[]? data = ctx.Request.DataAsBytes;
+            if (data == null || data.Length < 1) return null;
+            try
+            {
+                System.Text.Json.Nodes.JsonObject? body = System.Text.Json.Nodes.JsonNode.Parse(data) as System.Text.Json.Nodes.JsonObject;
+                if (body == null) return null;
+                if (body[nameof(Credential.BearerToken)] is System.Text.Json.Nodes.JsonValue token && token.TryGetValue(out string? value) && String.IsNullOrEmpty(value))
+                    body.Remove(nameof(Credential.BearerToken));
+                return body.Deserialize<Credential>(_JsonOptions);
+            }
+            catch (Exception e) when (e is JsonException || e is ArgumentException)
+            {
+                return null;
+            }
+        }
+
+        // A unique constraint refused the row: SQLite reports the kind in the extended code, PostgreSQL as SQLSTATE 23505.
+        private static bool IsDuplicate(Exception ex)
+        {
+            for (Exception? e = ex; e != null; e = e.InnerException)
+            {
+                if (e is Microsoft.Data.Sqlite.SqliteException sqlite && (sqlite.SqliteExtendedErrorCode == 2067 || sqlite.SqliteExtendedErrorCode == 1555)) return true;
+                if (e is System.Data.Common.DbException db && db.SqlState == "23505") return true;
+            }
+            return false;
+        }
+
         private async Task SendError(HttpContextBase ctx, Exception ex)
         {
+            if (IsDuplicate(ex))
+            {
+                _Logging.Warn(_Header + "refused a duplicate: " + ex.Message);
+                await SendError(ctx, 409, ApiErrorEnum.Conflict, "A resource with the same identifier or name already exists.").ConfigureAwait(false);
+                return;
+            }
+
             _Logging.Warn(_Header + "exception: " + ex.Message);
             SwitchboardApiErrorResponse error = new SwitchboardApiErrorResponse(ApiErrorEnum.InternalError, description: ex.Message);
             ctx.Response.StatusCode = error.StatusCode;
@@ -1322,7 +1360,8 @@ namespace Switchboard.Core.Services
 
                 // Neither the route's current endpoint nor the one it moves to may be a settings-file endpoint.
                 EndpointRoute? existing = await _Client.EndpointRoutes.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
-                if (existing != null && await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
+                if (existing == null) { await SendNotFound(ctx, "Route not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
                 if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, route.EndpointIdentifier, ApiErrorEnum.SettingsFileRoute).ConfigureAwait(false)) return;
 
                 EndpointRoute updated = await _Client.EndpointRoutes.UpdateAsync(route, ctx.Token).ConfigureAwait(false);
@@ -1528,7 +1567,8 @@ namespace Switchboard.Core.Services
 
                 // Neither the rewrite's current endpoint nor the one it moves to may be a settings-file endpoint.
                 UrlRewrite? existing = await _Client.UrlRewrites.GetByIdAsync(id, ctx.Token).ConfigureAwait(false);
-                if (existing != null && await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
+                if (existing == null) { await SendNotFound(ctx, "Rewrite not found").ConfigureAwait(false); return; }
+                if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, existing.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
                 if (await RefuseSettingsFileAsync(ctx, IsSettingsFileEndpoint, rewrite.EndpointIdentifier, ApiErrorEnum.SettingsFileRewrite).ConfigureAwait(false)) return;
 
                 UrlRewrite updated = await _Client.UrlRewrites.UpdateAsync(rewrite, ctx.Token).ConfigureAwait(false);
@@ -1682,6 +1722,8 @@ namespace Switchboard.Core.Services
                 UserMaster? user = await ReadBody<UserMaster>(ctx).ConfigureAwait(false);
                 if (user == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
 
+                if (!await _Client.Users.ExistsByGuidAsync(guid, ctx.Token).ConfigureAwait(false)) { await SendNotFound(ctx, "User not found").ConfigureAwait(false); return; }
+
                 user.GUID = guid;
                 if ((user.IsAdmin || await IsAdminUserAsync(ctx, guid).ConfigureAwait(false))
                     && !await RequireAdminRightsAsync(ctx, "grant administrator rights or change an administrator").ConfigureAwait(false)) return;
@@ -1786,10 +1828,15 @@ namespace Switchboard.Core.Services
                 Credential? existingCredential = await _Client.Credentials.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (existingCredential == null) { await SendNotFound(ctx, "Credential not found").ConfigureAwait(false); return; }
 
-                Credential? credential = await ReadBody<Credential>(ctx).ConfigureAwait(false);
+                Credential? credential = ReadCredentialUpdate(ctx);
                 if (credential == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
                 List<string> credentialProblems = PolicyValidator.ValidateCredential(credential.ApiKeyEndpoints);
                 if (credentialProblems.Count > 0) { await SendBadRequest(ctx, "Invalid credential: " + String.Join("; ", credentialProblems)).ConfigureAwait(false); return; }
+                if (!await _Client.Users.ExistsByGuidAsync(credential.UserGUID, ctx.Token).ConfigureAwait(false))
+                {
+                    await SendBadRequest(ctx, "User '" + credential.UserGUID + "' does not exist").ConfigureAwait(false);
+                    return;
+                }
 
                 if ((await IsAdminUserAsync(ctx, existingCredential.UserGUID).ConfigureAwait(false) || await IsAdminUserAsync(ctx, credential.UserGUID).ConfigureAwait(false))
                     && !await RequireAdminRightsAsync(ctx, "change the credentials of an administrator").ConfigureAwait(false)) return;
@@ -2243,6 +2290,10 @@ namespace Switchboard.Core.Services
                     listenerIssues.AddRange(Switchboard.Core.Settings.CertificatesSettingsValidator
                         .Validate(incoming.Certificates, incoming.Acme, HostOnDemandGate)
                         .FindAll(i => !i.IsWarning));
+                // Scripts run with the permissions of the server, so only the settings file can change them (7.5.0). A body
+                // that repeats what GET /settings returned is accepted.
+                if (BodyHasProperty(ctx, "Scripting") && !IsCurrentScripting(incoming.Scripting))
+                    settingsProblems.Add("Scripting can be changed only in the settings file");
                 foreach (ListenerValidationIssue issue in listenerIssues)
                     settingsProblems.Add(issue.Code + ": " + issue.Message);
                 if (settingsProblems.Count > 0)
@@ -2454,6 +2505,8 @@ namespace Switchboard.Core.Services
 
             if (view.SharedState != null && !String.IsNullOrEmpty(view.SharedState.PepperX.Password))
                 view.SharedState.PepperX.Password = MaskValue;
+
+            if (view.Scripting != null) MaskScriptingVariables(view.Scripting);
 
             // Certificate passwords of the management listener, the deprecated Webserver section, and every HTTP listener.
             if (view.Management != null) MaskPfxPassword(view.Management.Ssl);
@@ -2948,7 +3001,7 @@ namespace Switchboard.Core.Services
                 // The checks live in ConfigurationValidator, shared with SwitchboardDaemon.ApplyConfigurationAsync (7.1.0);
                 // each issue carries the item this route has always returned.
                 (bool? storeShared, bool? affinityShared) = EffectiveSharing();
-                List<ConfigurationIssue> issues = ConfigurationValidator.Validate(endpoints, origins, routes, mappings, tcpEndpoints, _SwitchboardSettings, CallbacksSource?.Invoke(), storeShared, affinityShared);
+                List<ConfigurationIssue> issues = ConfigurationValidator.Validate(endpoints, origins, routes, mappings, tcpEndpoints, _SwitchboardSettings, CallbacksSource?.Invoke(), storeShared, affinityShared, HostOnDemandGate);
                 List<object> errors = issues.Where(i => !i.IsWarning).Select(i => i.Detail).ToList();
                 List<object> warnings = issues.Where(i => i.IsWarning).Select(i => i.Detail).ToList();
 
@@ -3089,6 +3142,7 @@ namespace Switchboard.Core.Services
                         firstName = "Admin",
                         lastName = "User",
                         isAdmin = true,
+                        isReadOnly = false,
                         active = true,
                         authMethod = principal.AuthMethod.ToString(),
                         mustChangePassword = false
@@ -3107,6 +3161,7 @@ namespace Switchboard.Core.Services
                     firstName = user.FirstName,
                     lastName = user.LastName,
                     isAdmin = user.IsAdmin,
+                    isReadOnly = principal.IsReadOnly,
                     active = user.Active,
                     hasPassword = user.HasPassword,
                     authMethod = principal.AuthMethod.ToString(),

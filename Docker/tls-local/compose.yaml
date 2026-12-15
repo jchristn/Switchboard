@@ -20,7 +20,7 @@
 #   origin           The demo origin behind both Switchboard instances.
 #
 # Images are built from this checkout (src/ and dashboard/). To use published images instead, replace each
-# build: section with image: jchristn77/switchboard:v7.4.1 (or switchboard-ui:v7.4.1).
+# build: section with image: jchristn77/switchboard:v7.5.0 (or switchboard-ui:v7.5.0).
 #
 # Host ports and the network can be changed with environment variables (defaults in parentheses):
 #   TLS_LOCAL_HTTPS_PORT (18443), TLS_LOCAL_HTTP_PORT (18081), TLS_LOCAL_MGMT_PORT (19100),
