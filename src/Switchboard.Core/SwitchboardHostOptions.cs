@@ -128,5 +128,19 @@ namespace Switchboard.Core
         }
 
         #endregion
+
+        #region Internal-Methods
+
+        /// <summary>
+        /// Copy every option, so a later change to this instance does not reach the daemon built from it. The stores, the
+        /// DNS provider, and the callback are shared with the copy, not duplicated.
+        /// </summary>
+        /// <returns>The copy.</returns>
+        internal SwitchboardHostOptions Copy()
+        {
+            return (SwitchboardHostOptions)MemberwiseClone();
+        }
+
+        #endregion
     }
 }

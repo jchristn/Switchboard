@@ -104,6 +104,32 @@ describe('EndpointsView with policies', () => {
     expect(body.pinningRules[0].origin).toBe('o1');
   });
 
+  it('edits the API documentation of a route, refuses invalid JSON, and saves it with the endpoint (7.4.1)', async () => {
+    const documentation = { Routes: { GET: { '/a': { Summary: 'Old', RequestBody: { Content: { 'application/json': { Schema: { type: 'object' } } } } } } } };
+    const client = makeEndpointClient(endpointRecord({ openApiDocumentation: documentation }));
+    mocks.auth.apiClient = client;
+    renderEndpoints();
+    fireEvent.click(await screen.findByText('Endpoint One'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'API documentation' }));
+    const editor = within(screen.getByTestId('endpoint-documentation'));
+    await editor.findByText('Documented');
+    fireEvent.click(editor.getByRole('button', { name: /\/a/ }));
+    type(editor.getByLabelText('Summary'), 'New');
+    fireEvent.click(editor.getByRole('button', { name: 'Request body (1)' }));
+    fireEvent.click(editor.getByRole('button', { name: 'application/json' }));
+    type(editor.getByLabelText('JSON schema'), '{');
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    expect(await screen.findByText('GET /a: the schema of RequestBody application/json is not a valid JSON object.')).toBeInTheDocument();
+    expect(client.updateEndpoint).not.toHaveBeenCalled();
+    type(editor.getByLabelText('JSON schema'), '{ "$ref": "#/components/schemas/A" }');
+    fireEvent.click(screen.getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(client.updateEndpoint).toHaveBeenCalledTimes(1));
+    expect(client.updateEndpoint.mock.calls[0][1].openApiDocumentation.Routes.GET['/a']).toEqual({
+      Summary: 'New',
+      RequestBody: { Content: { 'application/json': { Schema: { $ref: '#/components/schemas/A' } } } },
+    });
+  });
+
   it('shows the Hooks policy read-only and saves it back exactly as loaded (E3)', async () => {
     // The record as the API client hands it over: camelCased, with the method keys of DecisionBodyRoutes intact.
     const server = {
@@ -368,6 +394,23 @@ describe('SettingsView with v6 settings', () => {
   // The management listener's section; listener cards have controls with the same labels.
   const managementSection = async () => within(await screen.findByRole('region', { name: 'Management listener' }));
   const listenerCard = (name) => within(screen.getByRole('group', { name: new RegExp(`^${name}`) }));
+
+  it('edits the reusable OpenAPI schemas and refuses invalid JSON (7.4.1)', async () => {
+    const c = client();
+    c.getSettings.mockImplementation(async () => ({ ...settings(), openApi: { schemas: { User: { type: 'object' } } } }));
+    mocks.auth.apiClient = c;
+    render(<MemoryRouter><SettingsView /></MemoryRouter>);
+    const schemas = await screen.findByLabelText('Reusable schemas');
+    expect(JSON.parse(schemas.value)).toEqual({ User: { type: 'object' } });
+    type(schemas, '{ "User": ');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Reusable schemas: This must be a valid JSON object.')).toBeInTheDocument();
+    expect(c.updateSettings).not.toHaveBeenCalled();
+    type(schemas, '{ "User": { "type": "string" } }');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    expect(c.updateSettings.mock.calls[0][0].openApi.schemas).toEqual({ User: { type: 'string' } });
+  });
 
   it('renders the management listener bind settings as restart-required', async () => {
     mocks.auth.apiClient = client();

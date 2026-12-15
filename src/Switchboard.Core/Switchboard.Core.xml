@@ -40654,6 +40654,13 @@
             settings.
             </summary>
         </member>
+        <member name="M:Switchboard.Core.SwitchboardHostOptions.Copy">
+            <summary>
+            Copy every option, so a later change to this instance does not reach the daemon built from it. The stores, the
+            DNS provider, and the callback are shared with the copy, not duplicated.
+            </summary>
+            <returns>The copy.</returns>
+        </member>
         <member name="T:Switchboard.Core.SwitchboardLearnedAffinity">
             <summary>
             Learned affinity in process (7.2.0), for hosts that end, revoke, or create sessions themselves:

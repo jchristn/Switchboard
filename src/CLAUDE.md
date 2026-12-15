@@ -569,6 +569,14 @@ serialized). User guide: `docs/CERTIFICATES.md`; local stack: `Docker/tls-local/
   probes with SNI against real listeners, on-demand through the internal CA and through Pebble, the ask URL, two
   instances on one database, HTTP/2, the routes).
 
+**OpenAPI documentation (v7.4.1)** - `OpenApiDocumentation` is an endpoint policy (`IEndpointPolicies`, stored in
+`policies_json`, in the reload signature). `OpenApiService` builds the gateway document on request and caches it;
+`InvalidateDocument` is called on reload and settings changes. `Schema` (media type, parameter) and `OpenApi.Schemas` are
+`JsonObject` values written to the document verbatim; `OpenApiSchemaReader` rejects duplicate properties.
+`OpenApiDocumentationValidator` raises the warnings `OpenApiRouteNotFound` and `OpenApiSchemaNotFound`. In the dashboard,
+documentation and schemas bypass key camel-casing and keep exact numbers (`src/utils/exactJson.js`, opaque paths in
+`src/utils/api.js`). Suites: `V741Unit_OpenApi`, `V741Int_OpenApi`.
+
 ### Configuration
 
 Settings are configured via JSON files (typically `sb.json`) or programmatically via `SwitchboardSettings`.

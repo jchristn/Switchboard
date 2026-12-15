@@ -2,7 +2,7 @@
     "info": {
         "name": "Switchboard Management API",
         "description": "Management API for Switchboard (v7.4.0).\n\nRequest bodies are PascalCase, exactly as in the examples: the server reads body members case-sensitively and ignores any other spelling (a camelCase `identifier` is dropped, not read as `Identifier`). Enumeration query bodies (`POST .../enumerate`) are the only exception.\n\nCollection variables:\n- `baseUrl`: management API base URL (default `http://localhost:9000/_sb/v1.0`; the management listener, `Management.Port`, since v7).\n- `accessToken`: bearer token every request sends (default `sbadmin`, the admin token / default administrator credential).\n- `email` and `password`: sign-in for **Session > Login** (defaults `admin@switchboard` / `password`, the administrator created on first startup).\n- `sessionToken`: set by **Session > Login** from the response's `Token`; **Logout** and **Change my password** send it.\n- `newPassword`: the new password for **Change my password**, which copies it into `password` when the change succeeds.\n- `guid`, `id`, `userGuid`: path values you fill in.\n- `listenerToken`: set by the **Listeners** paging requests from the response's `ContinuationToken`.\n- `managementUrl`: the management listener's root (default `http://localhost:9000`), for **System > Prometheus metrics**.\n\nTo call everything with your session instead of the admin token, run **Login**, then set `accessToken` to the value of `sessionToken`.\n\nThe defaults are well known. Change the administrator password and `Management.AdminToken` before exposing Switchboard.",
-        "version": "7.4.0",
+        "version": "7.4.1",
         "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
     },
     "auth": {
@@ -793,6 +793,37 @@
                             }
                         },
                         "description": "v7.4.0: an endpoint that redirects (Action Redirect; 301, 302, 303, 307, or 308). With a route such as GET /docs/{*rest}, {rest} is the rest of the path, percent-encoded into the Location. PreserveQuery appends the request's query string."
+                    }
+                },
+                {
+                    "name": "Create endpoint with OpenAPI documentation",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Identifier\": \"documented-api\",\n  \"Name\": \"Documented API\",\n  \"OpenApiDocumentation\": {\n    \"Routes\": {\n      \"GET\": {\n        \"/api/users/{id}\": {\n          \"OperationId\": \"getUserById\",\n          \"Summary\": \"Get a user by ID\",\n          \"Tags\": [\n            \"Users\"\n          ],\n          \"Parameters\": [\n            {\n              \"Name\": \"id\",\n              \"In\": \"path\",\n              \"Required\": true,\n              \"Schema\": {\n                \"type\": \"integer\",\n                \"format\": \"int64\"\n              }\n            }\n          ],\n          \"Responses\": {\n            \"200\": {\n              \"Description\": \"The user\",\n              \"Content\": {\n                \"application/json\": {\n                  \"Schema\": {\n                    \"type\": \"object\",\n                    \"required\": [\n                      \"id\"\n                    ],\n                    \"properties\": {\n                      \"id\": {\n                        \"type\": \"integer\",\n                        \"format\": \"int64\"\n                      },\n                      \"email\": {\n                        \"type\": \"string\",\n                        \"format\": \"email\"\n                      }\n                    }\n                  }\n                }\n              }\n            },\n            \"404\": {\n              \"Description\": \"No such user\"\n            }\n          }\n        }\n      }\n    }\n  }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "v7.4.1: an endpoint whose route GET /api/users/{id} is described for the gateway OpenAPI document (OpenApi.Enable), with a JSON schema. Add the route with Create route; the document shows it within about 3 seconds. A schema can also be { \"$ref\": \"#/components/schemas/Name\" }, with the schema in the OpenApi.Schemas setting."
                     }
                 },
                 {

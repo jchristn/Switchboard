@@ -186,7 +186,7 @@ namespace Test.Shared.Harness
         /// </summary>
         public void Dispose()
         {
-            try { Daemon?.Dispose(); } catch (Exception) { }
+            Daemon?.Dispose();
             foreach (TcpTestOrigin origin in Origins) origin.Dispose();
             try { if (File.Exists(_DbPath)) File.Delete(_DbPath); } catch (IOException) { }
         }

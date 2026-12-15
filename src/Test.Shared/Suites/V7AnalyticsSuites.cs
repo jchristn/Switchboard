@@ -530,7 +530,8 @@ namespace Test.Shared
                     AnalyticsSettings settings = new AnalyticsSettings { MaxSeries = 100, SlowRequestMaxPerMinute = 1 };
                     AnalyticsRecorder recorder = new AnalyticsRecorder(settings);
                     AnalyticsFlushService flush = Flusher(db.Driver, recorder, "node-a", clock);
-                    using (CounterCollector metrics = new CounterCollector())
+                    // The meter is process-wide, and the gateways other suites share keep flushing on their own timers.
+                    using (CounterCollector metrics = new CounterCollector(ownFlowOnly: true))
                     {
                         AnalyticsTelemetry.SetSource(flush);
                         try
@@ -812,9 +813,15 @@ namespace Test.Shared
             private readonly MeterListener _Listener = new MeterListener();
             private readonly Dictionary<string, double> _Sums = new Dictionary<string, double>(StringComparer.Ordinal);
             private readonly object _Lock = new object();
+            private readonly AsyncLocal<bool> _OwnFlow = new AsyncLocal<bool>();
+            private readonly bool _OwnFlowOnly;
 
-            public CounterCollector()
+            // ownFlowOnly counts only what the creating case measures itself (and what it awaits), not what other
+            // gateways running in this process measure meanwhile.
+            public CounterCollector(bool ownFlowOnly = false)
             {
+                _OwnFlowOnly = ownFlowOnly;
+                _OwnFlow.Value = true;
                 _Listener.InstrumentPublished = (instrument, l) =>
                 {
                     if (instrument.Meter.Name == SwitchboardTelemetry.SourceName) l.EnableMeasurementEvents(instrument);
@@ -863,6 +870,7 @@ namespace Test.Shared
 
             private void Add(string name, double value)
             {
+                if (_OwnFlowOnly && !_OwnFlow.Value) return;
                 lock (_Lock)
                 {
                     _Sums.TryGetValue(name, out double current);

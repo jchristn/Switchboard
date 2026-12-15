@@ -187,6 +187,9 @@ namespace Test.Shared.Harness
             {
                 if (_Shared == null)
                 {
+                    // The goldens hold no trace context: say so here when an earlier case left tracing on in the process.
+                    Check.False(Switchboard.Core.Telemetry.SwitchboardTelemetry.ActivitySource.HasListeners(), "an activity listener was left behind by an earlier case");
+                    Check.True(System.Diagnostics.Activity.Current == null, "an activity was left current by an earlier case: " + System.Diagnostics.Activity.Current?.OperationName);
                     CompatHarness harness = new CompatHarness();
                     try
                     {

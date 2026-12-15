@@ -213,7 +213,9 @@ namespace Test.Shared
                             }
                             finally { harness.Dispose(); }
 
-                            Check.True(true, "telemetry providers built, served traffic, and disposed without throwing");
+                            // A tracer provider that outlives its daemon makes every later gateway in the process send a
+                            // traceparent header, which the Compat suite would report far from the cause.
+                            Check.False(SwitchboardTelemetry.ActivitySource.HasListeners(), "no tracer provider is left listening after disposal");
                         })
                 });
         }
