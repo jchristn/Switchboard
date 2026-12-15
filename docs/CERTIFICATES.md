@@ -75,8 +75,7 @@ Start with Let's Encrypt's **staging** service, which has generous limits and is
 {
   "Listeners": {
     "Http": [
-      { "Id": "https", "Hostname": "*", "Port": 443, "Ssl": { "Enable": true } },
-      { "Id": "http", "Hostname": "*", "Port": 80, "Ssl": { "Enable": false } }
+      { "Id": "https", "Hostname": "*", "Port": 443, "Ssl": { "Enable": true } }
     ]
   },
   "Acme": {
@@ -89,10 +88,20 @@ Start with Let's Encrypt's **staging** service, which has generous limits and is
 }
 ```
 
-The `http` listener answers the challenges before routing, so no endpoint is needed for them. Without a plain
-listener on port 80, Switchboard opens a small one on `Acme.HttpChallengePort` that answers challenges and
-redirects everything else to HTTPS. In Docker, publish port 80 too (`-p 80:8080 -p 443:8443` with listeners on
-8080 and 8443, `"HttpChallengePort": 8080`, `"HttpsRedirectPort": 443`).
+Leave port 80 out of `Listeners`: Switchboard opens a small plain-HTTP listener on `Acme.HttpChallengePort`
+(default 80) that answers challenges and redirects everything else to HTTPS. Add a plain listener on port 80 only to
+serve plain HTTP yourself. It answers the challenges too, but `RedirectHttpToHttps` does not apply to it: other
+requests go to the endpoints that serve that listener, and get `400` when none matches.
+
+In Docker, publish port 80 too: `-p 80:8080 -p 443:8443` with the `https` listener on 8443,
+`"HttpChallengePort": 8080`, and `"HttpsRedirectPort": 443`.
+
+**Keep the encryption key and the database.** Certificates and the ACME account are stored encrypted with
+`Management.SecretEncryptionKey`. When it is not set, Switchboard generates one at the first start and saves it in
+`sb.json`. If `sb.json` is read-only (a `:ro` mount, a Kubernetes ConfigMap) or is replaced at each deployment, set the
+key yourself (32 random bytes in base64: `openssl rand -base64 32`). Otherwise every restart generates a new key, cannot
+read the stored certificate, and orders another one, which soon meets Let's Encrypt's limits. Keep the database on a
+volume for the same reason.
 
 Check issuance:
 
@@ -553,6 +562,9 @@ not have certificates for.
 | On-demand names never issue | No gate allows them (`Refused` in `GET /tls`), the ask URL answers something other than `200`, or the name is in the refused cache (`RefusedCacheSeconds`) |
 | `Address already in use` at startup | Another process holds the port (`lsof -i :443`, `ss -ltnp`). On Linux, ports below 1024 need root or `setcap cap_net_bind_service`; in Docker map 80/443 to unprivileged ports |
 | Second instance cannot read certificates | Different `Management.SecretEncryptionKey` |
+| `the stored certificate cannot be read` in the log, and a new certificate at every restart | `Management.SecretEncryptionKey` changed or could not be saved (read-only or replaced `sb.json`). Set it in the settings; see [Let's Encrypt with HTTP-01](#lets-encrypt-with-http-01) |
+| Plain HTTP answers `400` instead of redirecting | A listener in `Listeners.Http` holds port 80, so the redirecting challenge listener is not started. Remove it, or give it an endpoint |
+| HTTP-01 times out with Docker Desktop for Mac, although `http://127.0.0.1` works | Test the Mac's LAN address (`curl http://192.168.x.x/`). If ports 80 and 443 reset there, publish high ports and forward the router to them, or run Switchboard outside Docker |
 | Browser trusts curl but not Firefox | Firefox's own store; see [Trust the root](#trust-the-root) |
 
 Logs: certificate events are logged under `[CertificateManager]` and `[AcmeCertificateService]`; set
