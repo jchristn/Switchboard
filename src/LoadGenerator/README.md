@@ -6,8 +6,8 @@ demonstrated and screenshotted with lifelike data.
 
 The traffic is shaped to look like a real deployment rather than uniform noise:
 
-- **Time-of-day** weighting — quiet overnight, busy through the working day.
-- **Weekday** weighting — weekends are lighter.
+- **Time-of-day** weighting: quiet overnight, busy through the working day.
+- **Weekday** weighting: weekends are lighter.
 - **Per-endpoint** traffic shares and per-route method/path weighting.
 - **Randomized status codes** (mostly 2xx, with a realistic spread of 3xx/4xx/5xx) and
   **log-normal latencies** (slower for errors, timeouts for 504s, fast rejects for 429s).

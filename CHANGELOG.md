@@ -38,6 +38,25 @@ database change is made. See [SCRIPTING.md](docs/SCRIPTING.md) and
   files mount `Docker/scripts/`, which has two samples.
 - `Docker/compose-up.sh`, `compose-down.sh`, and `run.sh` had Windows line endings, which Linux shells refuse.
 
+#### Fixes
+
+- **Management API**: creating a duplicate origin, endpoint, user, or blocked header answers `409 Conflict` instead of `500`
+  with a database message. `PUT` on a route, rewrite, or user that does not exist answers `404` instead of `200`. A
+  credential can be sent back as `GET` returned it: an empty `BearerToken` keeps the stored token.
+- **`GET /me`** has `isReadOnly`. The dashboard shows a read-only credential of an administrator as **Read-only**.
+- **`switchboard validate`** reports ACME DNS-01 settings without a usable provider. `POST /config/validate` and
+  `ApplyConfigurationAsync` no longer warn `OnDemandTlsWithoutGate` when the host supplies `OnDemandTlsAllowed`.
+- **Default token warning**: every start logs a warning while a credential with the default token `sbadmin` still works. A
+  changed `Management.AdminToken` does not disable that credential.
+- **`/favicon.ico`** answered `500` when the server was started from another directory.
+
+#### Documentation
+
+- Every guide was checked against the code, claim by claim, and corrected. The corrections that matter most: the default
+  credentials stay active when only `AdminToken` is changed, a legacy authentication callback must deny both authentication
+  and authorization, setting names in the load balancing guide, the order in which policies run, and what does not apply to
+  gRPC calls and WebSocket upgrades.
+
 ### Changes in v7.4.1
 
 A patch release: a security fix for the management API, OpenAPI documentation for endpoints made through the management

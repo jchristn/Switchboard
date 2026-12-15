@@ -42,6 +42,9 @@ the database does not change.
   `Scripts` in it, no interpreter is started.
 - `GET /settings` returns the section. `PUT /settings` accepts a body without it, or with it unchanged, and answers `400` when it
   differs. A client that sends back what it read keeps working.
+- Creating a duplicate origin, endpoint, user, or blocked header answers `409` instead of `500`, and `PUT` on a route,
+  rewrite, or user that does not exist answers `404` instead of `200`.
+- `switchboard validate` now reports ACME DNS-01 settings without a usable provider as an error. Issuing with them never worked.
 - The server image has Python and Node.js in it and is about 260 MB larger. To use scripts with your own compose file, mount a
   directory over `/app/scripts`.
 - If you embed Switchboard and want scripts, add the `SwitchboardApplicationProxy.Scripting` package and follow
