@@ -94,12 +94,12 @@ namespace Test.Shared
                         Check.Equal(200, (int)r.StatusCode, "GET /settings");
                         settings = (JsonObject)JsonNode.Parse(await r.Content.ReadAsStringAsync().ConfigureAwait(false))!;
                     }
-                    Check.Equal("Sqlite", settings["Database"]!["Type"]!.GetValue<string>(), "name");
+                    Check.Equal(h.Settings.Database.Type.ToString(), settings["Database"]!["Type"]!.GetValue<string>(), "name (the test provider's database type)");
 
                     using (HttpResponseMessage r = await SendAsync(HttpMethod.Put, h.ManagementUrl("/_sb/v1.0/settings"), settings.ToJsonString()).ConfigureAwait(false))
                         Check.Equal(200, (int)r.StatusCode, "PUT with the name: " + await r.Content.ReadAsStringAsync().ConfigureAwait(false));
 
-                    settings["Database"]!["Type"] = 0;
+                    settings["Database"]!["Type"] = (int)h.Settings.Database.Type;
                     using (HttpResponseMessage r = await SendAsync(HttpMethod.Put, h.ManagementUrl("/_sb/v1.0/settings"), settings.ToJsonString()).ConfigureAwait(false))
                         Check.Equal(200, (int)r.StatusCode, "PUT with the number: " + await r.Content.ReadAsStringAsync().ConfigureAwait(false));
                 }),
