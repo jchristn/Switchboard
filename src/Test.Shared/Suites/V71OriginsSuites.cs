@@ -203,7 +203,6 @@ namespace Test.Shared
                 h.Origins[0].ArtificialDelayMs = 4000;
                 Task<V6Response> slow = V6IntKit.GetAsync(h, "/api/users");
                 await WaitFor(() => h.Settings.Origins[0].InFlightRequests > 0, "request in flight").ConfigureAwait(false);
-                h.Origins[0].ArtificialDelayMs = 0;
                 await d.Origins.DrainAsync("o1", ct).ConfigureAwait(false);
 
                 using (CancellationTokenSource cts = new CancellationTokenSource(300))
