@@ -72,7 +72,7 @@ namespace Test.Shared
                                 Check.True(Header(resp, "x-sb-origin-id") == null, "no origin");
                             }
                         }
-                        Check.True(seen.Contains("robots|Respond|200"), "telemetry: " + String.Join(" ", seen));
+                        Check.True(await WaitSeenAsync(seen, "robots|Respond|200", ct).ConfigureAwait(false), "telemetry: " + Joined(seen));
                         Check.Equal(0, h.Origins.Sum(o => o.RequestCount), "no origin request");
                     }
                 }),
@@ -257,7 +257,7 @@ namespace Test.Shared
                             Check.Equal("text/html; charset=utf-8", resp.Content.Headers.ContentType?.ToString(), "content type");
                             Check.True(Header(resp, "x-sb-request-id") != null, "request id");
                         }
-                        Check.True(seen.Contains("rules|friendly-404|Respond|404"), "telemetry: " + String.Join(" ", seen));
+                        Check.True(await WaitSeenAsync(seen, "rules|friendly-404|Respond|404", ct).ConfigureAwait(false), "telemetry: " + Joined(seen));
                     }
                 }),
 
@@ -588,6 +588,26 @@ namespace Test.Shared
             if (resp.Headers.TryGetValues(name, out IEnumerable<string>? values)) return String.Join(",", values);
             if (resp.Content.Headers.TryGetValues(name, out values)) return String.Join(",", values);
             return null;
+        }
+
+        // The gateway records the metric after the response is sent, so the client can see the response first.
+        private static async Task<bool> WaitSeenAsync(List<string> seen, string expected, CancellationToken ct)
+        {
+            DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+            while (true)
+            {
+                lock (seen)
+                {
+                    if (seen.Contains(expected)) return true;
+                }
+                if (DateTime.UtcNow > deadline) return false;
+                await Task.Delay(25, ct).ConfigureAwait(false);
+            }
+        }
+
+        private static string Joined(List<string> seen)
+        {
+            lock (seen) return String.Join(" ", seen);
         }
 
         private static MeterListener Listen(List<string> seen, string instrumentName)
