@@ -58,11 +58,11 @@ database change is made. See [SCRIPTING.md](docs/SCRIPTING.md) and
 
 ### Changes in v7.4.1
 
-A patch release: two security fixes, OpenAPI documentation for endpoints made through the management
-API or the dashboard, and fixes. Upgrade if anyone other than an administrator has a writable credential or a
-sign-in, or if you embed Switchboard with an `AuthenticateAndAuthorize` callback. Settings files and clients from v7.4.0
-keep working, and no database change is made. See
-[Upgrading from v7.4.0 to v7.4.1](docs/MIGRATION.md#upgrading-from-v740-to-v741).
+Released 2026-12-15. A patch release: two security fixes, OpenAPI documentation for endpoints made through the
+management API or the dashboard, and fixes. Upgrade if anyone other than an administrator has a writable credential or
+a sign-in, or if you embed Switchboard with an `AuthenticateAndAuthorize` callback. Settings files and clients from
+v7.4.0 keep working, and no database change is made. See [Upgrading from v7.4.0 to
+v7.4.1](docs/MIGRATION.md#upgrading-from-v740-to-v741).
 
 #### Security
 
