@@ -688,7 +688,7 @@ namespace Test.Shared
                         }
                     }),
 
-                Case(s, "LegacyDenialStatus", "Authentication Success with authorization Denied is allowed by default (7.0) and answered 403 with DistinguishForbidden",
+                Case(s, "LegacyDenialStatus", "Authentication Success with authorization Denied is answered 401 by default and 403 with DistinguishForbidden",
                     null, async h =>
                     {
                         h.Daemon!.Callbacks.AuthenticateAndAuthorize = _ =>
@@ -698,7 +698,7 @@ namespace Test.Shared
                             a.Authorization.Result = AuthorizationResultEnum.Denied;
                             return Task.FromResult(a);
                         };
-                        Check.Equal(200, (await SendAsync(Http11(), HttpMethod.Get, h.Url("/authenticated")).ConfigureAwait(false)).Status, "default keeps the OR semantics");
+                        Check.Equal(401, (await SendAsync(Http11(), HttpMethod.Get, h.Url("/authenticated")).ConfigureAwait(false)).Status, "refused by default");
                         h.Daemon.Callbacks.LegacyDenialStatus = LegacyDenialStatusEnum.DistinguishForbidden;
                         Reply r = await SendAsync(Http11(), HttpMethod.Get, h.Url("/authenticated")).ConfigureAwait(false);
                         Check.Equal(403, r.Status, "forbidden");

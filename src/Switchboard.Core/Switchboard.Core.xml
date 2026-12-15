@@ -14852,14 +14852,13 @@
         </member>
         <member name="F:Switchboard.Core.LegacyDenialStatusEnum.AlwaysUnauthorized">
             <summary>
-            Every denial is 401 <c>AuthenticationFailed</c>, and a result whose authentication or authorization
-            succeeded is allowed (the 7.0 behavior). The default.
+            Every denial is 401 <c>AuthenticationFailed</c>. The default.
             </summary>
         </member>
         <member name="F:Switchboard.Core.LegacyDenialStatusEnum.DistinguishForbidden">
             <summary>
             A result whose authentication succeeded and whose authorization was denied is answered with 403
-            <c>Forbidden</c> instead of being allowed; every other denial stays 401.
+            <c>Forbidden</c>; every other denial stays 401.
             </summary>
         </member>
         <member name="T:Switchboard.Core.LoadBalancingMode">
@@ -31670,14 +31669,6 @@
             their next response; see <see cref="M:Switchboard.Core.Services.GatewayListener.WaitForIdleAsync(System.TimeSpan,System.Threading.CancellationToken)"/>.
             </summary>
         </member>
-        <member name="M:Switchboard.Core.Services.GatewayListener.StopWebserver(WatsonWebserver.Webserver)">
-            <summary>
-            Stop a web server, whatever its state. Its accept loop ends when the socket closes and then disposes and clears the
-            token source that <c>Stop</c> is about to cancel, so <c>Stop</c> can find it disposed or null (7.4.1). The socket is
-            closed by then, so nothing is left to stop.
-            </summary>
-            <param name="server">Web server. Cannot be null.</param>
-        </member>
         <member name="M:Switchboard.Core.Services.GatewayListener.WaitForIdleAsync(System.TimeSpan,System.Threading.CancellationToken)">
             <summary>
             Wait until no gateway request is in flight, or until the timeout passes. When the listener has stopped
@@ -31690,6 +31681,13 @@
         </member>
         <member name="M:Switchboard.Core.Services.GatewayListener.Dispose">
             <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayListener.CloseAfterResponse(WatsonWebserver.Core.HttpContextBase)">
+            <summary>
+            Answer a request in flight with <c>Connection: close</c>. A request that ended in the meantime is left alone: the
+            web server has cleared its context by then, so <c>Request</c> is null (7.4.1).
+            </summary>
+            <param name="ctx">HTTP context. Cannot be null.</param>
         </member>
         <member name="T:Switchboard.Core.Services.GatewayService">
             <summary>
@@ -39404,12 +39402,13 @@
         <member name="P:Switchboard.Core.SwitchboardCallbacks.AuthenticateAndAuthorize">
             <summary>
             Authenticate and authorize a request.  This method will pass to your application an HttpContextBase object.  Your application should return a populated AuthContext object.
+            The request is allowed only when both <c>Authentication.Result</c> and <c>Authorization.Result</c> are <c>Success</c>.
             </summary>
         </member>
         <member name="P:Switchboard.Core.SwitchboardCallbacks.LegacyDenialStatus">
             <summary>
             Status code for denials by <see cref="P:Switchboard.Core.SwitchboardCallbacks.AuthenticateAndAuthorize"/>. Default is
-            <see cref="F:Switchboard.Core.LegacyDenialStatusEnum.AlwaysUnauthorized"/>, the 7.0 behavior.
+            <see cref="F:Switchboard.Core.LegacyDenialStatusEnum.AlwaysUnauthorized"/>.
             </summary>
         </member>
         <member name="P:Switchboard.Core.SwitchboardCallbacks.DecideRequest">

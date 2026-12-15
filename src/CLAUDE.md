@@ -1024,9 +1024,9 @@ gateway-only (the management API rejects them); credential/user changes through 
 7. **Authentication** (authenticated routes): API key, then JWT, then Basic, then forward auth (7.4.0), then the
    optional callback; or the callback alone. Failure → 401 `AuthenticationFailed` / `TokenExpired` (with
    `WWW-Authenticate` for JWT and Basic); with forward auth enabled its answer instead (relayed denial, 503
-   unreachable, 504 timeout); a callback result with
-   authentication Success and authorization Denied → 403 `Forbidden` only with `Callbacks.LegacyDenialStatus`
-   `DistinguishForbidden` (default `AlwaysUnauthorized` keeps the OR semantics)
+   unreachable, 504 timeout); the callback's authentication
+   and authorization must both be Success; authentication Success with authorization Denied → 403 `Forbidden` with
+   `Callbacks.LegacyDenialStatus` `DistinguishForbidden`, 401 with the default `AlwaysUnauthorized`
 7a. **Decision hook** (v7.1.0, `GatewayService.DecisionHook.cs`): when the endpoint's `Hooks.DecisionHandler` names a
    key, `RunDecisionHookAsync` builds a `GatewayDecisionContext` (copies of headers, query, route parameters) and calls
    `Callbacks.DecideRequest` with the request token linked to the hook timeout (`Hooks.DecisionTimeoutMs`, else
