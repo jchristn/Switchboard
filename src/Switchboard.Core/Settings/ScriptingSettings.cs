@@ -35,6 +35,15 @@ namespace Switchboard.Core.Settings
         }
 
         /// <summary>
+        /// .NET for C# scripts. Started only when a script uses it. Never null. Added in 7.6.0.
+        /// </summary>
+        public CSharpScriptingSettings CSharp
+        {
+            get => _CSharp;
+            set => _CSharp = value ?? new CSharpScriptingSettings();
+        }
+
+        /// <summary>
         /// The scripts endpoints can name in <c>Hooks.DecisionHandler</c>. Empty by default. Never null.
         /// </summary>
         public List<ScriptSettings> Scripts
@@ -49,6 +58,7 @@ namespace Switchboard.Core.Settings
 
         private PythonScriptingSettings _Python = new PythonScriptingSettings();
         private JavaScriptScriptingSettings _JavaScript = new JavaScriptScriptingSettings();
+        private CSharpScriptingSettings _CSharp = new CSharpScriptingSettings();
         private List<ScriptSettings> _Scripts = new List<ScriptSettings>();
 
         #endregion
@@ -78,6 +88,7 @@ namespace Switchboard.Core.Settings
             {
                 ScriptLanguageEnum.Python => _Python,
                 ScriptLanguageEnum.JavaScript => _JavaScript,
+                ScriptLanguageEnum.CSharp => _CSharp,
                 _ => throw new ArgumentOutOfRangeException(nameof(language))
             };
         }

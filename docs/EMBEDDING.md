@@ -14,7 +14,7 @@ sample's source: `scripts/check-embedding-guide.py` fails CI when a code block h
 sample it quotes, and the `V71Int_EmbeddingGuide` test suite runs the sample end to end. Read from top to bottom,
 the guide shows every part of the sample that touches Switchboard.
 
-If the logic you need is small, a Python or JavaScript script may do. Add the `SwitchboardApplicationProxy.Scripting`
+If the logic you need is small, a Python, JavaScript, or C# script may do. Add the `SwitchboardApplicationProxy.Scripting`
 package (v7.5.0) and scripts run as decision hooks and response transforms, next to your own. See
 [SCRIPTING.md](SCRIPTING.md#in-your-own-application).
 

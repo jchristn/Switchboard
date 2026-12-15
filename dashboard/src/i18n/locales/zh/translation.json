@@ -51,7 +51,7 @@
     "certificates": "证书",
     "certificatesTip": "此服务器按主机名持有的 TLS 证书：已配置的名称、按需证书、内部 CA、续期以及根 CA 下载。",
     "scripts": "脚本",
-    "scriptsTip": "检查并修改请求和响应的 Python 与 JavaScript 脚本，以及它们的状态和错误数。"
+    "scriptsTip": "检查并修改请求和响应的 Python、JavaScript 与 C# 脚本，以及它们的状态和错误数。"
   },
   "topbar": {
     "roleAdmin": "管理员",
@@ -3920,7 +3920,7 @@
       "removeRuleTip": "删除此规则。",
       "rulesMax": "已达到 {{max}} 条规则的上限。",
       "script": "脚本",
-      "scriptTip": "一个 Python 或 JavaScript 脚本，可对此端点的每个请求直接应答、修改或放行，并可修改其响应。",
+      "scriptTip": "一个 Python、JavaScript 或 C# 脚本，可对此端点的每个请求直接应答、修改或放行，并可修改其响应。",
       "scriptName": "要运行的脚本",
       "scriptNone": "无",
       "scriptNoneTip": "没有脚本，也没有决策处理程序。",
@@ -6403,7 +6403,7 @@
   },
   "scripts": {
     "title": "脚本",
-    "subtitle": "为请求和响应运行的 Python 与 JavaScript",
+    "subtitle": "为请求和响应运行的 Python、JavaScript 与 C#",
     "loadError": "无法加载脚本",
     "refreshTip": "重新加载解释器和脚本的状态。",
     "viewTitle": "脚本",

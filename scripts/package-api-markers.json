@@ -75,5 +75,11 @@
     "T:Switchboard.Core.Settings.JavaScriptScriptingSettings",
     "T:Switchboard.Core.Settings.ScriptingSettings",
     "T:Switchboard.Core.Settings.ScriptingSettingsValidator"
+  ],
+  "7.6.0": [
+    "T:Switchboard.Core.Settings.CSharpScriptingSettings",
+    "P:Switchboard.Core.Settings.CSharpScriptingSettings.ProjectFile",
+    "P:Switchboard.Core.Settings.ScriptingSettings.CSharp",
+    "F:Switchboard.Core.Settings.ScriptLanguageEnum.CSharp"
   ]
 }

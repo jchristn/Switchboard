@@ -119,7 +119,7 @@ markers for its version in the same commit as the version change. Release steps:
 # Local image, from src/:
 docker build -f Switchboard.Server/Dockerfile -t switchboard:dev .
 # Release images, from the repository root: these PUSH the tag and `latest` to Docker Hub
-./build-server.sh v7.5.0      # also build-dashboard.sh, build-all.sh
+./build-server.sh v7.6.0      # also build-dashboard.sh, build-all.sh
 
 # Run with Docker Compose (from Docker/ directory)
 compose-up.bat    # Windows
@@ -145,7 +145,7 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 
 - **Switchboard.Core**: The main library containing all proxy logic, designed to be embedded in applications or used standalone
 - **Switchboard.Server**: A standalone executable server that uses Switchboard.Core
-- **Switchboard.Scripting**: Python and JavaScript decision hooks from script files (v7.5.0), a separate NuGet package so the core has no interpreter dependencies
+- **Switchboard.Scripting**: Python, JavaScript, and C# (v7.6.0) decision hooks from script files (v7.5.0), a separate NuGet package so the core has no interpreter dependencies
 - **Test.Benchmark**, **Test.BenchmarkHost**: the benchmark harness and the daemon its hook arms run
 - **LoadGenerator**: sends traffic to a running gateway
 - **Test.Shared**: All test suite descriptors (Touchstone.Core only) plus the integration harness (proxy daemon + origin hosts). Single source of truth for coverage.
@@ -583,12 +583,12 @@ documentation and schemas bypass key camel-casing and keep exact numbers (`src/u
 
 ### Scripting (`Switchboard.Scripting`, 7.5.0)
 
-Python and JavaScript scripts as decision handlers and response transforms (docs/SCRIPTING.md). Core holds only the
+Python, JavaScript, and C# (7.6.0) scripts as decision handlers and response transforms (docs/SCRIPTING.md). Core holds only the
 settings (`Settings/ScriptingSettings` and its parts, `ScriptingSettingsValidator`), the `IScriptHost` interface and status
 models (`Scripting/`), `ScriptTelemetry`, and `GET /scripts`; it has no interpreter dependency.
 
 - `ScriptHost.AttachAsync(daemon, settings)` runs between the daemon's construction (`AutoStart = false`) and `StartAsync`. It
-  starts one `IScriptRunner` per language in use (`ScriptRunnerFactory`; PythonSharp and JavaScriptSharp in worker mode),
+  starts one `IScriptRunner` per language in use (`ScriptRunnerFactory`; PythonSharp, JavaScriptSharp, and Inception in worker mode),
   registers each script under its name in `Callbacks.DecisionHandlers` and `Callbacks.ResponseTransforms`, and sets
   `daemon.ScriptHost`. A script with a configuration error is left out; its endpoints answer `503`.
 - `ScriptInput` builds the JSON a script gets, `ScriptOutput` checks what it returns (unknown fields fail), and

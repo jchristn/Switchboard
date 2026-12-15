@@ -18,7 +18,7 @@ certificates, relays raw TCP connections for protocols such as Redis and Postgre
 analytics in its own database, where the management API and a web dashboard in 14 languages can read them. You can run it as a container or a standalone
 server. You can also add the `SwitchboardApplicationProxy` NuGet package and run the same gateway inside your own
 .NET process, where your code decides, rewrites, and meters each request, WebSocket message, and TCP session. And when a
-request needs a few lines of logic, you can [write them in Python or JavaScript](docs/SCRIPTING.md).
+request needs a few lines of logic, you can [write them in Python, JavaScript, or C#](docs/SCRIPTING.md).
 
 It is meant for teams that want one front door for their services without putting together a separate reverse
 proxy, API gateway, TCP load balancer, and metrics pipeline. One container with a SQLite file is a complete
@@ -95,7 +95,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - [Contributing](#contributing)
 - [License](#license)
 - [Policy Reference](docs/POLICIES.md)
-- [Scripting with Python and JavaScript](docs/SCRIPTING.md)
+- [Scripting with Python, JavaScript, and C#](docs/SCRIPTING.md)
 - [Embedding Switchboard](docs/EMBEDDING.md)
 - [Response Caching](docs/CACHING.md)
 - [Using Redis or PepperX](docs/REDIS_AND_PEPPERX.md)
@@ -116,7 +116,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
 - **One front door, not four products.** Reverse proxy, API gateway, TCP proxy, and response cache in one process: route
   by path, host, header, or client address, then apply API keys, JWT, Basic or forward authentication, rate limits, CORS,
   and IP filters.
-- **Script it in Python or JavaScript.** Put a small script on an endpoint to check, answer, or change its requests and
+- **Script it in Python, JavaScript, or C#.** Put a small script on an endpoint to check, answer, or change its requests and
   responses. It uses the packages you already know, reloads when you save it, and runs in a process that stays warm.
   [Write one](docs/SCRIPTING.md).
 - **You can see what happened.** Searchable request history and analytics by endpoint and origin are stored in
@@ -256,7 +256,7 @@ with endpoints needs a `Listeners` section before v7 will start.
 | Caching and shared state | RFC 9111 response cache per endpoint (revalidation, `Vary`, stale-while-revalidate, stale-if-error, miss coalescing, purge API) in memory, Redis, or PepperX; rate limits and learned affinity (for example `MCP-Session-Id`) shared across instances ([CACHING.md](docs/CACHING.md), [REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)) |
 | Observability and analytics | Analytics per listener, protocol, endpoint, and origin (traffic, latency percentiles, errors, bytes, open connections, slow requests) stored in the configuration database; searchable request history with tags and redaction rules, TCP session history, and management API history; OpenTelemetry metrics, traces, and logs over OTLP, a Prometheus scrape endpoint, syslog logging, with a Prometheus, Tempo, Loki, and Grafana stack and dashboards in Docker Compose ([ANALYTICS.md](docs/ANALYTICS.md), [Observability](#observability)) |
 | Operations and dashboard | Management REST API with an OpenAPI document and Swagger UI; a separate OpenAPI 3.0.3 document and Swagger UI for your own routes; `switchboard validate` to check a settings file in CI and `switchboard proxy` to start without one; React dashboard in 14 languages (Arabic and Persian right to left) with dark mode, a setup wizard, and an API explorer; configuration in a JSON file and in SQLite or PostgreSQL, with API and dashboard changes applied live; liveness and readiness probes, instance drain, and graceful shutdown; several instances on one database ([DASHBOARD-GUIDE.md](docs/DASHBOARD-GUIDE.md), [HIGH_AVAILABILITY.md](docs/HIGH_AVAILABILITY.md)) |
-| Scripting | Python and JavaScript scripts per endpoint that answer, change, or refuse requests and change response headers and bodies; pip and npm packages; reload on change; a time limit, and a choice of what happens when a script fails; state in the dashboard, metrics, and logs ([SCRIPTING.md](docs/SCRIPTING.md)) |
+| Scripting | Python, JavaScript, and C# scripts per endpoint that answer, change, or refuse requests and change response headers and bodies; pip, npm, and NuGet packages; reload on change; a time limit, and a choice of what happens when a script fails; state in the dashboard, metrics, and logs ([SCRIPTING.md](docs/SCRIPTING.md)) |
 | Embedding and extensibility | The NuGet package with an explicit lifecycle (`SwitchboardHostOptions`, `StartAsync`, `StopAsync`) and configuration built in code; a decision hook that can allow, deny, answer, or rewrite each request and read small bodies; request body filters that inspect or refuse uploads as they stream; response and server-sent event transforms; WebSocket message interception; TCP session handlers; completion callbacks for metering and audit; origin drain from code ([EMBEDDING.md](docs/EMBEDDING.md)) |
 
 ---
@@ -353,7 +353,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 
 This table reflects the publicly documented capabilities of each project as of late 2026 and is meant as a
 starting point. Check each project's documentation for your version. Switchboard's own column lists only
-what ships in v7.5.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
+what ships in v7.6.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
 
 ---
 
@@ -383,14 +383,14 @@ Switchboard is a good fit for:
 - Proxying server-sent events, chunked responses, or WebSockets
 - Fronting a service that exposes several HTTP and raw TCP ports, such as a database or cache cluster
 - Issuing and validating API keys or JWTs at the edge
-- Adding your own logic to requests and responses with a short Python or JavaScript script
+- Adding your own logic to requests and responses with a short Python, JavaScript, or C# script
 - Embedding a gateway directly into your .NET application
 
 ---
 
 ## What It Doesn't Do
 
-As of v7.5.0, Switchboard does not include:
+As of v7.6.0, Switchboard does not include:
 
 **Protocols**
 
@@ -448,7 +448,7 @@ Or via Package Manager Console:
 Install-Package SwitchboardApplicationProxy
 ```
 
-To run [Python and JavaScript scripts](docs/SCRIPTING.md#in-your-own-application) in your application, also add
+To run [Python, JavaScript, and C# scripts](docs/SCRIPTING.md#in-your-own-application) in your application, also add
 `SwitchboardApplicationProxy.Scripting`. The standalone server has it built in.
 
 ### Docker Images
@@ -457,10 +457,10 @@ Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v7.5.0
+docker pull jchristn77/switchboard:v7.6.0
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v7.5.0
+docker pull jchristn77/switchboard-ui:v7.6.0
 ```
 
 Docker images:
@@ -776,7 +776,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.5.0
+Switchboard Server v7.6.0
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/
@@ -1028,7 +1028,7 @@ The compose files mount these directories:
 | `./sb.*.json:/app/sb.json` | Server configuration |
 | `./logs/:/app/logs/` | Log files |
 | `./data/:/app/data/` | SQLite database and data files |
-| `./scripts/:/app/scripts/` | [Python and JavaScript scripts](docs/SCRIPTING.md); the image has both interpreters |
+| `./scripts/:/app/scripts/` | [Python, JavaScript, and C# scripts](docs/SCRIPTING.md); the image has everything they need |
 
 #### Manual Docker Run (Server Only)
 
@@ -1052,7 +1052,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v7.5.0
+  jchristn77/switchboard:v7.6.0
 ```
 
 #### Container Health Check
@@ -1155,7 +1155,7 @@ For standalone deployment, customize `sb.json` with:
 - **Cors**: Default CORS policy for endpoints without their own
 - **ErrorResponses**: Templates for responses Switchboard generates (401, 403, 429, 502, 503, 504, ...)
 - **AffinityCookieSecret**: Secret for signing affinity cookies; set the same value on every instance
-- **Scripting**: Python and JavaScript scripts, and their interpreters, directories, packages, and limits; see [SCRIPTING.md](docs/SCRIPTING.md#settings)
+- **Scripting**: Python, JavaScript, and C# scripts, and their interpreters, directories, packages, and limits; see [SCRIPTING.md](docs/SCRIPTING.md#settings)
 - **SharedState**: Store for state shared between instances (`Memory`, `Redis`, or `PepperX` over RESP): shared rate limit counters and learned affinity
 - **Analytics**: Built-in traffic analytics: recording on or off, flush and sample intervals, retention per tier, `MaxSeries`, slow requests, and client capture; see [Analytics](#analytics)
 - **ManagementHistory** and **TcpSessionHistory**: Records of management API calls and of TCP connections, with their retention; see [ANALYTICS.md](docs/ANALYTICS.md#settings)

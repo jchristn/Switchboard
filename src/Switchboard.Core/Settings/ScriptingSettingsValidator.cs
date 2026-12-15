@@ -24,7 +24,7 @@ namespace Switchboard.Core.Settings
         public const string InvalidScriptCode = "InvalidScript";
 
         /// <summary>
-        /// Error code for a script, interpreter, requirements, or package file that does not exist.
+        /// Error code for a script, interpreter, requirements, package, or project file that does not exist.
         /// </summary>
         public const string ScriptFileNotFoundCode = "ScriptFileNotFound";
 
@@ -143,6 +143,10 @@ namespace Switchboard.Core.Settings
                 CheckFile(issues, section + nameof(javaScript.PackageFile), javaScript.PackageFile);
                 if (javaScript.NpmCommand != null && javaScript.PackageFile == null)
                     Warning(issues, section + nameof(javaScript.NpmCommand) + " is not used without " + nameof(javaScript.PackageFile) + ".");
+            }
+            else if (settings is CSharpScriptingSettings cSharp)
+            {
+                CheckFile(issues, section + nameof(cSharp.ProjectFile), cSharp.ProjectFile);
             }
         }
 

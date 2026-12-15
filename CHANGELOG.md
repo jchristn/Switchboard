@@ -2,7 +2,30 @@
 
 ## Current Version
 
-v7.5.0
+v7.6.0
+
+### Changes in v7.6.0
+
+Released 2026-12-15. Scripts can be written in C#. Settings files, clients, embedding applications, and scripts from v7.5.0 keep
+working, and no database change is made. See [SCRIPTING.md](docs/SCRIPTING.md#c-scripts) and
+[Upgrading from v7.5.x to v7.6.0](docs/MIGRATION.md#upgrading-from-v75x-to-v760).
+
+#### Scripting
+
+- **C# scripts**: set `"Language": "CSharp"` on an entry of `Scripting.Scripts`. A script is a `.cs` file with a method named
+  `Process`, without a project or a class around it. It gets and returns the same things as Python and JavaScript scripts.
+- Scripts are **compiled by the server** when it starts and when a file changes. Compile errors are in the log and in the script's
+  status, with the file and line.
+- **`Scripting.CSharp`** has the settings of the other languages (`Executable`, `ScriptDirectory`, `WorkerCount`, `TimeoutMs`,
+  `ReloadOnChange`, `EnvironmentVariables`) and `ProjectFile`, a `.csproj` whose NuGet packages are installed at startup.
+- **Dashboard, management API, validation, and metrics** cover C# scripts as they do the others. `CSharp` is a new value of
+  `language` in `GET /scripts` and in the `switchboard_script_*` metrics.
+
+#### Packages and images
+
+- `SwitchboardApplicationProxy.Scripting` runs C# scripts through the new [Inception](https://github.com/jchristn/Inception)
+  package, which brings the C# compiler with it. `SwitchboardApplicationProxy` has no new dependencies.
+- The server image already had .NET, so C# scripts need nothing more. `Docker/scripts/` has a C# sample, `hide_fields.cs`.
 
 ### Changes in v7.5.0
 

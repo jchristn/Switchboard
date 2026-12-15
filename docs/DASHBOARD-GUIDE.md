@@ -1,6 +1,6 @@
 # Switchboard Dashboard User Guide
 
-The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway. This guide covers the v7.5.0 dashboard.
+The Switchboard Dashboard is a web-based management interface for configuring and monitoring your Switchboard API gateway. This guide covers the v7.6.0 dashboard.
 
 Everything the dashboard shows and changes goes through the Switchboard management API. Policy fields are described here by their dashboard labels; [POLICIES.md](POLICIES.md) documents the matching configuration fields, defaults, and ranges.
 
@@ -29,7 +29,7 @@ This starts:
 - **Switchboard Server** at `http://localhost:8000` (gateway) and `http://localhost:9000` (management API)
 - **Web Dashboard** at `http://localhost:3000`
 
-The images are `jchristn77/switchboard:v7.5.0` and `jchristn77/switchboard-ui:v7.5.0`, as named in the compose files.
+The images are `jchristn77/switchboard:v7.6.0` and `jchristn77/switchboard-ui:v7.6.0`, as named in the compose files.
 
 Stop the services:
 
@@ -669,7 +669,7 @@ On a server older than 7.4 the page says the feature is not available.
 
 ### Scripts
 
-Lists the Python and JavaScript scripts in the `Scripting` section of the server's settings file. The top of the page shows each interpreter in use, with its version and its number of workers, which is how many scripts it runs at the same time. The table shows each script's file, whether it runs for requests, responses, or both, what happens when it fails, its state, its calls and failures since the server started, and its last error.
+Lists the Python, JavaScript, and C# scripts in the `Scripting` section of the server's settings file. The top of the page shows each interpreter in use, with its version and its number of workers, which is how many scripts it runs at the same time. The table shows each script's file, whether it runs for requests, responses, or both, what happens when it fails, its state, its calls and failures since the server started, and its last error.
 
 **Ready** means that the script loaded and its last call worked. **Failed** means that it did not load or its last call failed; the server log has the full error. **Not loaded** means that this server does not run it.
 

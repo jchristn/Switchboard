@@ -36488,6 +36488,23 @@
             <param name="hostGate">True when the host supplies <c>SwitchboardHostOptions.OnDemandTlsAllowed</c>.</param>
             <returns>Errors and warnings with the settings path in <see cref="P:Switchboard.Core.Settings.ListenerValidationIssue.Field"/>. Never null.</returns>
         </member>
+        <member name="T:Switchboard.Core.Settings.CSharpScriptingSettings">
+            <summary>
+            .NET and the NuGet packages for C# scripts (<c>Scripting.CSharp</c>). Added in 7.6.0.
+            </summary>
+            <remarks>Not thread safe for writes; treat as read-only once the daemon starts.</remarks>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CSharpScriptingSettings.ProjectFile">
+            <summary>
+            A project file (<c>.csproj</c>) whose packages are installed at startup, into a <c>packages</c> directory next to
+            it, when they are not there yet. Installing needs the .NET SDK. Null (the default) for none.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.CSharpScriptingSettings.#ctor">
+            <summary>
+            Instantiate with the defaults: <c>dotnet</c> from <c>PATH</c>, no packages.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Settings.DatabaseSettings">
             <summary>
             Database configuration settings.
@@ -38250,6 +38267,11 @@
             Node.js. Started only when a script uses it. Never null.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Settings.ScriptingSettings.CSharp">
+            <summary>
+            .NET for C# scripts. Started only when a script uses it. Never null. Added in 7.6.0.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Settings.ScriptingSettings.Scripts">
             <summary>
             The scripts endpoints can name in <c>Hooks.DecisionHandler</c>. Empty by default. Never null.
@@ -38283,7 +38305,7 @@
         </member>
         <member name="F:Switchboard.Core.Settings.ScriptingSettingsValidator.ScriptFileNotFoundCode">
             <summary>
-            Error code for a script, interpreter, requirements, or package file that does not exist.
+            Error code for a script, interpreter, requirements, package, or project file that does not exist.
             </summary>
         </member>
         <member name="F:Switchboard.Core.Settings.ScriptingSettingsValidator.ScriptSettingIgnoredCode">
@@ -38325,6 +38347,11 @@
             JavaScript, run by Node.js as set in <see cref="P:Switchboard.Core.Settings.ScriptingSettings.JavaScript"/>.
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Settings.ScriptLanguageEnum.CSharp">
+            <summary>
+            C#, compiled by Switchboard and run by .NET as set in <see cref="P:Switchboard.Core.Settings.ScriptingSettings.CSharp"/>. Added in 7.6.0.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Settings.ScriptLanguageSettings">
             <summary>
             What every script language has in common: where the interpreter and the scripts are, how many scripts run at once,
@@ -38351,7 +38378,7 @@
         <member name="P:Switchboard.Core.Settings.ScriptLanguageSettings.Executable">
             <summary>
             Full path and filename of the interpreter. Null (the default) uses the first one found in the <c>PATH</c>
-            environment variable: <c>python3</c> or <c>python</c>, and <c>node</c>.
+            environment variable: <c>python3</c> or <c>python</c>, <c>node</c>, and <c>dotnet</c>.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Settings.ScriptLanguageSettings.ScriptDirectory">
@@ -38376,7 +38403,7 @@
         <member name="P:Switchboard.Core.Settings.ScriptLanguageSettings.ReloadOnChange">
             <summary>
             True (the default) to load a script again when its file changes, without a restart. Modules it uses are not
-            checked.
+            checked, except files a C# script names with <c>#load</c> or <c>#r</c>.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Settings.ScriptLanguageSettings.EnvironmentVariables">
@@ -41043,7 +41070,7 @@
         </member>
         <member name="P:Switchboard.Core.SwitchboardSettings.Scripting">
             <summary>
-            Scripts in Python and JavaScript that inspect and change requests and responses, and the interpreters that run
+            Scripts in Python, JavaScript, and C# that inspect and change requests and responses, and the interpreters that run
             them. Default has no scripts. Read at start; restart required. The management API cannot change it. Never null.
             Added in 7.5.0.
             </summary>

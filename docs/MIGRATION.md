@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.5.x to v7.6.0](#upgrading-from-v75x-to-v760)
 - [Upgrading from v7.4.x to v7.5.0](#upgrading-from-v74x-to-v750)
 - [Upgrading from v7.4.0 to v7.4.1](#upgrading-from-v740-to-v741)
 - [Upgrading from v7.3.x to v7.4.0](#upgrading-from-v73x-to-v740)
@@ -30,6 +31,20 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.5.x to v7.6.0
+
+No action is required. Settings files, scripts, the management API, the dashboard, and embedding code from v7.5.x keep working,
+and the database does not change.
+
+- The `Scripting` section of `sb.json` has a new optional part, `CSharp`, for [C# scripts](SCRIPTING.md#c-scripts). .NET is started for
+  them only when a script uses it.
+- A client that reads `language` in `GET /scripts`, or the `language` label of the `switchboard_script_*` metrics, can now get
+  `CSharp`.
+- If you embed Switchboard, `SwitchboardApplicationProxy.Scripting` now depends on
+  [Inception](https://www.nuget.org/packages/Inception) and, through it, on the C# compiler (Microsoft.CodeAnalysis.CSharp).
 
 ---
 

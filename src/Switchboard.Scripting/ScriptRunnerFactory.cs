@@ -19,6 +19,7 @@ namespace Switchboard.Scripting
             {
                 ScriptLanguageEnum.Python => new PythonScriptRunner(settings.Python, logging),
                 ScriptLanguageEnum.JavaScript => new JavaScriptScriptRunner(settings.JavaScript, logging),
+                ScriptLanguageEnum.CSharp => new CSharpScriptRunner(settings.CSharp, logging),
                 _ => throw new ArgumentOutOfRangeException(nameof(language))
             };
         }

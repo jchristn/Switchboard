@@ -51,7 +51,7 @@
     "certificates": "憑證",
     "certificatesTip": "呢部伺服器按主機名稱持有嘅 TLS 憑證：已設定嘅名稱、按需憑證、內部 CA、續期，同埋根 CA 下載。",
     "scripts": "腳本",
-    "scriptsTip": "檢查同修改請求同回應嘅 Python 同 JavaScript 腳本，連埋佢哋嘅狀態同錯誤數。"
+    "scriptsTip": "檢查同修改請求同回應嘅 Python、JavaScript 同 C# 腳本，連埋佢哋嘅狀態同錯誤數。"
   },
   "topbar": {
     "roleAdmin": "管理員",
@@ -3920,7 +3920,7 @@
       "removeRuleTip": "刪除呢條規則。",
       "rulesMax": "已經到咗 {{max}} 條規則嘅上限。",
       "script": "腳本",
-      "scriptTip": "一個 Python 或 JavaScript 腳本，可以直接回覆、修改或者放行呢個端點嘅每個請求，亦可以修改佢嘅回應。",
+      "scriptTip": "一個 Python、JavaScript 或 C# 腳本，可以直接回覆、修改或者放行呢個端點嘅每個請求，亦可以修改佢嘅回應。",
       "scriptName": "要執行嘅腳本",
       "scriptNone": "冇",
       "scriptNoneTip": "冇腳本，亦冇決策處理程式。",
@@ -6403,7 +6403,7 @@
   },
   "scripts": {
     "title": "腳本",
-    "subtitle": "為請求同回應執行嘅 Python 同 JavaScript",
+    "subtitle": "為請求同回應執行嘅 Python、JavaScript 同 C#",
     "loadError": "載入唔到腳本",
     "refreshTip": "重新載入直譯器同腳本嘅狀態。",
     "viewTitle": "腳本",

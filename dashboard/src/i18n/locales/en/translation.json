@@ -51,7 +51,7 @@
     "certificates": "Certificates",
     "certificatesTip": "TLS certificates this server holds per host name: configured names, on-demand certificates, the internal CA, renewal, and the root CA download.",
     "scripts": "Scripts",
-    "scriptsTip": "Python and JavaScript scripts that inspect and change requests and responses, with their state and error counts."
+    "scriptsTip": "Python, JavaScript, and C# scripts that inspect and change requests and responses, with their state and error counts."
   },
   "topbar": {
     "roleAdmin": "Admin",
@@ -3923,7 +3923,7 @@
       "removeRuleTip": "Remove this rule.",
       "rulesMax": "The maximum of {{max}} rules is reached.",
       "script": "Script",
-      "scriptTip": "A Python or JavaScript script that can answer, change, or let through each request of this endpoint, and change its responses.",
+      "scriptTip": "A Python, JavaScript, or C# script that can answer, change, or let through each request of this endpoint, and change its responses.",
       "scriptName": "Script to run",
       "scriptNone": "None",
       "scriptNoneTip": "No script and no decision handler.",
@@ -6432,7 +6432,7 @@
   },
   "scripts": {
     "title": "Scripts",
-    "subtitle": "Python and JavaScript that runs for requests and responses",
+    "subtitle": "Python, JavaScript, and C# that runs for requests and responses",
     "loadError": "Could not load the scripts",
     "refreshTip": "Load the state of the interpreters and scripts again.",
     "viewTitle": "Script",

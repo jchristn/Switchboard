@@ -62,7 +62,7 @@ namespace Switchboard.Core.Services
 
         private static void MaskScriptingVariables(ScriptingSettings scripting)
         {
-            foreach (ScriptLanguageSettings language in new ScriptLanguageSettings[] { scripting.Python, scripting.JavaScript })
+            foreach (ScriptLanguageSettings language in new ScriptLanguageSettings[] { scripting.Python, scripting.JavaScript, scripting.CSharp })
                 foreach (string name in language.EnvironmentVariables.Keys.ToList())
                     if (language.EnvironmentVariables[name] != null) language.EnvironmentVariables[name] = MaskValue;
         }

@@ -20,8 +20,8 @@ namespace Test.Shared
     using Touchstone.Core;
 
     /// <summary>
-    /// 7.5.0: Python and JavaScript scripts. The unit suite covers the settings, their validation, what a script gets, and
-    /// how its result is applied, without an interpreter. The integration suite runs the same cases in both languages
+    /// 7.5.0: Python and JavaScript scripts, and since 7.6.0 C# scripts. The unit suite covers the settings, their validation, what a script gets, and
+    /// how its result is applied, without an interpreter. The integration suite runs the same cases in every language
     /// through a gateway.
     /// </summary>
     public static partial class V75ScriptingSuites
@@ -54,6 +54,8 @@ namespace Test.Shared
                     Check.Equal(0, scripting.Scripts.Count, "scripts");
                     Check.Equal(ScriptLanguageSettings.DefaultScriptDirectory, scripting.Python.ScriptDirectory, "Python directory");
                     Check.Equal(ScriptLanguageSettings.DefaultScriptDirectory, scripting.JavaScript.ScriptDirectory, "JavaScript directory");
+                    Check.Equal(ScriptLanguageSettings.DefaultScriptDirectory, scripting.CSharp.ScriptDirectory, "C# directory");
+                    Check.True(scripting.CSharp.Executable == null && scripting.CSharp.ProjectFile == null, "dotnet comes from PATH, without packages");
                     Check.True(scripting.Python.Executable == null && scripting.JavaScript.Executable == null, "interpreters come from PATH");
                     Check.Equal(4, scripting.Python.WorkerCount, "workers");
                     Check.Equal(3000, scripting.Python.TimeoutMs, "time limit");
@@ -88,7 +90,8 @@ namespace Test.Shared
                     settings.Scripting!.Scripts = null!;
                     settings.Scripting.Python = null!;
                     settings.Scripting.JavaScript = null!;
-                    Check.True(settings.Scripting.Scripts != null && settings.Scripting.Python != null && settings.Scripting.JavaScript != null, "parts");
+                    settings.Scripting.CSharp = null!;
+                    Check.True(settings.Scripting.Scripts != null && settings.Scripting.Python != null && settings.Scripting.JavaScript != null && settings.Scripting.CSharp != null, "parts");
                     Check.Throws<ArgumentOutOfRangeException>(() => settings.Scripting.ForLanguage((ScriptLanguageEnum)99), "unknown language");
                 }),
 
@@ -98,6 +101,7 @@ namespace Test.Shared
                     string path = directory.Write("sb.json", @"{ ""Scripting"": {
                         ""Python"": { ""Executable"": ""/opt/python3"", ""ScriptDirectory"": ""/srv/py"", ""VirtualEnvironmentPath"": ""/srv/venv"", ""RequirementsFile"": ""/srv/requirements.txt"", ""WorkerCount"": 2, ""TimeoutMs"": 900, ""ReloadOnChange"": false, ""EnvironmentVariables"": { ""A"": ""1"", ""B"": null } },
                         ""JavaScript"": { ""Executable"": ""/opt/node"", ""ScriptDirectory"": ""/srv/js"", ""PackageFile"": ""/srv/js/package.json"", ""NpmCommand"": ""pnpm"", ""WorkerCount"": 8 },
+                        ""CSharp"": { ""Executable"": ""/opt/dotnet"", ""ScriptDirectory"": ""/srv/cs"", ""ProjectFile"": ""/srv/cs/packages.csproj"", ""WorkerCount"": 6 },
                         ""Scripts"": [ { ""Name"": ""tenant"", ""Language"": ""JavaScript"", ""File"": ""tenant.js"", ""OnRequest"": false, ""OnResponse"": ""Buffered"", ""MaxResponseBodyBytes"": 2048, ""OnUnbufferableResponse"": ""PassThrough"", ""OnFailure"": ""Continue"" } ] } }");
                     SwitchboardSettings settings = SettingsFileLoader.Load(path);
                     PythonScriptingSettings python = settings.Scripting.Python;
@@ -105,6 +109,8 @@ namespace Test.Shared
                     Check.True(python.EnvironmentVariables["A"] == "1" && python.EnvironmentVariables["B"] == null, "variables");
                     JavaScriptScriptingSettings js = settings.Scripting.JavaScript;
                     Check.Equal("/opt/node|/srv/js|/srv/js/package.json|pnpm|8", String.Join("|", js.Executable, js.ScriptDirectory, js.PackageFile, js.NpmCommand, js.WorkerCount), "JavaScript");
+                    CSharpScriptingSettings cs = settings.Scripting.CSharp;
+                    Check.Equal("/opt/dotnet|/srv/cs|/srv/cs/packages.csproj|6", String.Join("|", cs.Executable, cs.ScriptDirectory, cs.ProjectFile, cs.WorkerCount), "C#");
                     ScriptSettings script = settings.Scripting.Scripts.Single();
                     Check.Equal("tenant|JavaScript|tenant.js|False|Buffered|2048|PassThrough|Continue", String.Join("|", script.Name, script.Language, script.File, script.OnRequest, script.OnResponse, script.MaxResponseBodyBytes, script.OnUnbufferableResponse, script.OnFailure), "script");
                     string json = SettingsFileLoader.CreateSerializer().SerializeJson(settings, true);
@@ -137,7 +143,7 @@ namespace Test.Shared
                     OneProblem(scripting, new ScriptSettings { Name = "x", File = "b.py" }, ScriptingSettingsValidator.ScriptFileNotFoundCode, "b.py");
                     OneProblem(scripting, new ScriptSettings { Name = "x", File = "../a.py" }, ScriptingSettingsValidator.InvalidScriptCode, "outside");
                     OneProblem(scripting, new ScriptSettings { Name = "x", File = Path.GetFullPath("/etc/hosts") }, ScriptingSettingsValidator.InvalidScriptCode, "outside");
-                    OneProblem(scripting, new ScriptSettings { Name = "x", File = "a.py", Language = (ScriptLanguageEnum)9 }, ScriptingSettingsValidator.InvalidScriptCode, "Python, JavaScript");
+                    OneProblem(scripting, new ScriptSettings { Name = "x", File = "a.py", Language = (ScriptLanguageEnum)9 }, ScriptingSettingsValidator.InvalidScriptCode, "Python, JavaScript, CSharp");
                     OneProblem(scripting, new ScriptSettings { Name = "x", File = "a.py", OnResponse = GatewayResponseModeEnum.Stream }, ScriptingSettingsValidator.InvalidScriptCode, "OnResponse");
                     OneProblem(scripting, new ScriptSettings { Name = "x", File = "a.py", OnUnbufferableResponse = UnbufferableResponseEnum.Stream }, ScriptingSettingsValidator.InvalidScriptCode, "OnUnbufferableResponse");
                     OneProblem(scripting, null!, ScriptingSettingsValidator.InvalidScriptCode, "null");
@@ -157,6 +163,15 @@ namespace Test.Shared
                     Check.Equal("", Codes(scripting), "JavaScript is not in use");
                     scripting.Scripts.Add(new ScriptSettings { Name = "js", File = "a.js", Language = ScriptLanguageEnum.JavaScript });
                     Check.Equal("ScriptFileNotFound,ScriptFileNotFound", Codes(scripting), "node and package.json");
+                    scripting.CSharp.ScriptDirectory = directory.Path;
+                    scripting.CSharp.Executable = "/no/such/dotnet";
+                    scripting.CSharp.ProjectFile = "/no/such/packages.csproj";
+                    Check.Equal(2, ScriptingSettingsValidator.Validate(scripting).Count, "C# is not in use");
+                    directory.Write("a.cs", "");
+                    scripting.Scripts.Add(new ScriptSettings { Name = "cs", File = "a.cs", Language = ScriptLanguageEnum.CSharp });
+                    Check.Equal(4, ScriptingSettingsValidator.Validate(scripting).Count, "dotnet and the project file");
+                    scripting.CSharp.Executable = null;
+                    scripting.CSharp.ProjectFile = null;
                     scripting.JavaScript.Executable = null;
                     scripting.JavaScript.PackageFile = null;
                     scripting.JavaScript.NpmCommand = "npm";

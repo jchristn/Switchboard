@@ -51,7 +51,7 @@
     "certificates": "証明書",
     "certificatesTip": "このサーバーがホスト名ごとに保持する TLS 証明書です。設定済みの名前、オンデマンド証明書、内部 CA、更新、ルート CA のダウンロードを扱います。",
     "scripts": "スクリプト",
-    "scriptsTip": "リクエストとレスポンスを検査・変更する Python と JavaScript のスクリプトと、その状態およびエラー数です。"
+    "scriptsTip": "リクエストとレスポンスを検査・変更する Python、JavaScript、C# のスクリプトと、その状態およびエラー数です。"
   },
   "topbar": {
     "roleAdmin": "管理者",
@@ -3920,7 +3920,7 @@
       "removeRuleTip": "このルールを削除します。",
       "rulesMax": "ルールの上限 {{max}} 個に達しました。",
       "script": "スクリプト",
-      "scriptTip": "このエンドポイントの各リクエストに応答、変更、または通過させ、レスポンスも変更できる Python または JavaScript のスクリプトです。",
+      "scriptTip": "このエンドポイントの各リクエストに応答、変更、または通過させ、レスポンスも変更できる Python、JavaScript、または C# のスクリプトです。",
       "scriptName": "実行するスクリプト",
       "scriptNone": "なし",
       "scriptNoneTip": "スクリプトも決定ハンドラーもありません。",
@@ -6403,7 +6403,7 @@
   },
   "scripts": {
     "title": "スクリプト",
-    "subtitle": "リクエストとレスポンスに対して実行される Python と JavaScript",
+    "subtitle": "リクエストとレスポンスに対して実行される Python、JavaScript、C#",
     "loadError": "スクリプトを読み込めませんでした",
     "refreshTip": "インタープリターとスクリプトの状態を再読み込みします。",
     "viewTitle": "スクリプト",

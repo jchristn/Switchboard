@@ -167,7 +167,7 @@ namespace Switchboard.Scripting
         private static List<ConfigurationIssue> Check(ScriptSettings script, ScriptingSettings settings)
         {
             // One script at a time, so a mistake in one does not stop the others.
-            ScriptingSettings single = new ScriptingSettings { Python = settings.Python, JavaScript = settings.JavaScript };
+            ScriptingSettings single = new ScriptingSettings { Python = settings.Python, JavaScript = settings.JavaScript, CSharp = settings.CSharp };
             single.Scripts.Add(script);
             return ScriptingSettingsValidator.Validate(single).Where(i => !i.IsWarning).ToList();
         }
@@ -332,16 +332,19 @@ namespace Switchboard.Scripting
         }
 
         // One line for the status: Python names the error on the last line of its traceback, Node.js on the first line that
-        // has one. The log has the whole text.
+        // has one, and C# on the first line. The log has the whole text.
         private static string Summary(ScriptEntry entry, Exception e)
         {
             if (e is not ScriptException) return e.GetType().Name;
 
             string[] lines = e.Message.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (lines.Length == 0) return "the script failed";
-            string line = entry.Settings.Language == ScriptLanguageEnum.Python
-                ? lines[lines.Length - 1]
-                : Array.Find(lines, l => l.Contains("Error", StringComparison.Ordinal)) ?? lines[0];
+            string line = entry.Settings.Language switch
+            {
+                ScriptLanguageEnum.Python => lines[lines.Length - 1],
+                ScriptLanguageEnum.JavaScript => Array.Find(lines, l => l.Contains("Error", StringComparison.Ordinal)) ?? lines[0],
+                _ => lines[0]
+            };
             return Shorten(line, _MaxStatusCharacters);
         }
 
