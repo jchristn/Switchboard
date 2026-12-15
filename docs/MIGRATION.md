@@ -177,6 +177,31 @@ Things to know:
 - One new database record (`renewal-info`) is written to the ACME table when renewal information is on; no schema
   change.
 
+### Static responses, redirects, and response rules
+
+- **Endpoint actions**: endpoint `Action` (default `Proxy`) can be `Respond` (answer with the endpoint's `Respond`
+  status, headers, and templated body) or `Redirect` (answer with the endpoint's `Redirect` status and templated
+  `Location`), with no origin. See [Action, Respond, and Redirect](POLICIES.md#action-respond-and-redirect).
+- **Response rules**: endpoint `ResponseRules` (default empty) replace a final origin response that matches a status
+  list and an optional header condition with a static answer, a redirect, Switchboard's error template, or a single
+  forward to another origin. See [ResponseRules](POLICIES.md#responserules).
+
+Things to know:
+
+- Both are stored in the endpoint's policy set: no database change. Endpoints from 7.3.x have `Action` `Proxy` and no
+  rules, and behave exactly as before.
+- Responses of `GET /endpoints` and the endpoint routes have four new fields (`Action`, `Respond`, `Redirect`,
+  `ResponseRules`). Clients that reject unknown fields need updating; clients that leave them out get the defaults.
+- A `Respond` or `Redirect` endpoint takes no origin mappings: `POST /mappings` to it, and changing an endpoint that
+  has mappings to one of those actions, answer `400 InvalidEndpointAction`. Delete the mappings first.
+- A 7.3.x instance ignores these fields and proxies such an endpoint (which has no origins, so it answers `502`).
+  When several instances share a database, upgrade them all before using them.
+- New analytics response sources `Static` and `Intercepted`, and counters `StaticResponses` and
+  `ResponseRuleMatches`. A client that maps the source names to labels should accept the new ones. New metrics:
+  `switchboard_static_responses_total` and `switchboard_response_rules_total`. New `/config/validate` codes:
+  `InvalidEndpointAction`, `InvalidResponseRule`, `ResponseRuleOriginNotFound` (errors), `StaticEndpointIgnoredPolicy`,
+  `TemplateRouteParameterUnknown` (warnings).
+
 ---
 
 ## Upgrading from v7.3.0 to v7.3.1

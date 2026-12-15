@@ -618,7 +618,7 @@
                         },
                         "body": {
                             "mode": "raw",
-                            "raw": "{\n  \"Identifier\": \"orders-api\",\n  \"Name\": \"Orders API\",\n  \"LoadBalancingMode\": \"LeastConnections\",\n  \"MaxRetries\": 2,\n  \"TimeoutMs\": 30000,\n  \"PreserveHost\": false,\n  \"StickySessionEnabled\": true,\n  \"Hosts\": [\n    \"api.example.com\",\n    \"*.api.example.com\"\n  ],\n  \"MatchConditions\": [\n    {\n      \"Source\": \"Header\",\n      \"Name\": \"x-api-version\",\n      \"Operator\": \"In\",\n      \"Value\": \"2,2.1\"\n    }\n  ],\n  \"Match\": {\n    \"Any\": [\n      {\n        \"Condition\": {\n          \"Source\": \"Cookie\",\n          \"Name\": \"beta\",\n          \"Operator\": \"Present\"\n        }\n      },\n      {\n        \"Not\": {\n          \"Condition\": {\n            \"Source\": \"ClientIp\",\n            \"Operator\": \"Cidr\",\n            \"Value\": \"203.0.113.0/24\"\n          }\n        }\n      }\n    ]\n  },\n  \"HeaderRules\": [\n    {\n      \"Phase\": \"Request\",\n      \"Action\": \"Set\",\n      \"Name\": \"x-client-ip\",\n      \"Value\": \"{client_ip}\"\n    },\n    {\n      \"Phase\": \"Response\",\n      \"Action\": \"Remove\",\n      \"Name\": \"x-sb-origin-id\"\n    }\n  ],\n  \"RateLimit\": {\n    \"Enabled\": true,\n    \"PermitLimit\": 100,\n    \"WindowSeconds\": 60,\n    \"Burst\": 20,\n    \"KeySource\": \"ClientIp\",\n    \"IncludeHeaders\": true\n  },\n  \"Cors\": {\n    \"Enabled\": true,\n    \"AllowedOrigins\": [\n      \"https://app.example.com\"\n    ],\n    \"AllowedMethods\": [\n      \"GET\",\n      \"POST\"\n    ],\n    \"AllowedHeaders\": [\n      \"*\"\n    ],\n    \"ExposedHeaders\": [\n      \"RateLimit-Remaining\"\n    ],\n    \"AllowCredentials\": true,\n    \"MaxAgeSeconds\": 600\n  },\n  \"Affinity\": {\n    \"KeySource\": \"AuthIdentity\",\n    \"Cookie\": {\n      \"Enabled\": true,\n      \"Name\": \"sb-affinity\",\n      \"TtlSeconds\": 3600,\n      \"Secure\": true,\n      \"HttpOnly\": true,\n      \"SameSite\": \"Lax\"\n    }\n  },\n  \"Authentication\": {\n    \"ApiKey\": {\n      \"Enabled\": true,\n      \"HeaderName\": \"x-api-key\",\n      \"Keys\": [\n        {\n          \"Name\": \"batch-job\",\n          \"Key\": \"replace-with-a-long-random-key\"\n        }\n      ],\n      \"UseCredentialStore\": true,\n      \"StripFromRequest\": true\n    },\n    \"Jwt\": {\n      \"Enabled\": true,\n      \"JwksUrl\": \"https://login.example.com/.well-known/jwks.json\",\n      \"ValidIssuers\": [\n        \"https://login.example.com/\"\n      ],\n      \"ValidAudiences\": [\n        \"orders-api\"\n      ],\n      \"ForwardClaims\": {\n        \"sub\": \"x-user-id\"\n      },\n      \"AllowedAlgorithms\": [\n        \"RS256\"\n      ]\n    },\n    \"InvokeCallback\": false\n  },\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Deny\",\n    \"Cidrs\": [\n      \"203.0.113.0/24\"\n    ]\n  },\n  \"Maintenance\": {\n    \"Enabled\": false,\n    \"StatusCode\": 503,\n    \"RetryAfterSeconds\": 600\n  },\n  \"RetryPolicy\": {\n    \"RetryOnStatusCodes\": [\n      502,\n      503,\n      504\n    ],\n    \"BackoffBaseMs\": 100,\n    \"BackoffMaxMs\": 1000,\n    \"Jitter\": true,\n    \"BudgetPercent\": 20,\n    \"BudgetMinRetries\": 3,\n    \"BudgetWindowSeconds\": 10,\n    \"RespectRetryAfter\": true,\n    \"MaxRetryAfterMs\": 2000,\n    \"WaitForOriginMs\": 5000,\n    \"WaitForOriginPollMs\": 250\n  },\n  \"Timeouts\": {\n    \"ConnectTimeoutMs\": 2000,\n    \"ResponseHeadersTimeoutMs\": 10000,\n    \"IdleTimeoutMs\": 60000\n  },\n  \"Compression\": {\n    \"Enabled\": true,\n    \"Encodings\": [\n      \"Brotli\",\n      \"Gzip\"\n    ],\n    \"Level\": \"Fastest\",\n    \"MinSizeBytes\": 1024,\n    \"CompressStreaming\": true\n  },\n  \"Cache\": {\n    \"Enabled\": true,\n    \"MaxEntryBytes\": 1048576,\n    \"DefaultTtlSeconds\": 30,\n    \"VaryHeaders\": [\n      \"X-Tenant\"\n    ],\n    \"CacheAuthenticated\": false,\n    \"StaleRetentionSeconds\": 3600,\n    \"CoalesceMisses\": true\n  },\n  \"PinningRules\": [],\n  \"History\": {\n    \"Enabled\": true,\n    \"SampleRate\": 0.25,\n    \"AlwaysRecordErrors\": true,\n    \"Redaction\": {\n      \"Rules\": [\n        {\n          \"Target\": \"QueryParameter\",\n          \"Name\": \"email\",\n          \"Action\": \"Hash\"\n        },\n        {\n          \"Target\": \"Path\",\n          \"Action\": \"Replace\",\n          \"Pattern\": \"/customers/[^/]+\",\n          \"Replacement\": \"/customers/{id}\"\n        }\n      ],\n      \"ReplaceGlobalRules\": false\n    }\n  },\n  \"Hooks\": {\n    \"DecisionHandler\": \"tenant-gate\",\n    \"DecisionTimeoutMs\": 2000,\n    \"DecisionBodyLimitBytes\": 65536,\n    \"DecisionBodyRoutes\": {\n      \"POST\": [\n        \"/orders/search\"\n      ]\n    },\n    \"RequestBodyFilter\": true,\n    \"RequestBodyFilterRoutes\": {\n      \"PUT\": [\n        \"/orders/{id}/attachments\"\n      ]\n    },\n    \"WebSocketInterceptor\": null,\n    \"WebSocketMaxMessageBytes\": 1048576\n  },\n  \"LoadBalancingKey\": {\n    \"KeySource\": \"Header\",\n    \"KeyName\": \"x-tenant-id\",\n    \"Fallback\": \"RoundRobin\"\n  }\n}",
+                            "raw": "{\n  \"Identifier\": \"orders-api\",\n  \"Name\": \"Orders API\",\n  \"LoadBalancingMode\": \"LeastConnections\",\n  \"MaxRetries\": 2,\n  \"TimeoutMs\": 30000,\n  \"PreserveHost\": false,\n  \"StickySessionEnabled\": true,\n  \"Hosts\": [\n    \"api.example.com\",\n    \"*.api.example.com\"\n  ],\n  \"MatchConditions\": [\n    {\n      \"Source\": \"Header\",\n      \"Name\": \"x-api-version\",\n      \"Operator\": \"In\",\n      \"Value\": \"2,2.1\"\n    }\n  ],\n  \"Match\": {\n    \"Any\": [\n      {\n        \"Condition\": {\n          \"Source\": \"Cookie\",\n          \"Name\": \"beta\",\n          \"Operator\": \"Present\"\n        }\n      },\n      {\n        \"Not\": {\n          \"Condition\": {\n            \"Source\": \"ClientIp\",\n            \"Operator\": \"Cidr\",\n            \"Value\": \"203.0.113.0/24\"\n          }\n        }\n      }\n    ]\n  },\n  \"HeaderRules\": [\n    {\n      \"Phase\": \"Request\",\n      \"Action\": \"Set\",\n      \"Name\": \"x-client-ip\",\n      \"Value\": \"{client_ip}\"\n    },\n    {\n      \"Phase\": \"Response\",\n      \"Action\": \"Remove\",\n      \"Name\": \"x-sb-origin-id\"\n    }\n  ],\n  \"RateLimit\": {\n    \"Enabled\": true,\n    \"PermitLimit\": 100,\n    \"WindowSeconds\": 60,\n    \"Burst\": 20,\n    \"KeySource\": \"ClientIp\",\n    \"IncludeHeaders\": true\n  },\n  \"Cors\": {\n    \"Enabled\": true,\n    \"AllowedOrigins\": [\n      \"https://app.example.com\"\n    ],\n    \"AllowedMethods\": [\n      \"GET\",\n      \"POST\"\n    ],\n    \"AllowedHeaders\": [\n      \"*\"\n    ],\n    \"ExposedHeaders\": [\n      \"RateLimit-Remaining\"\n    ],\n    \"AllowCredentials\": true,\n    \"MaxAgeSeconds\": 600\n  },\n  \"Affinity\": {\n    \"KeySource\": \"AuthIdentity\",\n    \"Cookie\": {\n      \"Enabled\": true,\n      \"Name\": \"sb-affinity\",\n      \"TtlSeconds\": 3600,\n      \"Secure\": true,\n      \"HttpOnly\": true,\n      \"SameSite\": \"Lax\"\n    }\n  },\n  \"Authentication\": {\n    \"ApiKey\": {\n      \"Enabled\": true,\n      \"HeaderName\": \"x-api-key\",\n      \"Keys\": [\n        {\n          \"Name\": \"batch-job\",\n          \"Key\": \"replace-with-a-long-random-key\"\n        }\n      ],\n      \"UseCredentialStore\": true,\n      \"StripFromRequest\": true\n    },\n    \"Jwt\": {\n      \"Enabled\": true,\n      \"JwksUrl\": \"https://login.example.com/.well-known/jwks.json\",\n      \"ValidIssuers\": [\n        \"https://login.example.com/\"\n      ],\n      \"ValidAudiences\": [\n        \"orders-api\"\n      ],\n      \"ForwardClaims\": {\n        \"sub\": \"x-user-id\"\n      },\n      \"AllowedAlgorithms\": [\n        \"RS256\"\n      ]\n    },\n    \"InvokeCallback\": false\n  },\n  \"IpFilter\": {\n    \"Enabled\": true,\n    \"Mode\": \"Deny\",\n    \"Cidrs\": [\n      \"203.0.113.0/24\"\n    ]\n  },\n  \"Maintenance\": {\n    \"Enabled\": false,\n    \"StatusCode\": 503,\n    \"RetryAfterSeconds\": 600\n  },\n  \"RetryPolicy\": {\n    \"RetryOnStatusCodes\": [\n      502,\n      503,\n      504\n    ],\n    \"BackoffBaseMs\": 100,\n    \"BackoffMaxMs\": 1000,\n    \"Jitter\": true,\n    \"BudgetPercent\": 20,\n    \"BudgetMinRetries\": 3,\n    \"BudgetWindowSeconds\": 10,\n    \"RespectRetryAfter\": true,\n    \"MaxRetryAfterMs\": 2000,\n    \"WaitForOriginMs\": 5000,\n    \"WaitForOriginPollMs\": 250\n  },\n  \"Timeouts\": {\n    \"ConnectTimeoutMs\": 2000,\n    \"ResponseHeadersTimeoutMs\": 10000,\n    \"IdleTimeoutMs\": 60000\n  },\n  \"Compression\": {\n    \"Enabled\": true,\n    \"Encodings\": [\n      \"Brotli\",\n      \"Gzip\"\n    ],\n    \"Level\": \"Fastest\",\n    \"MinSizeBytes\": 1024,\n    \"CompressStreaming\": true\n  },\n  \"Cache\": {\n    \"Enabled\": true,\n    \"MaxEntryBytes\": 1048576,\n    \"DefaultTtlSeconds\": 30,\n    \"VaryHeaders\": [\n      \"X-Tenant\"\n    ],\n    \"CacheAuthenticated\": false,\n    \"StaleRetentionSeconds\": 3600,\n    \"CoalesceMisses\": true\n  },\n  \"PinningRules\": [],\n  \"History\": {\n    \"Enabled\": true,\n    \"SampleRate\": 0.25,\n    \"AlwaysRecordErrors\": true,\n    \"Redaction\": {\n      \"Rules\": [\n        {\n          \"Target\": \"QueryParameter\",\n          \"Name\": \"email\",\n          \"Action\": \"Hash\"\n        },\n        {\n          \"Target\": \"Path\",\n          \"Action\": \"Replace\",\n          \"Pattern\": \"/customers/[^/]+\",\n          \"Replacement\": \"/customers/{id}\"\n        }\n      ],\n      \"ReplaceGlobalRules\": false\n    }\n  },\n  \"Hooks\": {\n    \"DecisionHandler\": \"tenant-gate\",\n    \"DecisionTimeoutMs\": 2000,\n    \"DecisionBodyLimitBytes\": 65536,\n    \"DecisionBodyRoutes\": {\n      \"POST\": [\n        \"/orders/search\"\n      ]\n    },\n    \"RequestBodyFilter\": true,\n    \"RequestBodyFilterRoutes\": {\n      \"PUT\": [\n        \"/orders/{id}/attachments\"\n      ]\n    },\n    \"WebSocketInterceptor\": null,\n    \"WebSocketMaxMessageBytes\": 1048576\n  },\n  \"LoadBalancingKey\": {\n    \"KeySource\": \"Header\",\n    \"KeyName\": \"x-tenant-id\",\n    \"Fallback\": \"RoundRobin\"\n  },\n  \"ResponseRules\": [\n    {\n      \"Name\": \"friendly-404\",\n      \"Match\": {\n        \"StatusCodes\": \"404\"\n      },\n      \"Action\": \"Respond\",\n      \"Respond\": {\n        \"StatusCode\": 404,\n        \"ContentType\": \"text/html; charset=utf-8\",\n        \"Body\": \"<h1>Not found</h1><p>{path} does not exist.</p>\"\n      }\n    },\n    {\n      \"Name\": \"hide-errors\",\n      \"Match\": {\n        \"StatusCodes\": \"500-599\"\n      },\n      \"Action\": \"Template\"\n    }\n  ]\n}",
                             "options": {
                                 "raw": {
                                     "language": "json"
@@ -725,6 +725,68 @@
                             }
                         },
                         "description": "v7.4.0: HTTP Basic users (password hashes only; make one with Hash a Basic auth password) and forward authentication through an external service such as Authelia. Methods are tried ApiKey, Jwt, Basic, then ForwardAuth, and the first success authenticates. A forward authentication denial (401, 403, a 302 to a login page) is relayed to the client; an unreachable service is 503 and a timeout 504. Replace PasswordHash with a real hash before sending, or validation answers 400. See POLICIES.md, Authentication."
+                    }
+                },
+                {
+                    "name": "Create static response endpoint",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Identifier\": \"robots\",\n  \"Name\": \"robots.txt\",\n  \"Action\": \"Respond\",\n  \"Respond\": {\n    \"StatusCode\": 200,\n    \"ContentType\": \"text/plain; charset=utf-8\",\n    \"Body\": \"User-agent: *\\nDisallow: /admin/\\n\",\n    \"Headers\": {\n      \"Cache-Control\": \"public, max-age=86400\"\n    }\n  }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "v7.4.0: an endpoint that answers by itself (Action Respond), with no origin. Add its routes (for example GET and HEAD /robots.txt) with Create route; do not map origins to it (400 InvalidEndpointAction). The body, header values, and Location are templates: {path}, {host}, {query:x}, {header:X}, route parameters by name, and {status}."
+                    }
+                },
+                {
+                    "name": "Create redirect endpoint",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/endpoints",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "endpoints"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"Identifier\": \"docs-moved\",\n  \"Name\": \"Moved documentation\",\n  \"Action\": \"Redirect\",\n  \"Redirect\": {\n    \"StatusCode\": 301,\n    \"Location\": \"https://example.com/docs/{rest}\",\n    \"PreserveQuery\": true\n  }\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "v7.4.0: an endpoint that redirects (Action Redirect; 301, 302, 303, 307, or 308). With a route such as GET /docs/{*rest}, {rest} is the rest of the path, percent-encoded into the Location. PreserveQuery appends the request's query string."
                     }
                 },
                 {

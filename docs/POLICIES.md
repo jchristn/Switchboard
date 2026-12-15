@@ -41,6 +41,8 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
   - [History](#history)
   - [Hooks](#hooks)
   - [LoadBalancingKey](#loadbalancingkey)
+  - [Action, Respond, and Redirect](#action-respond-and-redirect)
+  - [ResponseRules](#responserules)
 - [Origin policies](#origin-policies)
   - [HealthCheckRules](#healthcheckrules)
   - [Connection](#connection)
@@ -105,6 +107,7 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 8 | [RateLimit](#ratelimit) | `429` `SlowDown` |
 | 9 | `MaxRequestBodySize` | `413` `TooLarge` |
 | 9a | [Request body filter](#request-body-filters) on a body already in memory, when the decision set `RequestBodyFilterMode` (v7.3.0) | The filter's rejection, `500` `InternalError`, `503` `ServiceUnavailable` (hook buffer budget), `504` `GatewayTimeout`, or `413` `TooLarge` (`Transform` output) |
+| 9b | [Endpoint action](#action-respond-and-redirect) `Respond` or `Redirect` (v7.4.0): the endpoint answers by itself, decorated as in step 16 and compressed as in step 17 | The configured answer; `500` `InternalError` for a redirect location that cannot be built |
 | 10 | Read and verify the [affinity cookie](#affinity) | |
 | 11 | WebSocket upgrade: tunnel to an origin ([WebSocket proxying](#websocket-proxying)), message by message through the interceptor when `Hooks.WebSocketInterceptor` names one | `503` `ServiceUnavailable` when no interceptor is registered under the key |
 | 11a | [Cache](#cache) lookup (`GET` and `HEAD`): a fresh entry is sent from the cache, decorated as in step 16 and compressed as in step 17. Skipped, along with the store after step 15, when the decision asks for a [response transform](#response-transforms) | `504` `GatewayTimeout` for `only-if-cached` when nothing is cached |
@@ -113,6 +116,7 @@ when ACME is enabled, HTTP-01 challenges on listeners without TLS; those request
 | 14 | Build the forwarded request: the path and query (`RewriteUrls`, then the decision's `RewritePath` and `RewriteQuery`), forwarding headers, API key stripping, `Authorization` stripping after Basic, JWT claim headers, forward authentication headers (client copies removed, the service's values set), request-phase [HeaderRules](#headerrules), the decision's `RemoveHeaders` and `SetHeaders` (blocked headers still win), and the `Host` header (the origin's, the client's with `PreserveHost`, or a `Host` header rule; see [Origin Host header and PreserveHost](#origin-host-header-and-preservehost)) | |
 | 15 | Proxy, with [Timeouts](#timeouts) and the [RetryPolicy](#retrypolicy) retry loop; when the origin's response headers arrive, the value of `Affinity.LearnFromResponseHeader` is recorded for that origin. A streamed body passes through the [request body filter](#request-body-filters) as it is sent (v7.3.0) | `504` `GatewayTimeout` (timeout) or `502` `BadGateway` (no origin answered); the filter's rejection or `500` `InternalError`, with the upstream request aborted and not retried |
 | 15a | [Response transform](#response-transforms), when the decision set `ResponseMode` (v7.1.0): hop-by-hop headers are stripped, then `TransformResponse` sees the final origin response (never one that is retried); `EventStream` hands each server-sent event to `TransformEvent` while the body is relayed | `500` `InternalError` or `504` `GatewayTimeout` when the transform fails, `502` `BadGateway` for a response it cannot buffer under `Fail502` or an event over the limit; once bytes were sent, a failing event stream is closed |
+| 15b | [ResponseRules](#responserules) (v7.4.0), on the final origin response (after retries, failover, and stale-if-error; not gRPC): the first matching rule replaces it before any body byte, or forwards the request once to another origin | The rule's answer; `502` `BadGateway` when a forward fails |
 | 16 | Decorate the response: strip hop-by-hop headers, add `x-sb-origin-id` and `x-sb-request-id`, CORS headers, `RateLimit-*` headers, affinity `Set-Cookie`, then response-phase [HeaderRules](#headerrules) | |
 | 17 | [Compression](#compression) of the response body, when the client accepts it | |
 | 18 | Write request history as the endpoint's [History](#history) policy allows (`SampleRate`, with errors kept by default) | |
@@ -1827,6 +1831,193 @@ affinity cookie, and sticky sessions, and a request without the key never falls 
 "LoadBalancingKey": { "KeySource": "Cookie", "KeyName": "tenant", "Fallback": "LeastConnections" }
 ```
 
+### Action, Respond, and Redirect
+
+v7.4.0. What the endpoint does with a request once its policies pass. `Proxy` (the default) sends it to an origin
+as before. `Respond` and `Redirect` answer it from the endpoint itself, with no origin: a `robots.txt`, a
+`security.txt`, a `410 Gone` for a retired API version, or a redirect to moved documentation. These fields are part
+of the endpoint's policy set (stored with the other policies; no database column).
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Action` | `Proxy`, `Respond`, `Redirect` | `Proxy` | What the endpoint does |
+| `Respond` | object or `null` | `null` | The answer for `Respond` (`null` answers an empty `200`) |
+| `Redirect` | object or `null` | `null` | The redirect for `Redirect` (required for that action) |
+
+`Respond` (`StaticResponse`, also used by [ResponseRules](#responserules)):
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `StatusCode` | int | `200` | Status, clamped to 200-599 |
+| `ContentType` | string | `text/plain; charset=utf-8` | `Content-Type` of the body. One value, no line breaks |
+| `Body` | string or `null` | `null` | Body template; at most 256 KiB. `null` sends no body |
+| `Headers` | object | `{}` | Response headers, name to value template; at most 32. Not hop-by-hop or framing headers, not `Content-Type` (use `ContentType`) |
+
+`Redirect` (`RedirectResponse`, also used by response rules):
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `StatusCode` | int | `302` | `301`, `302`, `303`, `307`, or `308` |
+| `Location` | string | `/` | Location template: an absolute `http://`, `https://`, or `{scheme}://` URL, or a path that starts with one `/` |
+| `PreserveQuery` | bool | `false` | Append the request's query string to the location (with `&` when the location has a query) |
+
+A redirect has no body.
+
+**Templates.** Bodies, header values, and locations use the [template variables](#template-variables), plus:
+
+- A bare `{name}` is the route parameter `name` (the same as `{route:name}`), so `/docs/{*rest}` gives `{rest}`. A
+  catch-all value has no leading `/`: `/docs/guide/intro` gives `guide/intro`. Built-in names win: a route parameter
+  called `path` is reached only as `{route:path}`.
+- `{status}` is the status being sent (for a response rule, the origin's status).
+
+`/config/validate` warns (`TemplateRouteParameterUnknown`) when a bare name is not a parameter of any of the
+endpoint's routes; at runtime it expands to an empty string.
+
+**Escaping.** Values are escaped for where they land, so a request cannot change the shape of the answer:
+
+- Body with a `ContentType` that contains `json`: JSON string escaping (place variables inside quotes); `html` or
+  `xml`: HTML encoding (`<`, `>`, `&`, `"`, `'`); anything else: inserted as is.
+- Header values: control characters, carriage returns and line feeds included, are removed.
+- `Location`: values are percent-encoded for the part of the URL they land in (path, query, or fragment), so they
+  cannot add a query, a fragment, a line break, or a host. A `%` that starts a valid escape is kept. Values in the
+  host part of an absolute location must expand to a host name or address with an optional port; anything else
+  answers `500` (policy `redirect_invalid`). A relative location that expands to start with `//` is reduced to one
+  `/`, so it never becomes a protocol-relative (open) redirect. The template itself cannot contain user information
+  (`@`) or a backslash in the host part.
+
+**Order.** The action runs after the IP filter, maintenance, `BlockHttp10`, authentication, the decision hook, the
+rate limit, and the body size check (step 9b in the [evaluation order](#request-evaluation-order)), and before
+request decompression, body filters, the affinity cookie, WebSockets, the response cache, and origin selection. The
+answer is decorated like every response Switchboard generates: `x-sb-request-id`, CORS, `RateLimit-*` headers,
+response-phase [HeaderRules](#headerrules), and [Compression](#compression). `HEAD` gets the headers and
+`Content-Length` of the `GET`, without a body. `OPTIONS` is handled as for any endpoint: a CORS preflight is
+answered from the policy; an `OPTIONS` request on one of the endpoint's `OPTIONS` routes gets the static answer;
+otherwise `204` with `Allow`. An HTTP/1.1 request body that was not read is discarded and the connection is closed
+after the answer, as for other early answers.
+
+**Origins.** A `Respond` or `Redirect` endpoint must not have origins: the management API refuses to map an origin to
+it (`400 InvalidEndpointAction`), and refuses to change an endpoint with mappings to one of these actions (delete
+the mappings first). Settings that only concern origins are kept but have no effect, and `/config/validate` lists
+them as `StaticEndpointIgnoredPolicy` warnings: `RetryPolicy.WaitForOriginMs`, `RetryPolicy.RetryOnStatusCodes`,
+`Timeouts`, `Affinity`, `Cache`, `PinningRules`, `ResponseRules`, and `Hooks.ResponseModeRules`. Keeping them (rather
+than refusing them) means an endpoint can be switched to `Respond` for a while and back without losing them. Such
+endpoints are never reported as having no healthy origin.
+
+**Recording.** Analytics source `Static`, counter `StaticResponses`; telemetry
+`switchboard_static_responses_total{endpoint, action, status}`; request history tag `sb.action` (`Respond` or
+`Redirect`) when the record has room for it. A static `4xx` or `5xx` is not counted as a rejection.
+
+```json
+{
+  "Identifier": "robots",
+  "Unauthenticated": { "ParameterizedUrls": { "GET": ["/robots.txt"], "HEAD": ["/robots.txt"] } },
+  "Action": "Respond",
+  "Respond": {
+    "StatusCode": 200,
+    "ContentType": "text/plain; charset=utf-8",
+    "Body": "User-agent: *\nDisallow: /admin/\n",
+    "Headers": { "Cache-Control": "public, max-age=86400" }
+  }
+}
+```
+
+```json
+{
+  "Identifier": "docs-moved",
+  "Unauthenticated": { "ParameterizedUrls": { "GET": ["/docs/{*rest}"] } },
+  "Action": "Redirect",
+  "Redirect": { "StatusCode": 301, "Location": "https://example.com/docs/{rest}", "PreserveQuery": true }
+}
+```
+
+### ResponseRules
+
+v7.4.0. An ordered list of rules that replace an origin's response before any of its body is sent. The first rule
+that matches applies; none matching leaves the response exactly as it was. At most 32 rules. Empty by default.
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `Name` | string or `null` | `null` | Label in telemetry and history; letters, digits, `_`, `-`, `.`; at most 64; unique within the endpoint. Unnamed rules are labeled `#1`, `#2`, ... |
+| `Match` | object | | What the rule matches (below) |
+| `Action` | `Respond`, `Redirect`, `Template`, `Forward` | `Respond` | What it does |
+| `Respond` | `StaticResponse` | `null` | The answer for `Respond` ([fields](#action-respond-and-redirect)); `null` answers an empty `200` |
+| `Redirect` | `RedirectResponse` | `null` | The redirect for `Redirect` (required) |
+| `Template` | object | `null` | For `Template`: `StatusCode` (`0`, the default, keeps the origin's status; otherwise 400-599) |
+| `Forward` | object | `null` | For `Forward` (required): `Origin` (identifier of an HTTP origin; it need not be mapped to the endpoint) and `Path` (path template starting with one `/`; `null` sends the request's own path and query) |
+
+`Match`:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `StatusCodes` | string | `404` | Status codes and ranges, for example `404`, `500-599`, `404,410,502-504` |
+| `Header` | string or `null` | `null` | Optional response header the rule also requires |
+| `Operator` | match operator | `Present` | `Present`, `Absent`, `Equals`, `NotEquals`, `Prefix`, `Suffix`, `Contains`, `Regex` ([MatchConditions](#matchconditions); `In` and `Cidr` are not allowed) |
+| `Value` | string or `null` | `null` | The value to compare; required except for `Present` and `Absent`. A `Regex` must be supported by the non-backtracking engine |
+| `IgnoreCase` | bool | `true` | Case-insensitive comparison |
+
+Actions:
+
+- `Respond`: the `StaticResponse`, templated as for a [Respond endpoint](#action-respond-and-redirect); `{status}` is
+  the origin's status.
+- `Redirect`: the `RedirectResponse`.
+- `Template`: Switchboard's standard error body for the status (and any [ErrorResponses](#errorresponses) template
+  for it), as if Switchboard had generated the error. Use it to hide an origin's own error pages.
+- `Forward`: the request is sent once more, to the named origin, and that origin's response is relayed. A forward is
+  a single attempt: no origin selection, no retries or failover, and no response rules on the forwarded response (so
+  rules cannot loop). The forwarded response is not stored in the cache and nothing is learned from it for
+  affinity. When the origin is unhealthy, ejected, or draining, or the forward fails, the answer is `502` (policy
+  `response_rule_forward_failed`), or a stale cache entry under stale-if-error. A `Forward` rule is skipped (the next
+  rule may match) when the request body was streamed to the first origin and cannot be sent again (chunked uploads,
+  bodies over 1 MiB, gRPC). Forwarding to a fixed fallback origin was chosen over re-running the endpoint's own origin
+  selection because a second pass through selection, retries, and rules is hard to bound and easy to loop; for "try
+  another origin of this endpoint", use `RetryPolicy.RetryOnStatusCodes`.
+
+Interactions:
+
+- **Retries and failover** run first. A rule sees only the final response: one that is not retried (retries
+  exhausted, not retryable, or the last origin).
+- **Stale-if-error** wins: when a stale cache entry will be served for a `500`, `502`, `503`, or `504`, no rule is
+  applied.
+- **Cache**: an intercepted response is never stored, and the cache's revalidation `304` is never intercepted. A
+  background (stale-while-revalidate) refresh that gets a matching response stores nothing and keeps the stale entry.
+- **Response transforms** (decision `ResponseMode`) do not run on a replaced response; they run on a forwarded one.
+- **Learned affinity** is not learned from an intercepted response.
+- **Passive health**: the origin's own status is recorded, so an intercepted `5xx` still counts toward ejection.
+- **gRPC** requests and responses and **WebSocket** upgrades are never intercepted.
+- **HEAD**: the replacement is sent with its headers and `Content-Length`, without a body.
+- **Decorations**: `x-sb-request-id`, CORS, `RateLimit-*`, the affinity cookie, response-phase header rules, and
+  compression apply to the replacement as to any generated response. `x-sb-origin-id` is not sent (except for
+  `Forward`, which names the forward origin). Unsafe methods invalidate the cache as they would have.
+- The origin's body is not read: the connection to the origin is closed rather than drained.
+
+**Recording.** Analytics source `Intercepted`; counter `ResponseRuleMatches` (listener, endpoint, origin); telemetry
+`switchboard_response_rules_total{endpoint, rule, action, origin_status}`; the proxy span gets
+`switchboard.response_rule`, `switchboard.response_rule.action`, and `switchboard.response_rule.origin_status`; request
+history tags `sb.response_rule`, `sb.rule_action`, and `sb.origin_status` when the record has room (at most 8 tags; a
+decision hook's tags come first). The history record's status is the status sent.
+
+```json
+"ResponseRules": [
+  {
+    "Name": "friendly-404",
+    "Match": { "StatusCodes": "404" },
+    "Action": "Respond",
+    "Respond": {
+      "StatusCode": 404,
+      "ContentType": "text/html; charset=utf-8",
+      "Body": "<h1>Not found</h1><p>{path} does not exist.</p>"
+    }
+  },
+  {
+    "Name": "maintenance",
+    "Match": { "StatusCodes": "503", "Header": "X-Maintenance", "Operator": "Present" },
+    "Action": "Redirect",
+    "Redirect": { "StatusCode": 302, "Location": "https://status.example.com/" }
+  },
+  { "Name": "hide-errors", "Match": { "StatusCodes": "500-599" }, "Action": "Template" }
+]
+```
+
 ## Origin policies
 
 ### HealthCheckRules
@@ -2270,6 +2461,16 @@ Checks performed:
   empty while enabled.
 - Cache: `VaryHeaders` are valid header names; at most 16.
 - Health checks: `ExpectedStatusCodes` parses; valid header names; `HostHeader` non-empty without spaces.
+- Endpoint action (v7.4.0): `Redirect` set for `Action` `Redirect`; redirect status `301`, `302`, `303`, `307`, or
+  `308`; `Location` absolute http(s) (or `{scheme}://`) with a host and no `@` or `\` in it, or a path starting with one
+  `/`; no whitespace; `Respond` headers valid, not protected, values without line breaks, at most 32; `ContentType` one
+  value; body at most 256 KiB; template variables known; no origins mapped. Code `InvalidEndpointAction` in
+  `/config/validate`, warnings `StaticEndpointIgnoredPolicy` and `TemplateRouteParameterUnknown`.
+- Response rules (v7.4.0): at most 32; names valid and unique; `StatusCodes` parses; a valid `Header` name; `Value`
+  for operators other than `Present`/`Absent`; `In` and `Cidr` refused; regexes supported by the non-backtracking
+  engine; the action's settings present and valid as above; `Forward.Origin` names an HTTP origin (`400
+  ResponseRuleOriginNotFound` from the management API, error `ResponseRuleOriginNotFound` in `/config/validate`).
+  Code `InvalidResponseRule`.
 - Hooks: keys are 1 to 64 letters, digits, `_`, `-`, `.`, or `:` (the TCP `Handler` rule too); `DecisionBodyRoutes` and
   `RequestBodyFilterRoutes` methods are valid tokens and their patterns start with `/` and parse as endpoint routes; at
   most 64 patterns each; `RequestBodyFilter` needs a `DecisionHandler`.
@@ -2361,6 +2562,8 @@ Added in v7.4.0:
 |---|---|---|
 | `switchboard_origin_waits_total` | endpoint, outcome (`available`, `timeout`, `client_disconnected`) | Requests held because no origin was available ([`WaitForOriginMs`](#retrypolicy)) |
 | `switchboard_origin_wait_duration_seconds` (histogram) | endpoint, outcome | Time those requests were held |
+| `switchboard_static_responses_total` | endpoint, action (`Respond`, `Redirect`), status | Requests an endpoint answered by itself ([Action](#action-respond-and-redirect)) |
+| `switchboard_response_rules_total` | endpoint, rule, action, origin_status | Origin responses replaced or forwarded by a [response rule](#responserules) |
 
 SRV lookups count in `switchboard_dns_resolutions_total` and `switchboard_dns_resolution_duration_seconds` like
 A/AAAA expansion (the span carries `dns.question.type` `SRV`).

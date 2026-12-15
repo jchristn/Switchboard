@@ -131,9 +131,11 @@ is 0). A gRPC call's status class follows its HTTP status; its `grpc-status` is 
 | `Timeout` | Switchboard answered 504 after a connect or response headers timeout, or because the decision hook, or a response transform before the response started, passed its timeout |
 | `NoOrigin` | Switchboard answered 502 or 503 because no origin was available or every attempt failed; also a decision hook failure (500), an endpoint naming a decision handler or WebSocket interceptor the process has not registered (503), a response transform failure (500), a request body filter failure (500, v7.3.0), and a response a transform could not buffer under `Fail502` or a server-sent event over the transform's limit (502, policy `response_unbufferable`). The origin answered these, but the client got Switchboard's answer, so they count as Switchboard's (v7.1.0) |
 | `Hook` | The embedding application's decision hook answered the request with `GatewayDecision.Respond`, at whatever status it chose, and no origin was contacted (v7.1.0; see [POLICIES.md, Hooks](POLICIES.md#hooks)); since v7.3.0 also a request body filter's rejection (policy `request_body_rejected`), where the origin may have received part of the body but never its end |
+| `Static` | The endpoint answered by itself (`Action` `Respond` or `Redirect`), at the configured status; no origin was contacted (v7.4.0; see [POLICIES.md, Action](POLICIES.md#action-respond-and-redirect)) |
+| `Intercepted` | An origin answered, and a [response rule](POLICIES.md#responserules) replaced its response (or forwarded the request to another origin, whose response was sent). The status is the one sent to the client; the origin is the one whose response matched, or the forward origin (v7.4.0) |
 
 A `Hook` answer is not a rejection by itself: a hook can answer 200 for a route the application serves on its
-own. The dashboard's Errors view lists it with the other responses Switchboard generated.
+own. Neither is a `Static` answer: a `410` from a static endpoint is what the endpoint is configured to send. The dashboard's Errors view lists it with the other responses Switchboard generated.
 
 ### TCP close reasons and outcomes
 
@@ -456,6 +458,8 @@ case-insensitively in the query and come back as written here.
 | `SseEventsRelayed` | listener, endpoint | SSE events relayed (counted on blank-line event terminators; the bytes are never changed) |
 | `AcmeRenewals`, `AcmeRenewalFailures` | | Certificate orders (counted by the instance that ran them) |
 | `OriginWaits`, `OriginWaitTimeouts` | listener, endpoint | 7.4.0. Requests held because no origin was available (`RetryPolicy.WaitForOriginMs`), and those for which none became available in time |
+| `StaticResponses` | listener, endpoint | 7.4.0. Requests an endpoint answered by itself (`Action` `Respond` or `Redirect`) |
+| `ResponseRuleMatches` | listener, endpoint, origin | 7.4.0. Origin responses a response rule replaced or forwarded; the origin is the one whose response matched |
 
 ---
 
@@ -2057,7 +2061,7 @@ Serialized as strings, exactly as written.
 | `AnalyticsProtocolEnum` | `Http11`, `Http2`, `Http3`, `WebSocket`, `Sse`, `Grpc`, `Tcp`, `TcpProxyV2` |
 | `ClientHttpVersionEnum` | `Http11`, `Http2`, `Http3` (also used for origin protocol) |
 | `StatusClassEnum` | `Success`, `ClientError`, `ServerError` |
-| `ResponseSourceEnum` | `Origin`, `Cache`, `NoRoute`, `IpFilter`, `Maintenance`, `Blocked`, `Cors`, `AuthFailed`, `RateLimited`, `TooLarge`, `Timeout`, `NoOrigin`, `Hook` |
+| `ResponseSourceEnum` | `Origin`, `Cache`, `NoRoute`, `IpFilter`, `Maintenance`, `Blocked`, `Cors`, `AuthFailed`, `RateLimited`, `TooLarge`, `Timeout`, `NoOrigin`, `Hook`, `Static` (v7.4.0), `Intercepted` (v7.4.0) |
 | `TcpCloseReasonEnum` | `ClientFin`, `OriginFin`, `ClientRst`, `OriginRst`, `IdleTimeout`, `LifetimeExceeded`, `ConnectRefused`, `ConnectTimeout`, `DnsError`, `NoHealthyOrigin`, `RejectedLimit`, `RejectedFilter`, `NoEndpoint`, `Drained`, `ShutDown`, `ProxyProtocolRejected`, `HandlerClosed`, `HandlerError` |
 | `TcpOutcomeEnum` | `Clean`, `DialFailure`, `ResetOrTimeout`, `Rejected`, `Drained` |
 | `LatencyKindEnum` | `Total`, `Ttfb`, `Origin`, `Overhead`, `ClientTls`, `ClientFirstRequest`, `OriginPoolWait`, `OriginDns`, `OriginConnect`, `OriginTls`, `TcpOriginConnect` |

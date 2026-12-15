@@ -1115,7 +1115,9 @@ DELETE /_sb/v1.0/mappings/{id}
 
 **Body / Response:** [EndpointOriginMapping](#endpointoriginmapping); the list routes return an
 [EnumerationResult](#response) (`search` matches both identifiers). There is no `PUT` for mappings.
-Set both `EndpointGUID` and `OriginGUID` on create.
+Set both `EndpointGUID` and `OriginGUID` on create. An endpoint whose `Action` is `Respond` or `Redirect` (v7.4.0)
+takes no origins: creating a mapping to it is `400` with a description starting `InvalidEndpointAction:`, and so is
+changing an endpoint that has mappings to one of those actions (delete its mappings first).
 
 ---
 
@@ -2284,6 +2286,11 @@ rest by count); `originCount` is the full count.
 | `InvalidEndpointPolicy` | error | An endpoint policy is invalid (CIDR, regex, template variable, CORS, API key, JWT, pinning to an unmapped origin, ...); one entry per problem, with `endpoint` |
 | `InvalidResponseModeRule` | error | An endpoint's `Hooks.ResponseModeRules` is invalid: more than 32 rules, a null rule, a `ContentType` that is not `type/subtype`, `type/*`, or `*/*` without parameters, or a `Mode` other than `HeadersOnly`, `Buffered`, `EventStream`, or `Stream`; one entry per problem, with `endpoint` (v7.2.0) |
 | `InvalidMatchExpression` | error | An endpoint's `Match` expression is invalid: a node that sets none or more than one of `All`, `Any`, `Not`, `Condition`, an empty group, more than 8 levels or 128 nodes, or a condition problem (missing value, invalid header name, `Cidr` entry, or a regex the non-backtracking engine does not support). The message names the node's path, for example `Match.Any[1].Not.Condition (Header 'x-beta'): ...`; one entry per problem, with `endpoint` (v7.4.0) |
+| `InvalidEndpointAction` | error | An endpoint's `Action`, `Respond`, or `Redirect` is invalid (missing `Redirect`, a redirect status other than 301, 302, 303, 307, 308, an unsafe or unparseable `Location`, an invalid header or template), or a `Respond` or `Redirect` endpoint has origin mappings; one entry per problem, with `endpoint` (v7.4.0) |
+| `InvalidResponseRule` | error | An endpoint's `ResponseRules` are invalid (status list, header condition, regex, name, missing settings for the action); one entry per problem, with `endpoint` (v7.4.0) |
+| `ResponseRuleOriginNotFound` | error | A `Forward` response rule names an origin that does not exist or is not an HTTP origin; with `endpoint` and `origin` (v7.4.0) |
+| `StaticEndpointIgnoredPolicy` | warning | A `Respond` or `Redirect` endpoint sets policies that only apply to origins (retries, timeouts, affinity, cache, pinning, response rules, response mode rules); they are kept and ignored; with `endpoint` and `fields` (v7.4.0) |
+| `TemplateRouteParameterUnknown` | warning | A `Respond`, `Redirect`, or response rule template uses a bare `{name}` that none of the endpoint's routes captures, so it expands to an empty string; with `endpoint` (v7.4.0) |
 | `InvalidOriginPolicy` | error | An origin's `HealthCheckRules` are invalid (status list, header name, `HostHeader`); one entry per problem, with `origin` |
 | `HttpEndpointRequiresHttpOrigin` | error | A mapping sends an HTTP endpoint to a `Tcp` origin; with `endpoint` and `origin` |
 | `InvalidHealthFrom` | error | An origin's `HealthFrom` is invalid (see [above](#origin-type-healthfrom-and-labels-errors)); with `origin` |
@@ -2383,6 +2390,8 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `OriginSrvSettings` | [POLICIES.md, Connection.Srv](POLICIES.md#connectionsrv) (7.4.0) |
 | `HistoryPolicy` | [POLICIES.md, History](POLICIES.md#history) |
 | `EndpointHooksPolicy`, `GatewayResponseModeRule` | [POLICIES.md, Hooks](POLICIES.md#hooks) |
+| `StaticResponse`, `RedirectResponse` | [POLICIES.md, Action, Respond, and Redirect](POLICIES.md#action-respond-and-redirect) (7.4.0) |
+| `ResponseRule`, `ResponseRuleMatch`, `ResponseRuleTemplate`, `ResponseRuleForward` | [POLICIES.md, ResponseRules](POLICIES.md#responserules) (7.4.0) |
 | `HealthCheckRules` | [POLICIES.md, HealthCheckRules](POLICIES.md#healthcheckrules) |
 | `OriginConnectionSettings`, `OriginTlsSettings` | [POLICIES.md, Connection](POLICIES.md#connection) |
 | `ForwardingSettings` | [POLICIES.md, Forwarding](POLICIES.md#forwarding-trusted-proxies) |
@@ -2648,6 +2657,10 @@ A single health check result within the rolling history window.
 | `PinningRules` | array | No | `[]` | Key-to-origin pinning rules. At most 64, each with at most 256 values |
 | `History` | object | No | null | Request history controls (`Enabled`, `SampleRate` 0.0 to 1.0, `AlwaysRecordErrors`); null inherits the default, which records every request (v7.0.0) |
 | `Hooks` | object | No | no hooks | Keys of the decision handler and WebSocket interceptor registered in code by an application that embeds Switchboard (each 1 to 64 letters, digits, `_`, `-`, `.`, or `:`), and their limits. A key with no registered handler answers `503`. `ResponseModeRules` (v7.2.0, at most 32 `{ "ContentType", "Mode" }` rules) choose the response transform mode for decisions that ask for `ByContentType`; an invalid rule is rejected with `400`. See [POLICIES.md, Hooks](POLICIES.md#hooks) (v7.1.0) |
+| `Action` | string | No | `"Proxy"` | 7.4.0. `Proxy` sends requests to the endpoint's origins; `Respond` and `Redirect` answer them from the endpoint itself, after its policies and before the cache and origin selection. A `Respond` or `Redirect` endpoint must have no origin mappings (`400 InvalidEndpointAction` when it has, and when an origin is mapped to it). See [POLICIES.md, Action](POLICIES.md#action-respond-and-redirect) |
+| `Respond` | object | No | null | 7.4.0. The answer for `Action` `Respond`: `StatusCode` (200-599, default 200), `ContentType` (default `text/plain; charset=utf-8`), `Body` (template, at most 256 KiB), `Headers` (name to value template, at most 32) |
+| `Redirect` | object | No | null | 7.4.0. Required for `Action` `Redirect`: `StatusCode` (301, 302 default, 303, 307, 308), `Location` (template: absolute http(s) URL or a path starting with one `/`), `PreserveQuery` (default false) |
+| `ResponseRules` | array | No | `[]` | 7.4.0. Ordered rules over the final origin response; the first match replaces it (`Respond`, `Redirect`, `Template`) or forwards the request once to another origin (`Forward`). At most 32. `Forward.Origin` must name an HTTP origin (`400 ResponseRuleOriginNotFound`). See [POLICIES.md, ResponseRules](POLICIES.md#responserules) |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 
@@ -2705,7 +2718,15 @@ The policy objects are summarized below with their defaults. Every field, range,
   ],
   "History": null,
   "Hooks": { "DecisionHandler": null, "DecisionTimeoutMs": null, "DecisionBodyLimitBytes": 0, "DecisionBodyRoutes": {},
-             "DecisionBodyBufferUnknownLength": false, "RequestBodyFilter": false, "RequestBodyFilterRoutes": {}, "WebSocketInterceptor": null, "WebSocketMaxMessageBytes": 1048576, "ResponseModeRules": [] }
+             "DecisionBodyBufferUnknownLength": false, "RequestBodyFilter": false, "RequestBodyFilterRoutes": {}, "WebSocketInterceptor": null, "WebSocketMaxMessageBytes": 1048576, "ResponseModeRules": [] },
+  "Action": "Proxy",
+  "Respond": null,
+  "Redirect": null,
+  "ResponseRules": [
+    { "Name": "friendly-404", "Match": { "StatusCodes": "404", "Header": null, "Operator": "Present", "Value": null, "IgnoreCase": true },
+      "Action": "Respond", "Respond": { "StatusCode": 404, "ContentType": "text/html; charset=utf-8", "Body": "<h1>Not found</h1>", "Headers": {} },
+      "Redirect": null, "Template": null, "Forward": null }
+  ]
 }
 ```
 
@@ -2720,6 +2741,8 @@ The policy objects are summarized below with their defaults. Every field, range,
 | `PinningRules[].Fallback` | `Pool`, `Reject` |
 | `Affinity.LearnedOnStoreFailure` / `.LearnedOnOriginUnavailable` | `Balance`, `LocalFallback`, `Reject503` / `Forget`, `Keep` (v7.2.0; see [POLICIES.md](POLICIES.md#learned-affinity)) |
 | `Cors` fields | `Enabled`, `AllowedOrigins`, `AllowedMethods`, `AllowedHeaders`, `ExposedHeaders`, `AllowCredentials`, `MaxAgeSeconds` |
+| `Action` | `Proxy`, `Respond`, `Redirect` (v7.4.0) |
+| `ResponseRules[].Action` | `Respond`, `Redirect`, `Template`, `Forward` (v7.4.0) |
 
 **Example:**
 
