@@ -35,6 +35,7 @@ below match exactly what the server sends and accepts.
   - [Settings](#settings)
   - [Response Cache](#response-cache)
   - [Automatic TLS (ACME)](#automatic-tls-acme)
+  - [Per-Name Certificates (TLS)](#per-name-certificates-tls)
   - [System](#system)
   - [Configuration Validation](#configuration-validation)
 - [Data Models](#data-models)
@@ -276,6 +277,7 @@ A JSON body uses the PascalCase names. An empty body means the defaults. Unknown
 | headers | | | Header name |
 | users | `active` (true/false) | `Active` | Username, Email, FirstName, LastName |
 | credentials | `user` (GUID), `active` (true/false) | `UserGUID`, `Active` | Name, Description |
+| tls/certificates | `issuer` (`Acme`/`Internal`), `source` (`Configured`/`OnDemand`) | `Issuer`, `Source` | Name, host names on the certificate |
 | history | see below | see below | Request path |
 
 `endpoint` and `origin` are exact identifier matches. `method` is an exact, case-insensitive match. `type` is an
@@ -2231,6 +2233,134 @@ ACME services rate-limit issuance, so do not call this in a loop.
 
 ---
 
+### Per-Name Certificates (TLS)
+
+7.4.0. Certificates chosen per server name (SNI) on every TLS listener: the names in `Certificates.HostNames`,
+names issued during the handshake (on-demand TLS), and the internal CA (see [CERTIFICATES.md](CERTIFICATES.md)).
+Certificates are stored in the database (keys encrypted with `Management.SecretEncryptionKey`), so every instance
+sharing it serves them. Reads need any credential; renewing and deleting need write access (`403` for a read-only
+credential). Key material is never returned.
+
+#### Get TLS Status
+
+```
+GET /_sb/v1.0/tls
+```
+
+<!-- schema: TlsStatus -->
+```json
+{
+  "Active": true,
+  "Listeners": 1,
+  "Certificates": 3,
+  "ConfiguredHostNames": 2,
+  "PendingHostNames": [],
+  "ExactSelections": 1520,
+  "WildcardSelections": 88,
+  "OnDemandSelections": 4,
+  "DefaultSelections": 12,
+  "OnDemand": {
+    "Enabled": true,
+    "HasGate": true,
+    "Issued": 3,
+    "Refused": 9,
+    "NegativeCacheHits": 40,
+    "RateLimited": 0,
+    "Failed": 0,
+    "TimedOut": 0,
+    "LimitReached": 0,
+    "NegativeCacheEntries": 7,
+    "InFlight": 0
+  },
+  "InternalCa": {
+    "Enabled": true,
+    "RootSubject": "CN=Switchboard Internal CA Root",
+    "RootSha256": "9F2C...",
+    "RootNotAfterUtc": "2036-12-11T10:00:00Z",
+    "IntermediateSubject": "CN=Switchboard Internal CA Intermediate 2026-12-14",
+    "IntermediateNotBeforeUtc": "2026-12-14T09:55:00Z",
+    "IntermediateNotAfterUtc": "2027-12-14T10:00:00Z",
+    "PermittedNames": [ "localtest.me", "localhost", "127.0.0.0/8" ]
+  },
+  "LastCheckUtc": "2026-12-14T10:05:00Z"
+}
+```
+
+`Active` is false (and the counters zero) when the `Certificates` section uses nothing. The selection counters
+count handshakes since startup on this instance: `Exact` (a certificate stored for the name), `Wildcard` (one
+for `*.` plus the parent name), `OnDemand` (the handshake waited for an issuance), and `Default` (the
+listener's own certificate: no match, a refused name, or an issuance that did not finish within
+`OnDemand.HandshakeTimeoutMs`). `PendingHostNames` are configured names without a usable certificate yet.
+
+#### Download the Internal Root CA
+
+```
+GET /_sb/v1.0/tls/root-ca
+```
+
+The internal CA's root certificate as PEM (`application/x-pem-file`, attachment `switchboard-root-ca.pem`), to add
+to clients' trust stores. No key is included. `409` when `Certificates.InternalCa.Enable` is off. Compare
+`InternalCa.RootSha256` with the fingerprint of what clients trust.
+
+#### List Stored Certificates
+
+```
+GET /_sb/v1.0/tls/certificates?search=localtest.me&source=OnDemand&ordering=NameAscending
+POST /_sb/v1.0/tls/certificates/enumerate
+```
+
+Paged in the database ([Query parameters](#query-parameters)); `search` matches the name and the names on the
+certificate, `issuer` is `Acme` or `Internal`, and `source` is `Configured` or `OnDemand` (any other value is
+`400` naming the parameter).
+
+<!-- body: POST /_sb/v1.0/tls/certificates/enumerate -->
+```json
+{ "MaxResults": 100, "Ordering": "NameAscending", "Search": "localtest.me", "Issuer": "Internal", "Source": "OnDemand" }
+```
+
+Each object is a `TlsCertificateRecord`:
+
+<!-- schema: TlsCertificateRecord -->
+```json
+{
+  "Name": "shop.localtest.me",
+  "HostNames": [ "shop.localtest.me" ],
+  "Issuer": "Internal",
+  "Source": "OnDemand",
+  "Thumbprint": "6B0E...",
+  "SerialNumber": "4A1F...",
+  "NotBeforeUtc": "2026-12-14T09:55:00Z",
+  "NotAfterUtc": "2027-01-13T10:00:00Z",
+  "CreatedUtc": "2026-12-14T10:00:00Z",
+  "UpdatedUtc": "2026-12-14T10:00:00Z",
+  "LastUsedUtc": "2026-12-14T10:00:00Z",
+  "RenewAtUtc": "2027-01-03T10:00:00Z"
+}
+```
+
+`Name` is the name the certificate is selected under (normalized: lowercase, no trailing dot); a wildcard is
+stored as `*.example.com`. `RenewAtUtc` is when it will be renewed (a third of its lifetime before expiry, or the
+time chosen in the ACME renewal window). `LastAttemptUtc` and `LastError` are present after a failed renewal; the
+stored certificate keeps being served until it expires. `LastUsedUtc` is kept to the hour and decides which
+on-demand certificate is evicted when `Certificates.MaxCertificates` is reached.
+
+#### Get, Renew, or Delete One Certificate
+
+```
+GET    /_sb/v1.0/tls/certificates/{name}
+POST   /_sb/v1.0/tls/certificates/{name}/renew
+DELETE /_sb/v1.0/tls/certificates/{name}
+```
+
+`{name}` is matched case-insensitively; URL-encode a wildcard (`%2A.example.com`). `GET` returns the record or `404`.
+`renew` issues a new certificate from the name's issuer now, stores it, serves it to new connections, and returns
+the new record (`200`); `404` for an unknown name, `409` when per-name certificates are not active, `502` with the
+issuer's reason when issuance fails (the previous certificate keeps being served). `DELETE` removes the
+certificate and stops serving it (`204`, `404` when absent): a configured name is issued again at the next check,
+an on-demand name at its next handshake if the gate allows it.
+
+---
+
 ### System
 
 #### Restart Server
@@ -2345,7 +2475,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | Schema | Described in |
 |---|---|
 | `OriginServerConfig`, `OriginServerHealthStatus`, `OriginDrainStatus`, `HealthCheckRecord`, `ApiEndpointConfig`, `EndpointRoute`, `EndpointOriginMapping`, `UrlRewrite`, `BlockedHeader`, `UserMaster`, `Credential`, `RequestHistory`, `TcpEndpointConfig`, `TcpEndpointStatus`, `ListenerInfo`, `ListenerReferences`, `InstanceStatus` | The sections below |
-| `EnumerationQuery`, `OriginEnumerationQuery`, `RouteEnumerationQuery`, `MappingEnumerationQuery`, `RewriteEnumerationQuery`, `UserEnumerationQuery`, `CredentialEnumerationQuery`, `RequestHistoryEnumerationQuery`, `ManagementHistoryEnumerationQuery`, `TcpSessionEnumerationQuery`, `TcpActiveSessionEnumerationQuery`, `SlowRequestEnumerationQuery` | [Query parameters](#query-parameters) and [Typed filters](#typed-filters) |
+| `EnumerationQuery`, `OriginEnumerationQuery`, `RouteEnumerationQuery`, `MappingEnumerationQuery`, `RewriteEnumerationQuery`, `UserEnumerationQuery`, `CredentialEnumerationQuery`, `RequestHistoryEnumerationQuery`, `ManagementHistoryEnumerationQuery`, `TcpSessionEnumerationQuery`, `TcpActiveSessionEnumerationQuery`, `SlowRequestEnumerationQuery`, `TlsCertificateEnumerationQuery` | [Query parameters](#query-parameters) and [Typed filters](#typed-filters) |
 | `ApiErrorResponse` | [Error Response Structure](#error-response-structure) |
 | `HealthResponse` | [Get System Health](#get-system-health) |
 | `LoginRequest`, `LoginResponse` | [Sign In](#sign-in) |
@@ -2359,6 +2489,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `CacheStats` | [Get Cache Statistics](#get-cache-statistics) |
 | `CachePurgeRequest` | [Purge Cached Responses](#purge-cached-responses) |
 | `AcmeStatus`, `AcmeCertificateInfo`, `AcmeRenewalInfoStatus` | [Get Certificate Status](#get-certificate-status) |
+| `TlsStatus`, `TlsOnDemandStatus`, `TlsInternalCaStatus`, `TlsCertificateRecord` | [Per-Name Certificates (TLS)](#per-name-certificates-tls) |
 | `ConfigValidationRequest`, `ConfigValidationResult`, `ConfigValidationIssue` | [Configuration Validation](#configuration-validation) |
 | `RestartResponse` | [Restart Server](#restart-server) |
 | `TcpSessionRecord`, `TcpActiveSession`, `TcpSessionStats`, `TcpSessionTimeSeries` | [ANALYTICS.md, TCP sessions](ANALYTICS.md#tcp-sessions) |

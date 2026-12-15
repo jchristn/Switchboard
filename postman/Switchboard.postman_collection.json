@@ -94,6 +94,12 @@
         {
             "key": "tcpSessionId",
             "value": "00000000-0000-0000-0000-000000000000"
+        },
+        {
+            "key": "certificateName",
+            "value": "shop.localtest.me",
+            "type": "string",
+            "description": "Name of a stored per-name certificate (Per-name certificates). URL-encode a wildcard: %2A.example.com."
         }
     ],
     "item": [
@@ -4241,6 +4247,170 @@
                             ]
                         },
                         "description": "Order a new certificate now, wait for it, and return the new status (200). 409 when automatic TLS is not enabled; 502 with the ACME service's reason when the order fails."
+                    }
+                }
+            ]
+        },
+        {
+            "name": "Per-name certificates (TLS)",
+            "description": "7.4.0: certificates chosen per server name (SNI) on TLS listeners: Certificates.HostNames, on-demand TLS, and the internal CA (see docs/CERTIFICATES.md). Reads need any credential; renewing and deleting need write access. Key material is never returned.",
+            "item": [
+                {
+                    "name": "Get TLS status",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tls",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tls"
+                            ]
+                        },
+                        "description": "Whether per-name certificates are active, how many TLS listeners use them, handshake selection counters (exact, wildcard, on-demand, default), configured names still pending, on-demand counters (issued, refused, negative cache hits, rate limited, failed, timed out, limit reached, in flight), and the internal CA (root subject, SHA-256 fingerprint, expiry; current intermediate; permitted names)."
+                    }
+                },
+                {
+                    "name": "Download internal root CA",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tls/root-ca",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tls",
+                                "root-ca"
+                            ]
+                        },
+                        "description": "The internal CA's root certificate as PEM (application/x-pem-file, attachment switchboard-root-ca.pem), to add to clients' trust stores. No key. 409 when Certificates.InternalCa is not enabled."
+                    }
+                },
+                {
+                    "name": "List stored certificates",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tls/certificates?maxResults=100&ordering=NameAscending&source=OnDemand",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tls",
+                                "certificates"
+                            ],
+                            "query": [
+                                {
+                                    "key": "maxResults",
+                                    "value": "100"
+                                },
+                                {
+                                    "key": "ordering",
+                                    "value": "NameAscending"
+                                },
+                                {
+                                    "key": "source",
+                                    "value": "OnDemand"
+                                }
+                            ]
+                        },
+                        "description": "One page of stored certificates in an EnumerationResult envelope. Parameters: maxResults (1-1000, default 100), skip, continuationToken, ordering, createdAfterUtc, createdBeforeUtc, search (matches the name and the names on the certificate), issuer (Acme or Internal), source (Configured or OnDemand)."
+                    }
+                },
+                {
+                    "name": "Enumerate stored certificates",
+                    "request": {
+                        "method": "POST",
+                        "header": [
+                            {
+                                "key": "Content-Type",
+                                "value": "application/json"
+                            }
+                        ],
+                        "url": {
+                            "raw": "{{baseUrl}}/tls/certificates/enumerate",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tls",
+                                "certificates",
+                                "enumerate"
+                            ]
+                        },
+                        "body": {
+                            "mode": "raw",
+                            "raw": "{\n  \"MaxResults\": 100,\n  \"Ordering\": \"NameAscending\",\n  \"Search\": \"localtest.me\",\n  \"Issuer\": \"Internal\",\n  \"Source\": \"OnDemand\"\n}",
+                            "options": {
+                                "raw": {
+                                    "language": "json"
+                                }
+                            }
+                        },
+                        "description": "Same query as the GET list route, sent as a JSON body (PascalCase). An empty body uses the defaults."
+                    }
+                },
+                {
+                    "name": "Get stored certificate",
+                    "request": {
+                        "method": "GET",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tls/certificates/{{certificateName}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tls",
+                                "certificates",
+                                "{{certificateName}}"
+                            ]
+                        },
+                        "description": "One stored certificate by name (case-insensitive). URL-encode a wildcard name: %2A.example.com. 404 when nothing is stored under the name."
+                    }
+                },
+                {
+                    "name": "Renew stored certificate",
+                    "request": {
+                        "method": "POST",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tls/certificates/{{certificateName}}/renew",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tls",
+                                "certificates",
+                                "{{certificateName}}",
+                                "renew"
+                            ]
+                        },
+                        "description": "Issue a new certificate for the name from its issuer now, store it, and serve it to new connections; returns the new record (200). 404 unknown name, 409 when per-name certificates are not active, 502 with the issuer's reason (the previous certificate keeps being served). Needs write access."
+                    }
+                },
+                {
+                    "name": "Delete stored certificate",
+                    "request": {
+                        "method": "DELETE",
+                        "header": [],
+                        "url": {
+                            "raw": "{{baseUrl}}/tls/certificates/{{certificateName}}",
+                            "host": [
+                                "{{baseUrl}}"
+                            ],
+                            "path": [
+                                "tls",
+                                "certificates",
+                                "{{certificateName}}"
+                            ]
+                        },
+                        "description": "Delete the certificate and stop serving it (204). A configured name is issued again at the next check; an on-demand name at its next handshake if the gate allows it. Needs write access."
                     }
                 }
             ]
