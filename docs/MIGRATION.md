@@ -51,11 +51,18 @@ the database does not change.
 
 ## Upgrading from v7.4.0 to v7.4.1
 
-No action is required: replace the package, binary, or images. The database does not change. Upgrade soon if you set
+Replace the package, binary, or images. The database does not change.
+
+Upgrade soon if anyone other than an administrator can sign in or has a writable credential: in earlier versions they could
+make themselves administrators. After upgrading, check the Users page for administrators you do not expect. If you find one,
+also change the admin token and regenerate the administrators' credentials. Upgrade soon, too, if you set
 `SwitchboardHostOptions.OnDemandTlsAllowed`, which v7.4.0 never called.
 
 What you may notice:
 
+- The management API answers `403` when a caller who is not an administrator sends `PUT /settings`, or changes an
+  administrator or an administrator's credentials. A script that updates settings needs the admin token, or a writable
+  credential of an administrator.
 - The gateway OpenAPI document shows endpoint and route changes within about 3 seconds. v7.4.0 showed them after a restart.
 - Endpoints returned by the management API have an `OpenApiDocumentation` object. A client built before 7.4.1 that leaves
   it out of a `PUT` clears it, as with every other endpoint policy field. Send back the whole record you read.

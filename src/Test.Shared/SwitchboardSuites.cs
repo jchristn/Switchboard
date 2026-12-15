@@ -205,6 +205,7 @@ namespace Test.Shared
                 suites.AddRange(V741DrainSuites.Unit);
                 suites.AddRange(V741DrainSuites.Integration);
                 suites.AddRange(V741HostOptionsSuites.Integration);
+                suites.AddRange(V741AdminProtectionSuites.Integration);
                 suites.AddRange(V75ScriptingSuites.Unit);
                 suites.AddRange(V75ScriptingSuites.Integration);
                 return suites;
