@@ -102,6 +102,10 @@ and the plan in `TLS_IMPROVEMENTS.md`.
   - Postman requests, `docs/REST_API.md`, `LOAD_BALANCING.md`, and README examples use the PascalCase field names the
     API reads (some used camelCase, which the API ignores), and `scripts/check-api-docs.py` now checks every request
     body example against the OpenAPI schema.
+- Security: `Microsoft.Bcl.Cryptography` is pinned to 10.0.16 (it arrived as 10.0.2 through
+  `Microsoft.IdentityModel.Tokens`), for CVE-2026-128145 (GHSA-jhxf-6qff-p2jg, a .NET denial of service). The same
+  advisory covers the .NET 10 runtime through 10.0.15: run Switchboard on runtime 10.0.16 or later (the 7.4.0 Docker
+  images are built on it).
 
 ### Changes in v7.3.1
 

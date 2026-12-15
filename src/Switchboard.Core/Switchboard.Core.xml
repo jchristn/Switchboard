@@ -10648,8 +10648,10 @@
         </member>
         <member name="T:Switchboard.Core.Database.DatabaseTypeEnum">
             <summary>
-            Supported database types: SQLite and PostgreSQL. MySQL and SQL Server were removed in v6.0.0. The numeric
-            values are kept from earlier versions so that a configuration that stores the type as a number still loads.
+            Supported database types: SQLite and PostgreSQL. MySQL and SQL Server were removed in v6.0.0. Serialized by name
+            (<c>"Sqlite"</c>, <c>"Postgres"</c>) in the settings file and the management API (7.4.0; the API used the number
+            before). The numeric values are kept from earlier versions, and a number is still accepted on input, so a
+            configuration or a request that stores the type as a number still loads.
             </summary>
         </member>
         <member name="F:Switchboard.Core.Database.DatabaseTypeEnum.Sqlite">
@@ -19994,7 +19996,7 @@
         <member name="P:Switchboard.Core.Models.OriginServerConfig.HealthCheckMethod">
             <summary>
             HTTP method to use when performing a healthcheck.
-            Default is HEAD.
+            Default is GET (7.4.0; HEAD before, which differed from the settings file).
             </summary>
         </member>
         <member name="P:Switchboard.Core.Models.OriginServerConfig.HealthCheckUrl">
@@ -20012,7 +20014,7 @@
         <member name="P:Switchboard.Core.Models.OriginServerConfig.HealthyThreshold">
             <summary>
             Number of consecutive successful health checks before marking an origin as healthy.
-            Default is 1.
+            Default is 2 (7.4.0; 1 before, which differed from the settings file).
             </summary>
         </member>
         <member name="P:Switchboard.Core.Models.OriginServerConfig.MaxParallelRequests">
