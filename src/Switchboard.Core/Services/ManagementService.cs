@@ -138,6 +138,7 @@ namespace Switchboard.Core.Services
             "Telemetry.Otlp.Headers",
             "ResponseCache",
             "Acme",
+            "Certificates",
             "SharedState",
             "HookBuffers",
             "Analytics.InstanceId",
@@ -281,7 +282,7 @@ namespace Switchboard.Core.Services
             WriteIndented = true,
             DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
             // The listener's loaded certificate object (Webserver.Ssl.SslCertificate) cannot be serialized.
-            Converters = { new Switchboard.Core.Settings.CertificateJsonConverter(), new Switchboard.Core.Settings.CertificateCollectionJsonConverter() }
+            Converters = { new Switchboard.Core.Settings.CertificateJsonConverter(), new Switchboard.Core.Settings.CertificateCollectionJsonConverter(), new Switchboard.Core.Settings.CertificateSelectorJsonConverter() }
         };
 
         private static readonly JsonSerializerOptions _EnumerationBodyOptions = new JsonSerializerOptions
@@ -465,6 +466,7 @@ namespace Switchboard.Core.Services
             InitializeTcpSessionRoutes(webserver, basePath);
             InitializeSlowRequestRoutes(webserver, basePath);
             InitializeAcmeRoutes(webserver, basePath);
+            InitializeCertificateRoutes(webserver, basePath);
             InitializeListenerRoutes(webserver, basePath);
             InitializeManagementHistoryRoutes(webserver, basePath);
             InitializeAnalyticsRoutes(webserver, basePath);
@@ -2208,6 +2210,12 @@ namespace Switchboard.Core.Services
                 listenerIssues.AddRange(Switchboard.Core.Settings.PrometheusSettingsValidator
                     .Validate(incoming.Telemetry, MergedManagementForPrometheus(incoming.Management), incoming.OpenApi)
                     .FindAll(i => !i.IsWarning));
+                // Per-name certificates (7.4.0): saved for the next start; errors refuse the update, warnings do not.
+                bool replaceCertificates = BodyHasProperty(ctx, "Certificates");
+                if (replaceCertificates)
+                    listenerIssues.AddRange(Switchboard.Core.Settings.CertificatesSettingsValidator
+                        .Validate(incoming.Certificates, incoming.Acme, HostOnDemandGate)
+                        .FindAll(i => !i.IsWarning));
                 foreach (ListenerValidationIssue issue in listenerIssues)
                     settingsProblems.Add(issue.Code + ": " + issue.Message);
                 if (settingsProblems.Count > 0)
@@ -2254,7 +2262,7 @@ namespace Switchboard.Core.Services
                 ListenersSettings previousListeners = _SwitchboardSettings.Listeners;
                 // The settings file as it was, so a failed rename can put the file's own endpoints back as they were.
                 string? fileBefore = renames.Count > 0 && HasSettingsFile() ? File.ReadAllText(_SettingsFilePath!) : null;
-                ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver, RequestHistoryBodyHas(ctx, "Redaction"));
+                ApplySettings(incoming, replaceBlockedHeaders, replaceListeners, replaceWebserver, RequestHistoryBodyHas(ctx, "Redaction"), replaceCertificates);
                 // Shutdown settings are read when a shutdown starts, so they apply at once; replaced only when the body
                 // includes them, so a client that omits them cannot reset them.
                 if (BodyHasProperty(ctx, "Shutdown")) _SwitchboardSettings.Shutdown = incoming.Shutdown;
@@ -2474,7 +2482,7 @@ namespace Switchboard.Core.Services
         /// but the new values are reflected on subsequent reads and persisted). Masked secrets in the
         /// incoming payload are preserved from the existing stored values.
         /// </summary>
-        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders, bool replaceListeners, bool replaceWebserver, bool replaceRedaction)
+        private void ApplySettings(SwitchboardSettings incoming, bool replaceBlockedHeaders, bool replaceListeners, bool replaceWebserver, bool replaceRedaction, bool replaceCertificates = false)
         {
             SwitchboardSettings live = _SwitchboardSettings!;
 
@@ -2571,6 +2579,10 @@ namespace Switchboard.Core.Services
             if (String.Equals(incoming.Acme.ExternalAccountHmacKey, MaskValue, StringComparison.Ordinal))
                 incoming.Acme.ExternalAccountHmacKey = live.Acme.ExternalAccountHmacKey;
             live.Acme = incoming.Acme;
+
+            // ---- Per-name certificates (7.4.0, restart required; replaced only when the body includes them, so a client
+            // that omits the section cannot clear it) ----
+            if (replaceCertificates) live.Certificates = incoming.Certificates;
 
             // ---- Shared state store (restart required: the store is created at startup; keep the passwords when
             // masked) ----
@@ -2763,6 +2775,7 @@ namespace Switchboard.Core.Services
             Serializer serializer = new Serializer();
             serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateJsonConverter());
             serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateCollectionJsonConverter());
+            serializer.DefaultOptions.Converters.Add(new Switchboard.Core.Settings.CertificateSelectorJsonConverter());
             return serializer;
         }
 

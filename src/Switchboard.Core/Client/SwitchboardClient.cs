@@ -74,6 +74,11 @@ namespace Switchboard.Core.Client
         public IAcmeRecordMethods AcmeRecords { get; }
 
         /// <summary>
+        /// Per-name TLS certificates (7.4.0, <c>tls_certificates</c>); values hold the encrypted PKCS#12.
+        /// </summary>
+        public ITlsCertificateMethods TlsCertificates { get; }
+
+        /// <summary>
         /// TCP endpoint operations (<c>tcp_endpoints</c> with its origin and IP filter child tables).
         /// </summary>
         public ITcpEndpointMethods TcpEndpoints { get; }
@@ -144,6 +149,7 @@ namespace Switchboard.Core.Client
             RequestHistory = new RequestHistoryMethods(_Database);
             ManagementHistory = new ManagementHistoryMethods(_Database);
             AcmeRecords = new AcmeRecordMethods(_Database);
+            TlsCertificates = new TlsCertificateMethods(_Database);
             TcpEndpoints = new TcpEndpointMethods(_Database);
             TcpSessions = new TcpSessionMethods(_Database);
         }

@@ -258,6 +258,27 @@
         <member name="M:Switchboard.Core.Acme.AcmeCertificateService.Dispose">
             <inheritdoc />
         </member>
+        <member name="M:Switchboard.Core.Acme.AcmeCertificateService.OrderPfxAsync(System.Collections.Generic.IReadOnlyList{System.String},System.String,System.Threading.CancellationToken)">
+            <summary>
+            Order a certificate for the given names with this service's account, key type, and challenge provider, and
+            return it as a PKCS#12 (7.4.0, used by the per-name certificate manager). Serves nothing and changes no state
+            of this service. A stored account the ACME service no longer knows is replaced, as for the listener certificate.
+            </summary>
+            <param name="hostNames">Names for one certificate (DNS names; wildcards need DNS-01).</param>
+            <param name="replaces">ARI certificate identifier of the certificate this one replaces; null for none.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>PKCS#12 bytes: the leaf with its key, then the intermediates.</returns>
+            <exception cref="T:Switchboard.Core.Acme.AcmeException">Thrown when the ACME service refuses or the order fails.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Acme.AcmeCertificateService.GetRenewalInfoAsync(System.Security.Cryptography.X509Certificates.X509Certificate2,System.Threading.CancellationToken)">
+            <summary>
+            Ask the ACME service for its renewal information (ARI) about a certificate (7.4.0, per-name certificates).
+            </summary>
+            <param name="certificate">Certificate.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The window, or null when the service offers no renewal information.</returns>
+            <exception cref="T:Switchboard.Core.Acme.AcmeException">Thrown when the request fails.</exception>
+        </member>
         <member name="T:Switchboard.Core.Acme.AcmeChallengeListener">
             <summary>
             The plain HTTP listener next to the TLS one. It answers HTTP-01 challenges at
@@ -8016,6 +8037,487 @@
             <param name="reason">Reason label.</param>
             <returns>Decision.</returns>
         </member>
+        <member name="T:Switchboard.Core.Certificates.CertificateIssuanceException">
+            <summary>
+            A per-name certificate could not be obtained (7.4.0). The certificate served before, if any, stays.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Certificates.CertificateIssuanceException.Name">
+            <summary>
+            The name the certificate was for.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateIssuanceException.#ctor(System.String,System.String)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="name">Name.</param>
+            <param name="message">Why issuance failed.</param>
+        </member>
+        <member name="T:Switchboard.Core.Certificates.CertificateManager">
+            <summary>
+            Per-name certificates (7.4.0, <c>Certificates</c>): keeps the certificates stored in <c>tls_certificates</c> in
+            memory, chooses one per TLS handshake by the server name the client sent (exact name, then wildcard, then on-demand
+            issuance, then the listener's own certificate), issues configured names, renews everything on its own schedule,
+            and runs the internal CA. Every instance sharing the database serves the same certificates.
+            Thread safety: selection runs concurrently from many handshakes and is lock-free on a hit; issuance, renewal, and
+            the management operations are serialized per name and by one check at a time.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Certificates.CertificateManager.RootRecordId">
+            <summary>
+            Identifier of the internal CA's root in <c>acme_records</c>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Certificates.CertificateManager.IntermediateRecordId">
+            <summary>
+            Identifier of the internal CA's current intermediate in <c>acme_records</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Certificates.CertificateManager.Targets">
+            <summary>
+            The TLS settings this manager chooses certificates for (each has its <c>CertificateSelector</c> set).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.#ctor(Switchboard.Core.SwitchboardSettings,Switchboard.Core.Client.Interfaces.ITlsCertificateMethods,Switchboard.Core.Client.Interfaces.IAcmeRecordMethods,Switchboard.Core.Security.TokenCipher,Switchboard.Core.Acme.AcmeCertificateService,System.Func{System.String,System.Threading.CancellationToken,System.Threading.Tasks.Task{System.Boolean}},SyslogLogging.LoggingModule,System.Func{System.DateTime})">
+            <summary>
+            Instantiate. Nothing is loaded or served until <see cref="M:Switchboard.Core.Certificates.CertificateManager.InitializeAsync(System.Threading.CancellationToken)"/>.
+            </summary>
+            <param name="settings">Settings (read at startup; <c>Certificates</c> is restart-required).</param>
+            <param name="records">Per-name certificate storage.</param>
+            <param name="acmeRecords">ACME record storage (holds the internal CA).</param>
+            <param name="cipher">Cipher for keys at rest; null makes every issuance fail with a message naming
+            <c>Management.SecretEncryptionKey</c>.</param>
+            <param name="acme">The ACME service, used for names issued by ACME; null when <c>Acme.Enable</c> is off.</param>
+            <param name="onDemandAllowed">The host's on-demand gate (<c>SwitchboardHostOptions.OnDemandTlsAllowed</c>); may be null.</param>
+            <param name="logging">Logging; may be null.</param>
+            <param name="clock">Clock (UTC); null for <see cref="P:System.DateTime.UtcNow"/>.</param>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="settings"/>, <paramref name="records"/>, or
+            <paramref name="acmeRecords"/> is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.SelectTargets(Switchboard.Core.SwitchboardSettings)">
+            <summary>
+            The TLS settings per-name certificates apply to: every HTTP listener with <c>Ssl.Enable</c> (with or without a
+            certificate file), and <c>Management.Ssl</c> when the management API is on and uses TLS.
+            </summary>
+            <param name="settings">Settings.</param>
+            <returns>TLS settings with the host name each listener binds. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.InitializeAsync(System.Threading.CancellationToken)">
+            <summary>
+            Load the internal CA (creating it on first use), load the stored certificates, issue configured names the
+            internal CA covers, give every TLS listener without a certificate of its own a default certificate, and install
+            the selector. Call after the ACME service is initialized and before the listeners start.
+            </summary>
+            <param name="token">Cancellation token.</param>
+            <returns>Task.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.Start">
+            <summary>
+            Start the background loop (configured names, renewals, reloading certificates other instances stored, the
+            intermediate's rotation, last-used times, and the certificate limit). The first check runs at once.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.Wake">
+            <summary>
+            Wake the background loop now instead of at its next interval.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.SelectAsync(WatsonWebserver.Core.Settings.SslCertificateSelectionContext,System.Threading.CancellationToken)">
+            <summary>
+            The selector installed on each TLS listener (Watson's <c>SslSettings.CertificateSelector</c>).
+            </summary>
+            <param name="context">Handshake context.</param>
+            <param name="token">Cancellation token (canceled when the server stops or Watson's selector timeout passes).</param>
+            <returns>The certificate to serve, or null for the listener's own certificate.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.SelectAsync(System.String,System.Net.IPAddress,System.Threading.CancellationToken)">
+            <summary>
+            Choose a certificate for a server name: the stored certificate for the exact name, then a stored wildcard, then
+            (with on-demand TLS) one obtained now within <c>OnDemand.HandshakeTimeoutMs</c>; null for the listener's own
+            certificate. Without a server name, the local IP address is the name.
+            </summary>
+            <param name="serverName">Server name from SNI; may be null or empty.</param>
+            <param name="localAddress">Local address of the connection; may be null.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The certificate context, or null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.CheckAsync(System.Threading.CancellationToken)">
+            <summary>
+            Run one check now (what the background loop does every <c>CheckIntervalSeconds</c>).
+            </summary>
+            <param name="token">Cancellation token.</param>
+            <returns>True when the check finished without errors.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.RenewAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Obtain a new certificate for a stored name now, from the issuer its rules give it, and serve it.
+            </summary>
+            <param name="name">Stored name.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The new record, or null when no certificate is stored under the name.</returns>
+            <exception cref="T:Switchboard.Core.Certificates.CertificateIssuanceException">Thrown when issuance fails; the previous certificate stays.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.DeleteAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Delete a stored certificate and stop serving it on this instance (other instances stop at their next check).
+            A name in <c>Certificates.HostNames</c> is issued again at the next check; an on-demand name is issued again at
+            its next handshake when the gates allow it.
+            </summary>
+            <param name="name">Stored name.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>True when a certificate was deleted.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.RootCertificatePem">
+            <summary>
+            The internal CA's root certificate as PEM, for clients to trust. Never includes a key.
+            </summary>
+            <returns>PEM text, or null when the internal CA is off or not loaded.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.Status">
+            <summary>
+            Status of per-name certificates on this instance.
+            </summary>
+            <returns>Status. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateManager.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Certificates.CertificateManager.Intermediate">
+            <summary>
+            The current intermediate (tests).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Certificates.CertificateManager.Root">
+            <summary>
+            The root (tests).
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Certificates.CertificateNames">
+            <summary>
+            Name rules for per-name certificates (7.4.0): normalizing names from settings and from the TLS server name
+            indication, validating them, matching the pattern syntax of <see cref="P:Switchboard.Core.Settings.CertificateIssuerRule.Pattern"/> and
+            <see cref="P:Switchboard.Core.Settings.OnDemandTlsSettings.AllowedNames"/>, and choosing the issuer for a name. Stateless and thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Certificates.CertificateNames.IpPattern">
+            <summary>
+            The pattern that matches any IP address literal.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.Normalize(System.String)">
+            <summary>
+            Normalize a name: trimmed, without brackets or a trailing dot, lowercase; an IP address in its canonical text
+            form (an IPv4-mapped IPv6 address as IPv4).
+            </summary>
+            <param name="name">Name; may be null.</param>
+            <returns>The normalized name, or an empty string for null or blank input.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.IsIpAddress(System.String)">
+            <summary>
+            True when the (normalized) name is an IP address literal.
+            </summary>
+            <param name="name">Name.</param>
+            <returns>True for an IP address.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.IsWildcard(System.String)">
+            <summary>
+            True when the (normalized) name is a wildcard name: <c>*.</c> followed by a valid host name.
+            </summary>
+            <param name="name">Name.</param>
+            <returns>True for a wildcard name.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.IsValidHostName(System.String)">
+            <summary>
+            True when the (normalized) name is a valid DNS host name: labels of 1 to 63 letters, digits, and hyphens (not
+            at either end of a label), 253 characters at most. Single labels such as <c>localhost</c> are valid. Wildcards
+            and IP addresses are not.
+            </summary>
+            <param name="name">Name.</param>
+            <returns>True when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.IsValidCertificateName(System.String)">
+            <summary>
+            True when the (normalized) name can be stored and served: a host name, a wildcard name, or an IP address.
+            </summary>
+            <param name="name">Name.</param>
+            <returns>True when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.WildcardFor(System.String)">
+            <summary>
+            The wildcard name that would cover a host name (<c>*.example.com</c> for <c>shop.example.com</c>), or null
+            for a single label, a wildcard, or an IP address. A wildcard covers exactly one label.
+            </summary>
+            <param name="name">Normalized host name.</param>
+            <returns>Wildcard name, or null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.TryValidatePattern(System.String,System.String@)">
+            <summary>
+            Validate a pattern of <see cref="P:Switchboard.Core.Settings.CertificateIssuerRule.Pattern"/>, <see cref="P:Switchboard.Core.Settings.OnDemandTlsSettings.AllowedNames"/>,
+            or <see cref="P:Switchboard.Core.Settings.InternalCaSettings.PermittedNames"/>.
+            </summary>
+            <param name="pattern">Pattern.</param>
+            <param name="error">Why it is invalid; null when valid.</param>
+            <returns>True when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.Matches(System.String,System.String)">
+            <summary>
+            True when a (normalized) name matches a pattern: an exact name (case-insensitive), <c>*.suffix</c> (any name
+            under the suffix at any depth, not the suffix itself; a wildcard name matches when it is under the suffix too),
+            <c>IP</c> (any IP address literal), an IP address, or a CIDR block (IP addresses inside it).
+            </summary>
+            <param name="name">Normalized name.</param>
+            <param name="pattern">Pattern.</param>
+            <returns>True on a match. An invalid pattern matches nothing.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.MatchesAny(System.String,System.Collections.Generic.IEnumerable{System.String})">
+            <summary>
+            True when the name matches any pattern in the list.
+            </summary>
+            <param name="name">Normalized name.</param>
+            <param name="patterns">Patterns; may be null.</param>
+            <returns>True on any match.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.MatchingRule(System.String,Switchboard.Core.Settings.CertificatesSettings)">
+            <summary>
+            The first issuer rule matching the name, or null when none does.
+            </summary>
+            <param name="name">Normalized name.</param>
+            <param name="settings">Certificate settings.</param>
+            <returns>Rule, or null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.CertificateNames.IssuerFor(System.String,Switchboard.Core.Settings.CertificatesSettings)">
+            <summary>
+            The issuer for a name: the first matching rule in <see cref="P:Switchboard.Core.Settings.CertificatesSettings.IssuerRules"/>, else
+            <see cref="P:Switchboard.Core.Settings.CertificatesSettings.Issuer"/>.
+            </summary>
+            <param name="name">Normalized name.</param>
+            <param name="settings">Certificate settings.</param>
+            <returns>Issuer.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Certificates.InternalCertificateAuthority">
+            <summary>
+            Certificate building for the internal CA (7.4.0): a self-signed root (ECDSA P-384, path length 1), intermediates
+            signed by it (ECDSA P-256, path length 0, optional name constraints), and server certificates signed by an
+            intermediate (ECDSA P-256, not a CA, digital signature, server authentication). Only intermediates sign server
+            certificates; the root key signs intermediates only. Stateless and thread-safe; the caller disposes what it gets.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Certificates.InternalCertificateAuthority.ServerAuthOid">
+            <summary>
+            OID of the server authentication extended key usage.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Certificates.InternalCertificateAuthority.NameConstraintsOid">
+            <summary>
+            OID of the name constraints extension.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Certificates.InternalCertificateAuthority.Organization">
+            <summary>
+            Organization in every certificate the internal CA makes.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.InternalCertificateAuthority.CreateRoot(System.String,System.Int32,System.DateTime)">
+            <summary>
+            Create a root CA: self-signed, ECDSA P-384, basic constraints CA with path length 1 (critical), key usage
+            certificate signing and CRL signing (critical), and a subject key identifier.
+            </summary>
+            <param name="name">Common name.</param>
+            <param name="validityDays">Validity in days.</param>
+            <param name="nowUtc">Current time (UTC).</param>
+            <returns>The root with its private key; the caller disposes it.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.InternalCertificateAuthority.CreateIntermediate(System.Security.Cryptography.X509Certificates.X509Certificate2,System.String,System.Int32,System.Collections.Generic.IReadOnlyList{System.String},System.DateTime)">
+            <summary>
+            Create an intermediate CA signed by the root: ECDSA P-256, basic constraints CA with path length 0 (critical),
+            key usage certificate signing and CRL signing (critical), server authentication extended key usage, subject
+            and authority key identifiers, and name constraints (critical) when <paramref name="permittedNames"/> has any.
+            Never valid past the root.
+            </summary>
+            <param name="root">Root with its private key.</param>
+            <param name="name">Common name.</param>
+            <param name="validityDays">Validity in days.</param>
+            <param name="permittedNames">DNS suffixes and CIDR blocks for the name constraints; may be null or empty.</param>
+            <param name="nowUtc">Current time (UTC).</param>
+            <returns>The intermediate with its private key; the caller disposes it.</returns>
+            <exception cref="T:System.InvalidOperationException">Thrown when the root has no private key or has expired.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.InternalCertificateAuthority.IssueServerCertificate(System.Security.Cryptography.X509Certificates.X509Certificate2,System.Collections.Generic.IReadOnlyList{System.String},System.Int32,System.DateTime)">
+            <summary>
+            Issue a server certificate signed by the intermediate: ECDSA P-256, basic constraints not a CA (critical), key
+            usage digital signature (critical), server authentication, subject alternative names (DNS names, wildcards, and
+            IP addresses), subject and authority key identifiers, and a random 128-bit serial. Valid from five minutes ago
+            for <paramref name="validityDays"/>, never past the intermediate.
+            </summary>
+            <param name="intermediate">Intermediate with its private key.</param>
+            <param name="names">Normalized names (host names, wildcards, IP addresses); at least one.</param>
+            <param name="validityDays">Validity in days.</param>
+            <param name="nowUtc">Current time (UTC).</param>
+            <returns>PKCS#12 bytes (no password): the leaf with its key, then the intermediate.</returns>
+            <exception cref="T:System.ArgumentException">Thrown when a name is not valid.</exception>
+            <exception cref="T:System.InvalidOperationException">Thrown when the intermediate has no private key or has expired.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.InternalCertificateAuthority.Permits(System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IReadOnlyList{System.String},System.String@)">
+            <summary>
+            True when every name is allowed by the permitted names (RFC 5280 semantics): DNS names (and wildcards) must be
+            under one of the DNS suffixes when any DNS suffix is listed; IP addresses must be inside one of the CIDR blocks
+            when any CIDR block is listed. An empty list permits everything.
+            </summary>
+            <param name="names">Normalized names.</param>
+            <param name="permittedNames">Permitted DNS suffixes and CIDR blocks.</param>
+            <param name="refused">The first name that is not permitted; null when all are.</param>
+            <returns>True when all are permitted.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.InternalCertificateAuthority.TryNormalizePermittedName(System.String,System.String@)">
+            <summary>
+            Normalize one entry of <see cref="P:Switchboard.Core.Settings.InternalCaSettings.PermittedNames"/>: a DNS suffix (a leading <c>*.</c> or
+            <c>.</c> is dropped, lowercased) or a CIDR block (an IP address alone is a single-address block).
+            </summary>
+            <param name="entry">Entry.</param>
+            <param name="normalized">The DNS suffix or the CIDR text.</param>
+            <returns>True when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.InternalCertificateAuthority.BuildNameConstraints(System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>
+            Build the name constraints extension (critical) permitting the given DNS suffixes and CIDR blocks.
+            </summary>
+            <param name="permittedNames">Permitted names; invalid entries are skipped.</param>
+            <returns>The extension, or null when there is nothing to permit.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.InternalCertificateAuthority.ToPem(System.Security.Cryptography.X509Certificates.X509Certificate2)">
+            <summary>
+            The certificate in PEM form (public part only).
+            </summary>
+            <param name="certificate">Certificate.</param>
+            <returns>PEM text ending with a newline.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.InternalCertificateAuthority.RenewalDue(System.DateTime,System.DateTime)">
+            <summary>
+            When a certificate valid from <paramref name="notBeforeUtc"/> to <paramref name="notAfterUtc"/> should be
+            replaced: when a third of its lifetime is left.
+            </summary>
+            <param name="notBeforeUtc">Start of validity (UTC).</param>
+            <param name="notAfterUtc">End of validity (UTC).</param>
+            <returns>Due time (UTC).</returns>
+        </member>
+        <member name="T:Switchboard.Core.Certificates.OnDemandGateDecision">
+            <summary>
+            A decision of the on-demand TLS gate (7.4.0). Immutable.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Certificates.OnDemandGateDecision.Result">
+            <summary>
+            The decision.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Certificates.OnDemandGateDecision.Reason">
+            <summary>
+            Why the name was refused; null when allowed.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.OnDemandGateDecision.#ctor(Switchboard.Core.Certificates.OnDemandGateResultEnum,System.String)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="result">Decision.</param>
+            <param name="reason">Reason; null when allowed.</param>
+        </member>
+        <member name="T:Switchboard.Core.Certificates.OnDemandGateResultEnum">
+            <summary>
+            What the on-demand TLS gate decided for a name (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Certificates.OnDemandGateResultEnum.Allowed">
+            <summary>
+            Every configured gate allowed the name.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Certificates.OnDemandGateResultEnum.Refused">
+            <summary>
+            A gate refused the name (allow-list, ask URL, or host hook), or no gate is configured and no issuer rule sends
+            the name to the internal CA.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Certificates.OnDemandGateResultEnum.NegativeCached">
+            <summary>
+            The name was refused, or failed to issue, recently; it is not asked again until the cache entry expires.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Certificates.OnDemandTlsGate">
+            <summary>
+            The gates in front of on-demand issuance (7.4.0): the allow-list, the ask URL, and the host's hook (every
+            configured gate must allow a name; with none configured, only names an issuer rule explicitly sends to the
+            internal CA pass), plus the per-minute issuance limit, the concurrency limit, and the negative cache of refused and
+            failed names. Fails closed: an error or a timeout in any gate refuses. Thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Certificates.OnDemandTlsGate.MaxNegativeEntries">
+            <summary>
+            Most names kept in the negative cache; when full, expired entries are dropped, then the whole cache if needed.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Certificates.OnDemandTlsGate.Concurrency">
+            <summary>
+            Limits concurrent issuances to <see cref="P:Switchboard.Core.Settings.OnDemandTlsSettings.MaxConcurrentIssuances"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Certificates.OnDemandTlsGate.NegativeCount">
+            <summary>
+            Names in the negative cache now (expired entries included until they are pruned).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.OnDemandTlsGate.#ctor(Switchboard.Core.Settings.CertificatesSettings,System.Func{System.String,System.Threading.CancellationToken,System.Threading.Tasks.Task{System.Boolean}},System.Func{System.DateTime},System.Net.Http.HttpClient)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="settings">Certificate settings (read at each check; restart-required, so effectively fixed).</param>
+            <param name="hook">Host hook (<c>SwitchboardHostOptions.OnDemandTlsAllowed</c>); null for none.</param>
+            <param name="clock">Clock; null for <see cref="P:System.DateTime.UtcNow"/>.</param>
+            <param name="http">HTTP client for the ask URL; null creates one (no redirects, no cookies).</param>
+        </member>
+        <member name="P:Switchboard.Core.Certificates.OnDemandTlsGate.HasGate">
+            <summary>
+            True when at least one gate (allow-list, ask URL, or host hook) is configured.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.OnDemandTlsGate.IsNegativeCached(System.String)">
+            <summary>
+            True when the name is in the negative cache and its entry has not expired.
+            </summary>
+            <param name="name">Normalized name.</param>
+            <returns>True when cached as refused or failed.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.OnDemandTlsGate.CheckAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Decide whether a name may be issued on demand. A refusal is remembered for
+            <see cref="P:Switchboard.Core.Settings.OnDemandTlsSettings.RefusedCacheSeconds"/>.
+            </summary>
+            <param name="name">Normalized name.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>Decision and, for a refusal, why.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.OnDemandTlsGate.RememberFailure(System.String)">
+            <summary>
+            Remember a failed issuance for <see cref="P:Switchboard.Core.Settings.OnDemandTlsSettings.FailureCacheSeconds"/>.
+            </summary>
+            <param name="name">Normalized name.</param>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.OnDemandTlsGate.Forget(System.String)">
+            <summary>
+            Forget a name (after it was issued, deleted, or renewed through the management API).
+            </summary>
+            <param name="name">Normalized name.</param>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.OnDemandTlsGate.TryTakeRateSlot">
+            <summary>
+            Take one issuance from this minute's allowance (<see cref="P:Switchboard.Core.Settings.OnDemandTlsSettings.MaxIssuancesPerMinute"/>).
+            </summary>
+            <returns>False when this minute's allowance is used up.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Certificates.OnDemandTlsGate.Dispose">
+            <inheritdoc />
+        </member>
         <member name="T:Switchboard.Core.Client.EnumerationPager">
             <summary>
             Convenience iterator over an enumeration method: follows <see cref="P:Switchboard.Core.Models.EnumerationResult`1.ContinuationToken"/>
@@ -8060,6 +8562,15 @@
         </member>
         <member name="M:Switchboard.Core.Client.Implementations.AcmeRecordMethods.WriteAsync(Switchboard.Core.Models.AcmeRecord,System.Threading.CancellationToken)">
             <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Client.Implementations.AcmeRecordMethods.TryInsertAsync(Switchboard.Core.Models.AcmeRecord,System.Threading.CancellationToken)">
+            <summary>
+            Insert a record only when none exists under its identifier (7.4.0, the internal CA's root, so two instances
+            starting together on an empty database keep one root).
+            </summary>
+            <param name="record">Record.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>True when inserted; false when a record already existed.</returns>
         </member>
         <member name="M:Switchboard.Core.Client.Implementations.AcmeRecordMethods.DeleteAsync(System.String,System.Threading.CancellationToken)">
             <inheritdoc />
@@ -8497,6 +9008,38 @@
             <inheritdoc />
         </member>
         <member name="M:Switchboard.Core.Client.Implementations.TcpSessionMethods.FillTimeSeriesAsync(Switchboard.Core.Services.TcpSessionTimeSeriesAggregator,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.Client.Implementations.TlsCertificateMethods">
+            <summary>
+            Per-name TLS certificate operations implementation.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Client.Implementations.TlsCertificateMethods.#ctor(Switchboard.Core.Database.IDatabaseDriver)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="database">Database driver.</param>
+        </member>
+        <member name="M:Switchboard.Core.Client.Implementations.TlsCertificateMethods.GetAsync(System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Client.Implementations.TlsCertificateMethods.EnumerateAsync(Switchboard.Core.Models.TlsCertificateEnumerationQuery,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Client.Implementations.TlsCertificateMethods.ReadAllAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Client.Implementations.TlsCertificateMethods.TryInsertAsync(Switchboard.Core.Models.TlsCertificateRecord,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Client.Implementations.TlsCertificateMethods.WriteAsync(Switchboard.Core.Models.TlsCertificateRecord,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Client.Implementations.TlsCertificateMethods.DeleteAsync(System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Client.Implementations.TlsCertificateMethods.CountAsync(System.Threading.CancellationToken)">
             <inheritdoc />
         </member>
         <member name="T:Switchboard.Core.Client.Implementations.UrlRewriteMethods">
@@ -9549,6 +10092,70 @@
             <returns>Task.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when aggregator is null.</exception>
         </member>
+        <member name="T:Switchboard.Core.Client.Interfaces.ITlsCertificateMethods">
+            <summary>
+            Per-name TLS certificates in the <c>tls_certificates</c> table (7.4.0). Records carry the encrypted PKCS#12 in
+            <see cref="P:Switchboard.Core.Models.TlsCertificateRecord.EncryptedPfx"/>; these methods store and return it as is (the daemon's
+            certificate manager encrypts and decrypts it). Thread-safe when the underlying driver is.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Client.Interfaces.ITlsCertificateMethods.GetAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Get a certificate by its name (case-insensitive; names are stored lowercase).
+            </summary>
+            <param name="name">Name: a host name, a wildcard name, or an IP address.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>Record, or null when none is stored under the name.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when <paramref name="name"/> is null or empty.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Client.Interfaces.ITlsCertificateMethods.EnumerateAsync(Switchboard.Core.Models.TlsCertificateEnumerationQuery,System.Threading.CancellationToken)">
+            <summary>
+            Page through stored certificates. Paging, ordering, search (name and host names), and the
+            <see cref="P:Switchboard.Core.Models.TlsCertificateEnumerationQuery.Issuer"/> and <see cref="P:Switchboard.Core.Models.TlsCertificateEnumerationQuery.Source"/>
+            filters run in SQL.
+            </summary>
+            <param name="query">Query; null for the defaults.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>One page.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Client.Interfaces.ITlsCertificateMethods.ReadAllAsync(System.Threading.CancellationToken)">
+            <summary>
+            Read every stored certificate, a page of 1000 at a time.
+            </summary>
+            <param name="token">Cancellation token.</param>
+            <returns>All records, ordered by name. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Client.Interfaces.ITlsCertificateMethods.TryInsertAsync(Switchboard.Core.Models.TlsCertificateRecord,System.Threading.CancellationToken)">
+            <summary>
+            Insert a certificate under a name that has none.
+            </summary>
+            <param name="record">Record; <see cref="P:Switchboard.Core.Models.TlsCertificateRecord.Name"/> is lowercased.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>True when inserted; false when a record with that name already exists (another instance stored it first).</returns>
+        </member>
+        <member name="M:Switchboard.Core.Client.Interfaces.ITlsCertificateMethods.WriteAsync(Switchboard.Core.Models.TlsCertificateRecord,System.Threading.CancellationToken)">
+            <summary>
+            Insert or replace a certificate. Sets <see cref="P:Switchboard.Core.Models.TlsCertificateRecord.UpdatedUtc"/>.
+            </summary>
+            <param name="record">Record; <see cref="P:Switchboard.Core.Models.TlsCertificateRecord.Name"/> is lowercased.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>The record written.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Client.Interfaces.ITlsCertificateMethods.DeleteAsync(System.String,System.Threading.CancellationToken)">
+            <summary>
+            Delete a certificate by name. Nothing happens when none is stored.
+            </summary>
+            <param name="name">Name.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>True when a record was deleted.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Client.Interfaces.ITlsCertificateMethods.CountAsync(System.Threading.CancellationToken)">
+            <summary>
+            Count stored certificates.
+            </summary>
+            <param name="token">Cancellation token.</param>
+            <returns>Count.</returns>
+        </member>
         <member name="T:Switchboard.Core.Client.Interfaces.IUrlRewriteMethods">
             <summary>
             Interface for URL rewrite operations.
@@ -9778,6 +10385,11 @@
         <member name="P:Switchboard.Core.Client.SwitchboardClient.AcmeRecords">
             <summary>
             ACME state operations (account, certificate, pending challenges).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Client.SwitchboardClient.TlsCertificates">
+            <summary>
+            Per-name TLS certificates (7.4.0, <c>tls_certificates</c>); values hold the encrypted PKCS#12.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Client.SwitchboardClient.TcpEndpoints">
@@ -18621,6 +19233,21 @@
             Instantiate.
             </summary>
         </member>
+        <member name="T:Switchboard.Core.Models.CertificateSourceEnum">
+            <summary>
+            Why a stored per-name certificate exists (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Models.CertificateSourceEnum.Configured">
+            <summary>
+            A name in <c>Certificates.HostNames</c>. Never deleted to make room under <c>Certificates.MaxCertificates</c>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Models.CertificateSourceEnum.OnDemand">
+            <summary>
+            Obtained during a TLS handshake by on-demand TLS (<c>Certificates.OnDemand</c>).
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Models.ChangePasswordRequest">
             <summary>
             Body of <c>PUT /me/password</c>.
@@ -21280,6 +21907,320 @@
             </summary>
         </member>
         <member name="M:Switchboard.Core.Models.TimeSeriesBucket.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Models.TlsCertificateEnumerationQuery">
+            <summary>
+            Query for stored per-name certificates (7.4.0, <c>GET /tls/certificates</c>): the base paging, ordering, and
+            search (over the name and its host names), plus filters by issuer and source. Name orderings sort by the name;
+            created orderings and filters use the time the name was first stored.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateEnumerationQuery.Issuer">
+            <summary>
+            Only certificates from this issuer. Null for every issuer. Query-string name: <c>issuer</c>
+            (<c>Acme</c> or <c>Internal</c>, case-insensitive).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateEnumerationQuery.Source">
+            <summary>
+            Only certificates with this source. Null for every source. Query-string name: <c>source</c>
+            (<c>Configured</c> or <c>OnDemand</c>, case-insensitive).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Models.TlsCertificateEnumerationQuery.#ctor">
+            <summary>
+            Instantiate with the defaults.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Models.TlsCertificateRecord">
+            <summary>
+            A per-name certificate as stored in the <c>tls_certificates</c> table (7.4.0), shared by every instance on the
+            database. <see cref="P:Switchboard.Core.Models.TlsCertificateRecord.Name"/> is the key: the host name (lowercase), a wildcard name, or an IP address. The
+            certificate with its private key and intermediates is in <see cref="P:Switchboard.Core.Models.TlsCertificateRecord.EncryptedPfx"/>, encrypted with
+            <c>Management.SecretEncryptionKey</c>; it is never serialized to JSON.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.Name">
+            <summary>
+            The name the certificate is stored under: a lowercase host name, a wildcard name (<c>*.example.com</c>), or an
+            IP address. Primary key. Cannot be null or empty.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.HostNames">
+            <summary>
+            Every name (DNS names and IP addresses) the certificate covers. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.Issuer">
+            <summary>
+            Who issued it.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.Source">
+            <summary>
+            Why it exists: a configured name or an on-demand issuance.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.Thumbprint">
+            <summary>
+            SHA-1 thumbprint of the certificate (uppercase hex).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.SerialNumber">
+            <summary>
+            Serial number (uppercase hex).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.NotBeforeUtc">
+            <summary>
+            Start of validity (UTC).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.NotAfterUtc">
+            <summary>
+            End of validity (UTC).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.CreatedUtc">
+            <summary>
+            When the name was first stored (UTC). Kept across renewals.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.UpdatedUtc">
+            <summary>
+            When the record was last written (UTC).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.LastUsedUtc">
+            <summary>
+            When a TLS handshake last selected it (UTC), to within about an hour; written in the background. Null when it
+            has not been used.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.RenewAtUtc">
+            <summary>
+            The renewal time chosen in the ACME service's renewal information window (ARI, with <c>Acme.UseRenewalInfo</c>),
+            shared by every instance. Null when renewal follows the certificate's lifetime.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.RenewalInfoCheckUtc">
+            <summary>
+            When to ask the ACME service for renewal information again (UTC). Null when it has not been asked.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.LastAttemptUtc">
+            <summary>
+            When renewal was last attempted (UTC). Null when it has not been.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.LastError">
+            <summary>
+            The error of the last failed renewal, cleared by a success. Null when the last attempt succeeded.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsCertificateRecord.EncryptedPfx">
+            <summary>
+            The PKCS#12 (leaf with its key, then the intermediates), base64, encrypted. Never serialized.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Models.TlsCertificateRecord.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Models.TlsInternalCaStatus">
+            <summary>
+            The internal CA as this instance holds it (7.4.0, part of <c>GET /tls</c>). Never carries key material.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsInternalCaStatus.Enabled">
+            <summary>
+            True when <c>Certificates.InternalCa.Enable</c> is set.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsInternalCaStatus.RootSubject">
+            <summary>
+            Subject of the root CA. Null until it is loaded.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsInternalCaStatus.RootSha256">
+            <summary>
+            SHA-256 fingerprint of the root CA (uppercase hex), to compare with the downloaded file. Null until loaded.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsInternalCaStatus.RootNotAfterUtc">
+            <summary>
+            End of the root's validity (UTC). Null until loaded.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsInternalCaStatus.IntermediateSubject">
+            <summary>
+            Subject of the current intermediate CA. Null until loaded.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsInternalCaStatus.IntermediateNotBeforeUtc">
+            <summary>
+            Start of the current intermediate's validity (UTC). Null until loaded.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsInternalCaStatus.IntermediateNotAfterUtc">
+            <summary>
+            End of the current intermediate's validity (UTC); a new one is made when a third of its lifetime is left.
+            Null until loaded.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsInternalCaStatus.PermittedNames">
+            <summary>
+            Name constraints of the current intermediate (DNS suffixes and CIDR blocks); empty when it has none. Never null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Models.TlsInternalCaStatus.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Models.TlsOnDemandStatus">
+            <summary>
+            On-demand TLS counters of this instance since it started (7.4.0, part of <c>GET /tls</c>).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.Enabled">
+            <summary>
+            True when <c>Certificates.OnDemand.Enable</c> is set.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.HasGate">
+            <summary>
+            True when a gate (allow-list, ask URL, or host hook) is configured. Without one, only names an issuer rule sends
+            to the internal CA are issued.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.Issued">
+            <summary>
+            Certificates issued on demand.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.Refused">
+            <summary>
+            Names a gate refused.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.NegativeCacheHits">
+            <summary>
+            Handshakes for names in the negative cache (refused or failed recently).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.RateLimited">
+            <summary>
+            Names not issued because this minute's allowance (<c>MaxIssuancesPerMinute</c>) was used up.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.Failed">
+            <summary>
+            Issuances that failed.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.TimedOut">
+            <summary>
+            Handshakes that stopped waiting after <c>HandshakeTimeoutMs</c> and got the default certificate.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.LimitReached">
+            <summary>
+            Names refused because <c>Certificates.MaxCertificates</c> was reached with nothing to evict.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.NegativeCacheEntries">
+            <summary>
+            Names in the negative cache now.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsOnDemandStatus.InFlight">
+            <summary>
+            Issuances running now.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Models.TlsOnDemandStatus.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Models.TlsStatus">
+            <summary>
+            Per-name certificates on this instance (7.4.0, <c>GET /tls</c>).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.Active">
+            <summary>
+            True when certificates are chosen per name on this instance (<c>Certificates</c> has host names, on-demand
+            TLS, or the internal CA). False means TLS listeners serve their own certificate as before.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.Listeners">
+            <summary>
+            TLS listeners (gateway and management) that choose certificates per name.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.Certificates">
+            <summary>
+            Certificates this instance holds in memory (every instance sharing the database converges on the same set
+            within <c>CheckIntervalSeconds</c>).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.ConfiguredHostNames">
+            <summary>
+            Names in <c>Certificates.HostNames</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.PendingHostNames">
+            <summary>
+            Configured names that have no usable certificate yet (issuance pending or failing). Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.ExactSelections">
+            <summary>
+            Handshakes served a stored certificate for the exact name.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.WildcardSelections">
+            <summary>
+            Handshakes served a stored wildcard certificate.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.OnDemandSelections">
+            <summary>
+            Handshakes served a certificate obtained on demand during the handshake.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.DefaultSelections">
+            <summary>
+            Handshakes served the listener's own certificate.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.OnDemand">
+            <summary>
+            On-demand TLS. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.InternalCa">
+            <summary>
+            The internal CA. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.LastCheckUtc">
+            <summary>
+            When the last renewal check finished (UTC). Null before the first.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.TlsStatus.LastError">
+            <summary>
+            The last error of the renewal check or of an issuance, cleared by a check without errors. Null when none.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Models.TlsStatus.#ctor">
             <summary>
             Instantiate.
             </summary>
@@ -32164,6 +33105,11 @@
             Management API for the response cache: statistics and purging.
             </summary>
             <summary>
+            Management API for per-name certificates (7.4.0): status, the stored certificates (list, read, renew, delete), and
+            the internal CA's root certificate. Reads need any valid credential; renew and delete need an administrator.
+            Responses never carry private keys.
+            </summary>
+            <summary>
             Management API service.
             Provides REST endpoints for managing Switchboard configuration.
             </summary>
@@ -32255,6 +33201,18 @@
             <summary>
             The most endpoint identifiers listed in the <c>endpoints</c> field of <c>GET /cache</c>; its
             <c>endpointCount</c> field is the full count.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ManagementService.Certificates">
+            <summary>
+            The per-name certificate manager. Null when <c>Certificates</c> is not active; the status route then reports it
+            inactive, the list routes still read the database, and renew, delete, and the root download answer 409.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ManagementService.HostOnDemandGate">
+            <summary>
+            True when the host supplies <c>SwitchboardHostOptions.OnDemandTlsAllowed</c>, which counts as an on-demand gate
+            in <c>PUT /settings</c> validation (7.4.0).
             </summary>
         </member>
         <member name="P:Switchboard.Core.Services.ManagementService.Logging">
@@ -32424,7 +33382,7 @@
             <param name="intervalMinutes">Bucket width in minutes. Values below 1 are treated as 1.</param>
             <returns>Ordered list of buckets covering the window; empty buckets are zero-filled.</returns>
         </member>
-        <member name="M:Switchboard.Core.Services.ManagementService.ApplySettings(Switchboard.Core.SwitchboardSettings,System.Boolean,System.Boolean,System.Boolean,System.Boolean)">
+        <member name="M:Switchboard.Core.Services.ManagementService.ApplySettings(Switchboard.Core.SwitchboardSettings,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean)">
             <summary>
             Apply an incoming settings tree onto the live settings object. Runtime-editable fields are
             mutated in place on the existing sub-objects (so services holding references see the change);
@@ -33739,6 +34697,9 @@
             OpenAPI descriptions of the response cache routes.
             </summary>
             <summary>
+            OpenAPI descriptions of the per-name certificate routes (7.4.0, <c>Certificates</c>).
+            </summary>
+            <summary>
             OpenAPI description of the configuration validation route.
             </summary>
             <summary>
@@ -34988,6 +35949,58 @@
         <member name="M:Switchboard.Core.Settings.CertificateCollectionJsonConverter.Write(System.Text.Json.Utf8JsonWriter,System.Security.Cryptography.X509Certificates.X509Certificate2Collection,System.Text.Json.JsonSerializerOptions)">
             <inheritdoc />
         </member>
+        <member name="T:Switchboard.Core.Settings.CertificateIssuerEnum">
+            <summary>
+            Who issues a per-name certificate (7.4.0, <c>Certificates.Issuer</c> and <c>Certificates.IssuerRules</c>).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.CertificateIssuerEnum.Acme">
+            <summary>
+            The ACME service in <c>Acme</c> (Let's Encrypt by default), with the challenge type configured there.
+            Requires <c>Acme.Enable</c>. The default.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.CertificateIssuerEnum.Internal">
+            <summary>
+            Switchboard's internal certificate authority (<c>Certificates.InternalCa</c>): certificates for
+            <c>localhost</c>, IP addresses, and internal names, trusted by clients that trust its root.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.CertificateIssuerRule">
+            <summary>
+            Chooses the issuer for the names that match a pattern (7.4.0, <c>Certificates.IssuerRules</c>). Rules are tried
+            in order and the first match wins; names no rule matches use <c>Certificates.Issuer</c>. Rules apply to the
+            configured names (<c>Certificates.HostNames</c>) and to names obtained on demand.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CertificateIssuerRule.Pattern">
+            <summary>
+            The names the rule matches, case-insensitive:
+            an exact name (<c>localhost</c>, <c>api.example.com</c>);
+            <c>*.suffix</c> for every name under the suffix at any depth (<c>*.internal</c> matches <c>a.internal</c> and
+            <c>a.b.internal</c>, not <c>internal</c>);
+            <c>IP</c> for every IP address literal;
+            or a CIDR block (<c>10.0.0.0/8</c>, <c>fd00::/8</c>) for the IP addresses in it.
+            Default is empty, which matches nothing. Trimmed.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CertificateIssuerRule.Issuer">
+            <summary>
+            The issuer for matching names. Default is <see cref="F:Switchboard.Core.Settings.CertificateIssuerEnum.Internal"/>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.CertificateIssuerRule.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.CertificateIssuerRule.#ctor(System.String,Switchboard.Core.Settings.CertificateIssuerEnum)">
+            <summary>
+            Instantiate with a pattern and an issuer.
+            </summary>
+            <param name="pattern">Pattern.</param>
+            <param name="issuer">Issuer.</param>
+        </member>
         <member name="T:Switchboard.Core.Settings.CertificateJsonConverter">
             <summary>
             Writes a certificate object (such as <c>Webserver.Ssl.SslCertificate</c>, which holds the loaded or ACME-issued
@@ -35001,6 +36014,146 @@
         </member>
         <member name="M:Switchboard.Core.Settings.CertificateJsonConverter.Write(System.Text.Json.Utf8JsonWriter,System.Security.Cryptography.X509Certificates.X509Certificate2,System.Text.Json.JsonSerializerOptions)">
             <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.Settings.CertificateSelectorJsonConverter">
+            <summary>
+            Writes the per-handshake certificate selector (<c>Ssl.CertificateSelector</c>, which Switchboard installs on TLS
+            listeners for per-name certificates, 7.4.0) as null and ignores one when reading. Like
+            <see cref="T:Switchboard.Core.Settings.CertificateJsonConverter"/>: a delegate is runtime state, never settings, and serializing it fails.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.CertificateSelectorJsonConverter.Read(System.Text.Json.Utf8JsonReader@,System.Type,System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Settings.CertificateSelectorJsonConverter.Write(System.Text.Json.Utf8JsonWriter,System.Func{WatsonWebserver.Core.Settings.SslCertificateSelectionContext,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask{System.Net.Security.SslStreamCertificateContext}},System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc />
+        </member>
+        <member name="T:Switchboard.Core.Settings.CertificatesSettings">
+            <summary>
+            Certificates per host name (7.4.0, <c>Certificates</c>): certificates kept for each name (encrypted in the
+            database, shared by every instance) and chosen during the TLS handshake by the name the client sends (SNI), in
+            this order: an exact name, a wildcard, a certificate obtained on demand (<see cref="P:Switchboard.Core.Settings.CertificatesSettings.OnDemand"/>), and finally the
+            listener's own certificate (the ACME certificate, its <c>PfxCertificateFile</c>, or a default certificate).
+            Certificates come from ACME (<c>Acme</c>) or the internal CA (<see cref="P:Switchboard.Core.Settings.CertificatesSettings.InternalCa"/>), chosen per name by
+            <see cref="P:Switchboard.Core.Settings.CertificatesSettings.Issuer"/> and <see cref="P:Switchboard.Core.Settings.CertificatesSettings.IssuerRules"/>. Everything here is off by default: with no host names, no
+            on-demand issuance, and no internal CA, TLS listeners work exactly as before. Changes require a restart.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.CertificatesSettings.MaxConfiguredHostNames">
+            <summary>
+            The most entries <see cref="P:Switchboard.Core.Settings.CertificatesSettings.HostNames"/> takes.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CertificatesSettings.HostNames">
+            <summary>
+            Names to keep a certificate of their own for, one certificate per name: exact names, wildcard names
+            (<c>*.example.com</c>: ACME with DNS-01, or the internal CA), and with the internal CA, IP addresses and single
+            labels such as <c>localhost</c>. Each is issued at startup if missing and renewed on its own schedule. At most
+            <see cref="F:Switchboard.Core.Settings.CertificatesSettings.MaxConfiguredHostNames"/> (1,000). Default is empty. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CertificatesSettings.Issuer">
+            <summary>
+            The issuer for names no rule in <see cref="P:Switchboard.Core.Settings.CertificatesSettings.IssuerRules"/> matches. Default is
+            <see cref="F:Switchboard.Core.Settings.CertificateIssuerEnum.Acme"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CertificatesSettings.IssuerRules">
+            <summary>
+            Per-name issuer rules, tried in order (for example <c>*.internal</c>, <c>*.local</c>, <c>localhost</c>, and
+            <c>IP</c> to the internal CA). Default is empty. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CertificatesSettings.MaxCertificates">
+            <summary>
+            The most certificates kept in the database. When a new on-demand certificate would exceed it, the on-demand
+            certificate used least recently is deleted first; configured names are never deleted, and when only they are
+            left, on-demand issuance is refused. Default is 0 (no limit). Minimum is 0. Maximum is 1,000,000. Values are
+            clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CertificatesSettings.CheckIntervalSeconds">
+            <summary>
+            How often stored certificates are checked for renewal and the list of stored certificates is reloaded from
+            the database (to pick up certificates other instances issued or renewed), in seconds. Default is 300.
+            Minimum is 10. Maximum is 86,400. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CertificatesSettings.OnDemand">
+            <summary>
+            On-demand TLS. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CertificatesSettings.InternalCa">
+            <summary>
+            The internal certificate authority. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.CertificatesSettings.IsActive">
+            <summary>
+            True when any feature here is on (configured host names, on-demand issuance, or the internal CA), so
+            Switchboard chooses certificates per handshake. Not serialized.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.CertificatesSettings.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.CertificatesSettingsValidator">
+            <summary>
+            Rules for <see cref="T:Switchboard.Core.Settings.CertificatesSettings"/> (7.4.0), one code per rule. Checked at startup (every issue is logged;
+            startup continues and names that cannot be issued are skipped), by <c>PUT /settings</c> (an error refuses the update
+            with 400), and by <c>POST /config/validate</c> and <c>validate</c>. Stateless and thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.CertificatesSettingsValidator.CodeInvalid">
+            <summary>
+            Error: a name, pattern, URL, or limit in <c>Certificates</c> is not valid.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.CertificatesSettingsValidator.CodeInternalCaDisabled">
+            <summary>
+            Error: a name in <c>Certificates.HostNames</c> goes to the internal CA (by <c>Issuer</c> or a rule), but
+            <c>Certificates.InternalCa.Enable</c> is false.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.CertificatesSettingsValidator.CodeAcmeDisabled">
+            <summary>
+            Warning: names go to ACME (by <c>Issuer</c> or a rule), but <c>Acme.Enable</c> is false, so they are not issued.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.CertificatesSettingsValidator.CodeNameNotCertifiable">
+            <summary>
+            Warning: a name ACME cannot issue with the configured challenge (an IP address, a single label, or a wildcard
+            with HTTP-01).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.CertificatesSettingsValidator.CodeOnDemandUngated">
+            <summary>
+            Warning: on-demand TLS is enabled without a gate (AllowedNames, AskUrl, or the host hook), so only names an
+            issuer rule sends to the internal CA are issued on demand.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.CertificatesSettingsValidator.MaxPatterns">
+            <summary>
+            Most entries in <see cref="P:Switchboard.Core.Settings.CertificatesSettings.IssuerRules"/>, <see cref="P:Switchboard.Core.Settings.OnDemandTlsSettings.AllowedNames"/>,
+            and <see cref="P:Switchboard.Core.Settings.InternalCaSettings.PermittedNames"/>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Settings.CertificatesSettingsValidator.MaxCaNameLength">
+            <summary>
+            Longest <see cref="P:Switchboard.Core.Settings.InternalCaSettings.Name"/>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.CertificatesSettingsValidator.Validate(Switchboard.Core.Settings.CertificatesSettings,Switchboard.Core.Settings.AcmeSettings,System.Boolean)">
+            <summary>
+            Validate the certificate settings.
+            </summary>
+            <param name="certificates">Certificate settings; null is the defaults (nothing reported).</param>
+            <param name="acme">ACME settings; null is the defaults (disabled).</param>
+            <param name="hostGate">True when the host supplies <c>SwitchboardHostOptions.OnDemandTlsAllowed</c>.</param>
+            <returns>Errors and warnings with the settings path in <see cref="P:Switchboard.Core.Settings.ListenerValidationIssue.Field"/>. Never null.</returns>
         </member>
         <member name="T:Switchboard.Core.Settings.DatabaseSettings">
             <summary>
@@ -35186,6 +36339,64 @@
             <param name="hostname">Address to bind: a host name, an IP address, or <c>*</c>.</param>
             <param name="port">Port, 1 to 65535.</param>
             <param name="ssl">True to enable TLS.</param>
+        </member>
+        <member name="T:Switchboard.Core.Settings.InternalCaSettings">
+            <summary>
+            Switchboard's internal certificate authority (7.4.0, <c>Certificates.InternalCa</c>). When enabled, Switchboard
+            creates a root CA (long-lived) and an intermediate CA (shorter-lived, rotated before it expires) with ECDSA keys,
+            stores both encrypted in the database (shared by every instance), and issues server certificates for
+            <c>localhost</c>, IP addresses, and internal names from the intermediate. The root's key signs only
+            intermediates. Clients trust the certificates once the root is installed in their trust store
+            (<c>GET /tls/root-ca</c>); Switchboard never installs it anywhere. Changes require a restart.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.InternalCaSettings.Enable">
+            <summary>
+            Enable the internal CA. Default is false. With it on, TLS listeners that have no certificate of their own
+            (no <c>Ssl.PfxCertificateFile</c>) and are not served by ACME get a default certificate from it for
+            <c>localhost</c>, the loopback addresses, and the listener's host name.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.InternalCaSettings.Name">
+            <summary>
+            Common name of the root CA; the intermediate is named after it with " Intermediate". Default is
+            <c>Switchboard Internal CA</c>. At most 60 characters. Used only when the root is created; changing it later
+            does not replace an existing root.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.InternalCaSettings.RootValidityDays">
+            <summary>
+            Validity of the root CA, in days. Default is 3,650 (ten years). Minimum is 365. Maximum is 36,500. Values are
+            clamped. Used when the root is created.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.InternalCaSettings.IntermediateValidityDays">
+            <summary>
+            Validity of each intermediate CA, in days. A new intermediate is created when a third of this is left. Default
+            is 365. Minimum is 7. Maximum is 3,650. Values are clamped. Never longer than what is left of the root.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.InternalCaSettings.LeafValidityDays">
+            <summary>
+            Validity of the server certificates it issues, in days. They are renewed when a third of this is left.
+            Default is 30. Minimum is 1. Maximum is 397 (the most browsers accept). Values are clamped. Never longer
+            than what is left of the intermediate.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.InternalCaSettings.PermittedNames">
+            <summary>
+            Optional name constraints (RFC 5280 section 4.2.1.10) placed on each new intermediate, so it can sign only
+            certificates for these names even if its key leaks: DNS suffixes (<c>internal</c>, <c>local</c>,
+            <c>localhost</c>, <c>example.corp</c>; each permits the name itself and every name under it) and CIDR blocks
+            (<c>127.0.0.0/8</c>, <c>10.0.0.0/8</c>, <c>::1/128</c>). Empty (the default) adds no constraint. Names outside
+            the constraints are refused before they are issued. Applies to intermediates created after a change.
+            Never null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.InternalCaSettings.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
         </member>
         <member name="T:Switchboard.Core.Settings.ListenerAliasMap">
             <summary>
@@ -35915,6 +37126,80 @@
             </summary>
         </member>
         <member name="M:Switchboard.Core.Settings.ManagementSettings.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Settings.OnDemandTlsSettings">
+            <summary>
+            On-demand TLS (7.4.0, <c>Certificates.OnDemand</c>): when a TLS handshake names a host that has no certificate,
+            decide whether the name is allowed, obtain a certificate for it during the handshake, store it, and serve it.
+            A name is issued only when it passes every configured gate: <see cref="P:Switchboard.Core.Settings.OnDemandTlsSettings.AllowedNames"/> (when not empty),
+            <see cref="P:Switchboard.Core.Settings.OnDemandTlsSettings.AskUrl"/> (when set), and the host's <c>SwitchboardHostOptions.OnDemandTlsAllowed</c> hook (when set).
+            With no gate configured, only names an issuer rule explicitly sends to the internal CA are issued; nothing is ever
+            issued from ACME without a gate. Changes require a restart.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.OnDemandTlsSettings.Enable">
+            <summary>
+            Obtain certificates on demand. Default is false.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.OnDemandTlsSettings.AskUrl">
+            <summary>
+            Ask this URL before issuing: Switchboard sends <c>GET {AskUrl}?domain={name}</c> (appended with <c>&amp;</c>
+            when the URL already has a query) and issues only when the answer is <c>200</c>. Any other status, a timeout,
+            or an error refuses the name. Absolute <c>http</c> or <c>https</c> URL. Default is null (no ask check).
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.OnDemandTlsSettings.AskTimeoutMs">
+            <summary>
+            Timeout for the ask request, in milliseconds. Default is 5,000. Minimum is 100. Maximum is 60,000. Values are
+            clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.OnDemandTlsSettings.AllowedNames">
+            <summary>
+            Names that may be issued on demand, in the pattern syntax of <see cref="P:Switchboard.Core.Settings.CertificateIssuerRule.Pattern"/>
+            (exact names, <c>*.suffix</c>, <c>IP</c>, CIDR blocks). When not empty, a name must match one of them. Default
+            is empty (no allow-list). Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.OnDemandTlsSettings.HandshakeTimeoutMs">
+            <summary>
+            Longest a TLS handshake waits for an on-demand certificate, in milliseconds. When issuance takes longer, or
+            fails, the handshake gets the listener's default certificate; issuance that is still running finishes in
+            the background, so a later handshake gets the new certificate. Default is 10,000. Minimum is 500. Maximum is
+            25,000 (below the web server's own 30-second limit). Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.OnDemandTlsSettings.MaxIssuancesPerMinute">
+            <summary>
+            Most certificates issued on demand per minute, per instance. A name over the limit gets the default
+            certificate without being remembered as refused, so a later handshake can try again. Default is 10. Minimum
+            is 1. Maximum is 1,000. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.OnDemandTlsSettings.MaxConcurrentIssuances">
+            <summary>
+            Most on-demand issuances running at once, per instance. Further names wait for a slot within the handshake
+            timeout. Default is 2. Minimum is 1. Maximum is 64. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.OnDemandTlsSettings.RefusedCacheSeconds">
+            <summary>
+            How long a refused name (by the allow-list, the ask URL, or the hook) is remembered, in seconds; handshakes
+            for it get the default certificate without asking again. Default is 300. Minimum is 0 (not remembered).
+            Maximum is 86,400. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Settings.OnDemandTlsSettings.FailureCacheSeconds">
+            <summary>
+            How long a name whose issuance failed is remembered, in seconds, before it is tried again. Default is 600.
+            Minimum is 0 (not remembered). Maximum is 86,400. Values are clamped.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Settings.OnDemandTlsSettings.#ctor">
             <summary>
             Instantiate.
             </summary>
@@ -38282,6 +39567,13 @@
             Automatic TLS (ACME) service; null when <c>Acme.Enable</c> is false.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.SwitchboardDaemon.Certificates">
+            <summary>
+            Per-name certificates (7.4.0): SNI selection, on-demand TLS, and the internal CA. Null when
+            <c>Certificates</c> has no host names, on-demand TLS is off, and the internal CA is off (TLS listeners then
+            work exactly as before).
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.SwitchboardDaemon.ManagementWebserver">
             <summary>
             The management listener's web server (management API, dashboard backend, OpenAPI documents, Swagger UI, and
@@ -38692,6 +39984,15 @@
             returns. The management API reports it as <c>host:&lt;Name&gt;</c>.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.SwitchboardHostOptions.OnDemandTlsAllowed">
+            <summary>
+            On-demand TLS gate supplied by the host (7.4.0): called with the normalized name a TLS handshake asks for before
+            a certificate is issued on demand (<c>Certificates.OnDemand</c>); issuance goes ahead only when it returns true.
+            It runs in addition to <c>OnDemand.AllowedNames</c> and <c>OnDemand.AskUrl</c> (every configured gate must allow
+            the name). An exception, or no answer within <c>OnDemand.AskTimeoutMs</c>, refuses the name. Called concurrently
+            and must be thread-safe. Null (the default) adds no gate.
+            </summary>
+        </member>
         <member name="M:Switchboard.Core.SwitchboardHostOptions.#ctor">
             <summary>
             Instantiate with the defaults, which match a standalone server: start at once, seed the default administrator,
@@ -39026,6 +40327,12 @@
         <member name="P:Switchboard.Core.SwitchboardSettings.Acme">
             <summary>
             Automatic TLS certificates from Let's Encrypt or another ACME service. Disabled by default. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.SwitchboardSettings.Certificates">
+            <summary>
+            Certificates per host name (7.4.0): certificates kept per name and chosen by SNI during the handshake,
+            on-demand TLS, and the internal certificate authority. Everything is off by default. Never null.
             </summary>
         </member>
         <member name="P:Switchboard.Core.SwitchboardSettings.Cors">
@@ -41932,6 +43239,25 @@
             </summary>
             <param name="result">Result; see <see cref="T:Switchboard.Core.Telemetry.TelemetryLabels.AcmeResult"/>.</param>
         </member>
+        <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordTlsSelection(System.String)">
+            <summary>
+            Count a certificate selection for <c>switchboard_tls_certificate_selections_total</c> (7.4.0).
+            </summary>
+            <param name="result">A <see cref="T:Switchboard.Core.Telemetry.TelemetryLabels.TlsSelection"/> value.</param>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordTlsOnDemand(System.String)">
+            <summary>
+            Count an on-demand TLS decision for <c>switchboard_tls_on_demand_total</c> (7.4.0).
+            </summary>
+            <param name="result">A <see cref="T:Switchboard.Core.Telemetry.TelemetryLabels.TlsOnDemand"/> value.</param>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordTlsIssuance(System.String,System.String)">
+            <summary>
+            Count a per-name certificate issuance for <c>switchboard_tls_certificate_issuances_total</c> (7.4.0).
+            </summary>
+            <param name="issuer"><c>acme</c> or <c>internal</c>.</param>
+            <param name="result">A <see cref="T:Switchboard.Core.Telemetry.TelemetryLabels.AcmeResult"/> value (<c>success</c>, <c>failure</c>).</param>
+        </member>
         <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.SetAcmeCertificate(System.Nullable{System.DateTime})">
             <summary>
             Set the expiry of the ACME-issued certificate being served, for <c>switchboard_acme_certificate_expiry_seconds</c>.
@@ -42543,6 +43869,49 @@
         </member>
         <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.AcmeResult.Failure">
             <summary>The attempt failed; the previous certificate is still served.</summary>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.TelemetryLabels.TlsSelection">
+            <summary>
+            Values of the <c>result</c> label on <c>switchboard_tls_certificate_selections_total</c> (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsSelection.Exact">
+            <summary>A stored certificate for the exact name (a cache hit).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsSelection.Wildcard">
+            <summary>A stored wildcard certificate (a cache hit).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsSelection.OnDemand">
+            <summary>A certificate obtained on demand during the handshake.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsSelection.Default">
+            <summary>The listener's own certificate (ACME, PFX, or default).</summary>
+        </member>
+        <member name="T:Switchboard.Core.Telemetry.TelemetryLabels.TlsOnDemand">
+            <summary>
+            Values of the <c>result</c> label on <c>switchboard_tls_on_demand_total</c> (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsOnDemand.Issued">
+            <summary>A certificate was issued and stored.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsOnDemand.Refused">
+            <summary>A gate refused the name.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsOnDemand.NegativeCache">
+            <summary>The name was refused or failed recently (negative cache).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsOnDemand.RateLimited">
+            <summary>This minute's issuance allowance was used up.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsOnDemand.Failed">
+            <summary>Issuance failed.</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsOnDemand.Timeout">
+            <summary>The handshake stopped waiting (issuance may finish in the background).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.TlsOnDemand.LimitReached">
+            <summary>Certificates.MaxCertificates is reached and nothing can be evicted.</summary>
         </member>
         <member name="T:Switchboard.Core.Telemetry.TelemetryLabels.CompressionSkip">
             <summary>

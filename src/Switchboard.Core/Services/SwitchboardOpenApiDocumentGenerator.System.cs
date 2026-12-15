@@ -222,7 +222,7 @@ namespace Switchboard.Core.Services
         private static readonly string[] SettingsSections = new string[]
         {
             "Logging", "Listeners", "Shutdown", "OpenApi", "Database", "Management", "RequestHistory", "TcpSessionHistory", "Analytics",
-            "ManagementHistory", "Telemetry", "Forwarding", "Cors", "ResponseCache", "Acme", "SharedState", "HookBuffers"
+            "ManagementHistory", "Telemetry", "Forwarding", "Cors", "ResponseCache", "Acme", "Certificates", "SharedState", "HookBuffers"
         };
 
         // Settings types published as named component schemas: a section property of one of these types is a $ref.

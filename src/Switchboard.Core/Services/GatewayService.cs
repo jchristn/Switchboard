@@ -4754,6 +4754,8 @@
                             // Relayed as it arrives with the origin's Content-Length; each read is limited by the idle
                             // timeout, and an origin body that ends early closes the client connection.
                             Stream originStream = await resp.Content.ReadAsStreamAsync(CancellationToken.None).ConfigureAwait(false);
+                            // Watson (8.0.2+) disposes the stream given to Send however the send ends; disposing it again
+                            // here is harmless, and BytesRead and OriginFailure stay readable after disposal.
                             using KnownLengthRelayStream relay = new KnownLengthRelayStream(originStream, originLength, idleCts, ep.Timeouts.IdleTimeoutMs, clientToken);
                             bool sent;
                             try

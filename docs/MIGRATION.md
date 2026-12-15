@@ -34,8 +34,8 @@ upgrading across several versions, start with the oldest section that applies an
 ## Upgrading from v7.3.x to v7.4.0
 
 No action is required. Settings files, the management API, the dashboard, and embedding code from v7.3.x keep
-working: every new setting is off by default, and a configuration that uses none of them behaves as before. The one database
-change, a nullable `request_history.redactions` column, is added automatically at startup. Two management API details
+working: every new setting is off by default, and a configuration that uses none of them behaves as before. The database
+changes, a nullable `request_history.redactions` column and a new `tls_certificates` table, are made automatically at startup. Two management API details
 changed for consistency with the settings file: `Database.Type` is returned as a name, and new origins default to a
 `GET` health check with a healthy threshold of 2 (see below).
 
@@ -176,6 +176,31 @@ Things to know:
   written.
 - One new database record (`renewal-info`) is written to the ACME table when renewal information is on; no schema
   change.
+
+### Per-name certificates, on-demand TLS, and the internal CA
+
+- New `Certificates` settings section (restart required), off by default: with no `HostNames`, `OnDemand.Enable`
+  false, and `InternalCa.Enable` false, listeners serve their certificate exactly as before. How-to for every
+  path: [CERTIFICATES.md](CERTIFICATES.md).
+- Turned on, each TLS listener (and the management listener with `Management.Ssl`) chooses its certificate per
+  handshake by SNI. The listener's `PfxCertificateFile` or the `Acme` certificate stays the fallback, so names
+  without a certificate of their own see no change.
+- One new table, `tls_certificates`, created at startup on SQLite and PostgreSQL (`CREATE TABLE IF NOT EXISTS`); no
+  existing table changes. The internal CA's root and intermediate are stored as two records
+  (`internal-ca:root`, `internal-ca:intermediate`) in the existing ACME table.
+- Turning it on needs a secret key (`Management.SecretEncryptionKey`); one is generated as for `Acme` when none is
+  configured. Instances that share a database must have the same key.
+- New management routes (`GET /tls`, `GET /tls/root-ca`, `/tls/certificates`), new metrics
+  (`switchboard_tls_certificate_selections_total`, `switchboard_tls_on_demand_total`,
+  `switchboard_tls_certificate_issuances_total`), and new validation codes (`InvalidCertificateSettings`,
+  `CertificateInternalCaDisabled`, `CertificateAcmeDisabled`, `CertificateNameNotCertifiable`,
+  `OnDemandTlsWithoutGate`). `PUT /settings` replaces `Certificates` only when the body includes it.
+- Embedding: `SwitchboardHostOptions.OnDemandTlsAllowed` (a hook that must also allow each on-demand name),
+  `SwitchboardDaemon.Certificates` (the `CertificateManager`), and `SwitchboardClient.TlsCertificates`. Settings
+  JSON written by your own serializer: Watson 8.1's `SslSettings.CertificateSelector` (a delegate) is set on TLS
+  listeners while `Certificates` is in use; serialize `SwitchboardSettings` with
+  `CertificateSelectorJsonConverter` (it writes `null`), as the management API and settings file writer do.
+- Watson 8.1.0 is required (the certificate selector); the NuGet package depends on it.
 
 ### Static responses, redirects, and response rules
 

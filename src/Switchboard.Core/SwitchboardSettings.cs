@@ -314,6 +314,23 @@
         }
 
         /// <summary>
+        /// Certificates per host name (7.4.0): certificates kept per name and chosen by SNI during the handshake,
+        /// on-demand TLS, and the internal certificate authority. Everything is off by default. Never null.
+        /// </summary>
+        public CertificatesSettings Certificates
+        {
+            get
+            {
+                return _Certificates;
+            }
+            set
+            {
+                if (value == null) value = new CertificatesSettings();
+                _Certificates = value;
+            }
+        }
+
+        /// <summary>
         /// Default CORS policy for endpoints that do not define their own. Disabled by default, so Switchboard
         /// adds no CORS headers unless configured. Never null.
         /// </summary>
@@ -430,6 +447,7 @@
         private CorsPolicy _Cors = new CorsPolicy();
         private ResponseCacheSettings _ResponseCache = new ResponseCacheSettings();
         private AcmeSettings _Acme = new AcmeSettings();
+        private CertificatesSettings _Certificates = new CertificatesSettings();
         private SharedStateSettings _SharedState = new SharedStateSettings();
         private ShutdownSettings _Shutdown = new ShutdownSettings();
         private HookBufferSettings _HookBuffers = new HookBufferSettings();

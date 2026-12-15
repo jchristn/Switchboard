@@ -13,7 +13,16 @@ import {
   Icons,
 } from '../ui';
 import './SettingsView.css';
-import { validateGlobalPolicies, buildSettingsPayload, LETS_ENCRYPT_PRODUCTION, MAX_HOOK_BUFFER_TOTAL_BYTES } from '../../utils/policies';
+import {
+  validateGlobalPolicies,
+  buildSettingsPayload,
+  normalizeCertificateSettings,
+  onDemandGateState,
+  defaultIssuerRule,
+  isPlainObject,
+  LETS_ENCRYPT_PRODUCTION,
+  MAX_HOOK_BUFFER_TOTAL_BYTES,
+} from '../../utils/policies';
 import {
   ForwardingSettingsEditor,
   GlobalCorsEditor,
@@ -60,6 +69,8 @@ const SECRET_MASK = '********';
 // Field visibility for the DNS-01 settings (7.4.0): `showWhen(draft)` hides a field that does not apply.
 const isDns01 = (draft) => draft?.acme?.challengeType === 'Dns01';
 const dnsProviderIs = (provider) => (draft) => isDns01(draft) && draft?.acme?.dns?.provider === provider;
+// The Certificates sections (7.4.0) show only when the server sends the section; an older server has none.
+const hasCertificates = (draft) => isPlainObject(draft?.certificates);
 
 // Section + field registry. Field `path` is the camelCase dotted location of the
 // value in the settings tree; `restartPath` (defaults to `path`) is what we match
@@ -331,6 +342,66 @@ const SECTIONS = [
     ],
   },
   {
+    // Per-name certificates (7.4.0): the names to certify, the default issuer, and the issuer rules. Read at startup.
+    key: 'certificates',
+    titleKey: 'policies.settings.certificates',
+    tipKey: 'policies.settings.certificatesTip',
+    showWhen: hasCertificates,
+    columns: 2,
+    fields: [
+      { path: 'certificates.hostNames', restartAlways: true, labelKey: 'policies.settings.certHostNames', tipKey: 'policies.settings.certHostNamesTip', type: 'list', placeholder: 'shop.example.com, *.example.com, 10.0.0.5' },
+      {
+        path: 'certificates.issuer',
+        restartAlways: true,
+        labelKey: 'policies.settings.certIssuer',
+        tipKey: 'policies.settings.certIssuerTip',
+        type: 'select',
+        options: [
+          { value: 'Acme', labelKey: 'policies.settings.certIssuerAcme', tipKey: 'policies.settings.certIssuerAcmeTip' },
+          { value: 'Internal', labelKey: 'policies.settings.certIssuerInternal', tipKey: 'policies.settings.certIssuerInternalTip' },
+        ],
+      },
+      { path: 'certificates.maxCertificates', restartAlways: true, labelKey: 'policies.settings.certMaxCertificates', tipKey: 'policies.settings.certMaxCertificatesTip', type: 'number', min: 0, max: 1000000 },
+      { path: 'certificates.checkIntervalSeconds', restartAlways: true, labelKey: 'policies.settings.certCheckInterval', tipKey: 'policies.settings.certCheckIntervalTip', type: 'number', min: 10, max: 86400 },
+      { path: 'certificates.issuerRules', restartAlways: true, labelKey: 'policies.settings.certIssuerRules', tipKey: 'policies.settings.certIssuerRulesTip', type: 'issuerRules', wide: true },
+    ],
+  },
+  {
+    // On-demand TLS (7.4.0): certificates issued during the TLS handshake for names no configured certificate covers.
+    key: 'certificatesOnDemand',
+    titleKey: 'policies.settings.certOnDemand',
+    tipKey: 'policies.settings.certOnDemandTip',
+    showWhen: hasCertificates,
+    columns: 2,
+    fields: [
+      { path: 'certificates.onDemand.enable', restartAlways: true, labelKey: 'policies.settings.certOnDemandEnable', tipKey: 'policies.settings.certOnDemandEnableTip', type: 'toggle' },
+      { path: 'certificates.onDemand.allowedNames', restartAlways: true, labelKey: 'policies.settings.certAllowedNames', tipKey: 'policies.settings.certAllowedNamesTip', type: 'list', placeholder: '*.example.com, 10.0.0.0/8' },
+      { path: 'certificates.onDemand.askUrl', restartAlways: true, labelKey: 'policies.settings.certAskUrl', tipKey: 'policies.settings.certAskUrlTip', type: 'text', placeholder: 'https://auth.example.com/allow-tls' },
+      { path: 'certificates.onDemand.askTimeoutMs', restartAlways: true, labelKey: 'policies.settings.certAskTimeout', tipKey: 'policies.settings.certAskTimeoutTip', type: 'number', min: 100, max: 60000 },
+      { path: 'certificates.onDemand.handshakeTimeoutMs', restartAlways: true, labelKey: 'policies.settings.certHandshakeTimeout', tipKey: 'policies.settings.certHandshakeTimeoutTip', type: 'number', min: 500, max: 25000 },
+      { path: 'certificates.onDemand.maxIssuancesPerMinute', restartAlways: true, labelKey: 'policies.settings.certMaxIssuancesPerMinute', tipKey: 'policies.settings.certMaxIssuancesPerMinuteTip', type: 'number', min: 1, max: 1000 },
+      { path: 'certificates.onDemand.maxConcurrentIssuances', restartAlways: true, labelKey: 'policies.settings.certMaxConcurrentIssuances', tipKey: 'policies.settings.certMaxConcurrentIssuancesTip', type: 'number', min: 1, max: 64 },
+      { path: 'certificates.onDemand.refusedCacheSeconds', restartAlways: true, labelKey: 'policies.settings.certRefusedCache', tipKey: 'policies.settings.certRefusedCacheTip', type: 'number', min: 0, max: 86400 },
+      { path: 'certificates.onDemand.failureCacheSeconds', restartAlways: true, labelKey: 'policies.settings.certFailureCache', tipKey: 'policies.settings.certFailureCacheTip', type: 'number', min: 0, max: 86400 },
+    ],
+  },
+  {
+    // Internal CA (7.4.0): a private root and intermediate that issue for names an issuer rule sends to it.
+    key: 'certificatesInternalCa',
+    titleKey: 'policies.settings.certInternalCa',
+    tipKey: 'policies.settings.certInternalCaTip',
+    showWhen: hasCertificates,
+    columns: 2,
+    fields: [
+      { path: 'certificates.internalCa.enable', restartAlways: true, labelKey: 'policies.settings.certInternalCaEnable', tipKey: 'policies.settings.certInternalCaEnableTip', type: 'toggle' },
+      { path: 'certificates.internalCa.name', restartAlways: true, labelKey: 'policies.settings.certCaName', tipKey: 'policies.settings.certCaNameTip', type: 'text', placeholder: 'Switchboard Internal CA', maxLength: 60 },
+      { path: 'certificates.internalCa.permittedNames', restartAlways: true, labelKey: 'policies.settings.certPermittedNames', tipKey: 'policies.settings.certPermittedNamesTip', type: 'list', placeholder: 'internal, corp.example.com, 10.0.0.0/8' },
+      { path: 'certificates.internalCa.rootValidityDays', restartAlways: true, labelKey: 'policies.settings.certRootValidity', tipKey: 'policies.settings.certRootValidityTip', type: 'number', min: 365, max: 36500 },
+      { path: 'certificates.internalCa.intermediateValidityDays', restartAlways: true, labelKey: 'policies.settings.certIntermediateValidity', tipKey: 'policies.settings.certIntermediateValidityTip', type: 'number', min: 7, max: 3650 },
+      { path: 'certificates.internalCa.leafValidityDays', restartAlways: true, labelKey: 'policies.settings.certLeafValidity', tipKey: 'policies.settings.certLeafValidityTip', type: 'number', min: 1, max: 397 },
+    ],
+  },
+  {
     // The store is created when the server starts, so every change needs a restart.
     key: 'sharedState',
     titleKey: 'policies.settings.sharedState',
@@ -517,6 +588,8 @@ function SettingsView() {
           String(p).toLowerCase()
         )
       );
+      // Every Certificates member present, so the editor and the change check see the same tree.
+      if (isPlainObject(data?.certificates)) data.certificates = normalizeCertificateSettings(data.certificates);
       setDraft(data);
       setOriginal(structuredClone(data));
       setRestartSet(set);
@@ -810,9 +883,9 @@ function SettingsView() {
           <InstancePanel apiClient={apiClient} canDrain={isAdmin} />
         </SettingsSection>
 
-        {SECTIONS.map((section) => (
+        {SECTIONS.filter((section) => !section.showWhen || section.showWhen(draft)).map((section) => (
           <SettingsSection key={section.key} id={section.key} title={t(section.titleKey)} tip={t(section.tipKey)}>
-            <div className="settings-fields">
+            <div className={section.columns === 2 ? 'settings-fields settings-fields--two' : 'settings-fields'}>
               {section.fields.filter((field) => !field.showWhen || field.showWhen(draft)).map((field) => (
                 <SettingField
                   key={field.path}
@@ -828,6 +901,15 @@ function SettingsView() {
             </div>
             {section.key === 'shutdown' && <StopGraceHint shutdown={draft.shutdown} t={t} />}
             {section.key === 'sharedState' && <HostStoreNote settings={original} t={t} />}
+            {section.key === 'certificatesOnDemand' && <OnDemandGateHint certificates={draft.certificates} t={t} />}
+            {section.key === 'certificates' && (
+              <p className="form-hint" role="note" title={t('policies.settings.certViewTip')}>
+                {t('policies.settings.certView')}{' '}
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => navigate('/dashboard/certificates')} title={t('policies.settings.certViewTip')}>
+                  {t('policies.settings.certOpenView')}
+                </button>
+              </p>
+            )}
           </SettingsSection>
         ))}
 
@@ -1064,6 +1146,122 @@ HostStoreNote.propTypes = {
   t: PropTypes.func.isRequired,
 };
 
+// On-demand TLS without allowed names or an ask URL issues only for names an issuer rule sends to the internal CA.
+function OnDemandGateHint({ certificates, t }) {
+  const state = onDemandGateState(certificates);
+  if (!state) return null;
+  return (
+    <p className="form-hint settings-cert-hint" role="note" title={t('policies.settings.certUngatedTip')}>
+      {state === 'ungated' ? t('policies.settings.certUngated') : t('policies.settings.certUngatedNothing')}
+    </p>
+  );
+}
+
+OnDemandGateHint.propTypes = {
+  certificates: PropTypes.object,
+  t: PropTypes.func.isRequired,
+};
+
+// Certificates.IssuerRules: pattern and issuer rows, first match wins.
+function IssuerRulesInput({ id, value, readOnly, onChange, t }) {
+  const rules = Array.isArray(value) ? value : [];
+  const update = (index, patch) => onChange(rules.map((r, i) => (i === index ? { ...r, ...patch } : r)));
+  const remove = (index) => onChange(rules.filter((_, i) => i !== index));
+  const move = (index, delta) => {
+    const next = rules.slice();
+    const [rule] = next.splice(index, 1);
+    next.splice(index + delta, 0, rule);
+    onChange(next);
+  };
+  return (
+    <div className="settings-rules" id={id}>
+      {rules.length === 0 && <p className="settings-rules__empty">{t('policies.settings.certRulesEmpty')}</p>}
+      {rules.map((rule, index) => (
+        <div className="settings-rules__row" key={index}>
+          <span className="settings-rules__index" title={t('policies.settings.certRuleOrderTip')}>
+            {index + 1}
+          </span>
+          <input
+            type="text"
+            className="form-input"
+            value={rule?.pattern ?? ''}
+            placeholder="*.internal"
+            aria-label={t('policies.settings.certRulePattern', { index: index + 1 })}
+            title={t('policies.settings.certRulePatternTip')}
+            disabled={readOnly}
+            onChange={(e) => update(index, { pattern: e.target.value })}
+          />
+          <select
+            className="form-input settings-rules__issuer"
+            value={rule?.issuer ?? 'Internal'}
+            aria-label={t('policies.settings.certRuleIssuer', { index: index + 1 })}
+            title={t('policies.settings.certRuleIssuerTip')}
+            disabled={readOnly}
+            onChange={(e) => update(index, { issuer: e.target.value })}
+          >
+            <option value="Acme">{t('policies.settings.certIssuerAcme')}</option>
+            <option value="Internal">{t('policies.settings.certIssuerInternal')}</option>
+          </select>
+          {!readOnly && (
+            <span className="settings-rules__actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-label={t('policies.settings.certRuleUp', { index: index + 1 })}
+                title={t('policies.settings.certRuleUpTip')}
+                disabled={index === 0}
+                onClick={() => move(index, -1)}
+              >
+                <Icons.ChevronUp size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-label={t('policies.settings.certRuleDown', { index: index + 1 })}
+                title={t('policies.settings.certRuleDownTip')}
+                disabled={index === rules.length - 1}
+                onClick={() => move(index, 1)}
+              >
+                <Icons.ChevronDown size={14} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                aria-label={t('policies.settings.certRuleRemove', { index: index + 1 })}
+                title={t('policies.settings.certRuleRemoveTip')}
+                onClick={() => remove(index)}
+              >
+                <Icons.Trash size={14} />
+              </button>
+            </span>
+          )}
+        </div>
+      ))}
+      {!readOnly && (
+        <div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            title={t('policies.settings.certRuleAddTip')}
+            onClick={() => onChange([...rules, defaultIssuerRule()])}
+          >
+            <Icons.Plus size={14} />
+            {t('policies.settings.certRuleAdd')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+IssuerRulesInput.propTypes = {
+  id: PropTypes.string.isRequired,
+  value: PropTypes.array,
+  readOnly: PropTypes.bool,
+  onChange: PropTypes.func.isRequired,
+  t: PropTypes.func.isRequired,
+};
+
 // ---------------------------------------------------------------------------
 // Always-visible settings group: a heading (with an optional right-aligned annotation) above its body.
 function SettingsSection({ id, title, tip, right, children }) {
@@ -1183,6 +1381,8 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, stora
         disabled={readOnly}
       />
     );
+  } else if (type === 'issuerRules') {
+    control = <IssuerRulesInput id={id} value={value} readOnly={readOnly} onChange={onChange} t={t} />;
   } else if (type === 'list') {
     control = <ListInput id={id} value={value} placeholder={field.placeholder} readOnly={readOnly} tip={tip} onChange={onChange} />;
   } else if (type === 'password') {
@@ -1207,6 +1407,7 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, stora
         className="form-input"
         value={value ?? ''}
         placeholder={field.placeholder}
+        maxLength={field.maxLength}
         onChange={(e) => onChange(e.target.value)}
         disabled={readOnly}
         title={tip}
@@ -1215,7 +1416,7 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, stora
   }
 
   return (
-    <div className="settings-field" id={settingAnchor(field.path)}>
+    <div className={field.wide ? 'settings-field settings-field--wide' : 'settings-field'} id={settingAnchor(field.path)}>
       {labelRow}
       {control}
       {storageNote}
@@ -1305,6 +1506,8 @@ SettingField.propTypes = {
     placeholder: PropTypes.string,
     min: PropTypes.number,
     max: PropTypes.number,
+    maxLength: PropTypes.number,
+    wide: PropTypes.bool,
     secret: PropTypes.bool,
     restartPath: PropTypes.string,
     restartAlways: PropTypes.bool,

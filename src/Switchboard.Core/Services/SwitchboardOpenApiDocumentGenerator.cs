@@ -681,6 +681,7 @@ namespace Switchboard.Core.Services
             AddAuthenticationSchemas(schemas);
             AddCacheSchemas(schemas);
             AddAcmeSchemas(schemas);
+            AddCertificateSchemas(schemas);
             AddDrainSchemas(schemas);
             AddManagementHistorySchemas(schemas);
             AddListenerSchemas(schemas);
@@ -1207,6 +1208,7 @@ namespace Switchboard.Core.Services
             // Response cache
             AddCachePaths(paths, basePath);
             AddAcmePaths(paths, basePath);
+            AddCertificatePaths(paths, basePath);
             AddDrainPaths(paths, basePath);
             AddManagementHistoryPaths(paths, basePath);
             AddListenerPaths(paths, basePath);
@@ -1365,6 +1367,7 @@ namespace Switchboard.Core.Services
                 case "TcpSessionRecord": return "TcpSessionEnumerationQuery";
                 case "TcpActiveSession": return "TcpActiveSessionEnumerationQuery";
                 case "SlowRequest": return "SlowRequestEnumerationQuery";
+                case "TlsCertificateRecord": return "TlsCertificateEnumerationQuery";
                 default: return "EnumerationQuery";
             }
         }
@@ -1454,6 +1457,10 @@ namespace Switchboard.Core.Services
                     parameters.Add(QueryParameter("statusClass", StringSchema(), "Comma-separated status classes (Success, ClientError, ServerError)."));
                     parameters.Add(QueryParameter("source", StringSchema(), "Comma-separated response sources; HTTP records only."));
                     parameters.Add(QueryParameter("excludeStatus", StringSchema(), "Comma-separated status codes from 400 to 599 to leave out."));
+                    break;
+                case "TlsCertificateEnumerationQuery":
+                    parameters.Add(QueryParameter("issuer", new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "Acme", "Internal" } }, "Only certificates from this issuer (case-insensitive)."));
+                    parameters.Add(QueryParameter("source", new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "Configured", "OnDemand" } }, "Only configured or only on-demand certificates (case-insensitive)."));
                     break;
                 case "TcpActiveSessionEnumerationQuery":
                     parameters.Add(QueryParameter("listener", StringSchema(), "Exact TCP listener id (case-insensitive)."));
@@ -1595,6 +1602,11 @@ namespace Switchboard.Core.Services
                     ["Source"] = StringSchema(),
                     ["ExcludeStatus"] = StringSchema()
                 },
+                ["TlsCertificateEnumerationQuery"] = new Dictionary<string, object>
+                {
+                    ["Issuer"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "Acme", "Internal" }, ["nullable"] = true, ["description"] = "Only certificates from this issuer. Null for every issuer." },
+                    ["Source"] = new Dictionary<string, object> { ["type"] = "string", ["enum"] = new List<string> { "Configured", "OnDemand" }, ["nullable"] = true, ["description"] = "Only configured or only on-demand certificates. Null for both." }
+                },
                 ["TcpActiveSessionEnumerationQuery"] = new Dictionary<string, object>
                 {
                     ["ListenerId"] = StringSchema(),
@@ -1615,7 +1627,7 @@ namespace Switchboard.Core.Services
             {
                 "OriginServerConfig", "OriginServerHealthStatus", "ApiEndpointConfig", "EndpointRoute", "EndpointOriginMapping",
                 "UrlRewrite", "BlockedHeader", "UserMaster", "Credential", "RequestHistory", "ManagementHistoryRecord", "ListenerInfo",
-                "TcpEndpointConfig", "TcpEndpointStatus", "TcpSessionRecord", "TcpActiveSession", "SlowRequest"
+                "TcpEndpointConfig", "TcpEndpointStatus", "TcpSessionRecord", "TcpActiveSession", "SlowRequest", "TlsCertificateRecord"
             };
             foreach (string type in resultTypes)
             {

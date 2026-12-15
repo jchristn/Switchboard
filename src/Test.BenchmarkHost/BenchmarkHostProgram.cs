@@ -116,6 +116,7 @@ namespace Test.BenchmarkHost
             Serializer serializer = new Serializer();
             serializer.DefaultOptions.Converters.Add(new CertificateJsonConverter());
             serializer.DefaultOptions.Converters.Add(new CertificateCollectionJsonConverter());
+            serializer.DefaultOptions.Converters.Add(new CertificateSelectorJsonConverter());
             return serializer.DeserializeJson<SwitchboardSettings>(File.ReadAllText(path));
         }
 

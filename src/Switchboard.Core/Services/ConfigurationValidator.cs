@@ -466,6 +466,8 @@ namespace Switchboard.Core.Services
                     endpoints.Select(e => new KeyValuePair<string, List<string>>(e.Identifier, e.Listeners))));
                 // The Prometheus scrape endpoint (v7.4.0) on the management listener.
                 listenerIssues.AddRange(PrometheusSettingsValidator.Validate(settings.Telemetry, settings.Management, settings.OpenApi));
+                // Per-name certificates (v7.4.0).
+                listenerIssues.AddRange(CertificatesSettingsValidator.Validate(settings.Certificates, settings.Acme));
                 foreach (ListenerValidationIssue issue in listenerIssues)
                     issues.Add(FromListenerIssue(issue));
             }

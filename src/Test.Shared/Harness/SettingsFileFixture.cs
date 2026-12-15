@@ -50,6 +50,7 @@ namespace Test.Shared.Harness
             _Serializer = new Serializer();
             _Serializer.DefaultOptions.Converters.Add(new CertificateJsonConverter());
             _Serializer.DefaultOptions.Converters.Add(new CertificateCollectionJsonConverter());
+            _Serializer.DefaultOptions.Converters.Add(new CertificateSelectorJsonConverter());
         }
 
         #endregion

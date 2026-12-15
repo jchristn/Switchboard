@@ -3,6 +3,8 @@
 namespace Switchboard.Core
 {
     using System;
+    using System.Threading;
+    using System.Threading.Tasks;
     using Switchboard.Core.Acme;
     using Switchboard.Core.SharedState;
 
@@ -95,6 +97,15 @@ namespace Switchboard.Core
         /// returns. The management API reports it as <c>host:&lt;Name&gt;</c>.
         /// </summary>
         public IDnsProvider? DnsProvider { get; set; } = null;
+
+        /// <summary>
+        /// On-demand TLS gate supplied by the host (7.4.0): called with the normalized name a TLS handshake asks for before
+        /// a certificate is issued on demand (<c>Certificates.OnDemand</c>); issuance goes ahead only when it returns true.
+        /// It runs in addition to <c>OnDemand.AllowedNames</c> and <c>OnDemand.AskUrl</c> (every configured gate must allow
+        /// the name). An exception, or no answer within <c>OnDemand.AskTimeoutMs</c>, refuses the name. Called concurrently
+        /// and must be thread-safe. Null (the default) adds no gate.
+        /// </summary>
+        public Func<string, CancellationToken, Task<bool>>? OnDemandTlsAllowed { get; set; } = null;
 
         #endregion
 

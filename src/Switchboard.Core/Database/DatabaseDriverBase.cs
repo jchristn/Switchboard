@@ -2092,6 +2092,21 @@ namespace Switchboard.Core.Database
                     }
                     break;
 
+                case TlsCertificateEnumerationQuery certificate:
+                    if (certificate.Issuer.HasValue)
+                    {
+                        if (!Enum.IsDefined(typeof(Switchboard.Core.Settings.CertificateIssuerEnum), certificate.Issuer.Value))
+                            throw new EnumerationQueryException("issuer", "Invalid 'issuer': '" + certificate.Issuer.Value + "' is not one of Acme, Internal.");
+                        AddEquals(clauses, parameters, "issuer", certificate.Issuer.Value.ToString());
+                    }
+                    if (certificate.Source.HasValue)
+                    {
+                        if (!Enum.IsDefined(typeof(CertificateSourceEnum), certificate.Source.Value))
+                            throw new EnumerationQueryException("source", "Invalid 'source': '" + certificate.Source.Value + "' is not one of Configured, OnDemand.");
+                        AddEquals(clauses, parameters, "source", certificate.Source.Value.ToString());
+                    }
+                    break;
+
                 case TcpSessionEnumerationQuery session:
                     if (!String.IsNullOrWhiteSpace(session.ListenerId))
                         clauses.Add("LOWER(listener_id) = " + AddParameter(parameters, session.ListenerId.Trim().ToLowerInvariant()));

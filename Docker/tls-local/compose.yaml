@@ -1,0 +1,151 @@
+#
+# Local automatic TLS setup (7.4.0): every certificate path Switchboard has, on one machine, with nothing public.
+# See README.md in this folder for the commands. From this folder:
+#
+#   docker compose up -d --build
+#
+# Services:
+#   switchboard      HTTPS on host 18443, plain HTTP on 18081, management API on 19100 (token sbadmin).
+#                    ACME HTTP-01 against Pebble (www.pebble.test, shop.pebble.test), on-demand TLS gated by the ask
+#                    URL and an allow-list (*.localtest.me from the internal CA, *.pebble.test from Pebble), and the
+#                    internal CA (localhost, app.localtest.me).
+#   switchboard-dns  HTTPS on host 18444, management API on 19101. ACME DNS-01 with a wildcard (*.wild.pebble.test)
+#                    through the Webhook DNS provider (helper:8001), which writes the TXT records to challtestsrv.
+#   dashboard        http://localhost:13100 (sign in with server URL http://localhost:19100 and token sbadmin).
+#   pebble           Let's Encrypt's test ACME server. Directory https://localhost:14100/dir, management (the root
+#                    that signs its certificates) https://localhost:15100/roots/0. A new root every time it starts.
+#   challtestsrv     DNS for Pebble: answers every A query with the switchboard container (so HTTP-01 reaches it)
+#                    and serves the DNS-01 TXT records.
+#   helper           The ask URL (helper:8000/ask) and the DNS-01 webhook (helper:8001).
+#   origin           The demo origin behind both Switchboard instances.
+#
+# Images are built from this checkout (src/ and dashboard/). To use published images instead, replace each
+# build: section with image: jchristn77/switchboard:v7.4.0 (or switchboard-ui:v7.4.0).
+#
+# Host ports and the network can be changed with environment variables (defaults in parentheses):
+#   TLS_LOCAL_HTTPS_PORT (18443), TLS_LOCAL_HTTP_PORT (18081), TLS_LOCAL_MGMT_PORT (19100),
+#   TLS_LOCAL_DNS_HTTPS_PORT (18444), TLS_LOCAL_DNS_MGMT_PORT (19101), TLS_LOCAL_DASHBOARD_PORT (13100),
+#   TLS_LOCAL_PEBBLE_PORT (14100), TLS_LOCAL_PEBBLE_MGMT_PORT (15100),
+#   TLS_LOCAL_SUBNET (10.89.44): the first three octets of the private /24 network the containers use.
+#
+# Reset everything (certificates, accounts, the internal CA): docker compose down -v
+#
+
+name: sb-tls-local
+
+services:
+
+  switchboard:
+    build:
+      context: ../../src
+      dockerfile: Switchboard.Server/Dockerfile
+    image: switchboard-tls-local:dev
+    ports:
+      - "127.0.0.1:${TLS_LOCAL_HTTPS_PORT:-18443}:8443"
+      - "127.0.0.1:${TLS_LOCAL_HTTP_PORT:-18081}:8080"
+      - "127.0.0.1:${TLS_LOCAL_MGMT_PORT:-19100}:9000"
+    volumes:
+      - ./sb.json:/app/sb.json
+      - ../acme/pebble.minica.pem:/app/pebble/pebble.minica.pem:ro
+      - switchboard-data:/app/data
+    depends_on:
+      - pebble
+      - helper
+      - origin
+    networks:
+      tls:
+        ipv4_address: ${TLS_LOCAL_SUBNET:-10.89.44}.10
+    restart: unless-stopped
+
+  switchboard-dns:
+    build:
+      context: ../../src
+      dockerfile: Switchboard.Server/Dockerfile
+    image: switchboard-tls-local:dev
+    ports:
+      - "127.0.0.1:${TLS_LOCAL_DNS_HTTPS_PORT:-18444}:8443"
+      - "127.0.0.1:${TLS_LOCAL_DNS_MGMT_PORT:-19101}:9000"
+    volumes:
+      - ./sb.dns.json:/app/sb.json
+      - ../acme/pebble.minica.pem:/app/pebble/pebble.minica.pem:ro
+      - switchboard-dns-data:/app/data
+    depends_on:
+      - pebble
+      - helper
+      - origin
+    networks:
+      tls:
+        ipv4_address: ${TLS_LOCAL_SUBNET:-10.89.44}.11
+    restart: unless-stopped
+
+  dashboard:
+    build:
+      context: ../../dashboard
+    image: switchboard-ui-tls-local:dev
+    ports:
+      - "127.0.0.1:${TLS_LOCAL_DASHBOARD_PORT:-13100}:80"
+    depends_on:
+      - switchboard
+    networks:
+      - tls
+    restart: unless-stopped
+
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:2.10.3
+    command: -config /pebble-config.json -dnsserver challtestsrv:8053
+    environment:
+      - PEBBLE_VA_NOSLEEP=1
+    ports:
+      - "127.0.0.1:${TLS_LOCAL_PEBBLE_PORT:-14100}:14000"
+      - "127.0.0.1:${TLS_LOCAL_PEBBLE_MGMT_PORT:-15100}:15000"
+    volumes:
+      - ../acme/pebble-config.json:/pebble-config.json:ro
+    depends_on:
+      - challtestsrv
+    networks:
+      tls:
+        ipv4_address: ${TLS_LOCAL_SUBNET:-10.89.44}.20
+    restart: unless-stopped
+
+  challtestsrv:
+    image: ghcr.io/letsencrypt/pebble-challtestsrv:2.10.3
+    command: -defaultIPv4 ${TLS_LOCAL_SUBNET:-10.89.44}.10 -defaultIPv6 "" -http01 "" -https01 "" -tlsalpn01 "" -doh ""
+    networks:
+      tls:
+        ipv4_address: ${TLS_LOCAL_SUBNET:-10.89.44}.21
+    restart: unless-stopped
+
+  helper:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/helper/helper.py"]
+    environment:
+      - ROLE=helper
+      - CHALLTESTSRV=http://challtestsrv:8055
+      - DENY=blocked.localtest.me
+    volumes:
+      - ./helper:/helper:ro
+    networks:
+      - tls
+    restart: unless-stopped
+
+  origin:
+    image: python:3.12-alpine
+    command: ["python", "-u", "/helper/helper.py"]
+    environment:
+      - ROLE=origin
+      - NAME=origin
+    volumes:
+      - ./helper:/helper:ro
+    networks:
+      - tls
+    restart: unless-stopped
+
+networks:
+  tls:
+    ipam:
+      config:
+        - subnet: ${TLS_LOCAL_SUBNET:-10.89.44}.0/24
+
+volumes:
+  switchboard-data:
+  switchboard-dns-data:

@@ -14,7 +14,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Watson" Version="8.0.1" />
+		<PackageReference Include="Watson" Version="8.1.0" />
 	</ItemGroup>
 
 </Project>

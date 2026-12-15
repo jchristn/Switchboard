@@ -1,0 +1,100 @@
+{
+  "Logging": {
+    "LogDirectory": "./logs/",
+    "LogFilename": "switchboard.log",
+    "ConsoleLogging": true,
+    "MinimumSeverity": 1
+  },
+  "Database": {
+    "Type": "Sqlite",
+    "Filename": "./data/switchboard-dns.db"
+  },
+  "Management": {
+    "Enable": true,
+    "Hostname": "*",
+    "Port": 9000,
+    "Ssl": {
+      "Enable": false
+    },
+    "BasePath": "/_sb/v1.0/",
+    "AdminToken": "sbadmin",
+    "RequireAuthentication": true,
+    "SecretEncryptionKey": "dGxzLWxvY2FsLWRlbW8ta2V5LW5vdC1mb3ItcHJvZCE="
+  },
+  "Endpoints": [
+    {
+      "Identifier": "demo",
+      "Name": "Demo origin",
+      "Unauthenticated": {
+        "ParameterizedUrls": {
+          "GET": [
+            "/{*rest}"
+          ],
+          "POST": [
+            "/{*rest}"
+          ],
+          "HEAD": [
+            "/{*rest}"
+          ]
+        }
+      },
+      "OriginServers": [
+        "origin"
+      ]
+    }
+  ],
+  "Origins": [
+    {
+      "Identifier": "origin",
+      "Name": "Demo origin",
+      "Hostname": "origin",
+      "Port": 8080,
+      "Ssl": false,
+      "HealthCheckIntervalMs": 2000,
+      "HealthCheckUrl": "/health",
+      "HealthyThreshold": 1
+    }
+  ],
+  "Listeners": {
+    "Http": [
+      {
+        "Id": "https",
+        "Hostname": "*",
+        "Port": 8443,
+        "Ssl": {
+          "Enable": true
+        }
+      }
+    ],
+    "Tcp": []
+  },
+  "Acme": {
+    "Enable": true,
+    "DirectoryUrl": "https://pebble:14000/dir",
+    "AcceptTermsOfService": true,
+    "TrustedCaCertificateFile": "./pebble/pebble.minica.pem",
+    "HostNames": [
+      "dns.pebble.test"
+    ],
+    "IncludeEndpointHosts": false,
+    "ChallengeType": "Dns01",
+    "Dns": {
+      "Provider": "Webhook",
+      "Webhook": {
+        "Url": "http://helper:8001"
+      },
+      "Resolvers": [
+        "challtestsrv:8053"
+      ],
+      "PropagationTimeoutSeconds": 60,
+      "PropagationPollSeconds": 2
+    }
+  },
+  "Certificates": {
+    "HostNames": [
+      "*.wild.pebble.test"
+    ],
+    "Issuer": "Acme",
+    "CheckIntervalSeconds": 60
+  }
+}

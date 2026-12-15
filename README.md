@@ -88,6 +88,7 @@ no enterprise edition, and no feature held back: everything in this README, incl
   - [Origin Health Checks and Connections](#origin-health-checks-and-connections)
   - [HTTP/2, HTTP/3, and mTLS](#http2-http3-and-mtls)
   - [Automatic TLS (ACME / Let's Encrypt)](#automatic-tls-acme--lets-encrypt)
+  - [Certificates guide (CERTIFICATES.md)](docs/CERTIFICATES.md)
 - [Management API & Dashboard](#management-api--dashboard)
   - [Enabling the Management API](#enabling-the-management-api)
   - [Management Authentication](#management-authentication)
@@ -1172,6 +1173,11 @@ listener stays plain HTTP on port 9000, so the dashboard connects to `http://loc
 directory URL; `sb.acme.json` trusts it for ACME requests only. Stop with the same two `-f` options and
 `down`; to go back to plain HTTP, start without `compose.acme.yaml`.
 
+`Docker/tls-local/` is a separate, self-contained stack for every certificate path at once (7.4.0): ACME HTTP-01
+and DNS-01 with a wildcard against Pebble and `pebble-challtestsrv`, on-demand TLS with an ask URL, and the
+internal CA for `*.localtest.me` and `localhost`, on host ports that do not collide with the stacks above. Its
+[README](Docker/tls-local/README.md) has the commands.
+
 #### Configuration
 
 Each compose file uses a corresponding configuration file:
@@ -1182,6 +1188,7 @@ Each compose file uses a corresponding configuration file:
 | `compose.sqlite.yaml` | `sb.sqlite.json` | SQLite with Management API enabled |
 | `compose.postgres.yaml` | `sb.postgres.json` | PostgreSQL connection settings |
 | `compose.acme.yaml` (with `compose.yaml`) | `sb.acme.json` | Automatic TLS against Pebble |
+| `tls-local/compose.yaml` (on its own) | `tls-local/sb.json`, `tls-local/sb.dns.json` | Every certificate path against Pebble, with the internal CA and on-demand TLS |
 
 Example `sb.sqlite.json` (recommended starting point):
 
@@ -2416,14 +2423,16 @@ are configured there. Origins are reached over HTTP/1.1 unless the origin's `Con
 HTTP/2 is verified by tests over TLS and, with `EnableHttp2Cleartext`, as h2c on a plain-text listener.
 HTTP/3 needs QUIC support from the runtime (libmsquic on Linux), is turned off by Watson when QUIC is
 unavailable, and is not covered by tests. `MutuallyAuthenticate` requires a client certificate that chains to a
-CA trusted by the host operating system: Watson 8.0.1 has no custom validation hook, and
+CA trusted by the host operating system: Watson 8.1.0 has no custom validation hook, and
 `AcceptInvalidAcertificates` does not make self-signed client certificates work. Listener settings take effect after a restart. See
 [POLICIES.md](docs/POLICIES.md#listener-protocols-http2-http3-and-mtls).
 
 ### Automatic TLS (ACME / Let's Encrypt)
 
 Switchboard can get its listener certificate from Let's Encrypt, or any other ACME service, and renew it
-before it expires. Turn it on with the `Acme` block. The certificate is served on every HTTP listener with
+before it expires. Turn it on with the `Acme` block. Step-by-step guides for every path (Let's Encrypt, wildcards
+through DNS-01, on-demand TLS, the internal CA, your own certificate, trusting a root, troubleshooting) are in
+[CERTIFICATES.md](docs/CERTIFICATES.md). The certificate is served on every HTTP listener with
 `Ssl.Enable` true and no `PfxCertificateFile` (and on the management listener on the same terms); a listener
 with its own `PfxCertificateFile` keeps it. Plain-HTTP listeners answer HTTP-01 challenges themselves.
 
@@ -2573,6 +2582,47 @@ same time. When the service offers no renewal information, or it cannot be fetch
 OCSP stapling is not available: the TLS layer (Watson 8) builds the certificate context offline, so
 the runtime cannot fetch and staple OCSP responses. Let's Encrypt has also stopped running OCSP responders;
 revocation is detected through renewal information instead.
+
+#### Per-name certificates, on-demand TLS, and the internal CA
+
+7.4.0 adds the `Certificates` section: a certificate per host name, chosen during each TLS handshake from the name
+the client sends (SNI). Off by default; listeners keep their `PfxCertificateFile` or `Acme` certificate as the
+fallback for every name without one of its own.
+
+- **One certificate per name.** `Certificates.HostNames` (up to 1,000 names, wildcards and IP addresses included)
+  gives each name its own certificate, issued at startup and renewed on its own schedule, from ACME (with the
+  challenge type in `Acme`) or the internal CA, chosen by `Issuer` and `IssuerRules` (`*.internal`, `localhost`,
+  `IP`, CIDR blocks). One failing name holds up no other.
+- **On-demand TLS.** With `OnDemand.Enable`, a name with no certificate gets one during its first handshake, if a
+  gate allows it: `AllowedNames` patterns, an `AskUrl` that must answer `200` for `?domain={name}`, and (embedded)
+  `SwitchboardHostOptions.OnDemandTlsAllowed`. With no gate, only names a rule sends to the internal CA are issued.
+  Rate limits (`MaxIssuancesPerMinute`, `MaxConcurrentIssuances`), negative caching, and `MaxCertificates`
+  (least recently used on-demand certificates are evicted) bound the cost. This is how SaaS customer domains
+  (a CNAME to your edge) get certificates.
+- **Internal CA.** `InternalCa.Enable` creates a root (stored once in the database, encrypted) and a rotating
+  intermediate with optional name constraints (`PermittedNames`), and issues short-lived certificates for
+  `localhost`, internal names, and IP addresses. TLS listeners with no certificate of their own get one for
+  `localhost` and loopback. Download the root from the dashboard or `GET /_sb/v1.0/tls/root-ca` and trust it once.
+- **Shared and renewed.** Certificates live in the `tls_certificates` table, so every instance on the database
+  serves them. Internal certificates renew with a third of their lifetime left; ACME ones as the `Acme` certificate
+  does (with `UseRenewalInfo`, in the ACME service's window).
+
+```json
+"Certificates": {
+  "HostNames": [ "shop.example.com", "localhost" ],
+  "IssuerRules": [ { "Pattern": "localhost", "Issuer": "Internal" } ],
+  "OnDemand": { "Enable": true, "AskUrl": "http://tenants.internal:8080/tls/allowed" },
+  "InternalCa": { "Enable": true }
+}
+```
+
+The dashboard's **Certificates** page lists stored certificates (search, filters, paging), renews or deletes one,
+and downloads the root; the management API has `GET /tls`, `GET /tls/root-ca`, and `/tls/certificates`
+([REST_API.md](docs/REST_API.md#per-name-certificates-tls)). Metrics:
+`switchboard_tls_certificate_selections_total{result}`, `switchboard_tls_on_demand_total{result}`, and
+`switchboard_tls_certificate_issuances_total{issuer,result}`. Every field is in
+[POLICIES.md](docs/POLICIES.md#listener-certificates-certificates); the how-to is
+[CERTIFICATES.md](docs/CERTIFICATES.md).
 
 ---
 
@@ -2980,7 +3030,8 @@ Collector, Prometheus, Tempo, Loki, and Grafana), so the dashboards work without
   active/pending load, health (`up`), ejections, EWMA latency, and uptime ratio; load-balancer selections;
   retries and failovers; gateway rejections by reason; per-client rate-limit rejections, retry-budget
   exhaustion, built-in authentication failures, timeouts by phase, pinned requests, and WebSocket
-  connections and bytes; and build/config info. Series are labeled only by
+  connections and bytes; certificate expiry, ACME renewals, and (7.4.0) TLS certificate selections, on-demand
+  TLS decisions, and per-name issuances; and build/config info. Series are labeled only by
   bounded values (endpoint, origin, method, status code, reason), never by raw path or client IP.
 - **HTTP server metrics from Watson**: Switchboard also subscribes to the webserver's built-in `Watson`
   meter: `http.server.request.duration` by route/method/status, active requests, connections, bytes in and

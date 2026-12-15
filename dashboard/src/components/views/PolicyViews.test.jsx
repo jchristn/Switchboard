@@ -1259,3 +1259,100 @@ describe('CredentialsView API key endpoints', () => {
     expect(await screen.findByLabelText('ep-one (not found)')).toBeChecked();
   });
 });
+
+describe('SettingsView certificates (7.4.0)', () => {
+  const certificates = () => ({
+    hostNames: ['shop.example.com'],
+    maxConfiguredHostNames: 1000,
+    issuer: 'Acme',
+    issuerRules: [{ pattern: '*.internal', issuer: 'Internal' }],
+    maxCertificates: 0,
+    checkIntervalSeconds: 300,
+    onDemand: { enable: false, askUrl: null, askTimeoutMs: 5000, allowedNames: [], handshakeTimeoutMs: 10000, maxIssuancesPerMinute: 10, maxConcurrentIssuances: 2, refusedCacheSeconds: 300, failureCacheSeconds: 600 },
+    internalCa: { enable: true, name: 'Switchboard Internal CA', rootValidityDays: 3650, intermediateValidityDays: 365, leafValidityDays: 30, permittedNames: [] },
+  });
+  const settings = (extra = {}) => ({
+    listeners: { http: [], tcp: [] },
+    logging: {},
+    forwarding: { trustedProxies: [] },
+    cors: { enabled: false, allowedOrigins: [], allowedMethods: ['GET'], allowedHeaders: ['*'], exposedHeaders: [], allowCredentials: false, maxAgeSeconds: 600 },
+    errorResponses: [],
+    restartRequiredSettings: ['Certificates'],
+    ...extra,
+  });
+  const client = (data) => ({
+    getSettings: vi.fn().mockImplementation(async () => data),
+    updateSettings: vi.fn().mockResolvedValue({}),
+  });
+  const renderSettings = () => render(<MemoryRouter><SettingsView /></MemoryRouter>);
+
+  it('leaves the certificate sections out when the server sends no Certificates section', async () => {
+    mocks.auth.apiClient = client(settings());
+    renderSettings();
+    await screen.findByRole('region', { name: 'Logging' });
+    expect(screen.queryByRole('region', { name: 'Certificates' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'On-demand TLS' })).toBeNull();
+  });
+
+  it('edits names, the default issuer, and the issuer rules as restart-required and saves the section', async () => {
+    const c = client(settings({ certificates: certificates() }));
+    mocks.auth.apiClient = c;
+    renderSettings();
+    const section = within(await screen.findByRole('region', { name: 'Certificates' }));
+    const hosts = section.getByLabelText('Host names');
+    expect(hosts.closest('.settings-field')).toHaveTextContent('Restart required');
+    expect(hosts.closest('.settings-fields')).toHaveClass('settings-fields--two');
+    type(hosts, 'shop.example.com, 10.0.0.5');
+    fireEvent.change(section.getByLabelText('Default issuer'), { target: { value: 'Internal' } });
+    expect(section.getByLabelText('Pattern of rule 1')).toHaveValue('*.internal');
+    fireEvent.click(section.getByRole('button', { name: 'Add rule' }));
+    type(section.getByLabelText('Pattern of rule 2'), 'IP');
+    fireEvent.change(section.getByLabelText('Issuer of rule 2'), { target: { value: 'Internal' } });
+    fireEvent.click(section.getByRole('button', { name: 'Move rule 2 up' }));
+    expect(section.getByLabelText('Pattern of rule 1')).toHaveValue('IP');
+    fireEvent.click(section.getByRole('button', { name: 'Add rule' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(c.updateSettings).toHaveBeenCalledTimes(1));
+    const sent = c.updateSettings.mock.calls[0][0].certificates;
+    expect(sent.hostNames).toEqual(['shop.example.com', '10.0.0.5']);
+    expect(sent.issuer).toBe('Internal');
+    // The blank rule added last is not sent.
+    expect(sent.issuerRules).toEqual([{ pattern: 'IP', issuer: 'Internal' }, { pattern: '*.internal', issuer: 'Internal' }]);
+    expect(sent.onDemand.askUrl).toBeNull();
+    expect(keysToPascalCase(c.updateSettings.mock.calls[0][0]).Certificates.InternalCa.LeafValidityDays).toBe(30);
+    expect(mocks.app.showSuccess).toHaveBeenCalledWith(expect.stringMatching(/restart/i));
+  });
+
+  it('warns when on-demand TLS has no allowed names or ask URL', async () => {
+    mocks.auth.apiClient = client(settings({ certificates: certificates() }));
+    renderSettings();
+    const section = within(await screen.findByRole('region', { name: 'On-demand TLS' }));
+    expect(section.queryByRole('note')).toBeNull();
+    fireEvent.click(section.getByLabelText('Issue certificates on demand'));
+    expect(section.getByRole('note')).toHaveTextContent('only names an issuer rule sends to the internal CA are issued on demand');
+    type(section.getByLabelText('Allowed names'), '*.example.com');
+    expect(section.queryByRole('note')).toBeNull();
+  });
+
+  it('blocks saving a name for the internal CA while the internal CA is off', async () => {
+    const c = client(settings({ certificates: { ...certificates(), internalCa: { ...certificates().internalCa, enable: false } } }));
+    mocks.auth.apiClient = c;
+    renderSettings();
+    const section = within(await screen.findByRole('region', { name: 'Certificates' }));
+    type(section.getByLabelText('Host names'), 'db.internal');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent("'db.internal' is issued by the internal CA, but the internal CA is not enabled.");
+    expect(c.updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('shows the fields read-only for a read-only user, without rule buttons', async () => {
+    mocks.auth.isAdmin = false;
+    mocks.auth.apiClient = client(settings({ certificates: certificates() }));
+    renderSettings();
+    const section = within(await screen.findByRole('region', { name: 'Certificates' }));
+    expect(section.getByLabelText('Host names')).toBeDisabled();
+    expect(section.getByLabelText('Pattern of rule 1')).toBeDisabled();
+    expect(section.queryByRole('button', { name: 'Add rule' })).toBeNull();
+  });
+});

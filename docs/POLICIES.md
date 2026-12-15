@@ -53,6 +53,7 @@ For load-balancing behavior (modes, weights, tiers, sticky sessions, pinning, re
 - [WebSocket proxying](#websocket-proxying)
 - [gRPC proxying](#grpc-proxying)
 - [Listener protocols: HTTP/2, HTTP/3, and mTLS](#listener-protocols-http2-http3-and-mtls)
+- [Listener certificates: Certificates](#listener-certificates-certificates)
 - [Response headers Switchboard adds or removes](#response-headers-switchboard-adds-or-removes)
 - [Validation](#validation)
 - [Metrics](#metrics)
@@ -2360,17 +2361,98 @@ The management listener takes its TLS from `Management.Ssl`.
 | `Protocols.MaxConcurrentStreams` | `100` | Streams per HTTP/2 or HTTP/3 connection |
 | `Protocols.IdleTimeoutMs` | `120000` | Idle connection timeout |
 | `AltSvc.Enabled` | `false` | Advertise HTTP/3 to HTTP/1.1 and HTTP/2 clients with an `Alt-Svc` header |
-| `Ssl.MutuallyAuthenticate` | `false` | Require a client certificate (mTLS). Watson 8.0.1 installs no custom validation callback, so the client certificate must chain to a CA trusted by the host operating system |
+| `Ssl.MutuallyAuthenticate` | `false` | Require a client certificate (mTLS). Watson 8.1.0 installs no custom validation callback, so the client certificate must chain to a CA trusted by the host operating system |
 | `Ssl.AcceptInvalidAcertificates` | `true` | Does not make self-signed or untrusted client certificates work with `MutuallyAuthenticate`; install the issuing CA in the host's trust store instead |
 
 Protocol and TLS settings require a restart. WebSocket upgrades work on HTTP/1.1 connections only.
 
 For mTLS, set `MutuallyAuthenticate: true` and make sure the client certificates' issuing CA is trusted by the
-host operating system (for example, installed in the container's CA store). Watson 8.0.1 requires a client
+host operating system (for example, installed in the container's CA store). Watson 8.1.0 requires a client
 certificate but performs only the platform's default chain validation; there is no setting for a custom CA
 bundle or for accepting self-signed client certificates.
 
 ---
+
+## Listener certificates: Certificates
+
+7.4.0. `Certificates` (a global settings section, restart required) chooses the certificate of every TLS listener
+(and the management listener with `Management.Ssl`) per handshake from the server name the client sends (SNI):
+a certificate stored for the exact name, then a wildcard for its parent (one label), then one issued on demand,
+then the listener's own certificate (`PfxCertificateFile`, the `Acme` certificate, or an internal-CA default for
+`localhost`, `127.0.0.1`, `::1`, and the listener's host name). Off by default: without host names, on-demand TLS,
+or the internal CA, nothing changes. Certificates are stored in the `tls_certificates` table with their keys
+encrypted, so every instance on the database serves them. The how-to for every path (Let's Encrypt, DNS-01,
+on-demand TLS, the internal CA, trusting its root) is [CERTIFICATES.md](CERTIFICATES.md).
+
+```json
+"Certificates": {
+  "HostNames": [ "shop.example.com", "*.apps.example.com", "localhost" ],
+  "Issuer": "Acme",
+  "IssuerRules": [ { "Pattern": "localhost", "Issuer": "Internal" }, { "Pattern": "IP", "Issuer": "Internal" } ],
+  "MaxCertificates": 10000,
+  "CheckIntervalSeconds": 300,
+  "OnDemand": {
+    "Enable": true,
+    "AskUrl": "http://tenants.internal:8080/tls/allowed",
+    "AskTimeoutMs": 5000,
+    "AllowedNames": [],
+    "HandshakeTimeoutMs": 10000,
+    "MaxIssuancesPerMinute": 10,
+    "MaxConcurrentIssuances": 2,
+    "RefusedCacheSeconds": 300,
+    "FailureCacheSeconds": 600
+  },
+  "InternalCa": {
+    "Enable": true,
+    "Name": "Switchboard Internal CA",
+    "RootValidityDays": 3650,
+    "IntermediateValidityDays": 365,
+    "LeafValidityDays": 30,
+    "PermittedNames": [ "localhost", "example.internal" ]
+  }
+}
+```
+
+| Field | Default | Notes |
+|---|---|---|
+| `HostNames` | `[]` | Names that get a certificate of their own, issued at startup when missing: host names, wildcards (ACME with DNS-01, or the internal CA), and with the internal CA, IP addresses and single labels. At most 1,000 |
+| `Issuer` | `Acme` | `Acme` (the ACME service in `Acme`, with its challenge type; needs `Acme.Enable`) or `Internal` (needs `InternalCa.Enable`) for names no rule matches |
+| `IssuerRules` | `[]` | `{ "Pattern", "Issuer" }` (`Issuer` defaults to `Internal`), first match wins. A pattern is an exact name, `*.suffix` (any depth below the suffix, not the suffix itself), `IP` (any IP address), an IP address, or a CIDR block |
+| `MaxCertificates` | `0` | 0 to 1,000,000; 0 is no limit. A new on-demand certificate over the limit deletes the on-demand certificate used least recently; configured names are never deleted, and with only them left, on-demand names are refused |
+| `CheckIntervalSeconds` | `300` | 10 to 86400. Renewal check, and reload of certificates other instances stored |
+| `OnDemand.Enable` | `false` | Issue a certificate during the handshake for a name with none stored |
+| `OnDemand.AskUrl` | none | `GET {AskUrl}?domain={name}`; only `200` allows. Errors and timeouts refuse |
+| `OnDemand.AskTimeoutMs` | `5000` | 100 to 60000 |
+| `OnDemand.AllowedNames` | `[]` | Patterns (as in `IssuerRules`) a name must match |
+| `OnDemand.HandshakeTimeoutMs` | `10000` | 500 to 25000. How long a handshake waits; then it gets the listener's own certificate and the issuance goes on |
+| `OnDemand.MaxIssuancesPerMinute` | `10` | 1 to 1000, per instance |
+| `OnDemand.MaxConcurrentIssuances` | `2` | 1 to 64 |
+| `OnDemand.RefusedCacheSeconds` | `300` | 0 to 86400. A refused name is not asked about again for this long |
+| `OnDemand.FailureCacheSeconds` | `600` | 0 to 86400. A failed issuance is not retried for this long |
+| `InternalCa.Enable` | `false` | Create (once, stored in the database) and use the internal CA |
+| `InternalCa.Name` | `Switchboard Internal CA` | Root common name, at most 60 characters; the intermediate adds ` Intermediate {date}` |
+| `InternalCa.RootValidityDays` | `3650` | 365 to 36500, when the root is created |
+| `InternalCa.IntermediateValidityDays` | `365` | 7 to 3650; renewed with a third left |
+| `InternalCa.LeafValidityDays` | `30` | 1 to 397; renewed with a third left |
+| `InternalCa.PermittedNames` | `[]` | Critical name constraints on the intermediate: DNS names (covering everything below) and IP addresses or CIDR blocks |
+
+The gate for on-demand names: every one configured of `AllowedNames`, `AskUrl`, and the embedding hook
+`SwitchboardHostOptions.OnDemandTlsAllowed` must allow the name. With none configured, only names an issuer
+rule sends to `Internal` are issued (never a public CA), with the warning `OnDemandTlsWithoutGate`. Concurrent
+handshakes for one name share one issuance. Names are normalized (lowercase, no trailing dot; IPv4-mapped IPv6
+as IPv4).
+
+Validation (`ConfigurationValidator`: startup log, `POST /config/validate`, `switchboard validate`, and `PUT
+/settings`, which refuses errors): `InvalidCertificateSettings` (an invalid name, pattern, ask URL, permitted
+name, or CA name, or a configured internal-CA name outside `InternalCa.PermittedNames`; error), `CertificateInternalCaDisabled` (configured names go to `Internal` with the CA off:
+error; on-demand rules that do: warning), `CertificateAcmeDisabled` (names go to ACME with `Acme.Enable` off:
+warning), `CertificateNameNotCertifiable` (an IP address or single label to ACME, or a wildcard with HTTP-01;
+warning), and `OnDemandTlsWithoutGate`
+(warning).
+
+Management routes: `GET /tls`, `GET /tls/root-ca`, `GET /tls/certificates` (and `POST .../enumerate`),
+`GET`/`DELETE /tls/certificates/{name}`, `POST /tls/certificates/{name}/renew`
+([REST_API.md](REST_API.md#per-name-certificates-tls)). Metrics are in [Metrics](#metrics).
 
 ## Response headers Switchboard adds or removes
 
@@ -2495,6 +2577,9 @@ New OpenTelemetry instruments in v6.0.0 (all counters unless noted):
 | Metric | Labels | Meaning |
 |---|---|---|
 | `switchboard_rate_limited_total` | endpoint | Requests rejected by the endpoint rate limit |
+| `switchboard_tls_certificate_selections_total` | result (`exact`, `wildcard`, `on_demand`, `default`) | TLS handshakes by how the certificate was chosen ([Certificates](#listener-certificates-certificates), v7.4.0) |
+| `switchboard_tls_on_demand_total` | result (`issued`, `refused`, `negative_cache`, `rate_limited`, `failed`, `timeout`, `limit_reached`) | On-demand TLS decisions (v7.4.0) |
+| `switchboard_tls_certificate_issuances_total` | issuer (`acme`, `internal`), result (`success`, `failure`) | Per-name certificates obtained or renewed (v7.4.0) |
 | `switchboard_retry_budget_exhausted_total` | endpoint | Retries skipped because the retry budget was exhausted |
 | `switchboard_auth_failures_total` | endpoint, method and scheme (`ApiKey`, `Jwt`, `Basic`, `ForwardAuth`, or the enabled methods joined with `+`, for example `ApiKey+Jwt`), reason | Requests rejected by built-in authentication |
 | `switchboard_forward_auth_total` | endpoint, outcome (`allowed`, `cached`, `denied`, `timeout`, `unavailable`) | Forward authentication checks (v7.4.0) |

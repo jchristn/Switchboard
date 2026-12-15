@@ -107,7 +107,7 @@ The sidebar groups the pages:
 | Group | Pages |
 |-------|-------|
 | Operate | Overview, Analytics, Observability |
-| Provision | Origin Servers, API Endpoints, TCP Endpoints, Listeners, URL Rewrites |
+| Provision | Origin Servers, API Endpoints, TCP Endpoints, Listeners, Certificates, URL Rewrites |
 | Govern | Users, Credentials, Blocked Headers |
 | System | Settings, API Explorer |
 
@@ -604,6 +604,31 @@ The table shows the ID, type (a TCP listener that reads a load balancer's PROXY 
 
 A listener's details show its source (the **Config** pill), **PROXY protocol** for a TCP listener, **Keep-alive** (for an HTTP listener, whether client connections stay open between requests; for a TCP listener, whether TCP keepalive probes are sent), its request history defaults, the endpoints it serves (the first 100), and an **Analytics** tab.
 
+### Certificates
+
+The Certificates page (7.4.0, route `/dashboard/certificates`) shows the certificates Switchboard chooses per host
+name on its TLS listeners: names from `Certificates.HostNames`, names issued on demand, and the internal CA. See
+[CERTIFICATES.md](CERTIFICATES.md) for the setup.
+
+- **Counters** - Stored certificates, configured names, names still pending, and TLS listeners using per-name
+  certificates.
+- **Certificate selection** - How many handshakes got an exact-name certificate, a wildcard, an on-demand
+  certificate, or the listener's own certificate, and the last renewal check.
+- **On-demand TLS** - On or off, a warning when nothing limits which names can be issued, and the issued,
+  refused, cached, rate-limited, failed, timed-out, and limit counters.
+- **Internal CA** - The root (with its SHA-256 fingerprint and a copy button) and expiry, the current intermediate
+  and its validity, and the permitted names. **Download root CA** (in the header, shown when the internal CA is on)
+  saves `switchboard-root-ca.pem`; see [Trust the root](CERTIFICATES.md#trust-the-root).
+- **Pending names** and the **last error** when there is one.
+- **Stored certificates** - Searched on the server as you type (name and the names on the certificate), filtered
+  by **Issuer** (ACME, Internal) and **Source** (Configured, On demand), and paged, so thousands of names stay
+  fast. Columns: name (with its other names), issuer, source, expiry (red when expired, amber within 14 days),
+  renewal time, last used, and last error; thumbprint and created time can be shown. The row menu has **View
+  JSON**, and for administrators **Renew** (issue a new certificate now) and **Delete** (a configured name is
+  issued again at the next check; an on-demand name at its next handshake).
+
+On a server older than 7.4 the page says the feature is not available.
+
 ### URL Rewrites
 
 Transform URLs before forwarding to origins. Rewrites have their own page.
@@ -691,6 +716,7 @@ Sections:
 - **OpenAPI & Swagger** - Enable OpenAPI and Swagger UI; title, version, and description
 - **Response cache store** - Where endpoints with response caching keep their entries: memory, PepperX, or Redis, with the connection fields. Restart required (see [CACHING.md](CACHING.md))
 - **Automatic TLS (ACME)** - Obtain and renew a listener's certificate from Let's Encrypt or another ACME service: directory URL, terms, contact email, host names (at most 100), endpoint host names, renewal window, HTTP-01 port and redirect, key type, external account binding, renewal information (ARI), and the challenge type. With **DNS-01** the DNS provider (Cloudflare, AWS Route 53, RFC 2136, or webhook) appears, then only the fields that provider uses (API token, access keys, name server and TSIG key, or webhook URL and token; secrets show as set and are kept unless replaced), and the propagation resolvers, timeout, check interval, record TTL, skip-check, and CNAME-following options. Wildcard host names are accepted with DNS-01. Restart required
+- **Certificates**, **On-demand TLS**, and **Internal CA** (7.4.0) - Per-name certificates: host names, the default issuer, issuer rules (pattern and issuer, in order), the most stored certificates, and the check interval; on-demand TLS (allowed names, ask URL and timeout, handshake timeout, issuance limits, refusal and failure cache times; a hint when no gate is set); the internal CA (name, permitted names, root, intermediate, and certificate validity). Shown when the server reports a `Certificates` section. Restart required (see [CERTIFICATES.md](CERTIFICATES.md))
 - **Shared state store** - Where shared rate limit counters and learned affinity are kept: **Memory** (this instance only), **PepperX (RESP)**, or **Redis**, with the endpoint, password, database, key prefix, and timeout. Instances that share limits and affinity must point at the same server with the same key prefix. Restart required
 - **Telemetry & Observability** - Service name, metrics, traces (sampling ratio, propagation to origins), logs, the OTLP protocol, endpoint, timeout, and headers, and (7.4.0) the Prometheus scrape endpoint: on or off and its path (both restart-required) and whether a scrape needs a management token (applies live)
 - **Forwarding** - **Trusted proxies** (addresses or CIDR ranges whose forwarding headers are trusted; empty trusts none), whether to trust `X-Forwarded-*` and `Forwarded` from them, and whether to send `X-Forwarded-For`, `-Proto`, `-Host`, and `-Port` upstream
