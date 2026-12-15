@@ -4,6 +4,7 @@ namespace Switchboard.Core.Settings
 {
     using System;
     using System.Collections.Generic;
+    using System.Text.Json.Serialization;
 
     /// <summary>
     /// What every script language has in common: where the interpreter and the scripts are, how many scripts run at once,
@@ -34,6 +35,7 @@ namespace Switchboard.Core.Settings
         /// Full path and filename of the interpreter. Null (the default) uses the first one found in the <c>PATH</c>
         /// environment variable: <c>python3</c> or <c>python</c>, and <c>node</c>.
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public string? Executable
         {
             get => _Executable;

@@ -2,6 +2,8 @@
 
 namespace Switchboard.Core.Settings
 {
+    using System.Text.Json.Serialization;
+
     /// <summary>
     /// Node.js and its packages (<c>Scripting.JavaScript</c>). Added in 7.5.0.
     /// </summary>
@@ -15,6 +17,7 @@ namespace Switchboard.Core.Settings
         /// to it, or null (the default) for none. Node.js looks for packages in the script directory and the directories
         /// above it, so the file belongs in one of them.
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public string? PackageFile
         {
             get => _PackageFile;
@@ -25,6 +28,7 @@ namespace Switchboard.Core.Settings
         /// Command that installs the packages, as a full path and filename or a name to find in <c>PATH</c>. Null (the
         /// default) uses the npm next to Node.js, or else the one in <c>PATH</c>.
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public string? NpmCommand
         {
             get => _NpmCommand;

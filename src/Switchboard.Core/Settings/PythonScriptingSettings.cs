@@ -2,6 +2,8 @@
 
 namespace Switchboard.Core.Settings
 {
+    using System.Text.Json.Serialization;
+
     /// <summary>
     /// The Python interpreter and its virtual environment (<c>Scripting.Python</c>). Added in 7.5.0.
     /// </summary>
@@ -14,6 +16,7 @@ namespace Switchboard.Core.Settings
         /// Directory of the virtual environment to run scripts in, or null (the default) for none. It is created at startup
         /// when it does not exist.
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public string? VirtualEnvironmentPath
         {
             get => _VirtualEnvironmentPath;
@@ -24,6 +27,7 @@ namespace Switchboard.Core.Settings
         /// A <c>requirements.txt</c> to install when the virtual environment is created, or null (the default) for none.
         /// Needs <see cref="VirtualEnvironmentPath"/>.
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public string? RequirementsFile
         {
             get => _RequirementsFile;

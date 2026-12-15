@@ -21,6 +21,7 @@ docker run ^
   -e "TERM=xterm-256color" ^
   -v .\sb.json:/app/sb.json ^
   -v .\logs\:/app/logs/ ^
+  -v .\scripts\:/app/scripts/ ^
   jchristn77/switchboard:%1
 
 GOTO :Done

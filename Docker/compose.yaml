@@ -16,6 +16,7 @@ services:
       - ./sb.json:/app/sb.json
       - ./logs/:/app/logs/
       - ./data/:/app/data/
+      - ./scripts/:/app/scripts/
     depends_on:
       - otel-collector
     healthcheck:

@@ -32,6 +32,7 @@ services:
     volumes:
       - ./sb.postgres.json:/app/sb.json
       - ./logs/:/app/logs/
+      - ./scripts/:/app/scripts/
     depends_on:
       postgres:
         condition: service_healthy
