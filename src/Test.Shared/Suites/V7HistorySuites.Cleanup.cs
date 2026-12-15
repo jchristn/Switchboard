@@ -177,7 +177,7 @@ namespace Test.Shared
                 {
                     RequestHistoryCaptureService svc = Service(h);
                     for (int i = 0; i < 25; i++) Check.Equal(200, (await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false)).Status, "status");
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.RequestsAsync(svc, 25).ConfigureAwait(false);
                     Check.Equal(25L, svc.Written, "written");
 
                     RequestHistoryEnumerationQuery query = new RequestHistoryEnumerationQuery { Ordering = EnumerationOrderEnum.CreatedDescending, MaxResults = 100 };

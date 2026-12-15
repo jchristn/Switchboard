@@ -223,15 +223,26 @@ namespace Test.Shared
                         recorder.RecordSetup(setup, i);
                         recorder.AddCounter(counter);
                     }
-                    long before = GC.GetAllocatedBytesForCurrentThread();
-                    for (int i = 0; i < 100000; i++)
+                    // A series allocates a stripe the first time a processor records it, so a thread moved to another
+                    // processor during a round allocates one. Each stripe is allocated once, so a round that allocates nothing
+                    // comes after a bounded number of rounds; anything allocated per record fails every round.
+                    long before;
+                    long on;
+                    int rounds = 0;
+                    do
                     {
-                        AnalyticsSeriesKey k = HttpKey("ep", "o1", 200);
-                        recorder.Record(k, i, i, i, 0, i, i);
-                        recorder.RecordSetup(setup, i);
-                        recorder.AddCounter(counter);
+                        before = GC.GetAllocatedBytesForCurrentThread();
+                        for (int i = 0; i < 100000; i++)
+                        {
+                            AnalyticsSeriesKey k = HttpKey("ep", "o1", 200);
+                            recorder.Record(k, i, i, i, 0, i, i);
+                            recorder.RecordSetup(setup, i);
+                            recorder.AddCounter(counter);
+                        }
+                        on = GC.GetAllocatedBytesForCurrentThread() - before;
+                        rounds++;
                     }
-                    long on = GC.GetAllocatedBytesForCurrentThread() - before;
+                    while (on != 0 && rounds <= 2 * recorder.Stripes);
                     Check.Equal(0L, on, "bytes allocated by 100,000 records");
 
                     recorder.Enabled = false;
@@ -240,7 +251,7 @@ namespace Test.Shared
                     for (int i = 0; i < 100000; i++) recorder.Record(HttpKey("other", "o2", 500), i, i, i, 0, i, i);
                     Check.Equal(0L, GC.GetAllocatedBytesForCurrentThread() - before, "bytes allocated while off");
                     Check.True(recorder.Drain().IsEmpty, "nothing recorded while off");
-                    Check.Equal(101000L, drained.Series[key].Count, "every record before");
+                    Check.Equal(1000L + 100000L * rounds, drained.Series[key].Count, "every record before");
                 }),
 
                 PolicyTestKit.Case(s, "Overflow", "Past MaxSeries new series fold into (other) and are counted", () =>

@@ -109,8 +109,10 @@ namespace Test.Shared
         private static async Task WriteWaitAllocationsAsync(CancellationToken token)
         {
             using SocketPair pair = await SocketPair.CreateAsync(token).ConfigureAwait(false);
-            pair.Accepted.SendBufferSize = 4096;
-            pair.Connected.ReceiveBufferSize = 4096;
+            // Far smaller than a chunk, so writes wait, but not smaller than a loopback segment (64 KB on Linux): below that,
+            // the sender waits for the kernel's persist timer and each chunk takes seconds.
+            pair.Accepted.SendBufferSize = 65536;
+            pair.Connected.ReceiveBufferSize = 65536;
             using TcpProxyConnection connection = new TcpProxyConnection(1, "test", pair.Accepted, CancellationToken.None);
             using TcpSocketStream stream = new TcpSocketStream(pair.Accepted, connection, true, true, true, default, default, null);
             byte[] chunk = new byte[256 * 1024];

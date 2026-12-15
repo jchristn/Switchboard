@@ -157,7 +157,11 @@ namespace Test.Shared
                     Check.Equal(TcpOutcomeEnum.DialFailure, r.Outcome, "outcome");
                     Check.True(r.OriginIdentifier == null && r.OriginAddress == null && r.OriginPort == null && r.OriginConnectedUtc == null && r.ConnectLatencyMs == null, "no origin reached");
                     Check.Equal(1, r.ConnectAttempts, "one attempt");
-                }, configure: s => s.Origins[0].Port = TestPorts.Next()),
+                }, configure: s =>
+                {
+                    s.Origins[0].Port = TestPorts.Next();
+                    KeepSelectable(s.Origins[0]);
+                }),
 
                 Int("ConnectTimeout", "An origin that does not answer within ConnectTimeoutMs is ConnectTimeout", async (h, ct) =>
                 {
@@ -167,6 +171,7 @@ namespace Test.Shared
                 }, configure: s =>
                 {
                     s.Origins[0].Hostname = "192.0.2.1";
+                    KeepSelectable(s.Origins[0]);
                     s.TcpEndpoints[0].ConnectTimeoutMs = 300;
                 }),
 
@@ -175,7 +180,11 @@ namespace Test.Shared
                     await ConnectExpectCloseAsync(h, ct);
                     TcpSessionRecord r = await SingleAsync(h);
                     Check.Equal(TcpCloseReasonEnum.DnsError, r.CloseReason, "reason");
-                }, configure: s => s.Origins[0].Hostname = "sb-tcp-sessions-test.invalid"),
+                }, configure: s =>
+                {
+                    s.Origins[0].Hostname = "sb-tcp-sessions-test.invalid";
+                    KeepSelectable(s.Origins[0]);
+                }),
 
                 Int("NoHealthyOrigin", "No origin to try is NoHealthyOrigin", async (h, ct) =>
                 {
@@ -252,7 +261,11 @@ namespace Test.Shared
                     TcpSessionRecord r = await SingleAsync(h);
                     Check.Equal(TcpProxyHarness.OriginId(1), r.OriginIdentifier, "served by the second origin");
                     Check.Equal(2, r.ConnectAttempts, "two attempts");
-                }, origins: 2, configure: s => s.Origins[0].Port = TestPorts.Next()),
+                }, origins: 2, configure: s =>
+                {
+                    s.Origins[0].Port = TestPorts.Next();
+                    KeepSelectable(s.Origins[0]);
+                }),
 
                 Int("ProxyHeaderTimed", "A PROXY v2 header is recorded and timed", async (h, ct) =>
                 {
@@ -485,6 +498,13 @@ namespace Test.Shared
         }
 
         // Connect and wait for the proxy to close the connection (a rejection or a dial failure).
+        // The origin of a dial failure case cannot pass its health check either. Health checks start with the daemon, so the
+        // first one could mark the origin unhealthy before the client connects, and the session would be NoHealthyOrigin.
+        private static void KeepSelectable(OriginServer origin)
+        {
+            origin.UnhealthyThreshold = Int32.MaxValue;
+        }
+
         private static async Task ConnectExpectCloseAsync(TcpProxyHarness h, CancellationToken token)
         {
             using (Socket c = await h.ConnectAsync(token).ConfigureAwait(false))

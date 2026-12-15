@@ -158,7 +158,16 @@ namespace Test.Shared.Harness
         public async Task<Socket> ConnectAsync(CancellationToken token = default)
         {
             Socket socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            await socket.ConnectAsync(new IPEndPoint(IPAddress.Loopback, TcpPort), token).ConfigureAwait(false);
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(IPAddress.Loopback, TcpPort), token).ConfigureAwait(false);
+            }
+            catch (SocketException e) when (e.SocketErrorCode == SocketError.ConnectionReset)
+            {
+                // The listener accepted the connection and reset it (over MaxConnections, for example) before the connect
+                // call returned, which Linux reports here. The socket is returned as any other closed connection: reading
+                // from it fails.
+            }
             return socket;
         }
 

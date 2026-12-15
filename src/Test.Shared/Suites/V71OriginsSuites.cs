@@ -270,15 +270,18 @@ namespace Test.Shared
                     }
 
                     // Restart the node: stop it, keep traffic going on o2, start it again on the same port.
-                    int beforeRestart = servedBy.TryGetValue("o1", out int c1) ? c1 : 0;
+                    // Counted at the node: a client may still be reading the last response it sent before it went idle.
+                    int beforeRestart = h.Origins[0].RequestCount;
+                    await Task.Delay(500, ct).ConfigureAwait(false);
                     h.Origins[0].Stop();
                     await Task.Delay(2500, ct).ConfigureAwait(false);
                     h.Origins[0].Start();
-                    Check.Equal(beforeRestart, servedBy.TryGetValue("o1", out int c2) ? c2 : 0, "no request reached o1 while drained");
+                    Check.Equal(beforeRestart, h.Origins[0].RequestCount, "no request reached o1 while drained");
                     await WaitFor(() => h.Settings.Origins.Single(o => o.Identifier == "o1").Healthy, "o1 healthy after restart").ConfigureAwait(false);
 
+                    int servedBefore = servedBy.TryGetValue("o1", out int c1) ? c1 : 0;
                     await d.Origins.UndrainAsync("o1", ct).ConfigureAwait(false);
-                    await WaitFor(() => (servedBy.TryGetValue("o1", out int c3) ? c3 : 0) > beforeRestart, "o1 back in rotation", () => "total " + Volatile.Read(ref total) + ", failures " + failures + ", served " + String.Join(" ", servedBy.Select(k => k.Key + "=" + k.Value)) + ", workers " + String.Join(" ", workers.Select(t => t.Status.ToString() + (t.Exception != null ? ":" + t.Exception.InnerException?.Message : "")))).ConfigureAwait(false);
+                    await WaitFor(() => (servedBy.TryGetValue("o1", out int c2) ? c2 : 0) > servedBefore, "o1 back in rotation", () => "total " + Volatile.Read(ref total) + ", failures " + failures + ", served " + String.Join(" ", servedBy.Select(k => k.Key + "=" + k.Value)) + ", workers " + String.Join(" ", workers.Select(t => t.Status.ToString() + (t.Exception != null ? ":" + t.Exception.InnerException?.Message : "")))).ConfigureAwait(false);
                     await Task.Delay(1000, ct).ConfigureAwait(false);
                     stop.Cancel();
                     await Task.WhenAll(workers).ConfigureAwait(false);

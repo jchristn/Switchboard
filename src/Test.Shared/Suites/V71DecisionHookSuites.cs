@@ -580,7 +580,7 @@ namespace Test.Shared
                             Reply r = await SendAsync(Http11(), HttpMethod.Post, h.Url("/api/users"), "X-Caller", caller, "{\"secret\":\"" + caller + "\"}").ConfigureAwait(false);
                             Check.Equal(201, r.Status, "proxied " + caller);
                         }
-                        Check.True(await HistoryService(h).FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                        await HistoryWait.RequestsAsync(HistoryService(h), 4).ConfigureAwait(false);
 
                         Switchboard.Core.Client.SwitchboardClient client = h.Daemon.Client;
                         EnumerationResult<RequestHistory> acme = await client.RequestHistory.EnumerateAsync(new RequestHistoryEnumerationQuery { Tags = new Dictionary<string, string?> { ["tenant"] = "acme" } }).ConfigureAwait(false);
@@ -636,7 +636,7 @@ namespace Test.Shared
                     {
                         h.Daemon!.Callbacks.DecideRequest = (c, t) => Task.FromResult(GatewayDecision.Respond(403, "application/json", "{\"error\":\"denied\"}").AddHistoryTag("decision", "deny"));
                         Check.Equal(403, (await SendAsync(Http11(), HttpMethod.Get, h.Url("/v1.0/projects/images")).ConfigureAwait(false)).Status, "denied");
-                        Check.True(await HistoryService(h).FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                        await HistoryWait.RequestsAsync(HistoryService(h), 1).ConfigureAwait(false);
                         RequestHistory record = (await h.Daemon.Client.RequestHistory.EnumerateAsync(new RequestHistoryEnumerationQuery { Tags = new Dictionary<string, string?> { ["decision"] = "deny" } }).ConfigureAwait(false)).Objects.Single();
                         Check.Equal(403, record.StatusCode, "status recorded");
                         Check.True(record.OriginIdentifier == null, "no origin");
