@@ -33,6 +33,23 @@ to be done together for real value (see Grouping below).
 | 13 | Composable match expressions | ✅ Done in 7.4.0 |
 | 14 | Internal certificate authority | ⏳ Not started (group A) |
 
+## v7.4.0 release progress
+
+| Step | State |
+|---|---|
+| Build the 10 standalone items (code, management API, OpenAPI, dashboard in 14 languages, Postman, docs, tests) | ✅ Done |
+| Merge all five work branches into `v7.4.0-standalone-improvements` | ✅ Done |
+| Unit suites after the merges | ✅ 2207 / 2207 pass |
+| Dashboard lint, i18n check, tests | ✅ Pass (1052 / 1052 tests) |
+| API docs and Postman coverage, Grafana query check, embedding guide check | ✅ Pass |
+| Version 7.4.0, package release notes and API markers, CHANGELOG, README, Docker Hub notes, compose tags | ✅ Done |
+| Full integration suite on SQLite | 🔄 In flight (no failures so far) |
+| Full suite on PostgreSQL (the new `request_history.redactions` migration) | ⏳ Next |
+| Build server and dashboard Docker images locally (no push) and start the local stack | ⏳ Next |
+| UX pass as a user (new editors, light and dark, desktop and phone widths) and the visual QA script | ⏳ Next |
+| Fix what the UX pass finds, rerun checks | ⏳ Next |
+| Publish Docker images (`jchristn77/switchboard:v7.4.0`, `switchboard-ui:v7.4.0`) and the NuGet package (`scripts/pack-release.sh`) | ⏳ Owner (not done by Claude) |
+
 ## Grouping
 
 **Can be done by themselves** (all built in 7.4.0): 1, 3, 4, 5, 7, 8, 9, 10, 11, 13.
