@@ -3,6 +3,7 @@ namespace Switchboard.Core.Services
     using System;
     using System.Collections.Generic;
     using System.Text.Json;
+    using System.Text.Json.Nodes;
     using System.Text.Json.Serialization;
     using System.Text.RegularExpressions;
     using Switchboard.Core.Models;
@@ -55,31 +56,46 @@ namespace Switchboard.Core.Services
         public string Generate(SwitchboardSettings settings)
         {
             if (settings == null) throw new ArgumentNullException(nameof(settings));
-            Dictionary<string, object> paths = BuildPaths(settings);
-            AddDocumentationPaths(
-                paths,
+            return Generate(
+                settings,
                 settings.OpenApi.DocumentPath ?? "/openapi.json",
                 settings.OpenApi.EnableSwaggerUi ? settings.OpenApi.SwaggerUiPath ?? "/swagger" : null);
+        }
+
+        /// <summary>
+        /// Generate the gateway document with the paths the document and Swagger UI are actually served on, which stay as
+        /// they were at startup when the settings change. Reads each settings list once, so a configuration reload during
+        /// the call yields the old or the new configuration, never a mix of endpoint lists.
+        /// </summary>
+        /// <param name="settings">Switchboard settings. Cannot be null.</param>
+        /// <param name="documentPath">Path of the OpenAPI document. Cannot be null.</param>
+        /// <param name="swaggerUiPath">Path of Swagger UI; null when it is not served.</param>
+        /// <returns>OpenAPI JSON string.</returns>
+        internal string Generate(SwitchboardSettings settings, string documentPath, string swaggerUiPath)
+        {
+            OpenApiDocumentSettings openApi = settings.OpenApi;
+            Dictionary<string, object> paths = BuildPaths(settings.Endpoints, openApi);
+            AddDocumentationPaths(paths, documentPath, swaggerUiPath);
 
             Dictionary<string, object> document = new Dictionary<string, object>
             {
                 ["openapi"] = "3.0.3",
-                ["info"] = BuildInfo(settings.OpenApi),
+                ["info"] = BuildInfo(openApi),
                 ["paths"] = paths
             };
 
-            if (settings.OpenApi.Servers != null && settings.OpenApi.Servers.Count > 0)
+            if (openApi.Servers != null && openApi.Servers.Count > 0)
             {
-                document["servers"] = BuildServers(settings.OpenApi);
+                document["servers"] = BuildServers(openApi);
             }
 
-            List<object> tags = BuildTags(settings.OpenApi);
+            List<object> tags = BuildTags(openApi);
             if (tags.Count > 0)
             {
                 document["tags"] = tags;
             }
 
-            Dictionary<string, object> components = BuildComponents(settings.OpenApi);
+            Dictionary<string, object> components = BuildComponents(openApi);
             if (components.Count > 0)
             {
                 document["components"] = components;
@@ -247,15 +263,27 @@ namespace Switchboard.Core.Services
                 components["securitySchemes"] = schemes;
             }
 
+            if (settings.Schemas != null && settings.Schemas.Count > 0)
+            {
+                Dictionary<string, object> schemas = new Dictionary<string, object>();
+                foreach (KeyValuePair<string, JsonObject> kvp in settings.Schemas)
+                {
+                    if (kvp.Value != null) schemas[kvp.Key] = kvp.Value;
+                }
+                if (schemas.Count > 0) components["schemas"] = schemas;
+            }
+
             return components;
         }
 
-        private Dictionary<string, object> BuildPaths(SwitchboardSettings settings)
+        private Dictionary<string, object> BuildPaths(List<ApiEndpoint> endpoints, OpenApiDocumentSettings openApi)
         {
             Dictionary<string, Dictionary<string, object>> paths = new Dictionary<string, Dictionary<string, object>>();
 
-            foreach (ApiEndpoint endpoint in settings.Endpoints)
+            foreach (ApiEndpoint endpoint in endpoints)
             {
+                if (endpoint == null) continue;
+
                 // Process unauthenticated routes
                 if (endpoint.Unauthenticated?.ParameterizedUrls != null)
                 {
@@ -274,7 +302,7 @@ namespace Switchboard.Core.Services
                                 paths[path] = new Dictionary<string, object>();
 
                             OpenApiRouteDocumentation doc = endpoint.OpenApiDocumentation?.GetDocumentation(methodUrls.Key, urlPattern);
-                            paths[path][httpMethod] = BuildOperation(endpoint, doc, httpMethod, path, pathParams, requiresAuth: false, settings.OpenApi);
+                            paths[path][httpMethod] = BuildOperation(endpoint, doc, httpMethod, path, pathParams, requiresAuth: false, openApi);
                         }
                     }
                 }
@@ -297,7 +325,7 @@ namespace Switchboard.Core.Services
                                 paths[path] = new Dictionary<string, object>();
 
                             OpenApiRouteDocumentation doc = endpoint.OpenApiDocumentation?.GetDocumentation(methodUrls.Key, urlPattern);
-                            paths[path][httpMethod] = BuildOperation(endpoint, doc, httpMethod, path, pathParams, requiresAuth: true, settings.OpenApi);
+                            paths[path][httpMethod] = BuildOperation(endpoint, doc, httpMethod, path, pathParams, requiresAuth: true, openApi);
                         }
                     }
                 }
@@ -351,6 +379,7 @@ namespace Switchboard.Core.Services
                 {
                     foreach (OpenApiParameterDocumentation param in doc.Parameters)
                     {
+                        if (param == null || String.IsNullOrEmpty(param.Name)) continue;
                         parameters.Add(BuildParameter(param));
                         definedParams.Add(param.Name);
                     }
@@ -386,7 +415,7 @@ namespace Switchboard.Core.Services
                     Dictionary<string, object> responses = new Dictionary<string, object>();
                     foreach (KeyValuePair<string, OpenApiResponseDocumentation> kvp in doc.Responses)
                     {
-                        responses[kvp.Key] = BuildResponse(kvp.Value);
+                        responses[kvp.Key] = BuildResponse(kvp.Value ?? new OpenApiResponseDocumentation());
                     }
                     operation["responses"] = responses;
                 }
@@ -499,18 +528,36 @@ namespace Switchboard.Core.Services
             if (param.Deprecated)
                 parameter["deprecated"] = true;
 
-            Dictionary<string, object> schema = new Dictionary<string, object>
-            {
-                ["type"] = param.SchemaType ?? "string"
-            };
-            if (!String.IsNullOrEmpty(param.SchemaFormat))
-                schema["format"] = param.SchemaFormat;
-            parameter["schema"] = schema;
+            parameter["schema"] = BuildSchema(param.Schema, param.SchemaType ?? "string", param.SchemaFormat);
 
             if (param.Example != null)
                 parameter["example"] = param.Example;
 
             return parameter;
+        }
+
+        // A full schema is written as given; otherwise the schema is the type and format.
+        private static object BuildSchema(JsonObject full, string type, string format)
+        {
+            if (full != null) return full;
+            Dictionary<string, object> schema = new Dictionary<string, object>
+            {
+                ["type"] = type
+            };
+            if (!String.IsNullOrEmpty(format))
+                schema["format"] = format;
+            return schema;
+        }
+
+        private static Dictionary<string, object> BuildMediaType(OpenApiMediaTypeDocumentation documentation)
+        {
+            Dictionary<string, object> mediaType = new Dictionary<string, object>
+            {
+                ["schema"] = BuildSchema(documentation.Schema, documentation.SchemaType ?? "object", documentation.SchemaFormat)
+            };
+            if (documentation.Example != null)
+                mediaType["example"] = documentation.Example;
+            return mediaType;
         }
 
         private Dictionary<string, object> BuildRequestBody(OpenApiRequestBodyDocumentation requestBody)
@@ -528,19 +575,7 @@ namespace Switchboard.Core.Services
                 Dictionary<string, object> content = new Dictionary<string, object>();
                 foreach (KeyValuePair<string, OpenApiMediaTypeDocumentation> kvp in requestBody.Content)
                 {
-                    Dictionary<string, object> mediaType = new Dictionary<string, object>();
-                    Dictionary<string, object> schema = new Dictionary<string, object>
-                    {
-                        ["type"] = kvp.Value.SchemaType ?? "object"
-                    };
-                    if (!String.IsNullOrEmpty(kvp.Value.SchemaFormat))
-                        schema["format"] = kvp.Value.SchemaFormat;
-                    mediaType["schema"] = schema;
-
-                    if (kvp.Value.Example != null)
-                        mediaType["example"] = kvp.Value.Example;
-
-                    content[kvp.Key] = mediaType;
+                    if (kvp.Value != null) content[kvp.Key] = BuildMediaType(kvp.Value);
                 }
                 body["content"] = content;
             }
@@ -560,19 +595,7 @@ namespace Switchboard.Core.Services
                 Dictionary<string, object> content = new Dictionary<string, object>();
                 foreach (KeyValuePair<string, OpenApiMediaTypeDocumentation> kvp in response.Content)
                 {
-                    Dictionary<string, object> mediaType = new Dictionary<string, object>();
-                    Dictionary<string, object> schema = new Dictionary<string, object>
-                    {
-                        ["type"] = kvp.Value.SchemaType ?? "object"
-                    };
-                    if (!String.IsNullOrEmpty(kvp.Value.SchemaFormat))
-                        schema["format"] = kvp.Value.SchemaFormat;
-                    mediaType["schema"] = schema;
-
-                    if (kvp.Value.Example != null)
-                        mediaType["example"] = kvp.Value.Example;
-
-                    content[kvp.Key] = mediaType;
+                    if (kvp.Value != null) content[kvp.Key] = BuildMediaType(kvp.Value);
                 }
                 resp["content"] = content;
             }

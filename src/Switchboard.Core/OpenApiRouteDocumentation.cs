@@ -1,3 +1,5 @@
+#nullable enable
+
 namespace Switchboard.Core
 {
     using System.Collections.Generic;
@@ -12,18 +14,18 @@ namespace Switchboard.Core
         /// <summary>
         /// Unique operation identifier.
         /// </summary>
-        public string OperationId { get; set; } = null;
+        public string? OperationId { get; set; } = null;
 
         /// <summary>
         /// Short summary of the operation.
         /// </summary>
-        public string Summary { get; set; } = null;
+        public string? Summary { get; set; } = null;
 
         /// <summary>
         /// Detailed description of the operation.
         /// CommonMark syntax may be used.
         /// </summary>
-        public string Description { get; set; } = null;
+        public string? Description { get; set; } = null;
 
         /// <summary>
         /// Tags for grouping the operation.
@@ -65,7 +67,7 @@ namespace Switchboard.Core
         /// <summary>
         /// Request body documentation.
         /// </summary>
-        public OpenApiRequestBodyDocumentation RequestBody { get; set; } = null;
+        public OpenApiRequestBodyDocumentation? RequestBody { get; set; } = null;
 
         /// <summary>
         /// Response documentation by status code.

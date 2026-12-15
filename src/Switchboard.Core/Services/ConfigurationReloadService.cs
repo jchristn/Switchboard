@@ -42,6 +42,13 @@ namespace Switchboard.Core.Services
         public HealthCheckService HealthCheckService { get; set; } = null;
 
         /// <summary>
+        /// Called after a reload that changed the running configuration (7.4.1), whatever caused it: the background poll, a
+        /// requested reload, or <see cref="SwitchboardDaemon.ApplyConfigurationAsync"/>. The daemon marks the OpenAPI
+        /// document stale here. Must be cheap and must not call back into this service. Null (the default) does nothing.
+        /// </summary>
+        internal Action ConfigurationChanged { get; set; } = null;
+
+        /// <summary>
         /// Test seam: runs in <see cref="ReplaceAsync"/> after the rows are committed and before the reload, so a test can
         /// make the post-commit step fail. Null (the default) in production.
         /// </summary>
@@ -86,6 +93,8 @@ namespace Switchboard.Core.Services
         // One reload or replacement at a time, so a poll never runs between a replacement's commit and its new baseline.
         private readonly SemaphoreSlim _ReloadGate = new SemaphoreSlim(1, 1);
         private string _LastSignature = null;
+        // OpenAPI documentation warnings already logged and still true, so a reload logs only what is new.
+        private HashSet<string> _LoggedDocumentationWarnings = new HashSet<string>(StringComparer.Ordinal);
 
         private CancellationTokenSource _TokenSource = new CancellationTokenSource();
         private Task _MonitorTask = null;
@@ -254,6 +263,11 @@ namespace Switchboard.Core.Services
                     _BaselineTcpEndpointIdentifiers = new HashSet<string>(_BaselineTcpEndpoints.Select(t => t.Identifier), StringComparer.Ordinal);
                     _BaselineBlockedHeaders = new List<string>(rows.BlockedHeaders);
 
+                    // ApplyConfigurationAsync logged and returned the new configuration's warnings already.
+                    _LoggedDocumentationWarnings = new HashSet<string>(
+                        OpenApiDocumentationValidator.ValidateRunning(_BaselineEndpoints, _Settings.OpenApi?.Schemas).Select(i => i.Code + ": " + i.Message),
+                        StringComparer.Ordinal);
+
                     // The stored rows may project to the same signature as before; the baseline changed, so project again.
                     _LastSignature = null;
                 }
@@ -387,6 +401,8 @@ namespace Switchboard.Core.Services
                 foreach (string problem in FindPolicyProblems(newEndpoints, newOrigins))
                     _Logging?.Warn(_Header + problem);
 
+                LogDocumentationWarnings(newEndpoints);
+
                 _Logging?.Debug(_Header + "reloaded configuration: "
                     + newOrigins.Count + " origin(s), "
                     + newEndpoints.Count + " endpoint(s), "
@@ -394,6 +410,7 @@ namespace Switchboard.Core.Services
                     + newTcpEndpoints.Count + " TCP endpoint(s)");
             }
 
+            ConfigurationChanged?.Invoke();
             HealthCheckService?.SyncOrigins();
             return true;
         }
@@ -518,6 +535,19 @@ namespace Switchboard.Core.Services
                     + origin.InFlightRequests + " request(s) in flight");
             else
                 logging.Info(header + "origin " + origin.Identifier + " drain ended (" + cause + "); it takes new requests again");
+        }
+
+        // 7.4.1: log each OpenAPI documentation warning when it first appears, not at every configuration change while it
+        // stays true.
+        private void LogDocumentationWarnings(List<ApiEndpoint> endpoints)
+        {
+            HashSet<string> current = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ConfigurationIssue issue in OpenApiDocumentationValidator.ValidateRunning(endpoints, _Settings.OpenApi?.Schemas))
+            {
+                string line = issue.Code + ": " + issue.Message;
+                if (current.Add(line) && !_LoggedDocumentationWarnings.Contains(line)) _Logging?.Warn(_Header + line);
+            }
+            _LoggedDocumentationWarnings = current;
         }
 
         private static void ApplyOriginConfig(OriginServer origin, OriginServerConfig cfg)

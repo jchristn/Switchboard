@@ -194,6 +194,20 @@ namespace Switchboard.Core.Services
 
             issues.AddRange(ValidateEndpointActions(endpoints, origins, routes));
 
+            // OpenAPI documentation (7.4.1): entries that match no route, and references to schemas that are not there.
+            ILookup<string, string> routeKeys = routes.ToLookup(
+                r => r.EndpointIdentifier, r => OpenApiDocumentationValidator.RouteKey(r.HttpMethod, r.UrlPattern), StringComparer.OrdinalIgnoreCase);
+            foreach (ApiEndpointConfig endpoint in endpoints)
+            {
+                if (endpoint.OpenApiDocumentation.Routes.Count == 0) continue;
+                issues.AddRange(OpenApiDocumentationValidator.ValidateEndpoint(
+                    endpoint.Identifier,
+                    endpoint.OpenApiDocumentation,
+                    new HashSet<string>(routeKeys[endpoint.Identifier], StringComparer.Ordinal),
+                    settings?.OpenApi.Schemas));
+            }
+            issues.AddRange(OpenApiDocumentationValidator.ValidateSchemas(settings?.OpenApi.Schemas));
+
             foreach (OriginServerConfig origin in origins)
             {
                 foreach (string problem in PolicyValidator.ValidateOrigin(origin, origin.Ssl, origin.Type))

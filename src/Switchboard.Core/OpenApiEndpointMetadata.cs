@@ -1,3 +1,5 @@
+#nullable enable
+
 namespace Switchboard.Core
 {
     using System;
@@ -13,8 +15,10 @@ namespace Switchboard.Core
 
         /// <summary>
         /// Route documentation by HTTP method and URL pattern.
-        /// Key: HTTP method (GET, POST, etc.)
-        /// Value: Dictionary of URL pattern to route documentation.
+        /// Key: HTTP method (GET, POST, etc.), compared without regard to case (7.4.1).
+        /// Value: Dictionary of URL pattern to route documentation. The pattern must equal the route's pattern exactly.
+        /// An entry that matches no route of the endpoint is not in the OpenAPI document; validation reports it with the
+        /// warning <c>OpenApiRouteNotFound</c> (7.4.1).
         /// </summary>
         public Dictionary<string, Dictionary<string, OpenApiRouteDocumentation>> Routes
         {
@@ -55,22 +59,18 @@ namespace Switchboard.Core
         /// <summary>
         /// Get documentation for a specific route.
         /// </summary>
-        /// <param name="method">HTTP method.</param>
+        /// <param name="method">HTTP method, compared without regard to case.</param>
         /// <param name="urlPattern">URL pattern.</param>
         /// <returns>Route documentation or null if not found.</returns>
-        public OpenApiRouteDocumentation GetDocumentation(string method, string urlPattern)
+        public OpenApiRouteDocumentation? GetDocumentation(string method, string urlPattern)
         {
             if (String.IsNullOrEmpty(method) || String.IsNullOrEmpty(urlPattern))
                 return null;
 
-            method = method.ToUpperInvariant();
-
-            if (_Routes.TryGetValue(method, out Dictionary<string, OpenApiRouteDocumentation> methodRoutes))
+            foreach (KeyValuePair<string, Dictionary<string, OpenApiRouteDocumentation>> documented in _Routes)
             {
-                if (methodRoutes.TryGetValue(urlPattern, out OpenApiRouteDocumentation doc))
-                {
-                    return doc;
-                }
+                if (documented.Value == null || !String.Equals(documented.Key, method, StringComparison.OrdinalIgnoreCase)) continue;
+                if (documented.Value.TryGetValue(urlPattern, out OpenApiRouteDocumentation? doc) && doc != null) return doc;
             }
 
             return null;

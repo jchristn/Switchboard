@@ -144,6 +144,13 @@ namespace Switchboard.Core.Policies
             set => _ResponseRules = value ?? new List<ResponseRule>();
         }
 
+        /// <inheritdoc />
+        public OpenApiEndpointMetadata OpenApiDocumentation
+        {
+            get => _OpenApiDocumentation;
+            set => _OpenApiDocumentation = value ?? new OpenApiEndpointMetadata();
+        }
+
         #endregion
 
         #region Private-Members
@@ -164,6 +171,7 @@ namespace Switchboard.Core.Policies
         private EndpointHooksPolicy _Hooks = new EndpointHooksPolicy();
         private LoadBalancingKeyPolicy _LoadBalancingKey = new LoadBalancingKeyPolicy();
         private List<ResponseRule> _ResponseRules = new List<ResponseRule>();
+        private OpenApiEndpointMetadata _OpenApiDocumentation = new OpenApiEndpointMetadata();
 
         #endregion
 

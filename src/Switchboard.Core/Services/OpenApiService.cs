@@ -2,6 +2,7 @@ namespace Switchboard.Core.Services
 {
     using System;
     using System.Collections.Generic;
+    using System.Threading;
     using System.Threading.Tasks;
     using SyslogLogging;
     using WatsonWebserver;
@@ -10,7 +11,9 @@ namespace Switchboard.Core.Services
     using Switchboard.Core.Settings;
 
     /// <summary>
-    /// Service for generating and serving OpenAPI documentation.
+    /// Service for generating and serving the gateway's OpenAPI document and Swagger UI. The document follows the running
+    /// configuration (7.4.1): <see cref="InvalidateDocument"/> marks it stale, and the next request builds it again.
+    /// Thread safe.
     /// </summary>
     public class OpenApiService : IDisposable
     {
@@ -33,8 +36,15 @@ namespace Switchboard.Core.Services
         private readonly SwitchboardSettings _Settings;
         private LoggingModule _Logging;
         private readonly SwitchboardOpenApiDocumentGenerator _Generator;
+        // Guards the cached document and its version. Building holds it, so concurrent requests for a stale document build
+        // it once; requests for the proxy never take it.
+        private readonly object _DocumentLock = new object();
         private string _CachedDocument = null;
-        private string _CachedSwaggerHtml = null;
+        private long _CachedVersion = -1;
+        private long _DocumentVersion = 0;
+        // The paths the document and Swagger UI are served on, fixed when the routes are registered.
+        private string _DocumentPath = null;
+        private string _SwaggerUiPath = null;
         private bool _IsDisposed = false;
 
         #endregion
@@ -74,25 +84,14 @@ namespace Switchboard.Core.Services
 
             _Logging.Info(_Header + "initializing OpenAPI routes");
 
-            // Pre-generate the OpenAPI document
-            try
-            {
-                _CachedDocument = _Generator.Generate(_Settings);
-                _Logging.Debug(_Header + "OpenAPI document generated successfully");
-            }
-            catch (Exception ex)
-            {
-                _Logging.Warn(_Header + "failed to generate OpenAPI document: " + ex.Message);
-                _CachedDocument = null;
-            }
+            string documentPath = _Settings.OpenApi.DocumentPath ?? "/openapi.json";
+            _DocumentPath = documentPath;
+            _SwaggerUiPath = _Settings.OpenApi.EnableSwaggerUi ? _Settings.OpenApi.SwaggerUiPath ?? "/swagger" : null;
 
-            // Pre-generate Swagger UI HTML
-            _CachedSwaggerHtml = SwaggerUiHandler.GenerateHtml(
-                _Settings.OpenApi.DocumentPath,
-                _Settings.OpenApi.Title);
+            // Pre-generate the OpenAPI document
+            GetDocument();
 
             // Register OpenAPI JSON endpoint
-            string documentPath = _Settings.OpenApi.DocumentPath ?? "/openapi.json";
             webserver.Routes.PreAuthentication.Static.Add(
                 HttpMethod.GET,
                 documentPath,
@@ -111,9 +110,9 @@ namespace Switchboard.Core.Services
             _Logging.Info(_Header + "OpenAPI document available at " + documentPath);
 
             // Register Swagger UI endpoint if enabled
-            if (_Settings.OpenApi.EnableSwaggerUi)
+            if (_SwaggerUiPath != null)
             {
-                string swaggerPath = _Settings.OpenApi.SwaggerUiPath ?? "/swagger";
+                string swaggerPath = _SwaggerUiPath;
                 webserver.Routes.PreAuthentication.Static.Add(
                     HttpMethod.GET,
                     swaggerPath,
@@ -134,20 +133,23 @@ namespace Switchboard.Core.Services
         }
 
         /// <summary>
-        /// Regenerate the OpenAPI document cache.
-        /// Call this if settings have changed at runtime.
+        /// Regenerate the OpenAPI document now. The daemon calls <see cref="InvalidateDocument"/> whenever the running
+        /// configuration changes, so this is needed only to have the document built before the next request.
         /// </summary>
         public void RegenerateDocument()
         {
-            try
-            {
-                _CachedDocument = _Generator.Generate(_Settings);
-                _Logging.Debug(_Header + "OpenAPI document regenerated successfully");
-            }
-            catch (Exception ex)
-            {
-                _Logging.Warn(_Header + "failed to regenerate OpenAPI document: " + ex.Message);
-            }
+            InvalidateDocument();
+            GetDocument();
+        }
+
+        /// <summary>
+        /// Mark the OpenAPI document stale (7.4.1), so the next request for it builds it from the settings as they are then.
+        /// Called by the daemon after every configuration reload that changed something and after a settings update. Cheap:
+        /// nothing is built here.
+        /// </summary>
+        public void InvalidateDocument()
+        {
+            Interlocked.Increment(ref _DocumentVersion);
         }
 
         /// <summary>
@@ -173,11 +175,43 @@ namespace Switchboard.Core.Services
             {
                 if (disposing)
                 {
-                    _CachedDocument = null;
-                    _CachedSwaggerHtml = null;
+                    lock (_DocumentLock)
+                    {
+                        _CachedDocument = null;
+                        _CachedVersion = -1;
+                    }
                 }
 
                 _IsDisposed = true;
+            }
+        }
+
+        // The current document, built when none is cached or the cached one is stale. The version is read before building, so
+        // a change during the build leaves the result stale and the next request builds again. A build that fails is logged
+        // and leaves the previous document in place; null when there is none.
+        private string GetDocument()
+        {
+            lock (_DocumentLock)
+            {
+                long version = Interlocked.Read(ref _DocumentVersion);
+                if (_CachedDocument != null && _CachedVersion == version) return _CachedDocument;
+
+                try
+                {
+                    _CachedDocument = _Generator.Generate(
+                        _Settings,
+                        _DocumentPath ?? _Settings.OpenApi.DocumentPath ?? "/openapi.json",
+                        _SwaggerUiPath);
+                    _CachedVersion = version;
+                    _Logging.Debug(_Header + "OpenAPI document generated");
+                }
+                catch (Exception ex)
+                {
+                    _Logging.Warn(_Header + "failed to generate OpenAPI document"
+                        + (_CachedDocument != null ? ", serving the previous one" : "") + ": " + ex.Message);
+                }
+
+                return _CachedDocument;
             }
         }
 
@@ -242,24 +276,14 @@ namespace Switchboard.Core.Services
         {
             try
             {
-                string document = _CachedDocument;
+                string document = GetDocument();
 
                 if (String.IsNullOrEmpty(document))
                 {
-                    // Try to regenerate if cache is empty
-                    try
-                    {
-                        document = _Generator.Generate(_Settings);
-                        _CachedDocument = document;
-                    }
-                    catch (Exception ex)
-                    {
-                        _Logging.Warn(_Header + "failed to generate OpenAPI document on request: " + ex.Message);
-                        ctx.Response.StatusCode = 500;
-                        ctx.Response.ContentType = "application/json";
-                        await ctx.Response.Send("{\"error\":\"Failed to generate OpenAPI document\"}", ctx.Token).ConfigureAwait(false);
-                        return;
-                    }
+                    ctx.Response.StatusCode = 500;
+                    ctx.Response.ContentType = "application/json";
+                    await ctx.Response.Send("{\"error\":\"Failed to generate OpenAPI document\"}", ctx.Token).ConfigureAwait(false);
+                    return;
                 }
 
                 ctx.Response.StatusCode = 200;
@@ -282,15 +306,7 @@ namespace Switchboard.Core.Services
         {
             try
             {
-                string html = _CachedSwaggerHtml;
-
-                if (String.IsNullOrEmpty(html))
-                {
-                    html = SwaggerUiHandler.GenerateHtml(
-                        _Settings.OpenApi.DocumentPath,
-                        _Settings.OpenApi.Title);
-                    _CachedSwaggerHtml = html;
-                }
+                string html = SwaggerUiHandler.GenerateHtml(_DocumentPath, _Settings.OpenApi.Title);
 
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "text/html; charset=utf-8";

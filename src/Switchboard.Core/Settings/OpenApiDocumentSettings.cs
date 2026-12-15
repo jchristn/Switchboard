@@ -2,6 +2,7 @@ namespace Switchboard.Core.Settings
 {
     using System;
     using System.Collections.Generic;
+    using System.Text.Json.Nodes;
 
     /// <summary>
     /// OpenAPI document generation settings.
@@ -157,6 +158,27 @@ namespace Switchboard.Core.Settings
             }
         }
 
+        /// <summary>
+        /// Reusable JSON schemas (7.4.1), written to the document's <c>components.schemas</c> exactly as given. Key is the
+        /// schema name (letters, digits, <c>.</c>, <c>-</c>, and <c>_</c>); refer to it from an endpoint's documentation, or
+        /// from another schema, with <c>{ "$ref": "#/components/schemas/Name" }</c>. A reference to a name that is not here
+        /// is reported with the validation warning <c>OpenApiSchemaNotFound</c>. Default is empty. Null sets an empty map.
+        /// </summary>
+        /// <exception cref="ArgumentException">Thrown when an object in a schema has the same property twice.</exception>
+        public Dictionary<string, JsonObject> Schemas
+        {
+            get
+            {
+                return _Schemas;
+            }
+            set
+            {
+                if (value == null) value = new Dictionary<string, JsonObject>();
+                foreach (KeyValuePair<string, JsonObject> schema in value) OpenApiSchemaReader.Read(schema.Value, nameof(Schemas) + "." + schema.Key);
+                _Schemas = value;
+            }
+        }
+
         #endregion
 
         #region Private-Members
@@ -168,6 +190,7 @@ namespace Switchboard.Core.Settings
         private List<OpenApiServerSettings> _Servers = new List<OpenApiServerSettings>();
         private Dictionary<string, OpenApiSecuritySchemeSettings> _SecuritySchemes = new Dictionary<string, OpenApiSecuritySchemeSettings>();
         private List<OpenApiTagSettings> _Tags = new List<OpenApiTagSettings>();
+        private Dictionary<string, JsonObject> _Schemas = new Dictionary<string, JsonObject>();
 
         #endregion
 
