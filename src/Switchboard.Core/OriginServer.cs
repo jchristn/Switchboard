@@ -189,7 +189,13 @@
         [JsonIgnore]
         public long InFlightRequests
         {
-            get => (long)Volatile.Read(ref ActiveRequests) + Volatile.Read(ref PendingRequests);
+            get
+            {
+                // Pending first: a request leaves pending only after it was counted active, so reading in this order can
+                // count it twice but never miss it.
+                long pending = Volatile.Read(ref PendingRequests);
+                return pending + Volatile.Read(ref ActiveRequests);
+            }
         }
 
         /// <summary>

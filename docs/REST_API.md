@@ -80,10 +80,12 @@ Authorization: Bearer <token>
 
 All three are sent the same way. The admin token is compared in constant time.
 
-**Administrators.** A few routes are for administrators only: [setting and resetting user
-passwords](#user-passwords) and [revealing credential tokens](#reveal-a-credential-token). An administrator is
+**Administrators.** These are for administrators only: [setting and resetting user passwords](#user-passwords),
+[revealing credential tokens](#reveal-a-credential-token), `PUT /settings`, creating, changing, or deleting a user with
+`IsAdmin` or that user's credentials (7.4.1), draining and undraining an origin, renewing or deleting a TLS certificate, and
+every `/tcp-endpoints` and `/management-history` route. An administrator is
 the admin token, or a session or credential of a user with `IsAdmin`. Read-only credentials are refused
-(`403`) even when their user is an administrator.
+(`403`) even when their user is an administrator, except that they may read `/tcp-endpoints`.
 
 ### Example
 
@@ -1795,6 +1797,11 @@ otherwise and ignored when sent back in `PUT /settings`:
 | `learnedAffinityStoreInUse` | string | `host:<Name>` of the store used for learned affinity (the same as above, or the host's separate learned affinity store) |
 | `restartRequiredNote` | string | Says that a change to `SharedState` is saved and takes effect after a restart only on an instance without a host store |
 
+The `OpenApi` block configures the gateway's own OpenAPI document (see the
+[README](../README.md#openapi-documentation)). `OpenApi.Schemas` (v7.4.1) maps schema names to JSON Schema objects, written to
+the document's `components.schemas` as given. `OpenApi.DocumentPath`, `OpenApi.EnableSwaggerUi`, and
+`OpenApi.SwaggerUiPath` need a restart; the other `OpenApi` settings show in the document at once.
+
 The `Telemetry` block configures OpenTelemetry export (see the [Observability](../README.md#observability)
 section of the README). All of its
 fields require a restart except `Telemetry.Traces.PropagateToOrigin`, `Telemetry.GrafanaUrl`, and
@@ -1940,7 +1947,8 @@ capture, blocked headers, management options, `Forwarding`, `Cors`, `ErrorRespon
 listener's `Management.Hostname`, `Management.Port`, and `Management.Ssl`, the `ResponseCache` store, the `SharedState` store, and `HookBuffers`) are
 persisted but take effect only after a restart. `Listeners`, `Webserver`, `Shutdown`, and `HookBuffers` are replaced only when
 the body includes them. A masked secret value (`"********"`) is
-treated as "unchanged". The running `BlockedHeaders` list is replaced only when the body includes a `BlockedHeaders`
+treated as "unchanged", and since 7.4.1 so is an omitted `Management.AdminToken`, `Database`, or `TcpSessionHistory`.
+Only an administrator can send this request (`403` otherwise, 7.4.1). The running `BlockedHeaders` list is replaced only when the body includes a `BlockedHeaders`
 member, so sending back a `GET /settings` response (which omits it) leaves it unchanged. `Endpoints`, `Origins`, and
 `TcpEndpoints` in the body are ignored; they change only through their own routes.
 
@@ -2423,6 +2431,8 @@ rest by count); `originCount` is the full count.
 | `ResponseRuleOriginNotFound` | error | A `Forward` response rule names an origin that does not exist or is not an HTTP origin; with `endpoint` and `origin` (v7.4.0) |
 | `StaticEndpointIgnoredPolicy` | warning | A `Respond` or `Redirect` endpoint sets policies that only apply to origins (retries, timeouts, affinity, cache, pinning, response rules, response mode rules); they are kept and ignored; with `endpoint` and `fields` (v7.4.0) |
 | `TemplateRouteParameterUnknown` | warning | A `Respond`, `Redirect`, or response rule template uses a bare `{name}` that none of the endpoint's routes captures, so it expands to an empty string; with `endpoint` (v7.4.0) |
+| `OpenApiRouteNotFound` | warning | An endpoint's `OpenApiDocumentation` documents a method and pattern that is not one of its routes, so the entry is left out of the gateway OpenAPI document; with `endpoint`, `method`, and `pattern`. Not reported while the endpoint has no routes at all (v7.4.1) |
+| `OpenApiSchemaNotFound` | warning | A `$ref` to `#/components/schemas/Name` in an endpoint's documentation or in `OpenApi.Schemas` names a schema that is not in `OpenApi.Schemas`; with `field`, `reference`, and `endpoint` when it is in an endpoint (v7.4.1) |
 | `InvalidOriginPolicy` | error | An origin's `HealthCheckRules` are invalid (status list, header name, `HostHeader`); one entry per problem, with `origin` |
 | `HttpEndpointRequiresHttpOrigin` | error | A mapping sends an HTTP endpoint to a `Tcp` origin; with `endpoint` and `origin` |
 | `InvalidHealthFrom` | error | An origin's `HealthFrom` is invalid (see [above](#origin-type-healthfrom-and-labels-errors)); with `origin` |
@@ -2525,6 +2535,7 @@ Postman collection, and in the OpenAPI document, and that every schema is named 
 | `EndpointHooksPolicy`, `GatewayResponseModeRule` | [POLICIES.md, Hooks](POLICIES.md#hooks) |
 | `StaticResponse`, `RedirectResponse` | [POLICIES.md, Action, Respond, and Redirect](POLICIES.md#action-respond-and-redirect) (7.4.0) |
 | `ResponseRule`, `ResponseRuleMatch`, `ResponseRuleTemplate`, `ResponseRuleForward` | [POLICIES.md, ResponseRules](POLICIES.md#responserules) (7.4.0) |
+| `OpenApiEndpointMetadata`, `OpenApiRouteDocumentation`, `OpenApiParameterDocumentation`, `OpenApiRequestBodyDocumentation`, `OpenApiResponseDocumentation`, `OpenApiMediaTypeDocumentation` | [OpenApiEndpointMetadata](#openapiendpointmetadata) (7.4.1) |
 | `HealthCheckRules` | [POLICIES.md, HealthCheckRules](POLICIES.md#healthcheckrules) |
 | `OriginConnectionSettings`, `OriginTlsSettings` | [POLICIES.md, Connection](POLICIES.md#connection) |
 | `ForwardingSettings` | [POLICIES.md, Forwarding](POLICIES.md#forwarding-trusted-proxies) |
@@ -2794,6 +2805,7 @@ A single health check result within the rolling history window.
 | `Respond` | object | No | null | 7.4.0. The answer for `Action` `Respond`: `StatusCode` (200-599, default 200), `ContentType` (default `text/plain; charset=utf-8`), `Body` (template, at most 256 KiB), `Headers` (name to value template, at most 32) |
 | `Redirect` | object | No | null | 7.4.0. Required for `Action` `Redirect`: `StatusCode` (301, 302 default, 303, 307, 308), `Location` (template: absolute http(s) URL or a path starting with one `/`), `PreserveQuery` (default false) |
 | `ResponseRules` | array | No | `[]` | 7.4.0. Ordered rules over the final origin response; the first match replaces it (`Respond`, `Redirect`, `Template`) or forwards the request once to another origin (`Forward`). At most 32. `Forward.Origin` must name an HTTP origin (`400 ResponseRuleOriginNotFound`). See [POLICIES.md, ResponseRules](POLICIES.md#responserules) |
+| `OpenApiDocumentation` | object | No | `{ "Routes": {} }` | 7.4.1. Documentation of the endpoint's routes in the gateway OpenAPI document; see [OpenApiEndpointMetadata](#openapiendpointmetadata) |
 | `CreatedUtc` | datetime | No | Current time | Creation timestamp |
 | `ModifiedUtc` | datetime | No | null | Last modification timestamp |
 
@@ -2889,6 +2901,86 @@ The policy objects are summarized below with their defaults. Every field, range,
   "LoadBalancingMode": "RoundRobin",
   "IncludeAuthContextHeader": true,
   "AuthContextHeader": "x-sb-auth-context"
+}
+```
+
+---
+
+### OpenApiEndpointMetadata
+
+The `OpenApiDocumentation` of an endpoint (v7.4.1): what the gateway OpenAPI document (`OpenApi.Enable`) says about its
+routes. It never changes how a request is handled. A change shows in the document within about
+3 seconds, without a restart. Like every endpoint field, it is replaced by a `PUT`: send back what you read, or it is cleared.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `Routes` | object | `{}` | HTTP method (any case) to URL pattern to `OpenApiRouteDocumentation`. The pattern must equal the route's pattern exactly; an entry without a route is left out of the document (warning `OpenApiRouteNotFound`) |
+
+**`OpenApiRouteDocumentation`**
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `OperationId` | string | null | Operation identifier; must be unique in the document |
+| `Summary` | string | method and path | Short summary |
+| `Description` | string | null | Longer description; CommonMark |
+| `Tags` | array of string | the endpoint's name | Groups in Swagger UI |
+| `Deprecated` | boolean | `false` | Marks the operation deprecated |
+| `Parameters` | array | `[]` | `OpenApiParameterDocumentation` entries. Path parameters of the pattern are added when not listed |
+| `RequestBody` | object | null | `OpenApiRequestBodyDocumentation` |
+| `Responses` | object | generated | Status code (`200`, `4XX`, or `default`) to `OpenApiResponseDocumentation` |
+| `Security` | array of string | `[]` | Names from `OpenApi.SecuritySchemes` |
+
+**`OpenApiParameterDocumentation`**
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `Name` | string | null | Parameter name |
+| `In` | string | `"query"` | `path`, `query`, `header`, or `cookie` |
+| `Description` | string | null | Description |
+| `Required` | boolean | `false` | Whether it is required |
+| `Deprecated` | boolean | `false` | Whether it is deprecated |
+| `SchemaType` | string | `"string"` | Type when `Schema` is null |
+| `SchemaFormat` | string | null | Format when `Schema` is null, for example `int64` |
+| `Schema` | object | null | Full JSON schema, written to the document as given |
+| `Example` | any | null | Example value |
+
+**`OpenApiRequestBodyDocumentation`** has `Description` (string), `Required` (boolean, default `false`), and `Content`.
+**`OpenApiResponseDocumentation`** has `Description` (string) and `Content`. `Content` maps a media type such as
+`application/json` to an **`OpenApiMediaTypeDocumentation`**:
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `SchemaType` | string | `"object"` | Type when `Schema` is null |
+| `SchemaFormat` | string | null | Format when `Schema` is null |
+| `Schema` | object | null | Full JSON schema, written to the document as given. Its keywords are not checked. `{ "$ref": "#/components/schemas/Name" }` refers to a schema in the `OpenApi.Schemas` setting (warning `OpenApiSchemaNotFound` when it is missing) |
+| `Example` | any | null | Example value |
+
+An object with the same property twice in a `Schema` is refused with `400`.
+
+**Example:**
+
+<!-- schema: OpenApiEndpointMetadata -->
+```json
+{
+  "Routes": {
+    "GET": {
+      "/api/users/{id}": {
+        "OperationId": "getUserById",
+        "Summary": "Get a user by ID",
+        "Tags": [ "Users" ],
+        "Parameters": [
+          { "Name": "id", "In": "path", "Required": true, "Schema": { "type": "integer", "format": "int64" } }
+        ],
+        "Responses": {
+          "200": {
+            "Description": "The user",
+            "Content": { "application/json": { "Schema": { "$ref": "#/components/schemas/User" } } }
+          },
+          "404": { "Description": "No such user" }
+        }
+      }
+    }
+  }
 }
 ```
 

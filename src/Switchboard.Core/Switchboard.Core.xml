@@ -14852,14 +14852,13 @@
         </member>
         <member name="F:Switchboard.Core.LegacyDenialStatusEnum.AlwaysUnauthorized">
             <summary>
-            Every denial is 401 <c>AuthenticationFailed</c>, and a result whose authentication or authorization
-            succeeded is allowed (the 7.0 behavior). The default.
+            Every denial is 401 <c>AuthenticationFailed</c>. The default.
             </summary>
         </member>
         <member name="F:Switchboard.Core.LegacyDenialStatusEnum.DistinguishForbidden">
             <summary>
             A result whose authentication succeeded and whose authorization was denied is answered with 403
-            <c>Forbidden</c> instead of being allowed; every other denial stays 401.
+            <c>Forbidden</c>; every other denial stays 401.
             </summary>
         </member>
         <member name="T:Switchboard.Core.LoadBalancingMode">
@@ -19024,6 +19023,14 @@
             rejects more with 400. Null sets an empty list. Never null.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Models.ApiEndpointConfig.OpenApiDocumentation">
+            <summary>
+            OpenAPI documentation of the endpoint's routes (7.4.1), by HTTP method and URL pattern, in the same form as
+            <see cref="P:Switchboard.Core.ApiEndpoint.OpenApiDocumentation"/> in the settings file. Used only to build the gateway's OpenAPI
+            document. Stored with the policies (<c>policies_json</c>). An entry that matches no route of the endpoint is
+            reported with the validation warning <c>OpenApiRouteNotFound</c>. Null sets empty documentation. Never null.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Models.ApiEndpointConfig.Listeners">
             <summary>
             Identifiers of the HTTP listeners (<c>Listeners.Http[].Id</c>) this endpoint serves. Empty (the default) serves
@@ -22472,8 +22479,10 @@
         <member name="P:Switchboard.Core.OpenApiEndpointMetadata.Routes">
             <summary>
             Route documentation by HTTP method and URL pattern.
-            Key: HTTP method (GET, POST, etc.)
-            Value: Dictionary of URL pattern to route documentation.
+            Key: HTTP method (GET, POST, etc.), compared without regard to case (7.4.1).
+            Value: Dictionary of URL pattern to route documentation. The pattern must equal the route's pattern exactly.
+            An entry that matches no route of the endpoint is not in the OpenAPI document; validation reports it with the
+            warning <c>OpenApiRouteNotFound</c> (7.4.1).
             </summary>
         </member>
         <member name="M:Switchboard.Core.OpenApiEndpointMetadata.#ctor">
@@ -22485,7 +22494,7 @@
             <summary>
             Get documentation for a specific route.
             </summary>
-            <param name="method">HTTP method.</param>
+            <param name="method">HTTP method, compared without regard to case.</param>
             <param name="urlPattern">URL pattern.</param>
             <returns>Route documentation or null if not found.</returns>
         </member>
@@ -22496,7 +22505,7 @@
         </member>
         <member name="P:Switchboard.Core.OpenApiMediaTypeDocumentation.SchemaType">
             <summary>
-            Schema type (string, integer, boolean, array, object).
+            Schema type (string, integer, boolean, array, object). Not used when <see cref="P:Switchboard.Core.OpenApiMediaTypeDocumentation.Schema"/> is set.
             </summary>
         </member>
         <member name="P:Switchboard.Core.OpenApiMediaTypeDocumentation.SchemaFormat">
@@ -22504,9 +22513,20 @@
             Schema format (e.g., int32, int64, date-time, email, uuid).
             </summary>
         </member>
+        <member name="P:Switchboard.Core.OpenApiMediaTypeDocumentation.Schema">
+            <summary>
+            Full JSON schema of the body (7.4.1), given inline as a JSON object and written to the OpenAPI document exactly
+            as given: <c>type</c>, <c>properties</c>, <c>required</c>, <c>items</c>, <c>enum</c>, <c>allOf</c>, nested
+            schemas, and <c>{ "$ref": "#/components/schemas/Name" }</c> for a schema in
+            <see cref="P:Switchboard.Core.Settings.OpenApiDocumentSettings.Schemas"/>. When set, <see cref="P:Switchboard.Core.OpenApiMediaTypeDocumentation.SchemaType"/> and
+            <see cref="P:Switchboard.Core.OpenApiMediaTypeDocumentation.SchemaFormat"/> are not used. Default is null (the schema is built from those two). The JSON Schema
+            dialect is the one OpenAPI 3.0.3 defines; it is not checked.
+            </summary>
+            <exception cref="T:System.ArgumentException">Thrown when an object in the schema has the same property twice.</exception>
+        </member>
         <member name="P:Switchboard.Core.OpenApiMediaTypeDocumentation.Example">
             <summary>
-            Example value (as JSON string for objects).
+            Example value: any JSON value, written to the document as given. Default is null (no example).
             </summary>
         </member>
         <member name="M:Switchboard.Core.OpenApiMediaTypeDocumentation.#ctor">
@@ -22546,7 +22566,7 @@
         </member>
         <member name="P:Switchboard.Core.OpenApiParameterDocumentation.SchemaType">
             <summary>
-            Schema type (string, integer, boolean, array, object).
+            Schema type (string, integer, boolean, array, object). Not used when <see cref="P:Switchboard.Core.OpenApiParameterDocumentation.Schema"/> is set.
             </summary>
         </member>
         <member name="P:Switchboard.Core.OpenApiParameterDocumentation.SchemaFormat">
@@ -22554,9 +22574,17 @@
             Schema format (e.g., int32, int64, date-time, email).
             </summary>
         </member>
+        <member name="P:Switchboard.Core.OpenApiParameterDocumentation.Schema">
+            <summary>
+            Full JSON schema of the parameter (7.4.1), given inline as a JSON object and written to the OpenAPI document
+            exactly as given (for example an <c>enum</c>, a <c>pattern</c>, or an array with <c>items</c>). When set,
+            <see cref="P:Switchboard.Core.OpenApiParameterDocumentation.SchemaType"/> and <see cref="P:Switchboard.Core.OpenApiParameterDocumentation.SchemaFormat"/> are not used. Default is null.
+            </summary>
+            <exception cref="T:System.ArgumentException">Thrown when an object in the schema has the same property twice.</exception>
+        </member>
         <member name="P:Switchboard.Core.OpenApiParameterDocumentation.Example">
             <summary>
-            Example value.
+            Example value: any JSON value, written to the document as given. Default is null (no example).
             </summary>
         </member>
         <member name="M:Switchboard.Core.OpenApiParameterDocumentation.#ctor">
@@ -22668,6 +22696,22 @@
             <summary>
             Instantiate.
             </summary>
+        </member>
+        <member name="T:Switchboard.Core.OpenApiSchemaReader">
+            <summary>
+            Reads an inline JSON schema through when it is assigned (7.4.1). A <see cref="T:System.Text.Json.Nodes.JsonObject"/> parsed from text finds a
+            repeated property name only when it is first read, which would otherwise be during a configuration reload. Stateless;
+            thread safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.OpenApiSchemaReader.Read(System.Text.Json.Nodes.JsonObject,System.String)">
+            <summary>
+            Read every object of a schema.
+            </summary>
+            <param name="schema">Schema; null has nothing to read.</param>
+            <param name="name">Name of the setting, for the message.</param>
+            <returns>The same schema.</returns>
+            <exception cref="T:System.ArgumentException">Thrown when an object in the schema has the same property twice.</exception>
         </member>
         <member name="T:Switchboard.Core.OriginServer">
             <summary>
@@ -24418,6 +24462,9 @@
         <member name="P:Switchboard.Core.Policies.EndpointPolicySet.ResponseRules">
             <inheritdoc />
         </member>
+        <member name="P:Switchboard.Core.Policies.EndpointPolicySet.OpenApiDocumentation">
+            <inheritdoc />
+        </member>
         <member name="M:Switchboard.Core.Policies.EndpointPolicySet.#ctor">
             <summary>
             Instantiate.
@@ -25927,6 +25974,14 @@
             <c>Match</c> holds replaces the response (<see cref="T:Switchboard.Core.Policies.ResponseRule"/>). Empty (the default) relays every response.
             At most <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxResponseRules"/> entries; the management API
             rejects more with 400.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.IEndpointPolicies.OpenApiDocumentation">
+            <summary>
+            OpenAPI documentation of the endpoint's routes, by HTTP method and URL pattern (stored with the policies since
+            7.4.1). Used only to build the gateway's OpenAPI document; it never changes how a request is handled. An entry
+            that matches no route of the endpoint is reported with the validation warning <c>OpenApiRouteNotFound</c>. Never
+            null.
             </summary>
         </member>
         <member name="T:Switchboard.Core.Policies.IOriginPolicies">
@@ -31189,6 +31244,13 @@
             before the health-check service is constructed).
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Services.ConfigurationReloadService.ConfigurationChanged">
+            <summary>
+            Called after a reload that changed the running configuration (7.4.1), whatever caused it: the background poll, a
+            requested reload, or <see cref="M:Switchboard.Core.SwitchboardDaemon.ApplyConfigurationAsync(Switchboard.Core.SwitchboardConfiguration,System.Threading.CancellationToken)"/>. The daemon marks the OpenAPI
+            document stale here. Must be cheap and must not call back into this service. Null (the default) does nothing.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Services.ConfigurationReloadService.AfterReplaceCommitted">
             <summary>
             Test seam: runs in <see cref="M:Switchboard.Core.Services.ConfigurationReloadService.ReplaceAsync(Switchboard.Core.Database.ConfigurationReplacement,System.Threading.CancellationToken)"/> after the rows are committed and before the reload, so a test can
@@ -31619,6 +31681,13 @@
         </member>
         <member name="M:Switchboard.Core.Services.GatewayListener.Dispose">
             <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayListener.CloseAfterResponse(WatsonWebserver.Core.HttpContextBase)">
+            <summary>
+            Answer a request in flight with <c>Connection: close</c>. A request that ended in the meantime is left alone: the
+            web server has cleared its context by then, so <c>Request</c> is null (7.4.1).
+            </summary>
+            <param name="ctx">HTTP context. Cannot be null.</param>
         </member>
         <member name="T:Switchboard.Core.Services.GatewayService">
             <summary>
@@ -33109,6 +33178,10 @@
             Management API for automatic TLS (ACME): status and renewing on demand.
             </summary>
             <summary>
+            Keeps a caller who is not an administrator from becoming one (7.4.1): granting administrator rights, changing an
+            administrator's user record, and changing an administrator's credentials need an administrator.
+            </summary>
+            <summary>
             Management API: analytics (v7, F4 and F5; ANALYTICS.md is the contract). Reads accept read-only credentials:
             <c>GET /analytics/series</c>, <c>/analytics/breakdown</c>, <c>/analytics/histogram</c>, <c>/analytics/gauges</c>,
             <c>/analytics/catalog</c>, <c>/analytics/live</c>, and <c>/analytics/storage</c>.<c>DELETE /analytics?confirm=true</c> needs write access.
@@ -33518,9 +33591,62 @@
             TCP proxy (counts are then zero).
             </summary>
         </member>
+        <member name="T:Switchboard.Core.Services.OpenApiDocumentationValidator">
+            <summary>
+            Checks the OpenAPI documentation of endpoints against their routes and the document's reusable schemas (7.4.1).
+            Every problem is a warning: documentation never changes how a request is handled. Stateless; thread safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Services.OpenApiDocumentationValidator.RouteNotFoundCode">
+            <summary>
+            Warning code for a documented method and pattern that is no route of the endpoint, so the documentation is left
+            out of the OpenAPI document.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Services.OpenApiDocumentationValidator.SchemaNotFoundCode">
+            <summary>
+            Warning code for a <c>$ref</c> to a schema that is not in <c>OpenApi.Schemas</c>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.OpenApiDocumentationValidator.ValidateEndpoint(System.String,Switchboard.Core.OpenApiEndpointMetadata,System.Collections.Generic.ICollection{System.String},System.Collections.Generic.Dictionary{System.String,System.Text.Json.Nodes.JsonObject})">
+            <summary>
+            Check one endpoint's documentation. An endpoint without routes draws no route warning: it is reported with
+            <c>NoRoutes</c> already, and one created through the management API has no routes until they are added.
+            </summary>
+            <param name="identifier">Endpoint identifier.</param>
+            <param name="documentation">Documentation; null has nothing to check.</param>
+            <param name="routes">The endpoint's routes as <see cref="M:Switchboard.Core.Services.OpenApiDocumentationValidator.RouteKey(System.String,System.String)"/> values. Cannot be null.</param>
+            <param name="schemas">The reusable schemas (<c>OpenApi.Schemas</c>); null skips the reference check.</param>
+            <returns>Warnings. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Services.OpenApiDocumentationValidator.ValidateSchemas(System.Collections.Generic.Dictionary{System.String,System.Text.Json.Nodes.JsonObject})">
+            <summary>
+            Check the references between the reusable schemas themselves.
+            </summary>
+            <param name="schemas">The reusable schemas (<c>OpenApi.Schemas</c>); null has nothing to check.</param>
+            <returns>Warnings. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Services.OpenApiDocumentationValidator.ValidateRunning(System.Collections.Generic.IEnumerable{Switchboard.Core.ApiEndpoint},System.Collections.Generic.Dictionary{System.String,System.Text.Json.Nodes.JsonObject})">
+            <summary>
+            Check the endpoints of the running configuration, for the startup and reload log.
+            </summary>
+            <param name="endpoints">Endpoints; may be null.</param>
+            <param name="schemas">The reusable schemas (<c>OpenApi.Schemas</c>); null skips the reference check.</param>
+            <returns>Warnings. Never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Services.OpenApiDocumentationValidator.RouteKey(System.String,System.String)">
+            <summary>
+            The key a route is compared by: the method without regard to case, the pattern exactly.
+            </summary>
+            <param name="method">HTTP method.</param>
+            <param name="pattern">URL pattern.</param>
+            <returns>Key. Never null.</returns>
+        </member>
         <member name="T:Switchboard.Core.Services.OpenApiService">
             <summary>
-            Service for generating and serving OpenAPI documentation.
+            Service for generating and serving the gateway's OpenAPI document and Swagger UI. The document follows the running
+            configuration (7.4.1): <see cref="M:Switchboard.Core.Services.OpenApiService.InvalidateDocument"/> marks it stale, and the next request builds it again.
+            Thread safe.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Services.OpenApiService.Logging">
@@ -33544,8 +33670,15 @@
         </member>
         <member name="M:Switchboard.Core.Services.OpenApiService.RegenerateDocument">
             <summary>
-            Regenerate the OpenAPI document cache.
-            Call this if settings have changed at runtime.
+            Regenerate the OpenAPI document now. The daemon calls <see cref="M:Switchboard.Core.Services.OpenApiService.InvalidateDocument"/> whenever the running
+            configuration changes, so this is needed only to have the document built before the next request.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.OpenApiService.InvalidateDocument">
+            <summary>
+            Mark the OpenAPI document stale (7.4.1), so the next request for it builds it from the settings as they are then.
+            Called by the daemon after every configuration reload that changed something and after a settings update. Cheap:
+            nothing is built here.
             </summary>
         </member>
         <member name="M:Switchboard.Core.Services.OpenApiService.Dispose">
@@ -34761,6 +34894,17 @@
             Generate an OpenAPI JSON document from the Switchboard settings.
             </summary>
             <param name="settings">Switchboard settings.</param>
+            <returns>OpenAPI JSON string.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Services.SwitchboardOpenApiDocumentGenerator.Generate(Switchboard.Core.SwitchboardSettings,System.String,System.String)">
+            <summary>
+            Generate the gateway document with the paths the document and Swagger UI are actually served on, which stay as
+            they were at startup when the settings change. Reads each settings list once, so a configuration reload during
+            the call yields the old or the new configuration, never a mix of endpoint lists.
+            </summary>
+            <param name="settings">Switchboard settings. Cannot be null.</param>
+            <param name="documentPath">Path of the OpenAPI document. Cannot be null.</param>
+            <param name="swaggerUiPath">Path of Swagger UI; null when it is not served.</param>
             <returns>OpenAPI JSON string.</returns>
         </member>
         <member name="M:Switchboard.Core.Services.SwitchboardOpenApiDocumentGenerator.GenerateManagementApiDocument(System.String,System.String)">
@@ -37320,6 +37464,15 @@
             Global tags for organizing operations.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Settings.OpenApiDocumentSettings.Schemas">
+            <summary>
+            Reusable JSON schemas (7.4.1), written to the document's <c>components.schemas</c> exactly as given. Key is the
+            schema name (letters, digits, <c>.</c>, <c>-</c>, and <c>_</c>); refer to it from an endpoint's documentation, or
+            from another schema, with <c>{ "$ref": "#/components/schemas/Name" }</c>. A reference to a name that is not here
+            is reported with the validation warning <c>OpenApiSchemaNotFound</c>. Default is empty. Null sets an empty map.
+            </summary>
+            <exception cref="T:System.ArgumentException">Thrown when an object in a schema has the same property twice.</exception>
+        </member>
         <member name="M:Switchboard.Core.Settings.OpenApiDocumentSettings.#ctor">
             <summary>
             Instantiate.
@@ -38437,6 +38590,9 @@
         <member name="M:Switchboard.Core.SharedState.HostSharedStateStore.SetAsync(System.String,System.String,System.TimeSpan,System.Threading.CancellationToken)">
             <inheritdoc />
         </member>
+        <member name="M:Switchboard.Core.SharedState.HostSharedStateStore.RefreshAsync(System.String,System.TimeSpan,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
         <member name="M:Switchboard.Core.SharedState.HostSharedStateStore.SetIfAbsentAsync(System.String,System.String,System.TimeSpan,System.Threading.CancellationToken)">
             <inheritdoc />
         </member>
@@ -38494,6 +38650,9 @@
             <inheritdoc />
         </member>
         <member name="M:Switchboard.Core.SharedState.InstrumentedSharedStateStore.SetAsync(System.String,System.String,System.TimeSpan,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.SharedState.InstrumentedSharedStateStore.RefreshAsync(System.String,System.TimeSpan,System.Threading.CancellationToken)">
             <inheritdoc />
         </member>
         <member name="M:Switchboard.Core.SharedState.InstrumentedSharedStateStore.SetIfAbsentAsync(System.String,System.String,System.TimeSpan,System.Threading.CancellationToken)">
@@ -38564,6 +38723,23 @@
             <param name="token">Cancellation token.</param>
             <returns>Task.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when key or value is null.</exception>
+            <exception cref="T:System.ArgumentOutOfRangeException">Thrown when timeToLive is not positive.</exception>
+            <exception cref="T:Switchboard.Core.SharedState.SharedStateStoreException">Thrown when the store cannot be reached or the command fails.</exception>
+            <exception cref="T:System.OperationCanceledException">Thrown when the token is cancelled.</exception>
+        </member>
+        <member name="M:Switchboard.Core.SharedState.ISharedStateStore.RefreshAsync(System.String,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>
+            Start a value's time-to-live again, only when the key still holds a value (7.4.1). Nothing is created, so a
+            refresh that arrives after a <see cref="M:Switchboard.Core.SharedState.ISharedStateStore.DeleteAsync(System.String,System.Threading.CancellationToken)"/> made through another instance leaves the key deleted.
+            Learned affinity uses it on every hit.
+            </summary>
+            <remarks>The default implementation reads the value and writes it back, which is not atomic: a delete between
+            the two is undone. Implement it with the store's own command (<c>PEXPIRE</c> in Redis).</remarks>
+            <param name="key">Key. Cannot be null.</param>
+            <param name="timeToLive">Time until the value expires; must be positive.</param>
+            <param name="token">Cancellation token.</param>
+            <returns>True when the key held a value; false when it did not.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when key is null.</exception>
             <exception cref="T:System.ArgumentOutOfRangeException">Thrown when timeToLive is not positive.</exception>
             <exception cref="T:Switchboard.Core.SharedState.SharedStateStoreException">Thrown when the store cannot be reached or the command fails.</exception>
             <exception cref="T:System.OperationCanceledException">Thrown when the token is cancelled.</exception>
@@ -38894,6 +39070,9 @@
         <member name="M:Switchboard.Core.SharedState.MemorySharedStateStore.SetAsync(System.String,System.String,System.TimeSpan,System.Threading.CancellationToken)">
             <inheritdoc />
         </member>
+        <member name="M:Switchboard.Core.SharedState.MemorySharedStateStore.RefreshAsync(System.String,System.TimeSpan,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
         <member name="M:Switchboard.Core.SharedState.MemorySharedStateStore.SetIfAbsentAsync(System.String,System.String,System.TimeSpan,System.Threading.CancellationToken)">
             <inheritdoc />
         </member>
@@ -38951,6 +39130,9 @@
             <inheritdoc />
         </member>
         <member name="M:Switchboard.Core.SharedState.RedisSharedStateStore.SetAsync(System.String,System.String,System.TimeSpan,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.SharedState.RedisSharedStateStore.RefreshAsync(System.String,System.TimeSpan,System.Threading.CancellationToken)">
             <inheritdoc />
         </member>
         <member name="M:Switchboard.Core.SharedState.RedisSharedStateStore.SetIfAbsentAsync(System.String,System.String,System.TimeSpan,System.Threading.CancellationToken)">
@@ -39220,12 +39402,13 @@
         <member name="P:Switchboard.Core.SwitchboardCallbacks.AuthenticateAndAuthorize">
             <summary>
             Authenticate and authorize a request.  This method will pass to your application an HttpContextBase object.  Your application should return a populated AuthContext object.
+            The request is allowed only when both <c>Authentication.Result</c> and <c>Authorization.Result</c> are <c>Success</c>.
             </summary>
         </member>
         <member name="P:Switchboard.Core.SwitchboardCallbacks.LegacyDenialStatus">
             <summary>
             Status code for denials by <see cref="P:Switchboard.Core.SwitchboardCallbacks.AuthenticateAndAuthorize"/>. Default is
-            <see cref="F:Switchboard.Core.LegacyDenialStatusEnum.AlwaysUnauthorized"/>, the 7.0 behavior.
+            <see cref="F:Switchboard.Core.LegacyDenialStatusEnum.AlwaysUnauthorized"/>.
             </summary>
         </member>
         <member name="P:Switchboard.Core.SwitchboardCallbacks.DecideRequest">
@@ -40015,6 +40198,13 @@
             save a generated key, use <see cref="F:Switchboard.Core.Constants.SettingsFile"/>, and build the shared state store from the
             settings.
             </summary>
+        </member>
+        <member name="M:Switchboard.Core.SwitchboardHostOptions.Copy">
+            <summary>
+            Copy every option, so a later change to this instance does not reach the daemon built from it. The stores, the
+            DNS provider, and the callback are shared with the copy, not duplicated.
+            </summary>
+            <returns>The copy.</returns>
         </member>
         <member name="T:Switchboard.Core.SwitchboardLearnedAffinity">
             <summary>

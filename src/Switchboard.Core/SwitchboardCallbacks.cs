@@ -29,12 +29,13 @@
 
         /// <summary>
         /// Authenticate and authorize a request.  This method will pass to your application an HttpContextBase object.  Your application should return a populated AuthContext object.
+        /// The request is allowed only when both <c>Authentication.Result</c> and <c>Authorization.Result</c> are <c>Success</c>.
         /// </summary>
         public Func<HttpContextBase, Task<AuthContext>> AuthenticateAndAuthorize { get; set; }
 
         /// <summary>
         /// Status code for denials by <see cref="AuthenticateAndAuthorize"/>. Default is
-        /// <see cref="LegacyDenialStatusEnum.AlwaysUnauthorized"/>, the 7.0 behavior.
+        /// <see cref="LegacyDenialStatusEnum.AlwaysUnauthorized"/>.
         /// </summary>
         public LegacyDenialStatusEnum LegacyDenialStatus { get; set; } = LegacyDenialStatusEnum.AlwaysUnauthorized;
 

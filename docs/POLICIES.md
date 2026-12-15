@@ -906,7 +906,8 @@ are never authenticated.
 | `ForwardAuth` | object | disabled | Forward authentication through an external service (v7.4.0) |
 | `InvokeCallback` | bool | `false` | After built-in authentication succeeds, also call the `AuthenticateAndAuthorize` callback, which must succeed too (for example to apply authorization rules) |
 
-When no built-in method is enabled, the `AuthenticateAndAuthorize` callback alone decides, exactly as in v5.
+When no built-in method is enabled, the `AuthenticateAndAuthorize` callback alone decides. Its authentication and
+authorization results must both be `Success`.
 When any is enabled, a request must satisfy at least one enabled method. They are tried in this order, and the
 first success authenticates the request:
 
@@ -2604,7 +2605,7 @@ Added in v7.0.0:
 
 | Metric | Labels | Meaning |
 |---|---|---|
-| `switchboard_shared_state_operations_total` | store, operation (`get`, `set`, `setnx`, `incr`, `del`, `ping`), outcome (`success`, `failure`, `cancelled`) | [Shared state store](#sharedstate-store) operations |
+| `switchboard_shared_state_operations_total` | store, operation (`get`, `set`, `setnx`, `incr`, `del`, `expire`, `ping`; `expire` since v7.4.1), outcome (`success`, `failure`, `cancelled`) | [Shared state store](#sharedstate-store) operations |
 | `switchboard_shared_state_operation_duration_seconds` (histogram) | store, operation | Shared state store operation latency |
 | `switchboard_shared_state_up` (gauge) | store | 1 while the shared state store is connected (Memory: always), else 0 |
 | `switchboard_rate_limit_store_failures_total` | endpoint, action (`local_fallback`, `fail_open`) | `Shared` rate limit requests decided by [`OnStoreFailure`](#shared-scope) |

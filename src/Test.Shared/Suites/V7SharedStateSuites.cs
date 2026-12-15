@@ -82,6 +82,25 @@ namespace Test.Shared
                         clock.Advance(6);
                         Check.True(await store.SetIfAbsentAsync("k", "c", TimeSpan.FromSeconds(5)), "written after expiry");
                     }),
+                    AsyncCase(s, "RefreshExtendsOnly", "refresh restarts the time-to-live of a value that is there and creates nothing, in the memory store and in the interface's default implementation", async () =>
+                    {
+                        ManualClock clock = new ManualClock();
+                        foreach (ISharedStateStore store in new ISharedStateStore[] { new MemorySharedStateStore(100, clock.Func()), new MinimalSharedStateStore(clock.Func()) })
+                        {
+                            await store.SetAsync("k", "v", TimeSpan.FromSeconds(10));
+                            clock.Advance(8);
+                            Check.True(await store.RefreshAsync("k", TimeSpan.FromSeconds(10)), store.Name + ": refreshed");
+                            clock.Advance(8);
+                            Check.Equal("v", await store.GetAsync("k"), store.Name + ": still there");
+                            clock.Advance(3);
+                            Check.False(await store.RefreshAsync("k", TimeSpan.FromSeconds(10)), store.Name + ": expired");
+                            Check.True(await store.GetAsync("k") == null, store.Name + ": not brought back");
+                            bool thrown = false;
+                            try { await store.RefreshAsync("k", TimeSpan.Zero); }
+                            catch (ArgumentOutOfRangeException) { thrown = true; }
+                            Check.True(thrown || store is MinimalSharedStateStore, store.Name + ": time-to-live must be positive");
+                        }
+                    }),
                     AsyncCase(s, "MemoryIncrementKeepsExpiry", "memory store: increment creates with ttl, later increments keep the expiry, negative amounts", async () =>
                     {
                         ManualClock clock = new ManualClock();
@@ -539,6 +558,23 @@ namespace Test.Shared
                         await svc.OnSelectedAsync(ep, "sess-1", "a", new OriginSelection { Reason = SelectionReasonEnum.Learned }, true);
                         await Task.Delay(50);
                         Check.Equal(before, store.Operations, "no refresh write");
+                    }),
+                    AsyncCase(s, "LateRefreshDoesNotRestore", "a refresh still on its way to the store when another instance handles the session's DELETE does not bring the entry back (7.4.1)", async () =>
+                    {
+                        FaultySharedStateStore store = new FaultySharedStateStore();
+                        LearnedAffinityService a = new LearnedAffinityService(store);
+                        LearnedAffinityService b = new LearnedAffinityService(store);
+                        ApiEndpoint ep = LearningEndpoint("a", "b");
+                        await a.LearnAsync(ep, "b", "sess-1", null, null);
+                        TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        store.HoldRefresh = release.Task;
+                        Check.True(await a.OnSelectedAsync(ep, "sess-1", "b", new OriginSelection { Reason = SelectionReasonEnum.Learned }, false), "hit on instance A, refresh held");
+                        Check.Equal(1L, a.CountSessionsByOrigin()["b"], "A tracks the session");
+                        Check.True(await b.ForgetAsync("mcp", "sess-1"), "DELETE on instance B");
+                        release.SetResult();
+                        Check.True(await V6IntKit.WaitUntilAsync(() => a.CountSessionsByOrigin().Count == 0, 10000), "A forgets it too once its refresh finds nothing");
+                        Check.True(await a.LookupAsync("mcp", "sess-1") == null, "still deleted for A");
+                        Check.True(await b.LookupAsync("mcp", "sess-1") == null, "still deleted for B");
                     }),
                     AsyncCase(s, "StoreFailureIsAMiss", "store failures never throw: lookups miss, writes are skipped", async () =>
                     {

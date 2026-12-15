@@ -122,6 +122,9 @@ namespace Switchboard.Core.Services
             "Management.BasePath",
             "Management.SecretEncryptionKey",
             "OpenApi.Enable",
+            "OpenApi.DocumentPath",
+            "OpenApi.EnableSwaggerUi",
+            "OpenApi.SwaggerUiPath",
             "Telemetry.Enable",
             "Telemetry.ServiceName",
             "Telemetry.Metrics.Enable",
@@ -1638,6 +1641,7 @@ namespace Switchboard.Core.Services
 
                 UserMaster? user = await ReadBody<UserMaster>(ctx).ConfigureAwait(false);
                 if (user == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
+                if (user.IsAdmin && !await RequireAdminRightsAsync(ctx, "create administrators").ConfigureAwait(false)) return;
                 ClearPasswordFields(user);
 
                 UserMaster created = await _Client.Users.CreateAsync(user, ctx.Token).ConfigureAwait(false);
@@ -1679,6 +1683,8 @@ namespace Switchboard.Core.Services
                 if (user == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
 
                 user.GUID = guid;
+                if ((user.IsAdmin || await IsAdminUserAsync(ctx, guid).ConfigureAwait(false))
+                    && !await RequireAdminRightsAsync(ctx, "grant administrator rights or change an administrator").ConfigureAwait(false)) return;
                 await PreservePasswordFieldsAsync(user, ctx.Token).ConfigureAwait(false);
                 UserMaster updated = await _Client.Users.UpdateAsync(user, ctx.Token).ConfigureAwait(false);
                 if (!updated.Active) EndUserSessions(updated.GUID, "deactivated");
@@ -1701,6 +1707,7 @@ namespace Switchboard.Core.Services
 
                 UserMaster? existing = await _Client.Users.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (existing == null) { await SendNotFound(ctx, "User not found").ConfigureAwait(false); return; }
+                if (existing.IsAdmin && !await RequireAdminRightsAsync(ctx, "delete an administrator").ConfigureAwait(false)) return;
 
                 await _Client.Users.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 EndUserSessions(guid, "deleted");
@@ -1737,6 +1744,9 @@ namespace Switchboard.Core.Services
                     await SendBadRequest(ctx, "User '" + credential.UserGUID + "' does not exist").ConfigureAwait(false);
                     return;
                 }
+
+                if (await IsAdminUserAsync(ctx, credential.UserGUID).ConfigureAwait(false)
+                    && !await RequireAdminRightsAsync(ctx, "create credentials for an administrator").ConfigureAwait(false)) return;
 
                 Credential created = await _Client.Credentials.CreateAsync(credential, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "created credential " + created.GUID);
@@ -1781,6 +1791,9 @@ namespace Switchboard.Core.Services
                 List<string> credentialProblems = PolicyValidator.ValidateCredential(credential.ApiKeyEndpoints);
                 if (credentialProblems.Count > 0) { await SendBadRequest(ctx, "Invalid credential: " + String.Join("; ", credentialProblems)).ConfigureAwait(false); return; }
 
+                if ((await IsAdminUserAsync(ctx, existingCredential.UserGUID).ConfigureAwait(false) || await IsAdminUserAsync(ctx, credential.UserGUID).ConfigureAwait(false))
+                    && !await RequireAdminRightsAsync(ctx, "change the credentials of an administrator").ConfigureAwait(false)) return;
+
                 credential.GUID = guid;
                 PreserveCredentialToken(credential, existingCredential);
                 Credential updated = await _Client.Credentials.UpdateAsync(credential, ctx.Token).ConfigureAwait(false);
@@ -1804,6 +1817,9 @@ namespace Switchboard.Core.Services
                 Credential? credential = await _Client.Credentials.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (credential == null) { await SendNotFound(ctx, "Credential not found").ConfigureAwait(false); return; }
 
+                if (await IsAdminUserAsync(ctx, credential.UserGUID).ConfigureAwait(false)
+                    && !await RequireAdminRightsAsync(ctx, "delete the credentials of an administrator").ConfigureAwait(false)) return;
+
                 await _Client.Credentials.DeleteByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "deleted credential " + credential.GUID);
                 CredentialsChanged?.Invoke();
@@ -1824,6 +1840,9 @@ namespace Switchboard.Core.Services
 
                 Credential? credential = await _Client.Credentials.GetByGuidAsync(guid, ctx.Token).ConfigureAwait(false);
                 if (credential == null) { await SendNotFound(ctx, "Credential not found").ConfigureAwait(false); return; }
+
+                if (await IsAdminUserAsync(ctx, credential.UserGUID).ConfigureAwait(false)
+                    && !await RequireAdminRightsAsync(ctx, "regenerate the credentials of an administrator").ConfigureAwait(false)) return;
 
                 Credential updated = await _Client.Credentials.RegenerateBearerTokenAsync(guid, ctx.Token).ConfigureAwait(false);
                 _Logging.Info(_Header + "regenerated credential " + updated.GUID);
@@ -2155,6 +2174,8 @@ namespace Switchboard.Core.Services
             {
                 if (!AuthenticateRequest(ctx)) { await SendUnauthorized(ctx).ConfigureAwait(false); return; }
                 if (!HasWriteAccess(ctx)) { await SendForbidden(ctx, "Read-only credentials cannot update settings").ConfigureAwait(false); return; }
+                // The settings hold the admin token, the database, and the addresses other secrets are sent to (7.4.1).
+                if (!await RequireAdminRightsAsync(ctx, "update settings").ConfigureAwait(false)) return;
 
                 if (_SwitchboardSettings == null)
                 {
@@ -2172,6 +2193,12 @@ namespace Switchboard.Core.Services
 
                 SwitchboardSettings? incoming = await ReadBody<SwitchboardSettings>(ctx).ConfigureAwait(false);
                 if (incoming == null) { await SendBadRequest(ctx, "Invalid request body").ConfigureAwait(false); return; }
+
+                // A body that leaves out the admin token, the database, or the TCP session history keeps the current ones
+                // (7.4.1): their defaults are the public token "sbadmin" and another database.
+                if (!BodySectionHas(ctx, "Management", "AdminToken")) incoming.Management.AdminToken = MaskValue;
+                if (!BodyHasProperty(ctx, "Database")) incoming.Database = _SwitchboardSettings.Database;
+                if (!BodyHasProperty(ctx, "TcpSessionHistory")) incoming.TcpSessionHistory = _SwitchboardSettings.TcpSessionHistory;
 
                 // GET /settings omits BlockedHeaders (it is enumerated through /headers), so a read-modify-write
                 // round trip must not clear it: the list is replaced only when the body includes it.

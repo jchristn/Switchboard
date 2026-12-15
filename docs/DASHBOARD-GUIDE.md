@@ -439,21 +439,40 @@ Policy badges:
    - **Listeners** - The HTTP listeners (by ID) the endpoint serves. None selected serves every HTTP listener. The checkboxes list this server's listeners; type an ID to add one that only another instance sharing the database runs (shown as "not on this server")
    - **Sticky sessions** and **Sticky Session Header**
    - **Block HTTP/1.0 requests**, **Include auth context header**, **Auth Context Header**, **Use global blocked headers**
-3. Optionally set policies on the **Policies** tab (see [Endpoint Policies](#endpoint-policies))
+3. Optionally set policies on the **Policies** tab (see [Endpoint Policies](#endpoint-policies)) and describe routes on the **API documentation** tab
 4. Click **Create**
 
 After creating, open the endpoint to add routes and attach origins.
 
 #### Endpoint Details
 
-Open an endpoint (row action **Edit routes**, or **View routes** for read-only users) to see its policy badges and four tabs:
+Open an endpoint (row action **Edit routes**, or **View routes** for read-only users) to see its policy badges and five tabs:
 
 - **URL Routes** - Add, edit, and delete routes
 - **Origin Servers** - Attach and detach origins
 - **Settings** - The general fields listed above
 - **Policies** - The policy editor
+- **API documentation** (7.4.1) - What the gateway OpenAPI document says about each route (see [API Documentation](#api-documentation-tab))
 
-Edits on the Settings and Policies tabs are saved together with **Save**; **Reset** discards them.
+Edits on the Settings, Policies, and API documentation tabs are saved together with **Save**; **Reset** discards them.
+
+#### API Documentation Tab
+
+Lists the endpoint's routes. Open one to describe it: summary, description, operation ID, tags, deprecated, and, in sections
+that open on their own, parameters, request body, and responses. Each body and parameter has either a **type and format** or
+a **JSON** schema. A JSON schema is stored as you write it, and can refer to a schema in **Settings**, **OpenAPI & Swagger**,
+**Reusable schemas** with `{ "$ref": "#/components/schemas/Name" }`. JSON that is not valid is marked, and saving waits until
+it is corrected.
+
+- **Documented** marks a route with a description. A route without one still appears in the document with a generated
+  summary.
+- **No matching route** marks a description whose method and pattern are not a route of the endpoint. It is left out of the
+  document; remove it, or add the route.
+- A new endpoint has no routes yet: enter the method and URL pattern to describe, then add the same route after creating the
+  endpoint.
+
+A saved change shows in the document within about 3 seconds, without a restart. It is served when **Enable OpenAPI** is on in
+**Settings**.
 
 #### Managing Routes
 
@@ -713,7 +732,7 @@ Sections:
   and retention, client capture, and the large body threshold. Out-of-range numbers are flagged before saving.
   Instance ID and recorder stripes need a restart; the rest apply live
 - **TCP session history** - Enable and retention days. Applies live
-- **OpenAPI & Swagger** - Enable OpenAPI and Swagger UI; title, version, and description
+- **OpenAPI & Swagger** - Enable OpenAPI and Swagger UI; title, version, and description; and **Reusable schemas** (7.4.1), a JSON object of named schemas that endpoint documentation can refer to
 - **Response cache store** - Where endpoints with response caching keep their entries: memory, PepperX, or Redis, with the connection fields. Restart required (see [CACHING.md](CACHING.md))
 - **Automatic TLS (ACME)** - Obtain and renew a listener's certificate from Let's Encrypt or another ACME service: directory URL, terms, contact email, host names (at most 100), endpoint host names, renewal window, HTTP-01 port and redirect, key type, external account binding, renewal information (ARI), and the challenge type. With **DNS-01** the DNS provider (Cloudflare, AWS Route 53, RFC 2136, or webhook) appears, then only the fields that provider uses (API token, access keys, name server and TSIG key, or webhook URL and token; secrets show as set and are kept unless replaced), and the propagation resolvers, timeout, check interval, record TTL, skip-check, and CNAME-following options. Wildcard host names are accepted with DNS-01. Restart required
 - **Certificates**, **On-demand TLS**, and **Internal CA** (7.4.0) - Per-name certificates: host names, the default issuer, issuer rules (pattern and issuer, in order), the most stored certificates, and the check interval; on-demand TLS (allowed names, ask URL and timeout, handshake timeout, issuance limits, refusal and failure cache times; a hint when no gate is set); the internal CA (name, permitted names, root, intermediate, and certificate validity). Shown when the server reports a `Certificates` section. Restart required (see [CERTIFICATES.md](CERTIFICATES.md))

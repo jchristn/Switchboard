@@ -357,7 +357,7 @@ namespace Test.Shared
                     for (int i = 0; i < 3; i++) V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false), "default");
                     for (int i = 0; i < 2; i++) V6IntKit.Status(200, await V6IntKit.SendUrlAsync(ListenerUrl(h, "loud", "/api/users"), HttpMethod.Get, null, null).ConfigureAwait(false), "loud");
                     for (int i = 0; i < 4; i++) V6IntKit.Status(200, await V6IntKit.SendUrlAsync(ListenerUrl(h, "quiet", "/api/users"), HttpMethod.Get, null, null).ConfigureAwait(false), "quiet");
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.RequestsAsync(svc, 9).ConfigureAwait(false);
                     Check.Equal(5L, svc.Written, "quiet listener default disabled history");
                     Check.Equal(4L, svc.Disabled, "quiet requests disabled");
 
@@ -378,7 +378,7 @@ namespace Test.Shared
                 {
                     RequestHistoryCaptureService svc = HistoryService(h);
                     for (int i = 0; i < 3; i++) V6IntKit.Status(200, await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false), "request");
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.RequestsAsync(svc, 3).ConfigureAwait(false);
                     Check.Equal(3L, svc.Written, "endpoint policy wins");
                 }),
                 Case(s, "MetricsAndSpanCarryListener", "A proxied request is counted with its listener label and its server span carries switchboard.listener.id", st =>

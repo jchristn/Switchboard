@@ -139,5 +139,13 @@ namespace Switchboard.Core.Policies
         /// rejects more with 400.
         /// </summary>
         List<ResponseRule> ResponseRules { get; set; }
+
+        /// <summary>
+        /// OpenAPI documentation of the endpoint's routes, by HTTP method and URL pattern (stored with the policies since
+        /// 7.4.1). Used only to build the gateway's OpenAPI document; it never changes how a request is handled. An entry
+        /// that matches no route of the endpoint is reported with the validation warning <c>OpenApiRouteNotFound</c>. Never
+        /// null.
+        /// </summary>
+        OpenApiEndpointMetadata OpenApiDocumentation { get; set; }
     }
 }

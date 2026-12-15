@@ -357,20 +357,9 @@ namespace Test.Shared
                     for (int i = 0; i < 3; i++) Check.Equal(200, (await Bearer(h, "GET", "/origins", deploy).ConfigureAwait(false)).Status, "deploy origins");
                     Check.Equal(200, (await Bearer(h, "GET", "/endpoints", audit).ConfigureAwait(false)).Status, "audit endpoints");
                     Check.Equal(404, (await Bearer(h, "GET", "/origins/" + Guid.NewGuid(), audit).ConfigureAwait(false)).Status, "audit missing origin");
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.ManagementAsync(svc, 8).ConfigureAwait(false);
 
-                    // A call is recorded after its response is sent, so the last one can reach the queue after the
-                    // flush above: wait until all five calls are stored before reading the breakdown.
                     Resp byPrincipal = await Mgmt(h, "GET", "/management-history/breakdown?groupBy=principal").ConfigureAwait(false);
-                    for (int attempt = 0; attempt < 100; attempt++)
-                    {
-                        JsonArray seen = JsonNode.Parse(byPrincipal.Body)?["rows"]?.AsArray() ?? new JsonArray();
-                        long stored = seen.Where(r => (string?)r?["key"] == "deploy-bot" || (string?)r?["key"] == "audit-bot").Sum(r => (long)r!["total"]!);
-                        if (byPrincipal.Status != 200 || stored >= 5) break;
-                        await Task.Delay(100).ConfigureAwait(false);
-                        await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
-                        byPrincipal = await Mgmt(h, "GET", "/management-history/breakdown?groupBy=principal").ConfigureAwait(false);
-                    }
                     Check.Equal(200, byPrincipal.Status, byPrincipal.Body);
                     JsonNode p = JsonNode.Parse(byPrincipal.Body)!;
                     Check.Equal("principal", (string)p["groupBy"]!, "groupBy");
@@ -415,7 +404,7 @@ namespace Test.Shared
                     string session = (string)JsonNode.Parse(login.Body)!["Token"]!;
                     Check.Equal(200, (await Bearer(h, "GET", "/endpoints", session).ConfigureAwait(false)).Status, "session");
 
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.ManagementAsync(svc, 10).ConfigureAwait(false);
                     List<ManagementHistoryRecord> rows = await All(h).ConfigureAwait(false);
 
                     ManagementHistoryRecord admin = rows.First(r => r.RequestPath == Base + "/origins" && r.AuthMethod == "AdminToken");
@@ -482,11 +471,11 @@ namespace Test.Shared
                     await Mgmt(h, "GET", "/endpoints").ConfigureAwait(false);
                     await Send(h, "OPTIONS", Base + "/origins", null).ConfigureAwait(false);
                     await Mgmt(h, "GET", "/origins").ConfigureAwait(false);
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.ManagementAsync(svc, 1, 4).ConfigureAwait(false);
                     List<ManagementHistoryRecord> rows = await All(h).ConfigureAwait(false);
                     Check.Equal(1, rows.Count, "only GET /origins: " + String.Join(", ", rows.Select(r => r.HttpMethod + " " + r.RequestPath)));
                     Check.Equal(Base + "/origins", rows[0].RequestPath, "origins");
-                    Check.True(svc.Excluded >= 5, "excluded counted: " + svc.Excluded);
+                    await HistoryWait.ManagementAsync(svc, 1, 5).ConfigureAwait(false); // the listing above is excluded too
                 }),
                 Int(s, "AdminOnly", "Every management-history route: 401 without credentials, 403 for a non-admin and for an admin's read-only credential, 200 for an admin credential", null, async h =>
                 {
@@ -527,7 +516,7 @@ namespace Test.Shared
                     await CreateCredential(h, userGuid, "masked-cred", false).ConfigureAwait(false);
                     await Mgmt(h, "PUT", "/users/" + userGuid + "/password", new { Password = "user-secret-2" }).ConfigureAwait(false);
                     Check.Equal(200, (await Send(h, "POST", Base + "/login", "{\"Username\":\"maskme\",\"Password\":\"user-secret-2\"}").ConfigureAwait(false)).Status, "login");
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.ManagementAsync(svc, 4).ConfigureAwait(false);
                     List<ManagementHistoryRecord> rows = await All(h).ConfigureAwait(false);
 
                     ManagementHistoryRecord create = rows.First(r => r.HttpMethod == "POST" && r.RequestPath == Base + "/users");
@@ -550,7 +539,7 @@ namespace Test.Shared
                 {
                     ManagementHistoryCaptureService svc = Service(h);
                     await Mgmt(h, "POST", "/users", new { Username = "nobody1", Email = "n1@example.com", FirstName = "N", LastName = "B", Active = true }).ConfigureAwait(false);
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.ManagementAsync(svc, 1).ConfigureAwait(false);
                     List<ManagementHistoryRecord> rows = await All(h).ConfigureAwait(false);
                     ManagementHistoryRecord create = rows.First(r => r.HttpMethod == "POST" && r.RequestPath == Base + "/users");
                     Check.True(create.RequestBody == null, "not stored");
@@ -561,7 +550,7 @@ namespace Test.Shared
                     ManagementHistoryCaptureService svc = Service(h);
                     for (int i = 0; i < 3; i++) await Mgmt(h, "GET", "/origins").ConfigureAwait(false);
                     await Send(h, "GET", Base + "/origins", null).ConfigureAwait(false);
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.ManagementAsync(svc, 4).ConfigureAwait(false);
                     await h.Daemon!.Client.ManagementHistory.CreateManyAsync(new List<ManagementHistoryRecord> { Rec(DateTime.UtcNow.AddDays(-10), "GET", "/old", 200, "old", "Session") }).ConfigureAwait(false);
 
                     JsonNode stats = JsonNode.Parse((await Mgmt(h, "GET", "/management-history/stats").ConfigureAwait(false)).Body)!;
@@ -601,7 +590,7 @@ namespace Test.Shared
                     Check.Equal(200, put.Status, "put: " + put.Body);
                     Check.False(h.Settings.ManagementHistory.Enable, "applied");
                     Check.Equal(7, svc.Settings.RetentionDays, "live object updated");
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.ManagementAsync(svc, 1).ConfigureAwait(false);
                     long before = svc.Written;
                     for (int i = 0; i < 3; i++) await Mgmt(h, "GET", "/origins").ConfigureAwait(false);
                     Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
@@ -610,7 +599,7 @@ namespace Test.Shared
                     settings["ManagementHistory"]!["Enable"] = true;
                     Check.Equal(200, (await Mgmt(h, "PUT", "/settings", settings.ToJsonString()).ConfigureAwait(false)).Status, "re-enable");
                     await Mgmt(h, "GET", "/origins").ConfigureAwait(false);
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.ManagementAsync(svc, before + 1).ConfigureAwait(false);
                     Check.True(svc.Written > before, "recording again");
                 }),
                 Int(s, "OpenApi", "The OpenAPI document describes the management-history routes and ManagementHistoryRecord", null, async h =>

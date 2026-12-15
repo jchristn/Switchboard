@@ -213,7 +213,7 @@ namespace Switchboard.Core.Services
             _Accepting = false;
 
             // Requests in flight answer with Connection: close, since their connections end after this response.
-            foreach (HttpContextBase active in _Active.Keys) active.Request.Keepalive = false;
+            foreach (HttpContextBase active in _Active.Keys) CloseAfterResponse(active);
 
             try
             {
@@ -255,6 +255,21 @@ namespace Switchboard.Core.Services
             _Webserver?.Dispose();
             _Webserver = null;
             _Connections.Dispose();
+        }
+
+        #endregion
+
+        #region Internal-Methods
+
+        /// <summary>
+        /// Answer a request in flight with <c>Connection: close</c>. A request that ended in the meantime is left alone: the
+        /// web server has cleared its context by then, so <c>Request</c> is null (7.4.1).
+        /// </summary>
+        /// <param name="ctx">HTTP context. Cannot be null.</param>
+        internal static void CloseAfterResponse(HttpContextBase ctx)
+        {
+            HttpRequestBase? request = ctx.Request;
+            if (request != null) request.Keepalive = false;
         }
 
         #endregion

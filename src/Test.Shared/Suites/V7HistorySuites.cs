@@ -183,7 +183,7 @@ namespace Test.Shared
                 {
                     ApiEndpoint ep = new ApiEndpoint { Identifier = "batched" };
                     for (int i = 0; i < 250; i++) Check.True(svc.Submit(Context(svc, ep, 200)), "queued " + i);
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.RequestsAsync(svc, 40).ConfigureAwait(false);
                     Check.Equal(250L, svc.Written, "written");
                     Check.Equal(0L, svc.Dropped, "dropped");
                     Check.Equal(250L, await db.Client.RequestHistory.CountAsync().ConfigureAwait(false), "rows");
@@ -526,7 +526,7 @@ namespace Test.Shared
                         V6Response r = await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false);
                         Check.Equal(200, r.Status, "status");
                     }
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.RequestsAsync(svc, 400).ConfigureAwait(false);
                     Check.True(svc.Written >= 120 && svc.Written <= 280, "written " + svc.Written + " of 400");
                     Check.Equal(400L, svc.Written + svc.SampledOut, "every request decided once");
                 }),
@@ -547,7 +547,7 @@ namespace Test.Shared
                     for (int i = 0; i < 10; i++) await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false);
                     h.Origins[0].ForcedStatusCode = 503;
                     for (int i = 0; i < 10; i++) await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false);
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.RequestsAsync(svc, 20).ConfigureAwait(false);
                     Check.Equal(0L, svc.Written, "nothing written");
                     Check.Equal(20L, svc.Disabled, "all disabled");
                 }),
@@ -555,7 +555,7 @@ namespace Test.Shared
                 {
                     RequestHistoryCaptureService svc = Service(h);
                     for (int i = 0; i < 25; i++) await V6IntKit.GetAsync(h, "/api/users").ConfigureAwait(false);
-                    Check.True(await svc.FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                    await HistoryWait.RequestsAsync(svc, 25).ConfigureAwait(false);
                     Check.Equal(25L, svc.Written, "all written");
                 }),
             };

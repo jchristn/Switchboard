@@ -769,3 +769,24 @@
   font-weight: 600;
   color: var(--color-text-secondary);
 }
+
+/* OpenAPI documentation editor (7.4.1): one collapsible row per route, parameter, response, and media type. */
+.pol-doc-route {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.pol-doc-item {
+  background-color: var(--color-bg-secondary);
+}
+
+.pol-doc-method {
+  flex: 0 0 auto;
+  inline-size: auto;
+}
+
+.pol-json-error {
+  color: var(--color-danger);
+}

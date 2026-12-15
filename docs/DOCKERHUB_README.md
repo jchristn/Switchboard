@@ -26,6 +26,9 @@ standalone binary, or as these containers.
 
 ## What's inside
 
+New in v7.4.1: describe each route for the OpenAPI document in the dashboard or through the management API, with full JSON
+schemas and no restart; plus fixes for learned affinity and origin drain.
+
 New in v7.4.0:
 
 - Forward authentication to an external service (Authelia, oauth2-proxy, Authentik) and HTTP Basic authentication
@@ -149,7 +152,7 @@ Run the server on its own:
 ```bash
 docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
-  jchristn77/switchboard:v7.4.0
+  jchristn77/switchboard:v7.4.1
 ```
 
 Port 8000 is the gateway (the HTTP listener in `Listeners.Http`). Port 9000 is the management API, OpenAPI,
@@ -235,6 +238,7 @@ so adding or changing one needs a restart.
 
 ## Tags
 
+- `v7.4.1`: OpenAPI documentation through the dashboard and management API, live without a restart, with full JSON schemas; fixes for learned affinity and origin drain
 - `v7.4.0`: forward and Basic authentication, match expressions, history redaction, a Prometheus endpoint, hash and first-available load balancing, DNS SRV discovery, waiting for an origin, DNS-01 wildcard certificates, ACME Renewal Information, certificates per host name with on-demand TLS and an internal CA, static responses, redirects, and response rules, and the `proxy` and `validate` commands
 - `v7.2.0`: shared session affinity across replicas from a host-supplied store, one drain deadline including WebSockets, response mode by content type and streamed transforms, larger inspection limits with a memory budget, 250 ms health checks
 - `v7.1.0`: hooks and lifecycle for applications that embed the library, inbound PROXY protocol v2 on TCP listeners, request history tags, and a `HEAD` fix

@@ -569,6 +569,14 @@ serialized). User guide: `docs/CERTIFICATES.md`; local stack: `Docker/tls-local/
   probes with SNI against real listeners, on-demand through the internal CA and through Pebble, the ask URL, two
   instances on one database, HTTP/2, the routes).
 
+**OpenAPI documentation (v7.4.1)** - `OpenApiDocumentation` is an endpoint policy (`IEndpointPolicies`, stored in
+`policies_json`, in the reload signature). `OpenApiService` builds the gateway document on request and caches it;
+`InvalidateDocument` is called on reload and settings changes. `Schema` (media type, parameter) and `OpenApi.Schemas` are
+`JsonObject` values written to the document verbatim; `OpenApiSchemaReader` rejects duplicate properties.
+`OpenApiDocumentationValidator` raises the warnings `OpenApiRouteNotFound` and `OpenApiSchemaNotFound`. In the dashboard,
+documentation and schemas bypass key camel-casing and keep exact numbers (`src/utils/exactJson.js`, opaque paths in
+`src/utils/api.js`). Suites: `V741Unit_OpenApi`, `V741Int_OpenApi`.
+
 ### Configuration
 
 Settings are configured via JSON files (typically `sb.json`) or programmatically via `SwitchboardSettings`.
@@ -1016,9 +1024,9 @@ gateway-only (the management API rejects them); credential/user changes through 
 7. **Authentication** (authenticated routes): API key, then JWT, then Basic, then forward auth (7.4.0), then the
    optional callback; or the callback alone. Failure → 401 `AuthenticationFailed` / `TokenExpired` (with
    `WWW-Authenticate` for JWT and Basic); with forward auth enabled its answer instead (relayed denial, 503
-   unreachable, 504 timeout); a callback result with
-   authentication Success and authorization Denied → 403 `Forbidden` only with `Callbacks.LegacyDenialStatus`
-   `DistinguishForbidden` (default `AlwaysUnauthorized` keeps the OR semantics)
+   unreachable, 504 timeout); the callback's authentication
+   and authorization must both be Success; authentication Success with authorization Denied → 403 `Forbidden` with
+   `Callbacks.LegacyDenialStatus` `DistinguishForbidden`, 401 with the default `AlwaysUnauthorized`
 7a. **Decision hook** (v7.1.0, `GatewayService.DecisionHook.cs`): when the endpoint's `Hooks.DecisionHandler` names a
    key, `RunDecisionHookAsync` builds a `GatewayDecisionContext` (copies of headers, query, route parameters) and calls
    `Callbacks.DecideRequest` with the request token linked to the hook timeout (`Hooks.DecisionTimeoutMs`, else

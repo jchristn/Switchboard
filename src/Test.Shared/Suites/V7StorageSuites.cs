@@ -331,6 +331,20 @@ namespace Test.Shared
                     AnalyticsStorageService service = new AnalyticsStorageService(db.Driver, new SwitchboardSettings(), null);
                     service.ChunkRows = 25;
                     AnalyticsStorageMeasurement m = await service.MeasureAsync().ConfigureAwait(false);
+                    long tables = 0;
+                    if (db.IsPostgres)
+                    {
+                        // Autovacuum can add a free space or visibility map page to a table at any time, so the sizes are
+                        // compared with a measurement during which the tables did not change.
+                        for (int attempt = 0; ; attempt++)
+                        {
+                            tables = await TableBytesAsync(db).ConfigureAwait(false);
+                            m = await service.MeasureAsync().ConfigureAwait(false);
+                            if (await TableBytesAsync(db).ConfigureAwait(false) == tables) break;
+                            Check.True(attempt < 20, "the tables stopped growing");
+                            await Task.Delay(250).ConfigureAwait(false);
+                        }
+                    }
 
                     AnalyticsStorageGroupMeasurement rh = M(m, StorageGroupEnum.RequestHistory);
                     Check.Equal(await db.ScalarRawAsync("SELECT COUNT(*) FROM request_history").ConfigureAwait(false), rh.Rows, "request history rows");
@@ -360,7 +374,6 @@ namespace Test.Shared
                         Check.Equal("Postgres", m.DatabaseType, "type");
                         Check.False(m.Estimated, "measured per table");
                         Check.True(m.UnusedBytes == null && m.FreeDiskBytes == null && m.DiskBytes == null, "no file figures");
-                        long tables = await db.ScalarRawAsync("SELECT SUM(pg_total_relation_size(c.oid))::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = current_schema()").ConfigureAwait(false);
                         Check.Equal(tables, groupBytes, "groups are the tables' sizes");
                         Check.True(groupBytes <= m.DatabaseBytes, "tables within the database");
                     }
@@ -489,6 +502,11 @@ namespace Test.Shared
             AnalyticsStorageGroup? g = r.Groups.FirstOrDefault(x => x.Group == group);
             Check.True(g != null, "group " + group);
             return g!;
+        }
+
+        private static Task<long> TableBytesAsync(TempDatabase db)
+        {
+            return db.ScalarRawAsync("SELECT SUM(pg_total_relation_size(c.oid))::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = current_schema()");
         }
 
         private static AnalyticsStorageGroupMeasurement M(AnalyticsStorageMeasurement m, StorageGroupEnum group)

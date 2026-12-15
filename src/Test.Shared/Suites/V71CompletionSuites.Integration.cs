@@ -446,6 +446,8 @@ namespace Test.Shared
                     };
                     for (int i = 0; i < 5; i++) Check.Equal(200, await StatusAsync(h.Url("/api/users"), null, null).ConfigureAwait(false), "proxied");
                     CompletionDispatcher d = Dispatcher(h.Daemon);
+                    // The summary is queued after the response is sent, so the last one may not be in the queue yet.
+                    await V6IntKit.WaitUntilAsync(() => Volatile.Read(ref calls) >= 5, 10000).ConfigureAwait(false);
                     Check.True(await d.DrainAsync(TimeSpan.FromSeconds(10)).ConfigureAwait(false), "drained");
                     Check.Equal(5, calls, "one call per request");
                     Check.True(d.Failed >= 5, "failures counted");
@@ -474,6 +476,8 @@ namespace Test.Shared
                         Check.Equal(100, d.Capacity, "capacity from Callbacks.CompletionQueueCapacity");
                         Check.True(d.DroppedRequests > 0, "drops counted");
                         gate.Set();
+                        // The summary is queued (or dropped) after the response is sent, so the last ones may still be on their way.
+                        await V6IntKit.WaitUntilAsync(() => Volatile.Read(ref delivered) + d.DroppedRequests >= total, 30000).ConfigureAwait(false);
                         Check.True(await d.DrainAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "drained");
                         Check.Equal((long)total, delivered + d.DroppedRequests, "exactly one summary or one counted drop per request");
                     }),

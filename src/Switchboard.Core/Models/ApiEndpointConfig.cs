@@ -438,6 +438,18 @@ namespace Switchboard.Core.Models
         }
 
         /// <summary>
+        /// OpenAPI documentation of the endpoint's routes (7.4.1), by HTTP method and URL pattern, in the same form as
+        /// <see cref="ApiEndpoint.OpenApiDocumentation"/> in the settings file. Used only to build the gateway's OpenAPI
+        /// document. Stored with the policies (<c>policies_json</c>). An entry that matches no route of the endpoint is
+        /// reported with the validation warning <c>OpenApiRouteNotFound</c>. Null sets empty documentation. Never null.
+        /// </summary>
+        public OpenApiEndpointMetadata OpenApiDocumentation
+        {
+            get => _OpenApiDocumentation;
+            set => _OpenApiDocumentation = value ?? new OpenApiEndpointMetadata();
+        }
+
+        /// <summary>
         /// Identifiers of the HTTP listeners (<c>Listeners.Http[].Id</c>) this endpoint serves. Empty (the default) serves
         /// every HTTP listener. A listener this instance does not have is not an error: the endpoint is inactive on such an
         /// instance. Stored in the <c>listeners</c> column. At most 64 entries
@@ -481,6 +493,7 @@ namespace Switchboard.Core.Models
         private EndpointHooksPolicy _Hooks = new EndpointHooksPolicy();
         private LoadBalancingKeyPolicy _LoadBalancingKey = new LoadBalancingKeyPolicy();
         private List<ResponseRule> _ResponseRules = new List<ResponseRule>();
+        private OpenApiEndpointMetadata _OpenApiDocumentation = new OpenApiEndpointMetadata();
         private List<string> _Listeners = new List<string>();
 #nullable restore
 

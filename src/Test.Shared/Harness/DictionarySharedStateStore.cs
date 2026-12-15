@@ -68,6 +68,11 @@ namespace Test.Shared.Harness
         }
 
         /// <summary>
+        /// Runs at the start of every <see cref="DeleteAsync"/>, before the value is removed. Null (the default) runs nothing.
+        /// </summary>
+        public Func<Task>? BeforeDelete { get; set; } = null;
+
+        /// <summary>
         /// Operations attempted, including failed ones and pings.
         /// </summary>
         public int Operations => Volatile.Read(ref _Operations);
@@ -81,6 +86,11 @@ namespace Test.Shared.Harness
         /// <see cref="SetAsync"/> calls.
         /// </summary>
         public int Sets => Volatile.Read(ref _Sets);
+
+        /// <summary>
+        /// <see cref="RefreshAsync"/> calls.
+        /// </summary>
+        public int Refreshes => Volatile.Read(ref _Refreshes);
 
         /// <summary>
         /// <see cref="IncrementAsync"/> calls.
@@ -111,6 +121,7 @@ namespace Test.Shared.Harness
         private int _Operations;
         private int _Gets;
         private int _Sets;
+        private int _Refreshes;
         private int _Increments;
         private int _Deletes;
         private int _DisposeCount;
@@ -187,6 +198,20 @@ namespace Test.Shared.Harness
         }
 
         /// <inheritdoc />
+        public async Task<bool> RefreshAsync(string key, TimeSpan timeToLive, CancellationToken token = default)
+        {
+            ArgumentNullException.ThrowIfNull(key);
+            Interlocked.Increment(ref _Refreshes);
+            await BeginAsync(token).ConfigureAwait(false);
+            lock (_Lock)
+            {
+                if (!TryRead(key, out Entry? entry)) return false;
+                _Entries[key] = new Entry(entry!.Value, _Clock().Add(timeToLive).Ticks);
+                return true;
+            }
+        }
+
+        /// <inheritdoc />
         public async Task<bool> SetIfAbsentAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default)
         {
             ArgumentNullException.ThrowIfNull(key);
@@ -228,6 +253,8 @@ namespace Test.Shared.Harness
             ArgumentNullException.ThrowIfNull(key);
             Interlocked.Increment(ref _Deletes);
             await BeginAsync(token).ConfigureAwait(false);
+            Func<Task>? before = BeforeDelete;
+            if (before != null) await before().ConfigureAwait(false);
             lock (_Lock)
             {
                 bool existed = TryRead(key, out _);

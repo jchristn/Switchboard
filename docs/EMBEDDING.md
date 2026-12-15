@@ -277,6 +277,7 @@ The contract a host store must keep:
 | `SetIfAbsentAsync` | Writes only when the key is absent or expired; returns whether it wrote |
 | `IncrementAsync` | A missing counter starts at zero and gets the time-to-live; later increments keep the expiry set when it was created (it is not extended). A value that is not an integer is a failure |
 | `DeleteAsync` | Returns whether a value was deleted |
+| `RefreshAsync` | 7.4.1, optional. Gives an existing key a new time-to-live and returns whether it existed; must never create the key. The default implementation calls `GetAsync` and then `SetAsync`, which can bring back a key deleted in between, so implement it (Redis `PEXPIRE`) when several instances share the store |
 | Thread safety | Called concurrently from many requests and from background writes |
 | Eviction | The store may evict any entry at any time; an evicted entry is a miss, never an error |
 | Keys and values | Keys are at most 200 characters and contain only digests and identifiers (`rl\|...`, `aff\|...`; client values only as SHA-256 digests). Affinity values are at most 512 characters (an origin identifier, possibly `origin@address`). The daemon adds no key prefix to a host store: a host that shares one keyspace between deployments prefixes keys itself |
@@ -326,6 +327,9 @@ public interface IKeyValueClient
     /// <summary>Set an expiry on a key that has none; true when set.</summary>
     Task<bool> ExpireIfNoExpiryAsync(string key, TimeSpan ttl, CancellationToken token);
 
+    /// <summary>Set the expiry of a key that exists, replacing the one it has; true when set.</summary>
+    Task<bool> ExpireAsync(string key, TimeSpan ttl, CancellationToken token);
+
     /// <summary>Delete a value; true when one was deleted.</summary>
     Task<bool> DeleteAsync(string key, CancellationToken token);
 
@@ -372,6 +376,10 @@ public sealed class KeyValueSharedStateStore : ISharedStateStore
     /// <inheritdoc />
     public Task SetAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default)
         => _Client.SetAsync(Prefix + key, value, timeToLive, token);
+
+    /// <inheritdoc />
+    public Task<bool> RefreshAsync(string key, TimeSpan timeToLive, CancellationToken token = default)
+        => _Client.ExpireAsync(Prefix + key, timeToLive, token);
 
     /// <inheritdoc />
     public Task<bool> SetIfAbsentAsync(string key, string value, TimeSpan timeToLive, CancellationToken token = default)
@@ -684,7 +692,7 @@ Every member is optional. With none assigned, Switchboard behaves exactly like t
 
 | Member | Type | Default | Purpose |
 |---|---|---|---|
-| `AuthenticateAndAuthorize` | `Func<HttpContextBase, Task<AuthContext>>` | `null` | The legacy authentication callback, for routes in an endpoint's `Authenticated` group. Unchanged since 7.0 |
+| `AuthenticateAndAuthorize` | `Func<HttpContextBase, Task<AuthContext>>` | `null` | The legacy authentication callback, for routes in an endpoint's `Authenticated` group. Both results must be `Success` |
 | `LegacyDenialStatus` | `LegacyDenialStatusEnum` | `AlwaysUnauthorized` | How a denial from `AuthenticateAndAuthorize` is answered; see [Telling 401 from 403](#telling-401-from-403-in-the-legacy-callback) |
 | `DecideRequest` | `Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>` | `null` | The [decision hook](#the-decision-hook), for endpoints whose `Hooks.DecisionHandler` names a key with no `DecisionHandlers` entry, and for unmatched requests |
 | `DecisionHandlers` | `IDictionary<string, Func<GatewayDecisionContext, CancellationToken, Task<GatewayDecision>>>` | empty | Decision hooks by key (v7.2.0); the entry under an endpoint's `Hooks.DecisionHandler` runs instead of `DecideRequest` |
@@ -936,8 +944,8 @@ timeout; keep such routes short, as the sample does by bounding its waits.
 
 ### Telling 401 from 403 in the legacy callback
 
-`AuthenticateAndAuthorize` returns both an authentication and an authorization result, and by default any failure
-is answered 401. With `LegacyDenialStatus = LegacyDenialStatusEnum.DistinguishForbidden`, a result whose
+`AuthenticateAndAuthorize` returns both an authentication and an authorization result. The request is allowed only when
+both are `Success`, which is also what each starts as. By default any failure is answered 401. With `LegacyDenialStatus = LegacyDenialStatusEnum.DistinguishForbidden`, a result whose
 authentication succeeded and whose authorization was denied is answered 403 `Forbidden`. Every other failure stays
 401. When an endpoint has both the legacy callback (on an `Authenticated` route) and a decision handler, the legacy
 callback runs first, a denial ends the request, and the hook sees the allowed result in `LegacyAuth`.

@@ -425,17 +425,7 @@
         {
             _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             ArgumentNullException.ThrowIfNull(options);
-            _Options = new SwitchboardHostOptions
-            {
-                AutoStart = options.AutoStart,
-                SeedDefaultAdmin = options.SeedDefaultAdmin,
-                PersistGeneratedSecrets = options.PersistGeneratedSecrets,
-                SettingsFilePath = options.SettingsFilePath,
-                SharedStateStore = options.SharedStateStore,
-                LearnedAffinityStore = options.LearnedAffinityStore,
-                SharedStateStoreTimeoutMs = options.SharedStateStoreTimeoutMs,
-                DnsProvider = options.DnsProvider
-            };
+            _Options = options.Copy();
             _HistoryCleanupPacer.PressureSource = HistoryWriterQueueFill;
 
             try
@@ -479,6 +469,7 @@
                     _Readiness.BeginShutdown();
                     StopListeners();
 
+                    if (_ConfigurationReloadService != null) _ConfigurationReloadService.ConfigurationChanged = null;
                     _ConfigurationReloadService?.Dispose();
                     _ConfigurationReloadService = null;
 
@@ -864,6 +855,14 @@
             _GatewayService?.SetCallbacks(callbacks);
             Switchboard.Core.Tcp.TcpProxyService tcpProxy = _TcpProxy;
             if (tcpProxy != null) tcpProxy.Callbacks = callbacks;
+        }
+
+        // After PUT /settings: start the loops it switched on, and rebuild the OpenAPI document with the new metadata and
+        // schemas at the next request.
+        private void OnSettingsApplied()
+        {
+            StartLoopsInUse();
+            _OpenApiService?.InvalidateDocument();
         }
 
         // E2.4: start the background loops of what is switched on now. Each start is idempotent, so this runs at start and
@@ -1337,9 +1336,11 @@
                 && _Settings.Endpoints.Exists(e => e != null && e.Affinity.Cookie.Enabled))
                 _Logging.Warn(_Header + "AffinityCookieSecret is not set; affinity cookies use a per-process key and will not survive a restart or be shared across instances");
 
+            // The gateway's OpenAPI document follows the running configuration: a reload that changed something marks it stale.
             _OpenApiService = new OpenApiService(
                 _Settings,
                 _Logging);
+            _ConfigurationReloadService.ConfigurationChanged = _OpenApiService.InvalidateDocument;
 
             if (_Client != null)
             {
@@ -1549,7 +1550,7 @@
                 _Settings, _DatabaseDriver, _AnalyticsFlush.InstanceId, collector.Collect, _Logging);
             Switchboard.Core.Analytics.AnalyticsGaugeSampler storageSampler = _AnalyticsSampler;
             storage.MeasureInBackground = () => storageSampler.IsSharedSampler;
-            if (_ManagementService != null) _ManagementService.SettingsApplied = StartLoopsInUse;
+            if (_ManagementService != null) _ManagementService.SettingsApplied = OnSettingsApplied;
             StartLoopsInUse();
             if (_AnalyticsQuery != null)
             {

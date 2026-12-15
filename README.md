@@ -347,7 +347,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 
 This table reflects the publicly documented capabilities of each project as of late 2026 and is meant as a
 starting point. Check each project's documentation for your version. Switchboard's own column lists only
-what ships in v7.4.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
+what ships in v7.4.1; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
 
 ---
 
@@ -383,7 +383,7 @@ Switchboard is a good fit for:
 
 ## What It Doesn't Do
 
-As of v7.4.0, Switchboard does not include:
+As of v7.4.1, Switchboard does not include:
 
 **Protocols**
 
@@ -418,8 +418,8 @@ As of v7.4.0, Switchboard does not include:
 - Service discovery from Consul or the Kubernetes API. Origins can be discovered through
   [DNS addresses and SRV records](docs/LOAD_BALANCING.md#origins-discovered-from-dns-srv)
 - Service mesh control planes
-- Detailed OpenAPI route descriptions for endpoints created through the management API or dashboard; they can be set in
-  `sb.json` or in code ([OpenAPI Documentation](#openapi-documentation))
+- Writing OpenAPI descriptions for you: it documents the routes it proxies from what you enter, and does not read or merge
+  the OpenAPI documents of your origins
 
 ---
 
@@ -445,10 +445,10 @@ Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v7.4.0
+docker pull jchristn77/switchboard:v7.4.1
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v7.4.0
+docker pull jchristn77/switchboard-ui:v7.4.1
 ```
 
 Docker images:
@@ -755,7 +755,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.4.0
+Switchboard Server v7.4.1
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/
@@ -1017,7 +1017,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v7.4.0
+  jchristn77/switchboard:v7.4.1
 ```
 
 #### Container Health Check
@@ -1600,7 +1600,17 @@ Switchboard can automatically generate OpenAPI 3.0.3 documentation for your prox
     "Tags": [
       { "Name": "Users", "Description": "User management operations" },
       { "Name": "Products", "Description": "Product catalog operations" }
-    ]
+    ],
+    "Schemas": {
+      "User": {
+        "type": "object",
+        "required": ["id", "email"],
+        "properties": {
+          "id": { "type": "integer", "format": "int64" },
+          "email": { "type": "string", "format": "email" }
+        }
+      }
+    }
   },
   "Endpoints": [...]
 }
@@ -1645,7 +1655,12 @@ Document individual routes with detailed metadata on each endpoint:
                 }
               ],
               "Responses": {
-                "200": { "Description": "User found successfully" },
+                "200": {
+                  "Description": "User found successfully",
+                  "Content": {
+                    "application/json": { "Schema": { "$ref": "#/components/schemas/User" } }
+                  }
+                },
                 "404": { "Description": "User not found" }
               }
             }
@@ -1660,7 +1675,12 @@ Document individual routes with detailed metadata on each endpoint:
                 "Required": true,
                 "Content": {
                   "application/json": {
-                    "SchemaType": "object"
+                    "Schema": {
+                      "type": "object",
+                      "required": ["email"],
+                      "properties": { "email": { "type": "string", "format": "email" } }
+                    },
+                    "Example": { "email": "ada@example.com" }
                   }
                 }
               },
@@ -1678,12 +1698,21 @@ Document individual routes with detailed metadata on each endpoint:
 }
 ```
 
-Write the method and URL pattern under `Routes` exactly as they appear in the endpoint's `ParameterizedUrls`; an entry that
-matches no route is ignored. Body schemas are described by type, format, and example, without property lists.
+The same `OpenApiDocumentation` object can be set in `sb.json`, in code when embedding, through the management API
+(`POST` and `PUT /endpoints`, see [REST_API.md](docs/REST_API.md#openapiendpointmetadata)), or on the **API documentation**
+tab of an endpoint in the dashboard.
 
-The document is generated at startup. `OpenApiDocumentation` is read from `sb.json` (or set in code when embedding), not
-through the management API. Routes added through the management API or the dashboard appear after a restart, with the
-auto-generated description below.
+- Write the URL pattern under `Routes` exactly as it appears in the endpoint's route. An entry that matches no route is
+  left out of the document, and validation reports it as the warning `OpenApiRouteNotFound`.
+- `Schema` (on a media type or a parameter) is a JSON Schema object, written to the document as given: `properties`,
+  `required`, `items`, `enum`, `allOf`, and so on. Switchboard does not check its keywords; OpenAPI 3.0.3 defines them.
+  Without `Schema`, the schema is built from `SchemaType` and `SchemaFormat`.
+- `OpenApi.Schemas` holds reusable schemas. Refer to one with `{ "$ref": "#/components/schemas/User" }`; a reference to a
+  name that is not there is reported as the warning `OpenApiSchemaNotFound`.
+
+The document follows the running configuration. A change to an endpoint, a route, or its documentation made through the
+management API or the dashboard shows in it without a restart, when the change reaches the gateway: within about 3 seconds.
+Changes to `OpenApi.DocumentPath`, `OpenApi.EnableSwaggerUi`, and `OpenApi.SwaggerUiPath` need a restart.
 
 #### Auto-Generated Documentation
 

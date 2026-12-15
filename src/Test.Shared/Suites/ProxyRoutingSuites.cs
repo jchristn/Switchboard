@@ -212,7 +212,7 @@ namespace Test.Shared
                 if (_Disposed) return;
                 _Disposed = true;
 
-                try { _Daemon?.Dispose(); } catch (Exception) { }
+                _Daemon?.Dispose();
                 foreach (OriginHost origin in _Origins)
                 {
                     try { origin.Dispose(); } catch (Exception) { }

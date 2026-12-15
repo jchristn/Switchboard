@@ -71,8 +71,9 @@ namespace Test.Shared
                                 Check.Equal("https://app.example", Header(resp, "Access-Control-Allow-Origin"), "CORS applied");
                                 Check.True(Header(resp, "x-sb-origin-id") == null, "no origin");
                             }
+                            // The metric is recorded after the response is sent, so wait while the listener still listens.
+                            Check.True(await WaitSeenAsync(seen, "robots|Respond|200", ct).ConfigureAwait(false), "telemetry: " + Joined(seen));
                         }
-                        Check.True(await WaitSeenAsync(seen, "robots|Respond|200", ct).ConfigureAwait(false), "telemetry: " + Joined(seen));
                         Check.Equal(0, h.Origins.Sum(o => o.RequestCount), "no origin request");
                     }
                 }),
@@ -256,8 +257,9 @@ namespace Test.Shared
                             Check.Equal("<h1>Not here: /compress/missing</h1>", await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false), "friendly page");
                             Check.Equal("text/html; charset=utf-8", resp.Content.Headers.ContentType?.ToString(), "content type");
                             Check.True(Header(resp, "x-sb-request-id") != null, "request id");
+                            // The metric is recorded after the response is sent, so wait while the listener still listens.
+                            Check.True(await WaitSeenAsync(seen, "rules|friendly-404|Respond|404", ct).ConfigureAwait(false), "telemetry: " + Joined(seen));
                         }
-                        Check.True(await WaitSeenAsync(seen, "rules|friendly-404|Respond|404", ct).ConfigureAwait(false), "telemetry: " + Joined(seen));
                     }
                 }),
 

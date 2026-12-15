@@ -5,6 +5,7 @@ import Modal from './Modal';
 import CopyButton from './CopyButton';
 import CopyableId from './CopyableId';
 import { formatBytes } from '../../i18n/formatters';
+import { stringifyExact } from '../../utils/exactJson';
 import './JsonViewerModal.css';
 
 // Read-only JSON inspector. Accepts an object (pretty-printed) or a pre-formatted
@@ -22,7 +23,7 @@ export default function JsonViewerModal({ open = true, onClose, data, id, title 
       }
     }
     try {
-      return JSON.stringify(data, null, 2);
+      return stringifyExact(data, 2);
     } catch {
       return String(data);
     }

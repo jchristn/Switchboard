@@ -417,7 +417,7 @@ namespace Test.Shared
                     {
                         Check.Equal(400, new ApiErrorResponse(ApiErrorEnum.BadRequest).StatusCode, "BadRequest");
                         Check.Equal(401, new ApiErrorResponse(ApiErrorEnum.AuthenticationFailed).StatusCode, "AuthenticationFailed");
-                        Check.Equal(401, new ApiErrorResponse(ApiErrorEnum.AuthorizationFailed).StatusCode, "AuthorizationFailed");
+                        Check.Equal(403, new ApiErrorResponse(ApiErrorEnum.AuthorizationFailed).StatusCode, "AuthorizationFailed");
                         Check.Equal(404, new ApiErrorResponse(ApiErrorEnum.NotFound).StatusCode, "NotFound");
                         Check.Equal(409, new ApiErrorResponse(ApiErrorEnum.Conflict).StatusCode, "Conflict");
                         Check.Equal(413, new ApiErrorResponse(ApiErrorEnum.TooLarge).StatusCode, "TooLarge");

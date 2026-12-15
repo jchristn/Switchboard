@@ -898,7 +898,9 @@ namespace Switchboard.Core.Tcp
                 }
 
                 origin.TcpConnectionOpened();
-                if (origin.TcpConnections > origin.MaxParallelRequests)
+                // Checked after the count is taken (7.4.1): a drain that started since the candidates were listed, for example
+                // while an earlier candidate was dialed, gets no new connection once it reports none open.
+                if (origin.TcpConnections > origin.MaxParallelRequests || origin.IsDraining)
                 {
                     origin.TcpConnectionClosed();
                     continue;

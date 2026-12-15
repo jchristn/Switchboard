@@ -98,7 +98,7 @@
                     case ApiErrorEnum.AuthenticationFailed:
                         return 401;
                     case ApiErrorEnum.AuthorizationFailed:
-                        return 401;
+                        return 403;
                     case ApiErrorEnum.BadGateway:
                         return 502;
                     case ApiErrorEnum.BadRequest:

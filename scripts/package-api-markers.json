@@ -54,5 +54,12 @@
     "P:Switchboard.Core.SwitchboardSettings.Certificates",
     "P:Switchboard.Core.SwitchboardHostOptions.OnDemandTlsAllowed",
     "P:Switchboard.Core.SwitchboardDaemon.Certificates"
+  ],
+  "7.4.1": [
+    "P:Switchboard.Core.OpenApiMediaTypeDocumentation.Schema",
+    "P:Switchboard.Core.OpenApiParameterDocumentation.Schema",
+    "P:Switchboard.Core.Settings.OpenApiDocumentSettings.Schemas",
+    "P:Switchboard.Core.Models.ApiEndpointConfig.OpenApiDocumentation",
+    "M:Switchboard.Core.SharedState.ISharedStateStore.RefreshAsync(System.String,System.TimeSpan,System.Threading.CancellationToken)"
   ]
 }

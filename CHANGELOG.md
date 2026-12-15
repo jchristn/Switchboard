@@ -2,7 +2,72 @@
 
 ## Current Version
 
-v7.4.0
+v7.4.1
+
+### Changes in v7.4.1
+
+Released 2026-12-15. A patch release: two security fixes, OpenAPI documentation for endpoints made through the
+management API or the dashboard, and fixes. Upgrade if anyone other than an administrator has a writable credential or
+a sign-in, or if you embed Switchboard with an `AuthenticateAndAuthorize` callback. Settings files and clients from
+v7.4.0 keep working, and no database change is made. See [Upgrading from v7.4.0 to
+v7.4.1](docs/MIGRATION.md#upgrading-from-v740-to-v741).
+
+#### Security
+
+- **Only administrators can grant or use administrator rights.** In earlier versions, a signed-in user or a writable
+  credential without administrator rights could create an administrator, promote itself, create or regenerate an
+  administrator's credential and read its token, or set a new admin token with `PUT /settings`. These now answer `403`:
+  creating, promoting, changing, or deleting an administrator; creating, changing, regenerating, or deleting an
+  administrator's credentials; and every `PUT /settings`. Others can still manage users and credentials without
+  administrator rights. Read-only credentials were never affected.
+- **A partial `PUT /settings` keeps the admin token and the database.** A body without `Management.AdminToken` reset the
+  token to the public default `sbadmin`, and one without `Database` reset the database settings. Both are now kept, and so
+  is an omitted `TcpSessionHistory`. Other omitted sections still return to their defaults, as documented.
+- The body of a `403` from the management API carried `"StatusCode": 401`. It is now `403`, as documented.
+
+- **The `AuthenticateAndAuthorize` callback must allow both.** A request reaches the origin only when the authentication and
+  the authorization result are both `Success`. In earlier versions one of them was enough, so a caller who was
+  authenticated but not authorized got through. The answer is `401`, or `403` with `LegacyDenialStatus`
+  `DistinguishForbidden`.
+
+#### OpenAPI documentation
+
+- **Documentation through the management API and the dashboard.** Endpoints have an `OpenApiDocumentation` field
+  (`ApiEndpointConfig.OpenApiDocumentation`), the same object `sb.json` takes. It is stored with the endpoint's policies,
+  imported with a settings file, and included in the management OpenAPI document. Before, it could be set only in
+  `sb.json` or in code. The endpoint editor has a new **API documentation** tab.
+- **The gateway document is live.** Endpoint, route, and documentation changes show in it without a restart, when they
+  reach the gateway (within about 3 seconds). Before, it was built once at startup. `DocumentPath`, `EnableSwaggerUi`, and
+  `SwaggerUiPath` still need a restart; the other `OpenApi` settings apply as soon as they are saved.
+- **Full JSON schemas.** `Schema` on a media type or a parameter takes a JSON Schema object and is written to the document
+  as given. `OpenApi.Schemas` holds reusable schemas for `#/components/schemas/Name` references, edited in the dashboard
+  under Settings.
+- **Validation warnings.** `OpenApiRouteNotFound`: a documented method and pattern that is no route of the endpoint.
+  `OpenApiSchemaNotFound`: a reference to a schema that is not in `OpenApi.Schemas`. Both are warnings from
+  `POST /config/validate` and `switchboard validate`, and are logged at startup and on reload.
+- The method of a documented route is compared without regard to case.
+
+#### Fixes
+
+- **On-demand TLS**: `SwitchboardHostOptions.OnDemandTlsAllowed` was never called in v7.4.0, because the daemon left it out
+  of its copy of the options. With the callback as the only gate, every on-demand name was refused.
+- **Learned affinity**: the periodic refresh of a session wrote the whole entry back, so a refresh that arrived after
+  another instance deleted the session brought it back. A refresh now only extends an entry that still exists
+  (`ISharedStateStore.RefreshAsync`, telemetry operation `expire`). Host stores that do not implement it keep working
+  through a default implementation.
+- **Shutdown**: a request that ended at the moment its listener stopped could fail the shutdown with a null reference, which
+  left the other listeners, WebSockets, and stores to the process exit.
+- **Origin drain**: a request whose origin was chosen just before a drain started could reach the origin after it was
+  reported idle. Such a request now goes to another origin. `InFlightRequests` also no longer misses a request that is
+  moving from waiting to active.
+
+#### Tests and CI
+
+- The tests that failed now and then in CI were fixed at their cause: history is recorded after the response, health checks
+  and dial failures raced, PostgreSQL vacuumed between two size readings, drain counts were taken at the client, and the
+  telemetry test counted flushes of other gateways. The stream allocation test uses fixed socket buffers on Linux, and the
+  slow dashboard tests do less work.
+- A daemon that fails to dispose now fails its test.
 
 ### Changes in v7.4.0
 

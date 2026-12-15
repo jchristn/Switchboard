@@ -931,6 +931,16 @@
                     }
 
                     Interlocked.Increment(ref origin.PendingRequests);
+                    if (!OriginSelector.MayStart(origin, selection.Reason, endpoint.Affinity.DrainTimeoutMs, DateTime.UtcNow))
+                    {
+                        // A drain started after the selection: give the count back and select again, as the same attempt.
+                        Interlocked.Decrement(ref origin.PendingRequests);
+                        triedOrigins.Remove(origin.Identifier);
+                        if (attempt == 0) facts.OriginId = null;
+                        else state.RetryReserved = true;
+                        attempt--;
+                        continue;
+                    }
 
                     bool lastAttempt = (attempt == maxAttempts - 1);
                     state.TimeoutPhase = null;
@@ -1498,11 +1508,12 @@
             return authContext;
         }
 
+        // Both results must be Success: a caller who is not authenticated, or not authorized, never reaches the origin.
         private static bool CallbackSucceeded(AuthContext authContext)
         {
             if (authContext == null) return false;
             return authContext.Authentication.Result == SwitchboardAuthenticationResultEnum.Success
-                || authContext.Authorization.Result == SwitchboardAuthorizationResultEnum.Success;
+                && authContext.Authorization.Result == SwitchboardAuthorizationResultEnum.Success;
         }
 
         private async Task SendCallbackFailureAsync(HttpContextBase ctx, RequestFacts facts, ApiEndpoint endpoint, AuthContext authContext, RequestCaptureContext captureContext, bool forbidden = false)

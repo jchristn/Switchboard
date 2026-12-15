@@ -441,24 +441,29 @@ namespace Test.Shared.Harness
             if (_Disposed) return;
             _Disposed = true;
 
+            // A daemon that throws here is half disposed: its telemetry providers, analytics flush loop, and database
+            // driver stay alive in the process and disturb later cases, so the failure is reported, not swallowed.
             try
             {
                 _Daemon?.Dispose();
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                // ignore
+                Console.WriteLine("daemon dispose failed: " + e);
+                throw;
             }
-
-            foreach (OriginHost origin in _Origins)
+            finally
             {
-                origin.Dispose();
+                foreach (OriginHost origin in _Origins)
+                {
+                    origin.Dispose();
+                }
+
+                _Origins.Clear();
+                _StartLock.Dispose();
+
+                if (_OwnsDatabase) _Database?.Dispose();
             }
-
-            _Origins.Clear();
-            _StartLock.Dispose();
-
-            if (_OwnsDatabase) _Database?.Dispose();
         }
     }
 }

@@ -233,7 +233,7 @@ namespace Switchboard.Core.SharedState
                 SharedStateTelemetry.RecordAffinityLearnedHit(
                     endpoint.Identifier,
                     lookup.FromLocalMemory ? SharedStateTelemetry.LearnedOutcome.LocalFallback : SharedStateTelemetry.LearnedOutcome.Hit);
-                if (!isDelete) RefreshOnHit(endpoint, key, recordedOrigin);
+                if (!isDelete) RefreshOnHit(endpoint, key, recordedOrigin, lookup.FromLocalMemory);
                 return true;
             }
 
@@ -399,8 +399,9 @@ namespace Switchboard.Core.SharedState
 
         // A hit restarts the entry's time-to-live in the store, unless this instance wrote it within
         // LearnedRefreshIntervalSeconds. Untracked keys (the map is full) are written on every hit. An interval that is
-        // not under half the time-to-live (InvalidLearnedRefreshInterval) is not used.
-        private void RefreshOnHit(ApiEndpoint endpoint, string key, string originId)
+        // not under half the time-to-live (InvalidLearnedRefreshInterval) is not used. fromLocalMemory is a LocalFallback hit:
+        // the store could not be read, so the entry is written back for when it recovers.
+        private void RefreshOnHit(ApiEndpoint endpoint, string key, string originId, bool fromLocalMemory)
         {
             string storeKey = SharedStateKeys.Affinity(endpoint.Identifier, key);
             int ttlSeconds = endpoint.Affinity.LearnedTtlSeconds;
@@ -417,14 +418,27 @@ namespace Switchboard.Core.SharedState
             }
 
             Track(storeKey, originId, ttlSeconds, now);
-            _ = RefreshAsync(endpoint, storeKey, originId, ttlSeconds, now);
+            _ = RefreshAsync(endpoint, storeKey, originId, ttlSeconds, now, fromLocalMemory);
         }
 
-        private async Task RefreshAsync(ApiEndpoint endpoint, string storeKey, string originId, int ttlSeconds, long writeTicks)
+        // Runs beside the request, so it can reach the store after a DELETE the client sent next, through this instance or
+        // another. It therefore only extends an entry that is still there (7.4.1; it used to write the entry, which brought a
+        // deleted session back for a whole time-to-live).
+        private async Task RefreshAsync(ApiEndpoint endpoint, string storeKey, string originId, int ttlSeconds, long writeTicks, bool write)
         {
+            TimeSpan ttl = TimeSpan.FromSeconds(ttlSeconds);
             try
             {
-                await _Store.SetAsync(storeKey, originId, TimeSpan.FromSeconds(ttlSeconds), CancellationToken.None).ConfigureAwait(false);
+                if (write)
+                {
+                    await _Store.SetAsync(storeKey, originId, ttl, CancellationToken.None).ConfigureAwait(false);
+                }
+                else if (!await _Store.RefreshAsync(storeKey, ttl, CancellationToken.None).ConfigureAwait(false))
+                {
+                    // Removed since the lookup: forget it here too, unless a newer request wrote it again.
+                    if (_Sessions.TryGetValue(storeKey, out LearnedSessionEntry? gone) && gone.LastRefreshTicks == writeTicks)
+                        _Sessions.TryRemove(new KeyValuePair<string, LearnedSessionEntry>(storeKey, gone));
+                }
             }
             catch (SharedStateStoreException e)
             {

@@ -8,6 +8,7 @@ namespace Switchboard.Core.Policies
     using System.Linq;
     using System.Reflection;
     using System.Runtime.Serialization;
+    using System.Text.Json.Nodes;
     using System.Text.Json.Serialization;
 
     /// <summary>
@@ -56,6 +57,12 @@ namespace Switchboard.Core.Policies
             typeof(ResponseRuleTemplate),
             typeof(ResponseRuleForward),
             typeof(ResponseRule),
+            typeof(OpenApiEndpointMetadata),
+            typeof(OpenApiRouteDocumentation),
+            typeof(OpenApiParameterDocumentation),
+            typeof(OpenApiRequestBodyDocumentation),
+            typeof(OpenApiResponseDocumentation),
+            typeof(OpenApiMediaTypeDocumentation),
             typeof(ErrorResponseTemplate),
             typeof(ForwardingSettings),
             typeof(HealthCheckRules),
@@ -156,7 +163,9 @@ namespace Switchboard.Core.Policies
             Type t = Nullable.GetUnderlyingType(type) ?? type;
             Dictionary<string, object> schema;
 
-            if (t == typeof(string)) schema = new Dictionary<string, object> { ["type"] = "string" };
+            if (t == typeof(object)) return new Dictionary<string, object> { ["description"] = "Any JSON value." };
+            if (t == typeof(JsonObject)) schema = new Dictionary<string, object> { ["type"] = "object", ["additionalProperties"] = true, ["description"] = "A JSON schema object, kept exactly as given." };
+            else if (t == typeof(string)) schema = new Dictionary<string, object> { ["type"] = "string" };
             else if (t == typeof(bool)) schema = new Dictionary<string, object> { ["type"] = "boolean" };
             else if (t == typeof(int) || t == typeof(short)) schema = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int32" };
             else if (t == typeof(long)) schema = new Dictionary<string, object> { ["type"] = "integer", ["format"] = "int64" };

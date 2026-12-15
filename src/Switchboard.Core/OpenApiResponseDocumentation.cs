@@ -1,3 +1,5 @@
+#nullable enable
+
 namespace Switchboard.Core
 {
     using System.Collections.Generic;
@@ -12,7 +14,7 @@ namespace Switchboard.Core
         /// <summary>
         /// Description of the response.
         /// </summary>
-        public string Description { get; set; } = null;
+        public string? Description { get; set; } = null;
 
         /// <summary>
         /// Content types and their schemas.

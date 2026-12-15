@@ -110,6 +110,7 @@ namespace Switchboard.Core.Policies
             to.Respond = Clone(from.Respond);
             to.Redirect = Clone(from.Redirect);
             to.ResponseRules = Clone(from.ResponseRules) ?? new List<ResponseRule>();
+            to.OpenApiDocumentation = Clone(from.OpenApiDocumentation) ?? new OpenApiEndpointMetadata();
         }
 
         /// <summary>
@@ -158,7 +159,8 @@ namespace Switchboard.Core.Policies
                 policies.Action.ToString(),
                 Serialize(policies.Respond) ?? "none",
                 Serialize(policies.Redirect) ?? "none",
-                Serialize(policies.ResponseRules));
+                Serialize(policies.ResponseRules),
+                Serialize(policies.OpenApiDocumentation));
         }
 
         /// <summary>

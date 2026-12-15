@@ -768,7 +768,7 @@ namespace Test.Shared
                         rig.Filter = (c, inner) => new RejectAfterFilter(inner, 0);
                         (int status, _) = await UploadAsync(rig, "/upload/h-small", 1000, false).ConfigureAwait(false);
                         Check.Equal(403, status, "small rejected");
-                        Check.True(await HistoryService(rig.Harness).FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                        await HistoryWait.RequestsAsync(HistoryService(rig.Harness), 2).ConfigureAwait(false);
                         List<RequestHistory> rows = (await rig.Daemon.Client.RequestHistory.EnumerateAsync(new RequestHistoryEnumerationQuery { EndpointIdentifier = "rbf" }).ConfigureAwait(false)).Objects;
                         RequestHistory streamed = rows.Single(x => x.RequestPath == "/upload/h-streamed");
                         Check.Equal(403, streamed.StatusCode, "status");
@@ -851,7 +851,7 @@ namespace Test.Shared
                         await WaitForAsync(() => summaries.Count >= 3, "three summaries").ConfigureAwait(false);
                         CheckDelegateTelemetry(metrics, spans, summaries.ToArray(), 3);
 
-                        Check.True(await HistoryService(rig.Harness).FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                        await HistoryWait.RequestsAsync(HistoryService(rig.Harness), 3).ConfigureAwait(false);
                         List<RequestHistory> rows = (await rig.Daemon.Client.RequestHistory.EnumerateAsync(new RequestHistoryEnumerationQuery { EndpointIdentifier = "rbf" }).ConfigureAwait(false)).Objects;
                         foreach (string path in new[] { "/upload/d-small", "/upload/d-streamed", "/upload/d-chunked" })
                         {
@@ -902,7 +902,7 @@ namespace Test.Shared
                         await WaitForAsync(() => summaries.Count >= 3, "three summaries").ConfigureAwait(false);
                         CheckDelegateTelemetry(metrics, spans, summaries.Where(x => !x.Path!.Contains("ok")).ToArray(), 2);
 
-                        Check.True(await HistoryService(rig.Harness).FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                        await HistoryWait.RequestsAsync(HistoryService(rig.Harness), 3).ConfigureAwait(false);
                         List<RequestHistory> rows = (await rig.Daemon.Client.RequestHistory.EnumerateAsync(new RequestHistoryEnumerationQuery { EndpointIdentifier = "rbf" }).ConfigureAwait(false)).Objects;
                         foreach (string path in new[] { "/upload/h2d-small", "/upload/h2d-streamed" })
                         {

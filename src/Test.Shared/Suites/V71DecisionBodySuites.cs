@@ -434,7 +434,7 @@ namespace Test.Shared
                             Echo echo = await SendAsync(h, HttpMethod.Post, "/echo/h", Encoding.UTF8.GetBytes("{\"secret\":\"" + caller + "\"}"), "application/json", "x-caller", caller).ConfigureAwait(false);
                             Check.Equal("{\"replaced\":true}", Encoding.UTF8.GetString(echo.Body), "replacement forwarded for " + caller);
                         }
-                        Check.True(await HistoryService(h).FlushAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false), "flushed");
+                        await HistoryWait.RequestsAsync(HistoryService(h), 2).ConfigureAwait(false);
                         Switchboard.Core.Client.SwitchboardClient client = h.Daemon.Client;
                         RequestHistory pub = (await client.RequestHistory.EnumerateAsync(new RequestHistoryEnumerationQuery { Tags = new Dictionary<string, string?> { ["caller"] = "public" } }).ConfigureAwait(false)).Objects.Single();
                         Check.Equal("{\"secret\":\"public\"}", pub.RequestBody, "body as received");
