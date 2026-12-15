@@ -9,7 +9,7 @@ share a database. Clients also need one address that keeps working when an insta
 is outside Switchboard: you put a floating IP managed by keepalived, a Kubernetes Service, or a cloud load
 balancer in front of it.
 
-This guide describes v7.2.0. The parts that v6 did not have are the shared state store (`SharedState`), the
+This guide describes v7.5.0. The parts that v6 did not have are the shared state store (`SharedState`), the
 management listener on its own port, readiness and graceful shutdown, instance and origin draining, origins
 expanded from DNS, and the refresh of settings-file resources at every start. The upgrade guide,
 [V6_TO_V7_MIGRATION.md](V6_TO_V7_MIGRATION.md), covers moving an existing deployment.
@@ -136,6 +136,7 @@ client differently.
 | Instance drain (`POST /instance/drain`) | Yes | In memory; a restart starts ready again. |
 | Drain of an origin instance expanded from DNS | Yes | Expanded instances are never stored; drain one on every Switchboard instance. |
 | Listener rename aliases | Yes | Until that instance restarts; see above. |
+| Script files and the `Scripting` section | Yes | Files on each instance. Every instance needs the same scripts under the same names. |
 | In-memory response cache | Yes | Use a Redis or PepperX `ResponseCache` store to share it. |
 | Learned affinity with the `Memory` store | Yes | Use a shared `SharedState` store (Redis or PepperX), or, in an embedding application, a shared store supplied by the host ([EMBEDDING.md](EMBEDDING.md#shared-state-from-the-host), 7.2.0). With a shared store, a session learned through one instance is routed to its origin by every instance. If the store fails, `Affinity.LearnedOnStoreFailure` `LocalFallback` keeps each instance routing the sessions it served itself, and `LearnedOnOriginUnavailable` `Keep` stops one instance's transient health view from removing an entry for all of them ([POLICIES.md](POLICIES.md#learned-affinity)). |
 | Hooks registered by an embedding application | Yes | Code, not configuration: each process registers its own. Every instance that shares the database must register every handler key its endpoints and TCP endpoints name (decision handlers, WebSocket interceptors, and TCP session handlers), or the instance missing one answers that endpoint's requests, or its WebSocket upgrades, with 503, and resets that TCP endpoint's connections at accept. `POST /config/validate` on each instance reports a missing key as `HookHandlerNotRegistered` (v7.1.0; see [EMBEDDING.md](EMBEDDING.md#several-instances)). |
@@ -368,7 +369,7 @@ For a Compose deployment, pick one of these:
   8001, say), and let whatever sits in front, such as a cloud load balancer or a client that knows both
   addresses, fail over between them. That covers process crashes and rolling restarts.
 - DNS with health checks: run Compose on two hosts against the same PostgreSQL, and publish both hosts
-  under one name with a DNS service that health-checks `/_sb/health` and withdraws failed records
+  under one name with a DNS service that health-checks `/_sb/ready` and withdraws failed records
   (Route 53 failover or multivalue answers, Cloudflare load balancing, NS1, and so on). Failover takes as long
   as the record TTL plus the check interval, so keep the TTL short.
 - keepalived on the hosts: run keepalived on each Docker host, as in the previous section, with Switchboard
@@ -476,6 +477,8 @@ spec:
       port: 80
       targetPort: http
 ```
+
+On a fresh database, start with `replicas: 1`, wait until the pod is ready, then scale to 3.
 
 Readiness uses `/_sb/ready` and liveness `/_sb/health`, both on the gateway port. A pod is ready once
 Switchboard has started, and it stops being ready the moment it is drained or gets SIGTERM. Readiness does not

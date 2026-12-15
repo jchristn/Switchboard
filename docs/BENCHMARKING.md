@@ -1,7 +1,6 @@
 # Switchboard Benchmarking Plan
 
-Status: **round 0 recorded 2026-12-08** for HTTP. TCP scenarios are implemented and in the CI gate; the TCP
-measurement round is not recorded yet. The 7.1.0 hook overhead arms and their four rounds are recorded
+Status: **round 0 (HTTP) and round 1 (HTTP and TCP) recorded 2026-12-08.** TCP scenarios are in the CI gate. The 7.1.0 hook overhead arms and their four rounds are recorded
 ([Hook overhead](#hook-overhead-710)).
 This plan follows `~/Code/Agents/requirements/BENCHMARKING.md` and is item B1 of [`V7_PLAN.md`](../archive/V7_PLAN.md).
 How to run the suite is in [`benchmarks/README.md`](../benchmarks/README.md); the curated numbers are in
@@ -11,7 +10,7 @@ How to run the suite is in [`benchmarks/README.md`](../benchmarks/README.md); th
 ## What the suite measures, and why
 
 Switchboard v7 claims to front a multiprotocol service such as PepperX: several HTTP listeners on their own ports,
-each serving its own endpoints, with health-checked origins, retries, and failover, and soon a Layer 4 TCP proxy.
+each serving its own endpoints, with health-checked origins, retries, and failover, and a Layer 4 TCP proxy.
 A client of that deployment cares about four things, and the suite measures each one from the outside, the way a
 client sees it:
 
@@ -39,7 +38,7 @@ in ways that change the measurements:
 | A Docker stack for the product's dependencies | Switchboard's only dependency is a database; SQLite in a fresh folder is enough | No `benchmarks/docker/`. Switchboard runs from the working tree as a child process |
 | Model stubs (embedders, chat) | Origin stubs | Kestrel stubs in the harness process, two per group, tagging every response |
 | Reference arm validated against published scores | Reference arm is the same request with no proxy | Validated by construction: it must pass every integrity probe, which checks the stubs and the checksum oracle |
-| Prometheus scrape for stage attribution | Switchboard exports OTLP only | No server-side stage breakdown yet (Phase 4) |
+| Prometheus scrape for stage attribution | Switchboard has a Prometheus scrape endpoint since 7.4.0; the harness does not use it yet | No server-side stage breakdown yet (Phase 4) |
 
 ## Topology and probes
 
@@ -165,7 +164,8 @@ Round 1 left four gaps between the relay and the direct arm on the same machine:
 
 The direct arm runs the same harness clients and stubs in the same process, so the harness can do at least 147,912
 round trips/s: the gap is in Switchboard or in the extra loopback hops. What the code does per connection and per read
-(paths under `src/Switchboard.Core/`):
+(paths under `src/Switchboard.Core/`; line numbers are as of commit 9e768dd, and the relay has since moved to
+`Tcp/TcpRelay.cs`, so find the code by name before changing it):
 
 - **Accept:** a `TcpProxyConnection` with a linked `CancellationTokenSource` (`Tcp/TcpProxyService.cs:251`,
   `Tcp/TcpProxyConnection.cs:223`), a `ConcurrentDictionary` insert and two analytics open cells
@@ -297,6 +297,10 @@ measured after 5 s warmup per level, request history on (shipped default) unless
 | Failover, no retries: errors; failover time | 6 (in flight at the stop); 2 ms | |
 | Recovery after restart | 22.0 s (both scenarios) | |
 | CI gate wall time (built) | about 4 s | |
+
+Round 0 ran before keep-alive became the default: "shipped listener settings" above means keep-alive off (the v6
+behavior, now `--keepalive false`). With the settings v7 ships, round 1 measured 36,697 req/s at 64 workers with no
+errors and 1.4 s recovery.
 
 The headline: with keep-alive on, Switchboard adds about 0.1 ms at p50 for one client and sustains about 41,000
 req/s on this machine (the harness and stubs share it). With the shipped listener settings it closes every
@@ -482,7 +486,8 @@ None were needed for HTTP. The stubs identify themselves in response headers, so
 Switchboard's own `x-sb-origin-id` header, and `/_sb/ready` on every listener tells the harness when the server is
 up. Hooks to consider later:
 
-- a Prometheus scrape endpoint (or an OTLP collector in a bench stack) for server-side stage attribution.
+- an OTLP collector in a bench stack for server-side stage attribution. Since 7.4.0 the server also has a Prometheus
+  scrape endpoint, which would do.
 
 None were needed for TCP either: the TCP stub's greeting names the origin, and the drain scenario uses the
 existing management API.
@@ -491,7 +496,7 @@ existing management API.
 
 1. **Phase 0, hooks:** none needed for HTTP (done).
 2. **Phase 1, HTTP harness:** routing, load, connect, failover, compare, gate, CI job (done, round 0 recorded).
-3. **Phase 2, TCP:** TCP stubs and scenarios (done; the TCP round is still to be recorded).
+3. **Phase 2, TCP:** TCP stubs and scenarios (done; recorded as round 1).
 4. **Phase 3, improvement rounds:** take `IMPROVEMENTS.md` in order, one change per round, compared with
    `compare` against the previous round on the same machine.
 5. **Phase 4, depth:** TLS and HTTP/2 arms, request history on and off, an OTLP collector for stage attribution,
@@ -543,7 +548,7 @@ TCP (`--protocol tcp` on `routing`, `load`, `connect`, and `failover`, plus the 
 - [x] TCP drain: `drain`, held connections finish during `DrainTimeoutMs`, new ones go elsewhere, recovery after
       undrain
 - [x] TCP routing correctness: each TCP listener reaches only its own origins, in the CI gate (its own baseline)
-- [ ] TCP round recorded in `benchmarks/RESULTS.md`
+- [x] TCP round recorded in `benchmarks/RESULTS.md`
 - [x] SNI capture cost (`--capture-sni`), recorded in `benchmarks/RESULTS.md`
 - [x] TCP outcomes T-H2 to T-H7 filled from round 1; gap hypotheses T-H8 to T-H16 written with their commands
 - [ ] TCP gap hypotheses T-H8 to T-H16 measured
@@ -560,7 +565,7 @@ Departures from `BENCHMARKING.md` (the requirements) and from `V7_PLAN.md` B1, w
 | Uncertainty | Bootstrap intervals on headline quality metrics | None on correctness; none yet on latency | Correctness is exact (deterministic pass or fail). Latency intervals are Phase 4 |
 | Significance | `compare` gates on tolerance and a paired bootstrap | Routing: any probe failing in the candidate is a regression. Load: p95 and req/s against `--latency-tolerance`, same machine only | No noise to test against for deterministic probes; latency is not gated in CI at all |
 | `history`, `baselines.json` | Required | Not yet (status checklist) | One round so far; no published baselines exist for a proxy topology of our own |
-| Stage attribution | Diff the SUT's Prometheus metrics | Not yet | Switchboard exports OTLP only; needs a collector (Phase 4) |
+| Stage attribution | Diff the SUT's Prometheus metrics | Not yet | Switchboard has a Prometheus scrape endpoint since 7.4.0; the harness does not use it yet (Phase 4) |
 | `ingest` | Required when the SUT accepts input | Not applicable | Switchboard routes requests; there is nothing to load. The settings file is written fresh each run |
 | Harness defaults | Measure what ships | `MaxParallelRequests` 1024 and `RateLimitRequestsThreshold` 100000 on bench origins | Keeps per-origin limits out of the proxy measurement. With the shipped values (10 and 30) and keep-alive, 64 workers spread over 8 origins gave 37,926 req/s and no 429s (`round0-origin-defaults`), so round 0 is not distorted by this choice. Both are options |
 | Listener keep-alive | Measure what ships | `load` and `failover` run both ways; `failover` numbers use `--keepalive` | With the shipped setting the client runs out of ephemeral ports within seconds at full rate, and the run measures the harness's port table, not failover |

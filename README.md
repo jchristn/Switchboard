@@ -713,6 +713,12 @@ Run Switchboard as an independent server using a configuration file:
           "DELETE": ["/users/{id}"]
         }
       },
+      "Authentication": {
+        "ApiKey": {
+          "Enabled": true,
+          "Keys": [ { "Name": "demo", "Key": "change-me-to-a-long-key" } ]
+        }
+      },
       "OriginServers": ["backend-1", "backend-2"]
     }
   ],
@@ -753,6 +759,9 @@ Run Switchboard as an independent server using a configuration file:
   }
 }
 ```
+
+`Authenticated` routes need a method under `Authentication`, or an `AuthenticateAndAuthorize` callback when you embed
+Switchboard. Without one, every request to them gets `401`.
 
 Gateway traffic is served on the HTTP listeners in `Listeners.Http`; the management API is served on its own
 port (`Management.Port`, default 9000). See [Listeners](#listeners).
@@ -861,7 +870,9 @@ This starts every service in the stack. Default URLs and credentials:
 > encryption key (`Management.SecretEncryptionKey`, which the demo sets to the all-zero placeholder
 > `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=`) in `sb.json`. Generate a key with `openssl rand -base64 32`,
 > or remove the line and Switchboard generates one on first start. The server logs a warning while the
-> placeholder key is in use. In Grafana, `Dashboards → Switchboard → 00 Overview` is
+> placeholder key is in use. Changing `AdminToken` is not enough: the first start also creates the user `admin`
+> (password `password`) and a credential whose token is `sbadmin`, and both keep working. Change that password,
+> and regenerate or delete the credential named `Default Admin Credential`. In Grafana, `Dashboards → Switchboard → 00 Overview` is
 > pre-provisioned; panels fill once traffic flows through the proxy. See the
 > [Observability](#observability) section for details.
 
@@ -915,7 +926,8 @@ docker compose -f compose.redis.yaml up -d
 ```
 
 Each file reads its settings from `Docker/cache/<name>/sb.json` (the same as `sb.json` apart from
-`ResponseCache`). To use your own Redis or PepperX instead, set `ResponseCache` in `sb.json` (for example
+`ResponseCache`, `SharedState` in the `redis` and `pepperx-ram-resp` files, and the `Scripting` section, which they do
+not have). To use your own Redis or PepperX instead, set `ResponseCache` in `sb.json` (for example
 `Redis.Endpoint` and `Password`) and restart Switchboard. [docs/REDIS_AND_PEPPERX.md](docs/REDIS_AND_PEPPERX.md)
 shows how to run Redis or [PepperX](https://github.com/jchristn/pepperx) and configure each for caching and shared
 state. [CACHING.md](docs/CACHING.md) covers caching end to end:
@@ -1020,7 +1032,17 @@ The compose files mount these directories:
 
 #### Manual Docker Run (Server Only)
 
-To run just the Switchboard server without compose:
+To run just the Switchboard server without compose, create `sb.json` first. If it does not exist, Docker creates a
+directory with that name and the server cannot start. Inside a container the listeners must use `"Hostname": "*"`, and
+the database file must be in the mounted `data` directory:
+
+```json
+{
+  "Listeners": { "Http": [ { "Id": "default", "Hostname": "*", "Port": 8000 } ] },
+  "Management": { "Hostname": "*", "Port": 9000 },
+  "Database": { "Type": "Sqlite", "Filename": "./data/switchboard.db" }
+}
+```
 
 ```bash
 docker run -d \
@@ -1141,7 +1163,8 @@ For standalone deployment, customize `sb.json` with:
 Endpoints and origins carry their own policies (header rules, rate limits, authentication, health check
 rules, and more). See [POLICIES.md](docs/POLICIES.md) for every field.
 
-Refer to the `Test` project for a comprehensive configuration example.
+See [`src/SampleApplication`](src/SampleApplication) for a minimal configuration and
+[`src/SampleGateway`](src/SampleGateway) for a full one.
 
 ### Listeners
 
@@ -1759,8 +1782,8 @@ without a restart. All of them are off by default. This section shows one exampl
 evaluation order, and status code).
 
 The order of evaluation for a request is: endpoint match (listener, host, conditions, path) → IP filter (`403`) →
-maintenance (`503`) → authentication (API key, JWT, Basic, forward auth: `401`, or the forward auth service's answer) → rate limit (`429`) → body size (`413`) → endpoint action (`Respond` or `Redirect` answer here) → WebSocket upgrade →
-origin selection (pinning, canary, health, priority, affinity cookie, sticky hash, mode) → proxy with
+maintenance (`503`) → HTTP/1.0 block → authentication (API key, JWT, Basic, forward auth: `401`, or the forward auth service's answer) → script or decision hook → rate limit (`429`) → body size (`413`) → endpoint action (`Respond` or `Redirect` answer here) → WebSocket upgrade →
+response cache → origin selection (pinning, canary, health, priority, affinity cookie, sticky hash, mode) → proxy with
 retries and timeouts (`502`/`504`) → response rules → response decoration (CORS, rate-limit headers, cookies, header rules).
 
 ### Host Routing and Match Conditions
@@ -2055,8 +2078,10 @@ sessions (and clients holding an affinity cookie for it) keep reaching it for `A
 "Timeouts": { "ConnectTimeoutMs": 2000, "ResponseHeadersTimeoutMs": 10000, "IdleTimeoutMs": 60000 }
 ```
 
-Only idempotent methods are retried, never after response bytes reached the client, and never once part of a
-streamed (chunked or large) request body was sent. The retry budget caps
+Idempotent methods (GET, HEAD, OPTIONS, PUT, DELETE, TRACE) are retried after any retryable failure. Other methods,
+such as POST, are retried only when the request never reached the origin (connection refused, DNS or TLS failure,
+connect timeout). Nothing is retried after response bytes reached the client, or once part of a streamed (chunked or
+large) request body was sent. The retry budget caps
 retries at a percentage of recent requests so a struggling pool is not flooded. A connect or response-header
 timeout on the last attempt returns `504 Gateway Timeout`; an idle timeout aborts a stalled stream or upload.
 `TimeoutMs` does not limit how long a large body takes to transfer (see
@@ -2426,6 +2451,7 @@ fallback for every name without one of its own.
   does (with `UseRenewalInfo`, in the ACME service's window).
 
 ```json
+"Acme": { "Enable": true, "AcceptTermsOfService": true },
 "Certificates": {
   "HostNames": [ "shop.example.com", "localhost" ],
   "IssuerRules": [ { "Pattern": "localhost", "Issuer": "Internal" } ],
@@ -2466,6 +2492,9 @@ Add the following to your `sb.json`:
   }
 }
 ```
+
+Your own `AdminToken` does not disable the default `admin` password or the default credential's `sbadmin` token; see
+Default credentials below.
 
 Once enabled, access the API on the management listener (`Management.Port`, default 9000) at
 `http://localhost:9000/_sb/v1.0/`:
@@ -2522,7 +2551,7 @@ curl -X POST -H "Authorization: Bearer your-token" http://localhost:9000/_sb/v1.
 
 Every collection route (`/origins`, `/origins/health`, `/endpoints`, `/routes`, `/mappings`, `/rewrites`,
 `/headers`, `/users`, `/credentials`, `/history`, `/listeners`, `/tcp-endpoints`, `/tcp-endpoints/status`,
-`/tcp-sessions`, `/tcp-sessions/active`, `/management-history`, and `/analytics/slow-requests`) returns one page in
+`/tcp-sessions`, `/tcp-sessions/active`, `/management-history`, `/tls/certificates`, and `/analytics/slow-requests`) returns one page in
 an envelope, never an unbounded array:
 
 ```json
@@ -2970,7 +2999,9 @@ Every metric label takes values from a fixed list; raw client data (keys, IPs, p
 `switchboard_gateway_rejections_total{reason,endpoint,policy}` says which policy answered: `no_route`,
 `host_mismatch`, `predicate_mismatch`, `ip_filter`, `maintenance`, `http10_blocked`, `auth`, `rate_limit`,
 `body_too_large`, `bad_content_encoding`, `pinned_unavailable`, `affinity_store_unavailable`, `origin_capacity`, `timeout`, `no_origin`, `relay_failed`,
-`upgrade_unsupported`, `cors_preflight_rejected`, or `exception`. `switchboard_auth_failures_total{endpoint,scheme,reason}`
+`upgrade_unsupported`, `cors_preflight_rejected`, `not_cached`, `hook_respond`, `hook_error`, `hook_timeout`,
+`hook_not_registered`, `response_unbufferable`, `request_body_rejected`, `response_rule_forward_failed`,
+`redirect_invalid`, or `exception`. `switchboard_auth_failures_total{endpoint,scheme,reason}`
 covers built-in API key, JWT, Basic, and forward auth (use `scheme`; `method` is a compatibility alias),
 `switchboard_forward_auth_total{endpoint,outcome}` and `switchboard_forward_auth_duration_seconds` cover forward
 authentication subrequests, and
@@ -3034,7 +3065,7 @@ and is not a benchmark.
 
 ### Getting Help
 
-- **Documentation:** Check the [README](README.md) and code examples in the `Test` project
+- **Documentation:** Check the [README](README.md) and the samples in `src/SampleApplication` and `src/SampleGateway`
 - **GitHub Issues:** Report bugs or request features at [GitHub Issues](https://github.com/jchristn/switchboard/issues)
 - **GitHub Discussions:** Ask questions and share ideas at [GitHub Discussions](https://github.com/jchristn/switchboard/discussions)
 

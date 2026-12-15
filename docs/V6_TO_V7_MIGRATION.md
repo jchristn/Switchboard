@@ -5,7 +5,8 @@ v7 splits Switchboard's one web server in two. Proxied traffic now arrives on li
 of their own (9000 by default). Almost every v6 installation needs a settings file change before v7 will start,
 and every script or dashboard that talks to the management API needs a new port.
 
-v7.0.0 was released on 2026-12-08, and v7.2.0 is the current version; upgrade straight to v7.2.0.
+v7.0.0 was released on 2026-12-08, and v7.5.0 is the current version; upgrade straight to v7.5.0, and read
+the sections for v7.0.1 to v7.5.0 in [MIGRATION.md](MIGRATION.md) for what changed since.
 This guide includes the TCP proxy (its settings are under [TCP proxy](#tcp-proxy)). The upgrade steps were checked against real v6.0.1 Docker
 installations, on SQLite and on PostgreSQL, upgraded to a v7 image.
 
@@ -573,7 +574,7 @@ Do these in order. Steps 1 and 2 are what make a rollback quick.
      `"IO": { "EnableKeepAlive": false }` on that listener (see
      [Keep-alive is on by default](#keep-alive-is-on-by-default)).
 4. **Docker.** Change both `image:` tags in your compose file (or the image in your `docker run` commands) to
-   `v7.2.0`: `jchristn77/switchboard:v7.2.0` for the server and `jchristn77/switchboard-ui:v7.2.0` for the
+   `v7.5.0`: `jchristn77/switchboard:v7.5.0` for the server and `jchristn77/switchboard-ui:v7.5.0` for the
    dashboard. The v6 compose files pin `v6.0.1`, so without this change `docker compose up -d` starts v6 again.
    Add `- "9000:9000"` under the server's `ports` (or `-p 9000:9000`), then run `docker compose pull`. An
    untagged pull (`docker pull jchristn77/switchboard`) gets `latest`, which is the newest v7 release. A v6 health check in your compose file keeps working. If you raised `Shutdown.DrainTimeoutMs` or set
@@ -637,6 +638,11 @@ v6.0.1 can open a database that v7 has migrated. v7's changes are all additions:
   `analytics_setup_rollups`, `analytics_counters`, `analytics_dimension_counts`, `analytics_samples`,
   `analytics_slow_requests`, and `analytics_instances`. v6.0.1 never reads them; after a rollback, drop them if
   you do not plan to return to v7.
+- releases after v7.0 added more, also nullable or with defaults: `settings_file` on four tables,
+  `api_endpoints.preserve_path_dot_segments`, `origin_servers.drain_deadline_ms`, `drain_close_websockets`, and
+  `drain_websocket_close_code`, `request_history.redactions`, and the tables `request_history_tags` and
+  `tls_certificates`. v6.0.1 treats the modes `Hash` and `FirstAvailable` as `RoundRobin`, and a `Respond` or `Redirect`
+  endpoint, which has no origins, answers `502`.
 - replaced indexes: v7 replaces the single-column `request_history` indexes on time, endpoint, origin, and path
   with composite ones. v6.0.1 creates its own again when it starts, and v7 drops them again on its next start.
 
@@ -692,7 +698,9 @@ inactive on it (another instance sharing the database may run them), and `POST /
 
 ## New settings reference
 
-Every setting v7 has added so far. Settings marked "restart" are read at startup only.
+The main settings added in v7.0. Later releases added more (hooks, match expressions, redaction, Prometheus,
+certificates, scripting, and others): see [MIGRATION.md](MIGRATION.md), [POLICIES.md](POLICIES.md), and the
+[README](../README.md). Settings marked "restart" are read at startup only.
 
 ### Global settings
 
@@ -804,7 +812,7 @@ to an origin of `Type` `Tcp`. See [LOAD_BALANCING.md](LOAD_BALANCING.md) and [RE
 | `TcpEndpoints[]` | array | `[]` | TCP endpoints, also stored in the `tcp_endpoints` table and managed through `/tcp-endpoints` (reloaded without a restart). Fields below |
 | `TcpEndpoints[].Listener` | string | required | `Id` of a `Listeners.Tcp` entry |
 | `TcpEndpoints[].OriginServers` | string array | required | 1 to 64 identifiers of origins with `Type` `Tcp` |
-| `TcpEndpoints[].LoadBalancing` | string | `RoundRobin` | `RoundRobin`, `Random`, or `LeastConnections` only |
+| `TcpEndpoints[].LoadBalancing` | string | `RoundRobin` | `RoundRobin`, `Random`, `LeastConnections`, and since v7.4.0 `FirstAvailable` and `Hash` (on the client address) |
 | `TcpEndpoints[].ConnectTimeoutMs` | integer | 5000 | Connect timeout per origin before failing over, ms (100 to 300000) |
 | `TcpEndpoints[].IdleTimeoutMs` | integer | 0 | Close a connection idle in both directions this long, ms; 0 disables (up to 86400000) |
 | `TcpEndpoints[].MaxConnectionLifetimeMs` | integer | 0 | Close a connection this long after it opened, ms; 0 disables (up to 604800000) |
@@ -829,12 +837,13 @@ The `reason` values are now the close reasons of the TCP session history:
 Queries such as `rate(switchboard_tcp_connection_duration_seconds_count{reason="reset"}[5m])` become
 `{reason=~"client_rst|origin_rst"}`, and `reason="completed"` becomes `reason=~"client_fin|origin_fin"`.
 `switchboard_tcp_connections_total` counts each accepted connection once, when its fate is decided at accept
-(`relayed`, `rejected_limit`, `rejected_filter`, `no_origin`, `no_endpoint`), so a `sum` over every `outcome` is
+(`relayed`, `rejected_limit`, `rejected_filter`, `no_origin`, `no_endpoint`, and since v7.1.0
+`rejected_proxy_protocol`, `handled`, and `handler_not_registered`), so a `sum` over every `outcome` is
 the number of connections accepted. Its `drained` outcome is gone: a relayed connection is no longer counted again
 when it closes. Count closes with `switchboard_tcp_connection_duration_seconds_count` by `reason` (a query on
 `outcome="drained"` becomes `reason=~"drained|shut_down"` on that count). New instruments:
 `switchboard_tcp_connect_duration_seconds`, `switchboard_tcp_connection_bytes`, and
-`switchboard_tcp_failovers_total`. `switchboard_origin_up` has a new `origin_type` label (`http` or `tcp`).
+`switchboard_tcp_failovers_total`. v7.1.0 added the reasons `handler_closed` and `handler_error`. `switchboard_origin_up` has a new `origin_type` label (`http` or `tcp`).
 
 ## Management API clients
 

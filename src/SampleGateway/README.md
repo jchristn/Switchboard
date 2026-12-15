@@ -169,6 +169,9 @@ A wrong or missing admin token gets 401. Code: `AdminRoutes.cs`.
 | `UsageMeter.cs`, `TenantUsage.cs` | The completion callbacks and the counters they keep |
 | `AdminRoutes.cs` | Admin routes for unmatched requests: usage, origins, drain, disconnect |
 | `Tenant.cs`, `TenantDirectory.cs`, `JsonNames.cs` | The static token table and JSON renaming helpers |
+| `BlobDigestFilter.cs` | The request body filter |
+| `CorpDnsProvider.cs` | The ACME DNS-01 provider |
+| `IKeyValueClient.cs`, `KeyValueSharedStateStore.cs` | The shared state store example |
 | `DemoHttpOrigin.cs`, `DemoTcpEchoOrigin.cs` | The built-in origins |
 
 The host uses an in-memory SQLite database, `SettingsFilePath = null`, `SeedDefaultAdmin = false`, and no

@@ -85,11 +85,22 @@ Every policy is documented in [POLICIES.md](https://github.com/jchristn/switchbo
 
 ## Quick start
 
-Run the server on its own:
+Run the server on its own. Create `sb.json` first: if it does not exist, Docker creates a directory with that name and
+the server cannot start. Inside a container the listeners must use `"Hostname": "*"`, and the database file must be in
+the mounted `data` directory:
+
+```json
+{
+  "Listeners": { "Http": [ { "Id": "default", "Hostname": "*", "Port": 8000 } ] },
+  "Management": { "Hostname": "*", "Port": 9000 },
+  "Database": { "Type": "Sqlite", "Filename": "./data/switchboard.db" }
+}
+```
 
 ```bash
 docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
+  -v "$(pwd)/data:/app/data" \
   jchristn77/switchboard:v7.5.0
 ```
 
@@ -122,7 +133,9 @@ API endpoint.
 The sample settings in the repository's `Docker/` folder are a local demo. Before exposing Switchboard,
 change `Management.AdminToken` (`sbadmin`) and `Management.SecretEncryptionKey`, which the demo sets to the
 all-zero placeholder `AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=` (generate one with
-`openssl rand -base64 32`). The server logs a warning while the placeholder is in use.
+`openssl rand -base64 32`). The server logs a warning while the placeholder is in use. Changing `AdminToken` is not
+enough: the first start also creates the user `admin` (password `password`) and a credential whose token is `sbadmin`,
+and both keep working. Change that password, and regenerate or delete the credential named `Default Admin Credential`.
 
 ## Configuration
 

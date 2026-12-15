@@ -116,9 +116,10 @@ markers for its version in the same commit as the version change. Release steps:
 
 ### Docker
 ```bash
-# Build Docker image
-# From src/ directory:
-build-docker.bat  # or use docker build commands
+# Local image, from src/:
+docker build -f Switchboard.Server/Dockerfile -t switchboard:dev .
+# Release images, from the repository root: these PUSH the tag and `latest` to Docker Hub
+./build-server.sh v7.5.0      # also build-dashboard.sh, build-all.sh
 
 # Run with Docker Compose (from Docker/ directory)
 compose-up.bat    # Windows
@@ -144,6 +145,9 @@ Switchboard is a lightweight application proxy that combines reverse proxy and A
 
 - **Switchboard.Core**: The main library containing all proxy logic, designed to be embedded in applications or used standalone
 - **Switchboard.Server**: A standalone executable server that uses Switchboard.Core
+- **Switchboard.Scripting**: Python and JavaScript decision hooks from script files (v7.5.0), a separate NuGet package so the core has no interpreter dependencies
+- **Test.Benchmark**, **Test.BenchmarkHost**: the benchmark harness and the daemon its hook arms run
+- **LoadGenerator**: sends traffic to a running gateway
 - **Test.Shared**: All test suite descriptors (Touchstone.Core only) plus the integration harness (proxy daemon + origin hosts). Single source of truth for coverage.
 - **Test.Automated**: Console test runner using Touchstone.Cli
 - **Test.Xunit**: xUnit host over the shared descriptors (Touchstone xUnit adapter)
@@ -447,7 +451,7 @@ v7 state shared between instances; the store is global `SwitchboardSettings.Shar
 or `Redis`; PepperX is reached over RESP), created once at startup by `SharedStateBootstrap.Start` (wired in
 `SwitchboardDaemon`), which sets `GatewayService.SharedRateLimiter` and `GatewayService.LearnedAffinity`.
 
-- `ISharedStateStore`: get, set with TTL, set-if-absent with TTL, increment with TTL, delete; failures throw
+- `ISharedStateStore`: get, set with TTL, set-if-absent with TTL, increment with TTL, TTL refresh (`RefreshAsync`, 7.4.1), delete; failures throw
   `SharedStateStoreException` (never carries keys). `MemorySharedStateStore` (injectable clock, entry cap),
   `RedisSharedStateStore` (Redis and PepperX; increment is one `MULTI` of `SET NX PX` plus `INCRBY`, since PepperX
   has no scripting), `InstrumentedSharedStateStore` (spans `{store} sharedstate.{op}`, counter, histogram).
@@ -1113,7 +1117,7 @@ gateway-only (the management API rejects them); credential/user changes through 
 15. **Response Transform** (E5, `GatewayService.ResponseTransform.cs`): `RunDecisionHookAsync` turns a `Continue` decision with
     `ResponseMode` != `None` into `facts.ResponseTransform` (`ResponseTransformPlan`: mode, limit, unbufferable rule,
     the delegates read once, `HookTimeoutMs`, State); a missing delegate is an invalid decision (500 before the origin).
-    In `ProxyRequest` it is null for gRPC and stale-while-revalidate refreshes; `Buffered`/`EventStream` send
+    In `ProxyRequest` it is null for gRPC and stale-while-revalidate refreshes; `Buffered`/`EventStream`/`Stream`/`ByContentType` send
     `Accept-Encoding: identity`, and a `Buffered` length within `ResponseBufferLimitBytes` overrides the 1 MiB
     large-response relay. The `Response-Transform` region runs after the retry-deferral check, stale-if-error, the
     cache store, and the refresh return, before Capture, `LearnAsync` (which reads the origin's header captured
