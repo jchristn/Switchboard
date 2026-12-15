@@ -353,7 +353,7 @@ a commercial edition, a third-party module, or custom code, it is marked ⚠️ 
 
 This table reflects the publicly documented capabilities of each project as of late 2026 and is meant as a
 starting point. Check each project's documentation for your version. Switchboard's own column lists only
-what ships in v7.4.1; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
+what ships in v7.5.0; see [What It Doesn't Do](#what-it-doesnt-do) for its gaps.
 
 ---
 
@@ -390,7 +390,7 @@ Switchboard is a good fit for:
 
 ## What It Doesn't Do
 
-As of v7.4.1, Switchboard does not include:
+As of v7.5.0, Switchboard does not include:
 
 **Protocols**
 
@@ -457,10 +457,10 @@ Pull from Docker Hub:
 
 ```bash
 # Switchboard Server
-docker pull jchristn77/switchboard:v7.4.1
+docker pull jchristn77/switchboard:v7.5.0
 
 # Switchboard Dashboard (Web UI)
-docker pull jchristn77/switchboard-ui:v7.4.1
+docker pull jchristn77/switchboard-ui:v7.5.0
 ```
 
 Docker images:
@@ -767,7 +767,7 @@ dotnet Switchboard.Server.dll
  (_-< V  V / |  _/ _| ' \| '_ \/ _ \/ _` | '_/ _` |
  /__/\_/\_/|_|\__\__|_||_|_.__/\___/\__,_|_| \__,_|
 
-Switchboard Server v7.4.1
+Switchboard Server v7.5.0
 
 Loading from settings file ./sb.json
 [INFO] listener 'default' started on http://localhost:8000/
@@ -1030,7 +1030,7 @@ docker run -d \
   -v $(pwd)/sb.json:/app/sb.json \
   -v $(pwd)/logs:/app/logs \
   -v $(pwd)/data:/app/data \
-  jchristn77/switchboard:v7.4.1
+  jchristn77/switchboard:v7.5.0
 ```
 
 #### Container Health Check

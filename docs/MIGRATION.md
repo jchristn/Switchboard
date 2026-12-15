@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.4.x to v7.5.0](#upgrading-from-v74x-to-v750)
 - [Upgrading from v7.4.0 to v7.4.1](#upgrading-from-v740-to-v741)
 - [Upgrading from v7.3.x to v7.4.0](#upgrading-from-v73x-to-v740)
 - [Upgrading from v7.3.0 to v7.3.1](#upgrading-from-v730-to-v731)
@@ -29,6 +30,22 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.4.x to v7.5.0
+
+No action is required. Settings files, the management API, the dashboard, and embedding code from v7.4.x keep working, and
+the database does not change.
+
+- `sb.json` has a new optional `Scripting` section for [Python and JavaScript scripts](SCRIPTING.md). Without it, or with no
+  `Scripts` in it, no interpreter is started.
+- `GET /settings` returns the section. `PUT /settings` accepts a body without it, or with it unchanged, and answers `400` when it
+  differs. A client that sends back what it read keeps working.
+- The server image has Python and Node.js in it and is about 260 MB larger. To use scripts with your own compose file, mount a
+  directory over `/app/scripts`.
+- If you embed Switchboard and want scripts, add the `SwitchboardApplicationProxy.Scripting` package and follow
+  [SCRIPTING.md](SCRIPTING.md#in-your-own-application).
 
 ---
 

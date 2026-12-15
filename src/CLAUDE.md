@@ -104,7 +104,7 @@ settings, `InvalidGlobalPolicy`, `InvalidAcmeSettings`; no port probe, no databa
 in the Server project. `Test.Shared` references the Server project (`InternalsVisibleTo`); tests `V74Unit_Cli`,
 `V74Int_Cli` (`Suites/V74CliSuites.cs`).
 
-### Package for NuGet (Switchboard.Core only)
+### Package for NuGet (Switchboard.Core and Switchboard.Scripting)
 ```bash
 # From the repository root: clean Release build, pack to artifacts/nuget/<version>/, check the package
 scripts/pack-release.sh          # refuses uncommitted changes; --ci skips that check
@@ -576,6 +576,24 @@ serialized). User guide: `docs/CERTIFICATES.md`; local stack: `Docker/tls-local/
 `OpenApiDocumentationValidator` raises the warnings `OpenApiRouteNotFound` and `OpenApiSchemaNotFound`. In the dashboard,
 documentation and schemas bypass key camel-casing and keep exact numbers (`src/utils/exactJson.js`, opaque paths in
 `src/utils/api.js`). Suites: `V741Unit_OpenApi`, `V741Int_OpenApi`.
+
+### Scripting (`Switchboard.Scripting`, 7.5.0)
+
+Python and JavaScript scripts as decision handlers and response transforms (docs/SCRIPTING.md). Core holds only the
+settings (`Settings/ScriptingSettings` and its parts, `ScriptingSettingsValidator`), the `IScriptHost` interface and status
+models (`Scripting/`), `ScriptTelemetry`, and `GET /scripts`; it has no interpreter dependency.
+
+- `ScriptHost.AttachAsync(daemon, settings)` runs between the daemon's construction (`AutoStart = false`) and `StartAsync`. It
+  starts one `IScriptRunner` per language in use (`ScriptRunnerFactory`; PythonSharp and JavaScriptSharp in worker mode),
+  registers each script under its name in `Callbacks.DecisionHandlers` and `Callbacks.ResponseTransforms`, and sets
+  `daemon.ScriptHost`. A script with a configuration error is left out; its endpoints answer `503`.
+- `ScriptInput` builds the JSON a script gets, `ScriptOutput` checks what it returns (unknown fields fail), and
+  `ScriptException.Outcome` (`error`, `timeout`, `invalid_result`) feeds the metrics. `OnFailure` decides between `500` and going on.
+- The `Scripting` section changes only in the settings file: `PUT /settings` answers `400` when it differs, and the values of
+  `EnvironmentVariables` are masked. Never add a way to set scripts or interpreters over the API.
+- To add a language: a `ScriptLanguageEnum` value, a settings class and `ScriptingSettings.ForLanguage`, a runner, and the
+  cases in `V75ScriptingSuites`, which run every integration case once per language.
+- Suites: `V75Unit_Scripting`, `V75Int_Scripting` (skipped with a reason when the interpreter is missing).
 
 ### Configuration
 
