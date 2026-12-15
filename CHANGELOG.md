@@ -16,9 +16,9 @@ Settings files, clients, and embedding applications from v7.4.0 keep working, an
   (`ApiEndpointConfig.OpenApiDocumentation`), the same object `sb.json` takes. It is stored with the endpoint's policies,
   imported with a settings file, and included in the management OpenAPI document. Before, it could be set only in
   `sb.json` or in code. The endpoint editor has a new **API documentation** tab.
-- **The gateway document is live.** Endpoint, route, and documentation changes show on the next request for the document.
-  Before, it was built once at startup. `DocumentPath`, `EnableSwaggerUi`, and `SwaggerUiPath` still need a restart; the
-  other `OpenApi` settings apply at once.
+- **The gateway document is live.** Endpoint, route, and documentation changes show in it without a restart, when they
+  reach the gateway (within about 3 seconds). Before, it was built once at startup. `DocumentPath`, `EnableSwaggerUi`, and
+  `SwaggerUiPath` still need a restart; the other `OpenApi` settings apply as soon as they are saved.
 - **Full JSON schemas.** `Schema` on a media type or a parameter takes a JSON Schema object and is written to the document
   as given. `OpenApi.Schemas` holds reusable schemas for `#/components/schemas/Name` references, edited in the dashboard
   under Settings.

@@ -2906,8 +2906,8 @@ The policy objects are summarized below with their defaults. Every field, range,
 ### OpenApiEndpointMetadata
 
 The `OpenApiDocumentation` of an endpoint (v7.4.1): what the gateway OpenAPI document (`OpenApi.Enable`) says about its
-routes. It never changes how a request is handled. The document shows a change on the next request for it. Like every
-endpoint field, it is replaced by a `PUT`: send back what you read, or it is cleared.
+routes. It never changes how a request is handled. A change shows in the document within about
+3 seconds, without a restart. Like every endpoint field, it is replaced by a `PUT`: send back what you read, or it is cleared.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -2917,7 +2917,7 @@ endpoint field, it is replaced by a `PUT`: send back what you read, or it is cle
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `OperationId` | string | generated | Operation identifier, unique in the document |
+| `OperationId` | string | null | Operation identifier; must be unique in the document |
 | `Summary` | string | method and path | Short summary |
 | `Description` | string | null | Longer description; CommonMark |
 | `Tags` | array of string | the endpoint's name | Groups in Swagger UI |

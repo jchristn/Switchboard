@@ -823,7 +823,7 @@
                                 }
                             }
                         },
-                        "description": "v7.4.1: an endpoint whose route GET /api/users/{id} is described for the gateway OpenAPI document (OpenApi.Enable), with a JSON schema. Add the route with Create route; the document shows it at once. A schema can also be { \"$ref\": \"#/components/schemas/Name\" }, with the schema in the OpenApi.Schemas setting."
+                        "description": "v7.4.1: an endpoint whose route GET /api/users/{id} is described for the gateway OpenAPI document (OpenApi.Enable), with a JSON schema. Add the route with Create route; the document shows it within about 3 seconds. A schema can also be { \"$ref\": \"#/components/schemas/Name\" }, with the schema in the OpenApi.Schemas setting."
                     }
                 },
                 {

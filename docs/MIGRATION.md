@@ -39,7 +39,7 @@ No action is required: replace the package, binary, or images. The database does
 
 What you may notice:
 
-- The gateway OpenAPI document shows endpoint and route changes at once. v7.4.0 showed them after a restart.
+- The gateway OpenAPI document shows endpoint and route changes within about 3 seconds. v7.4.0 showed them after a restart.
 - Endpoints returned by the management API have an `OpenApiDocumentation` object. A client built before 7.4.1 that leaves
   it out of a `PUT` clears it, as with every other endpoint policy field. Send back the whole record you read.
 - `OpenApiDocumentation` in `sb.json` that names no route, or references a missing schema, is now reported as a warning

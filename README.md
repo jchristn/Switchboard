@@ -1710,9 +1710,9 @@ tab of an endpoint in the dashboard.
 - `OpenApi.Schemas` holds reusable schemas. Refer to one with `{ "$ref": "#/components/schemas/User" }`; a reference to a
   name that is not there is reported as the warning `OpenApiSchemaNotFound`.
 
-The document follows the running configuration: an endpoint, route, or documentation change made through the management
-API or the dashboard shows on the next request for the document, without a restart. Changes to `OpenApi.DocumentPath`,
-`OpenApi.EnableSwaggerUi`, and `OpenApi.SwaggerUiPath` need a restart.
+The document follows the running configuration. A change to an endpoint, a route, or its documentation made through the
+management API or the dashboard shows in it without a restart, when the change reaches the gateway: within about 3 seconds.
+Changes to `OpenApi.DocumentPath`, `OpenApi.EnableSwaggerUi`, and `OpenApi.SwaggerUiPath` need a restart.
 
 #### Auto-Generated Documentation
 

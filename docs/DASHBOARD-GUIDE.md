@@ -471,7 +471,7 @@ it is corrected.
 - A new endpoint has no routes yet: enter the method and URL pattern to describe, then add the same route after creating the
   endpoint.
 
-The document shows a saved change on its next request, without a restart. It is served when **Enable OpenAPI** is on in
+A saved change shows in the document within about 3 seconds, without a restart. It is served when **Enable OpenAPI** is on in
 **Settings**.
 
 #### Managing Routes
