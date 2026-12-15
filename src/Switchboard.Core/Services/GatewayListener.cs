@@ -215,11 +215,22 @@ namespace Switchboard.Core.Services
             // Requests in flight answer with Connection: close, since their connections end after this response.
             foreach (HttpContextBase active in _Active.Keys) active.Request.Keepalive = false;
 
+            StopWebserver(_Webserver);
+        }
+
+        /// <summary>
+        /// Stop a web server, whatever its state. Its accept loop ends when the socket closes and then disposes and clears the
+        /// token source that <c>Stop</c> is about to cancel, so <c>Stop</c> can find it disposed or null (7.4.1). The socket is
+        /// closed by then, so nothing is left to stop.
+        /// </summary>
+        /// <param name="server">Web server. Cannot be null.</param>
+        internal static void StopWebserver(Webserver server)
+        {
             try
             {
-                _Webserver.Stop();
+                server.Stop();
             }
-            catch (InvalidOperationException)
+            catch (Exception e) when (e is InvalidOperationException || (e is NullReferenceException && !server.IsListening))
             {
             }
         }

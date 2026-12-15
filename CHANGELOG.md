@@ -7,7 +7,7 @@ v7.4.1
 ### Changes in v7.4.1
 
 A patch release: a security fix for the management API, OpenAPI documentation for endpoints made through the management
-API or the dashboard, and three other fixes. Upgrade if anyone other than an administrator has a writable credential or a
+API or the dashboard, and fixes. Upgrade if anyone other than an administrator has a writable credential or a
 sign-in. Settings files, clients, and embedding applications from v7.4.0 keep working, and no database change is made. See
 [Upgrading from v7.4.0 to v7.4.1](docs/MIGRATION.md#upgrading-from-v740-to-v741).
 
@@ -49,6 +49,8 @@ sign-in. Settings files, clients, and embedding applications from v7.4.0 keep wo
   another instance deleted the session brought it back. A refresh now only extends an entry that still exists
   (`ISharedStateStore.RefreshAsync`, telemetry operation `expire`). Host stores that do not implement it keep working
   through a default implementation.
+- **Shutdown**: stopping a listener could now and then fail with a null reference, which ended the shutdown early and left the
+  other listeners, WebSockets, and stores to the process exit.
 - **Origin drain**: a request whose origin was chosen just before a drain started could reach the origin after it was
   reported idle. Such a request now goes to another origin. `InFlightRequests` also no longer misses a request that is
   moving from waiting to active.

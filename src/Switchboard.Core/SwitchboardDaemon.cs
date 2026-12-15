@@ -1771,13 +1771,7 @@
 
             if (_ManagementWebserver != null)
             {
-                try
-                {
-                    if (_ManagementWebserver.IsListening) _ManagementWebserver.Stop();
-                }
-                catch (InvalidOperationException)
-                {
-                }
+                if (_ManagementWebserver.IsListening) GatewayListener.StopWebserver(_ManagementWebserver);
             }
 
             if (timeout < TimeSpan.Zero) timeout = TimeSpan.Zero;
