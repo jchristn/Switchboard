@@ -123,6 +123,28 @@ namespace Test.Shared
                     Check.Equal(1L, status["OnDemand"]!["Refused"]!.GetValue<long>(), "refused counter");
                 }),
 
+                IntCase(s, "HostGateOnly", "With SwitchboardHostOptions.OnDemandTlsAllowed as the only gate, the daemon asks it for each new name: true issues, false refuses", async () =>
+                {
+                    System.Collections.Concurrent.ConcurrentQueue<string> asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
+                    using CertRig rig = await CertRig.StartAsync(c =>
+                    {
+                        c.InternalCa.Enable = true;
+                        c.Issuer = CertificateIssuerEnum.Internal;
+                        c.OnDemand.Enable = true;
+                    }, onDemandAllowed: (name, token) =>
+                    {
+                        asked.Enqueue(name);
+                        return Task.FromResult(name == "tenant.localtest.me");
+                    });
+                    using X509Certificate2 root = X509Certificate2.CreateFromPem((await rig.MgmtAsync("GET", "/tls/root-ca")).Body);
+                    TlsProbe allowed = await TlsProbe.ConnectAsync(rig.HttpsPort, "tenant.localtest.me", root);
+                    Check.Equal("CN=tenant.localtest.me", allowed.Certificate.Subject, "the host allowed the name, so it is issued during the handshake");
+                    Check.True(allowed.ChainValid, "chain: " + allowed.ChainStatus);
+                    TlsProbe refused = await TlsProbe.ConnectAsync(rig.HttpsPort, "other.localtest.me", root);
+                    Check.Equal("CN=localhost", refused.Certificate.Subject, "the host refused the name, so it gets the default certificate");
+                    Check.Equal("tenant.localtest.me,other.localtest.me", String.Join(",", asked), "the host is asked once for each name");
+                }),
+
                 IntCase(s, "AskUrl", "The ask URL decides: 200 issues, anything else refuses (cached); the refused name gets the default certificate", async () =>
                 {
                     using ScriptedOrigin ask = new ScriptedOrigin("ask");
@@ -349,7 +371,7 @@ namespace Test.Shared
                 _OwnsDatabase = shared == null;
             }
 
-            public static async Task<CertRig> StartAsync(Action<CertificatesSettings> configure, Action<SwitchboardSettings>? configureSettings = null, CertRig? shareWith = null, bool tlsListener = true, SettingsFileFixture? settingsFile = null)
+            public static async Task<CertRig> StartAsync(Action<CertificatesSettings> configure, Action<SwitchboardSettings>? configureSettings = null, CertRig? shareWith = null, bool tlsListener = true, SettingsFileFixture? settingsFile = null, Func<string, CancellationToken, Task<bool>>? onDemandAllowed = null)
             {
                 CertRig rig = new CertRig(shareWith?._Database);
                 try
@@ -384,7 +406,7 @@ namespace Test.Shared
                     configureSettings?.Invoke(st);
                     rig.Settings = st;
                     settingsFile?.Write(st);
-                    rig.Daemon = new SwitchboardDaemon(st, new SwitchboardHostOptions { SettingsFilePath = settingsFile?.Path, PersistGeneratedSecrets = false });
+                    rig.Daemon = new SwitchboardDaemon(st, new SwitchboardHostOptions { SettingsFilePath = settingsFile?.Path, PersistGeneratedSecrets = false, OnDemandTlsAllowed = onDemandAllowed });
                 }
                 catch
                 {

@@ -204,6 +204,7 @@ namespace Test.Shared
                 suites.AddRange(V741OpenApiSuites.Integration);
                 suites.AddRange(V741DrainSuites.Unit);
                 suites.AddRange(V741DrainSuites.Integration);
+                suites.AddRange(V741HostOptionsSuites.Integration);
                 return suites;
             }
         }

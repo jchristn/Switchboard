@@ -425,17 +425,7 @@
         {
             _Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             ArgumentNullException.ThrowIfNull(options);
-            _Options = new SwitchboardHostOptions
-            {
-                AutoStart = options.AutoStart,
-                SeedDefaultAdmin = options.SeedDefaultAdmin,
-                PersistGeneratedSecrets = options.PersistGeneratedSecrets,
-                SettingsFilePath = options.SettingsFilePath,
-                SharedStateStore = options.SharedStateStore,
-                LearnedAffinityStore = options.LearnedAffinityStore,
-                SharedStateStoreTimeoutMs = options.SharedStateStoreTimeoutMs,
-                DnsProvider = options.DnsProvider
-            };
+            _Options = options.Copy();
             _HistoryCleanupPacer.PressureSource = HistoryWriterQueueFill;
 
             try
