@@ -1484,6 +1484,8 @@ export function buildSettingsPayload(draft, metaKeys = []) {
       body: t.body ?? '',
     }));
   }
+  // Certificates (7.4.0): only when the server sent the section; PUT replaces it only when the body carries it.
+  if (isPlainObject(p.certificates)) p.certificates = buildCertificateSettingsPayload(p.certificates);
   const redaction = p.requestHistory?.redaction;
   if (isPlainObject(redaction)) {
     redaction.rules = arr(redaction.rules).map(cleanRedactionRule);
@@ -2174,6 +2176,7 @@ export function validateGlobalPolicies(settings, t) {
   });
   errors.push(...validateResponseCacheSettings(s.responseCache, t));
   errors.push(...validateAcmeSettings(s.acme, t));
+  errors.push(...validateCertificateSettings(s.certificates, t));
   errors.push(...validateAnalyticsSettings(s, t));
   errors.push(...validateHistoryRedactionSettings(s.requestHistory?.redaction, t));
   return errors;
@@ -2313,6 +2316,248 @@ export function validateAcmeDnsSettings(dns, required, t) {
     default:
       errors.push(t('policies.v.acmeDnsProvider'));
   }
+  return errors;
+}
+
+// ---- Certificates (7.4.0) --------------------------------------------------------------------------
+//
+// Settings.Certificates: per-name certificates (HostNames), the default issuer and issuer rules, on-demand TLS, and the
+// internal CA. Read at startup, so every change needs a restart. PUT /settings replaces the section only when the body
+// carries it, so a server without the section (before 7.4) never gets one from the dashboard.
+
+export const CERTIFICATE_ISSUERS = ['Acme', 'Internal'];
+export const CERTIFICATE_SOURCES = ['Configured', 'OnDemand'];
+// CertificatesSettingsValidator.MaxPatterns: most issuer rules, on-demand allowed names, and permitted names.
+export const CERTIFICATE_MAX_PATTERNS = 1000;
+// CertificatesSettings.MaxConfiguredHostNames default; the server sends the value in effect.
+export const CERTIFICATE_MAX_HOST_NAMES = 1000;
+// CertificatesSettingsValidator.MaxCaNameLength.
+export const INTERNAL_CA_MAX_NAME_LENGTH = 60;
+// The pattern that matches any IP address literal (CertificateNames.IpPattern).
+export const CERTIFICATE_IP_PATTERN = 'IP';
+
+// Numeric ranges of CertificatesSettings: [path, label key, min, max].
+export const CERTIFICATE_RANGES = [
+  ['maxCertificates', 'policies.settings.certMaxCertificates', 0, 1000000],
+  ['checkIntervalSeconds', 'policies.settings.certCheckInterval', 10, 86400],
+  ['onDemand.askTimeoutMs', 'policies.settings.certAskTimeout', 100, 60000],
+  ['onDemand.handshakeTimeoutMs', 'policies.settings.certHandshakeTimeout', 500, 25000],
+  ['onDemand.maxIssuancesPerMinute', 'policies.settings.certMaxIssuancesPerMinute', 1, 1000],
+  ['onDemand.maxConcurrentIssuances', 'policies.settings.certMaxConcurrentIssuances', 1, 64],
+  ['onDemand.refusedCacheSeconds', 'policies.settings.certRefusedCache', 0, 86400],
+  ['onDemand.failureCacheSeconds', 'policies.settings.certFailureCache', 0, 86400],
+  ['internalCa.rootValidityDays', 'policies.settings.certRootValidity', 365, 36500],
+  ['internalCa.intermediateValidityDays', 'policies.settings.certIntermediateValidity', 7, 3650],
+  ['internalCa.leafValidityDays', 'policies.settings.certLeafValidity', 1, 397],
+];
+
+export function defaultCertificateSettings() {
+  return {
+    hostNames: [],
+    maxConfiguredHostNames: CERTIFICATE_MAX_HOST_NAMES,
+    issuer: 'Acme',
+    issuerRules: [],
+    maxCertificates: 0,
+    checkIntervalSeconds: 300,
+    onDemand: {
+      enable: false,
+      askUrl: null,
+      askTimeoutMs: 5000,
+      allowedNames: [],
+      handshakeTimeoutMs: 10000,
+      maxIssuancesPerMinute: 10,
+      maxConcurrentIssuances: 2,
+      refusedCacheSeconds: 300,
+      failureCacheSeconds: 600,
+    },
+    internalCa: {
+      enable: false,
+      name: 'Switchboard Internal CA',
+      rootValidityDays: 3650,
+      intermediateValidityDays: 365,
+      leafValidityDays: 30,
+      permittedNames: [],
+    },
+  };
+}
+
+export function defaultIssuerRule() {
+  return { pattern: '', issuer: 'Internal' };
+}
+
+// The section with every member present (unknown members kept), lists as fresh arrays, and each rule complete.
+export function normalizeCertificateSettings(value) {
+  const c = withDefaults(defaultCertificateSettings(), value);
+  c.hostNames = arr(c.hostNames).map((h) => String(h));
+  c.issuerRules = arr(c.issuerRules)
+    .filter((r) => isPlainObject(r))
+    .map((r) => withDefaults(defaultIssuerRule(), r));
+  c.onDemand.allowedNames = arr(c.onDemand.allowedNames).map((h) => String(h));
+  c.internalCa.permittedNames = arr(c.internalCa.permittedNames).map((h) => String(h));
+  return c;
+}
+
+const trimList = (list) => arr(list).map((x) => String(x ?? '').trim()).filter(Boolean);
+
+// The section as the server takes it: lists trimmed without blanks, rules without a pattern dropped, a blank ask URL
+// null, and the numbers whole (a blank number falls back to its default).
+export function buildCertificateSettingsPayload(value) {
+  const c = normalizeCertificateSettings(value);
+  const d = defaultCertificateSettings();
+  c.hostNames = trimList(c.hostNames);
+  c.issuerRules = c.issuerRules
+    .map((r) => ({ ...r, pattern: String(r.pattern ?? '').trim() }))
+    .filter((r) => r.pattern !== '');
+  c.onDemand.allowedNames = trimList(c.onDemand.allowedNames);
+  c.onDemand.askUrl = blankToNull(c.onDemand.askUrl);
+  c.internalCa.permittedNames = trimList(c.internalCa.permittedNames);
+  c.internalCa.name = String(c.internalCa.name ?? '').trim() || d.internalCa.name;
+  let out = c;
+  for (const [path] of CERTIFICATE_RANGES) out = setIn(out, path, coerceNumber(getIn(out, path), getIn(d, path)));
+  return out;
+}
+
+// A host name as CertificateNames.IsValidHostName sees it: labels of letters, digits, and hyphens (not at either end),
+// 253 characters at most. Single labels (localhost) count.
+function isCertificateHostName(name) {
+  if (name === '' || name.length > 253) return false;
+  return name.split('.').every((label) => /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(label));
+}
+
+function certificateNameKey(value) {
+  let s = String(value ?? '').trim();
+  if (s.startsWith('[') && s.endsWith(']')) s = s.slice(1, -1);
+  if (isIpv4(s) || isIpv6(s)) return s.toLowerCase();
+  return s.replace(/\.$/, '').toLowerCase();
+}
+
+// A name Certificates.HostNames takes (CertificateNames.IsValidCertificateName): a host name, *.wildcard, or an IP address.
+export function isCertificateName(value) {
+  const name = certificateNameKey(value);
+  if (isIpv4(name) || isIpv6(name)) return true;
+  if (name.startsWith('*.')) return isCertificateHostName(name.slice(2));
+  return isCertificateHostName(name);
+}
+
+// A pattern of an issuer rule or an on-demand allowed name (CertificateNames.TryValidatePattern): an exact name,
+// *.suffix, IP (any IP address), an IP address, or a CIDR block.
+export function isCertificatePattern(value) {
+  const p = String(value ?? '').trim();
+  if (p === '') return false;
+  if (p.toUpperCase() === CERTIFICATE_IP_PATTERN) return true;
+  if (p.includes('/')) return isValidCidr(p);
+  return isCertificateName(p);
+}
+
+// An internal CA permitted name (InternalCertificateAuthority.TryNormalizePermittedName): a DNS suffix (optionally
+// written .suffix or *.suffix) or an IP address or CIDR block.
+export function isPermittedName(value) {
+  const e = String(value ?? '').trim();
+  if (e === '') return false;
+  const key = certificateNameKey(e);
+  if (e.includes('/') || isIpv4(key) || isIpv6(key)) return isValidCidr(e.replace(/^\[|\]$/g, ''));
+  let host = key;
+  if (host.startsWith('*.')) host = host.slice(2);
+  else if (host.startsWith('.')) host = host.slice(1);
+  return isCertificateHostName(host);
+}
+
+// Whether a pattern matches a name (CertificateNames.Matches), for the issuer a configured name goes to. CIDR patterns
+// are not evaluated here (an IP address goes to the rule's issuer only when the server says so).
+function certificatePatternMatches(name, pattern) {
+  const p = String(pattern ?? '').trim();
+  if (!name || p === '') return false;
+  const ip = isIpv4(name) || isIpv6(name);
+  if (p.toUpperCase() === CERTIFICATE_IP_PATTERN) return ip;
+  if (p.includes('/')) return false;
+  const pn = certificateNameKey(p);
+  if (pn.startsWith('*.') && !ip) {
+    const suffix = pn.slice(1);
+    return name.endsWith(suffix) && name.length > suffix.length;
+  }
+  return pn === name;
+}
+
+// The issuer a configured name goes to: the first matching rule, else the default issuer.
+export function certificateIssuerFor(name, settings) {
+  const c = normalizeCertificateSettings(settings);
+  const key = certificateNameKey(name);
+  const rule = c.issuerRules.find((r) => certificatePatternMatches(key, r.pattern));
+  return rule ? rule.issuer : c.issuer;
+}
+
+// The note under On-demand TLS: 'ungated' when it is on without allowed names or an ask URL, so only names an issuer
+// rule sends to the internal CA are issued on demand ('ungatedNothing' when no rule does). Null otherwise.
+export function onDemandGateState(settings) {
+  if (!isPlainObject(settings)) return null;
+  const c = normalizeCertificateSettings(settings);
+  if (!c.onDemand.enable) return null;
+  const gated = trimList(c.onDemand.allowedNames).length > 0 || blankToNull(c.onDemand.askUrl) != null;
+  if (gated) return null;
+  return c.issuerRules.some((r) => r.issuer === 'Internal') ? 'ungated' : 'ungatedNothing';
+}
+
+// Certificate settings (CertificatesSettingsValidator): the checks that refuse a PUT /settings with 400, and the ranges
+// the server applies.
+export function validateCertificateSettings(value, t) {
+  const errors = [];
+  if (!isPlainObject(value)) return errors;
+  const c = normalizeCertificateSettings(value);
+  const hostNames = trimList(c.hostNames);
+  const maxHostNames = Number(c.maxConfiguredHostNames) > 0 ? Number(c.maxConfiguredHostNames) : CERTIFICATE_MAX_HOST_NAMES;
+  if (hostNames.length > maxHostNames) errors.push(t('policies.v.certHostNamesMax', { total: hostNames.length, max: maxHostNames }));
+  hostNames.forEach((h) => {
+    if (!isCertificateName(h)) errors.push(t('policies.v.certHostName', { value: h }));
+  });
+  if (!CERTIFICATE_ISSUERS.includes(c.issuer)) errors.push(t('policies.v.certIssuer', { value: c.issuer }));
+  if (c.issuerRules.length > CERTIFICATE_MAX_PATTERNS) {
+    errors.push(t('policies.v.certPatternsMax', { field: t('policies.settings.certIssuerRules'), max: CERTIFICATE_MAX_PATTERNS }));
+  }
+  c.issuerRules.forEach((r, i) => {
+    const pattern = String(r.pattern ?? '').trim();
+    if (pattern === '') return;
+    if (!isCertificatePattern(pattern)) errors.push(t('policies.v.certRulePattern', { index: i + 1, value: pattern }));
+    if (!CERTIFICATE_ISSUERS.includes(r.issuer)) errors.push(t('policies.v.certIssuer', { value: r.issuer }));
+  });
+  const allowed = trimList(c.onDemand.allowedNames);
+  if (allowed.length > CERTIFICATE_MAX_PATTERNS) {
+    errors.push(t('policies.v.certPatternsMax', { field: t('policies.settings.certAllowedNames'), max: CERTIFICATE_MAX_PATTERNS }));
+  }
+  allowed.forEach((p) => {
+    if (!isCertificatePattern(p)) errors.push(t('policies.v.certAllowedName', { value: p }));
+  });
+  const askUrl = blankToNull(c.onDemand.askUrl);
+  if (askUrl != null) {
+    let ok = false;
+    try {
+      const u = new URL(askUrl);
+      ok = (u.protocol === 'http:' || u.protocol === 'https:') && u.hash === '' && !askUrl.includes('#');
+    } catch {
+      ok = false;
+    }
+    if (!ok) errors.push(t('policies.v.certAskUrl'));
+  }
+  if (String(c.internalCa.name ?? '').trim().length > INTERNAL_CA_MAX_NAME_LENGTH) {
+    errors.push(t('policies.v.certCaName', { max: INTERNAL_CA_MAX_NAME_LENGTH }));
+  }
+  const permitted = trimList(c.internalCa.permittedNames);
+  if (permitted.length > CERTIFICATE_MAX_PATTERNS) {
+    errors.push(t('policies.v.certPatternsMax', { field: t('policies.settings.certPermittedNames'), max: CERTIFICATE_MAX_PATTERNS }));
+  }
+  permitted.forEach((p) => {
+    if (!isPermittedName(p)) errors.push(t('policies.v.certPermittedName', { value: p }));
+  });
+  if (!c.internalCa.enable) {
+    hostNames.forEach((h) => {
+      if (isCertificateName(h) && certificateIssuerFor(h, c) === 'Internal') errors.push(t('policies.v.certInternalCaDisabled', { value: h }));
+    });
+  }
+  CERTIFICATE_RANGES.forEach(([path, label, min, max]) => {
+    const raw = getIn(c, path);
+    if (raw == null || raw === '') return;
+    const n = Number(raw);
+    if (!Number.isInteger(n) || n < min || n > max) errors.push(t('policies.v.range', { field: t(label), min, max }));
+  });
   return errors;
 }
 

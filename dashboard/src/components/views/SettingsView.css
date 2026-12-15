@@ -323,3 +323,63 @@
   color: var(--color-warning);
   font-weight: 600;
 }
+
+/* Certificates (7.4.0): at most two columns; the issuer rules take the whole row. */
+.settings-fields--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 720px) {
+  .settings-fields--two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.settings-field--wide {
+  grid-column: 1 / -1;
+}
+
+.settings-rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+}
+
+.settings-rules__row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.settings-rules__row > .form-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.settings-rules__row > .settings-rules__issuer {
+  flex: 0 0 12rem;
+}
+
+.settings-rules__index {
+  flex: 0 0 1.5rem;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.settings-rules__actions {
+  display: inline-flex;
+  gap: var(--spacing-1);
+}
+
+.settings-rules__empty {
+  margin: 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+.settings-cert-hint {
+  margin-block-start: var(--spacing-3);
+  color: var(--color-warning);
+}

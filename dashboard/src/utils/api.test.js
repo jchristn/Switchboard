@@ -514,3 +514,116 @@ describe('ApiError messages', () => {
     await expect(c.updateEndpoint('g', {})).rejects.toThrow("Invalid endpoint policies: Host 'a b' is not valid");
   });
 });
+
+describe('ApiClient certificates (7.4.0)', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn();
+  });
+
+  const reply = (body, status = 200, headers = {}) =>
+    global.fetch.mockResolvedValue({
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => body,
+      blob: async () => new Blob([body], { type: 'application/x-pem-file' }),
+      headers: { get: (name) => headers[name.toLowerCase()] ?? null },
+    });
+  const call = (i = 0) => ({ url: new URL(global.fetch.mock.calls[i][0]), init: global.fetch.mock.calls[i][1] || {} });
+
+  it('reads the TLS status camelCased', async () => {
+    reply('{"Active":true,"PendingHostNames":["a.example.com"],"OnDemand":{"Enabled":true,"HasGate":false},"InternalCa":{"Enabled":true,"RootSha256":"AB","RootNotAfterUtc":"2036-01-01T00:00:00Z"}}');
+    const s = await new ApiClient('http://x:8000', 'tok').getTlsStatus();
+    expect(call().url.pathname).toBe('/_sb/v1.0/tls');
+    expect(call().init.headers.Authorization).toBe('Bearer tok');
+    expect(s).toEqual({
+      active: true,
+      pendingHostNames: ['a.example.com'],
+      onDemand: { enabled: true, hasGate: false },
+      internalCa: { enabled: true, rootSha256: 'AB', rootNotAfterUtc: '2036-01-01T00:00:00Z' },
+    });
+  });
+
+  it('pages the stored certificates with search, issuer, source, and ordering in the query', async () => {
+    reply('{"Success":true,"MaxResults":50,"Skip":50,"TotalRecords":4000,"EndOfResults":false,"Objects":[{"Name":"*.example.com","HostNames":["*.example.com"],"Issuer":"Acme","Source":"Configured","NotAfterUtc":"2027-01-01T00:00:00Z","LastUsedUtc":null}]}');
+    const r = await new ApiClient('http://x:8000', 'tok').enumerateTlsCertificates({
+      page: 2,
+      pageSize: 50,
+      ordering: 'NameAscending',
+      search: ' shop ',
+      filters: { issuer: 'Internal', source: 'OnDemand' },
+    });
+    expect(call().url.pathname).toBe('/_sb/v1.0/tls/certificates');
+    expect(Object.fromEntries(call().url.searchParams)).toEqual({
+      maxResults: '50',
+      skip: '50',
+      ordering: 'NameAscending',
+      search: 'shop',
+      issuer: 'Internal',
+      source: 'OnDemand',
+    });
+    expect(r.totalRecords).toBe(4000);
+    expect(r.endOfResults).toBe(false);
+    expect(r.objects[0]).toMatchObject({ name: '*.example.com', hostNames: ['*.example.com'], issuer: 'Acme', source: 'Configured', lastUsedUtc: null });
+  });
+
+  it('leaves out empty filters', async () => {
+    reply('{"Success":true,"Objects":[],"TotalRecords":0}');
+    await new ApiClient('http://x:8000', 'tok').enumerateTlsCertificates({ filters: { issuer: '', source: '' } });
+    expect(Object.fromEntries(call().url.searchParams)).toEqual({ maxResults: '100', skip: '0' });
+  });
+
+  it('enumerates through POST /tls/certificates/enumerate with the query in a PascalCase body', async () => {
+    reply('{"Success":true,"Objects":[{"Name":"a.example.com"}],"TotalRecords":1}');
+    const r = await new ApiClient('http://x:8000', 'tok').enumerateTlsCertificatesByPost({
+      maxResults: 10,
+      continuationToken: 'tok-2',
+      search: 'a',
+      filters: { issuer: 'Acme', source: 'Configured' },
+    });
+    expect(call().url.pathname).toBe('/_sb/v1.0/tls/certificates/enumerate');
+    expect(call().init.method).toBe('POST');
+    expect(JSON.parse(call().init.body)).toEqual({ MaxResults: 10, ContinuationToken: 'tok-2', Search: 'a', Issuer: 'Acme', Source: 'Configured' });
+    expect(r.objects).toEqual([{ name: 'a.example.com' }]);
+  });
+
+  it('URL-encodes the name to read, renew, and delete a certificate', async () => {
+    reply('{"Name":"*.example.com","NotAfterUtc":"2027-01-01T00:00:00Z"}');
+    const c = new ApiClient('http://x:8000', 'tok');
+    expect(await c.getTlsCertificate('*.example.com')).toEqual({ name: '*.example.com', notAfterUtc: '2027-01-01T00:00:00Z' });
+    await c.renewTlsCertificate('*.example.com');
+    reply('', 204);
+    expect(await c.deleteTlsCertificate('*.example.com')).toBeNull();
+    const raw = global.fetch.mock.calls.map((args) => args[0]);
+    expect(raw[0]).toBe('http://x:8000/_sb/v1.0/tls/certificates/*.example.com');
+    expect(raw[1]).toBe('http://x:8000/_sb/v1.0/tls/certificates/*.example.com/renew');
+    expect(global.fetch.mock.calls[1][1].method).toBe('POST');
+    expect(global.fetch.mock.calls[2][1].method).toBe('DELETE');
+    await c.getTlsCertificate('a b/c');
+    expect(global.fetch.mock.calls[3][0]).toBe('http://x:8000/_sb/v1.0/tls/certificates/a%20b%2Fc');
+  });
+
+  it('rejects a failed renewal with the issuer reason', async () => {
+    reply('{"Error":"BadGateway","Description":"The ACME order failed"}', 502);
+    const err = await new ApiClient('http://x:8000', 'tok').renewTlsCertificate('a.example.com').catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(502);
+    expect(err.message).toBe('The ACME order failed');
+  });
+
+  it('downloads the root CA with the bearer token and the file name from the response', async () => {
+    reply('-----BEGIN CERTIFICATE-----\n', 200, { 'content-disposition': 'attachment; filename="switchboard-root-ca.pem"' });
+    const { blob, fileName } = await new ApiClient('http://x:8000', 'tok').downloadTlsRootCa();
+    expect(call().url.pathname).toBe('/_sb/v1.0/tls/root-ca');
+    expect(call().init.headers).toEqual({ Authorization: 'Bearer tok' });
+    expect(fileName).toBe('switchboard-root-ca.pem');
+    expect(blob).toBeInstanceOf(Blob);
+  });
+
+  it('rejects the root CA download with 409 when the internal CA is off', async () => {
+    reply('{"Error":"Conflict","Description":"The internal CA is not enabled."}', 409);
+    const err = await new ApiClient('http://x:8000', 'tok').downloadTlsRootCa().catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.status).toBe(409);
+    expect(err.message).toBe('The internal CA is not enabled.');
+  });
+});

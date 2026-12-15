@@ -866,6 +866,70 @@ export class ApiClient {
     return this.post('/acme/renew');
   }
 
+  // ---- Certificates (7.4.0): per-name certificates, on-demand TLS, internal CA ----
+  // { active, listeners, certificates, configuredHostNames, pendingHostNames, exactSelections, wildcardSelections,
+  // onDemandSelections, defaultSelections, onDemand: { enabled, hasGate, issued, refused, ... }, internalCa: { enabled,
+  // rootSubject, rootSha256, rootNotAfterUtc, ... }, lastCheckUtc, lastError }. Any authenticated caller.
+  getTlsStatus() {
+    return this.get('/tls');
+  }
+  // The stored certificates, one page at a time (paged in SQL). filters: { issuer: 'Acme' | 'Internal', source:
+  // 'Configured' | 'OnDemand' }; search matches the name and the host names; ordering by name or creation.
+  enumerateTlsCertificates(query = {}) {
+    return this._enumerate('/tls/certificates', query);
+  }
+  // The same page through POST /tls/certificates/enumerate, the query in the body ({ MaxResults, Skip, ..., Issuer, Source }).
+  async enumerateTlsCertificatesByPost(query = {}) {
+    return normalizeEnumerationResult(await this.post('/tls/certificates/enumerate', buildEnumerationParams(query)));
+  }
+  // {name} is the certificate name; a wildcard (*.example.com) is URL-encoded.
+  getTlsCertificate(name) {
+    return this.get(`/tls/certificates/${encodeURIComponent(name)}`);
+  }
+  // Administrators only: resolves with the new record; 409 when certificates are not active, 502 with the issuer's
+  // reason when issuing failed, 404 for an unknown name.
+  renewTlsCertificate(name) {
+    return this.post(`/tls/certificates/${encodeURIComponent(name)}/renew`);
+  }
+  // Administrators only (204).
+  deleteTlsCertificate(name) {
+    return this.del(`/tls/certificates/${encodeURIComponent(name)}`);
+  }
+  /**
+   * The internal CA root certificate (PEM). Resolves to { blob, fileName }; rejects with an ApiError (409 when the
+   * internal CA is not enabled). The caller saves the Blob as a file.
+   */
+  async downloadTlsRootCa() {
+    let response;
+    try {
+      response = await fetch(`${this.baseUrl}${this.basePath}/tls/root-ca`, {
+        method: 'GET',
+        headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
+      });
+    } catch (err) {
+      throw new ApiError(0, null, err.message || 'No response from server');
+    }
+    if (!response.ok) {
+      const text = await response.text();
+      let payload = null;
+      if (text) {
+        try {
+          payload = keysToCamelCase(JSON.parse(text));
+        } catch {
+          payload = text;
+        }
+      }
+      throw new ApiError(response.status, payload);
+    }
+    const disposition = response.headers?.get?.('Content-Disposition') || '';
+    const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+    const fileName = match ? decodeURIComponent(match[1].trim()) : 'switchboard-root-ca.pem';
+    const blob = typeof response.blob === 'function'
+      ? await response.blob()
+      : new Blob([await response.text()], { type: 'application/x-pem-file' });
+    return { blob, fileName };
+  }
+
   // ---- System (B4/B5) ----
   restartServer() {
     return this.post('/system/restart');

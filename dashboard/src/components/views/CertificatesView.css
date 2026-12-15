@@ -1,0 +1,132 @@
+/* Certificates page (7.4.0): store status above the paged table of stored certificates. */
+
+.cert-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+
+.cert-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-4);
+}
+
+.cert-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--spacing-4);
+}
+
+.cert-kpi {
+  display: flex;
+  min-width: 0;
+}
+
+.cert-kpi > .sb-metric {
+  flex: 1 1 auto;
+}
+
+.cert-panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--spacing-4);
+}
+
+.cert-panel {
+  padding: var(--spacing-3) var(--spacing-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md, 6px);
+  background-color: var(--color-bg-primary);
+  min-width: 0;
+}
+
+.cert-panel__title {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: 0 0 var(--spacing-3);
+  font-size: var(--font-size-base, 1rem);
+  font-weight: 600;
+}
+
+.cert-dl {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  margin: 0;
+}
+
+.cert-dl__row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  font-size: var(--font-size-sm);
+}
+
+.cert-dl__row dt {
+  color: var(--color-text-secondary);
+  flex-shrink: 0;
+}
+
+.cert-dl__row dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+
+.cert-dl__wrap {
+  overflow-wrap: anywhere;
+}
+
+.cert-mono {
+  font-family: var(--font-mono, monospace);
+  font-size: var(--font-size-xs, 0.75rem);
+}
+
+.cert-warning {
+  margin: 0;
+  color: var(--color-warning);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.cert-unavailable {
+  margin: 0;
+  color: var(--color-text-tertiary);
+}
+
+.cert-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+}
+
+.cert-section__title {
+  margin: 0;
+  font-size: var(--font-size-lg, 1.125rem);
+  font-weight: 600;
+}
+
+.cert-name {
+  display: inline-flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cert-name__hosts {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs, 0.75rem);
+  overflow-wrap: anywhere;
+}
+
+.cert-error {
+  display: inline-block;
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--color-danger);
+}

@@ -57,6 +57,15 @@ import {
   shortPasswordHash,
   BASIC_MAX_USERS,
   FORWARD_AUTH_MAX_HEADERS,
+  defaultCertificateSettings,
+  normalizeCertificateSettings,
+  buildCertificateSettingsPayload,
+  validateCertificateSettings,
+  isCertificateName,
+  isCertificatePattern,
+  isPermittedName,
+  certificateIssuerFor,
+  onDemandGateState,
 } from './policies';
 
 // Translation stub: returns "key" or "key|{json params}" so assertions can check both.
@@ -1259,5 +1268,138 @@ describe('origin SRV discovery (7.4.0)', () => {
     expect(isDnsName(`${'a'.repeat(64)}.test`)).toBe(false);
     for (const ok of ['10.0.0.1', '10.0.0.1:5353', 'fd00::1', '[fd00::1]', '[fd00::1]:53']) expect(isResolverEntry(ok)).toBe(true);
     for (const bad of ['', 'dns.google', '10.0.0.1:0', '10.0.0.1:70000', '300.0.0.1', '[fd00::1', '10.0.0.1:x']) expect(isResolverEntry(bad)).toBe(false);
+  });
+});
+
+describe('certificate settings (7.4.0)', () => {
+  it('fills every member, keeps unknown ones, and completes each rule', () => {
+    const c = normalizeCertificateSettings({
+      hostNames: ['a.example.com'],
+      issuerRules: [{ pattern: '*.internal' }, null],
+      onDemand: { enable: true },
+      future: 1,
+    });
+    expect(c.hostNames).toEqual(['a.example.com']);
+    expect(c.issuerRules).toEqual([{ pattern: '*.internal', issuer: 'Internal' }]);
+    expect(c.onDemand).toMatchObject({ enable: true, askUrl: null, askTimeoutMs: 5000, allowedNames: [], maxConcurrentIssuances: 2 });
+    expect(c.internalCa).toEqual(defaultCertificateSettings().internalCa);
+    expect(c.future).toBe(1);
+    expect(normalizeCertificateSettings(null)).toEqual(defaultCertificateSettings());
+  });
+
+  it('builds the payload: trimmed lists, blank rules dropped, blank ask URL null, numbers whole', () => {
+    const p = buildCertificateSettingsPayload({
+      hostNames: [' a.example.com ', '', '10.0.0.5'],
+      issuerRules: [{ pattern: ' IP ', issuer: 'Internal' }, { pattern: '  ', issuer: 'Acme' }],
+      maxCertificates: '',
+      checkIntervalSeconds: '600',
+      onDemand: { askUrl: '  ', allowedNames: ['*.example.com', ' '], handshakeTimeoutMs: 2500.7 },
+      internalCa: { name: '  ', permittedNames: [' internal '] },
+    });
+    expect(p.hostNames).toEqual(['a.example.com', '10.0.0.5']);
+    expect(p.issuerRules).toEqual([{ pattern: 'IP', issuer: 'Internal' }]);
+    expect(p.maxCertificates).toBe(0);
+    expect(p.checkIntervalSeconds).toBe(600);
+    expect(p.onDemand.askUrl).toBeNull();
+    expect(p.onDemand.allowedNames).toEqual(['*.example.com']);
+    expect(p.onDemand.handshakeTimeoutMs).toBe(2500);
+    expect(p.internalCa.name).toBe('Switchboard Internal CA');
+    expect(p.internalCa.permittedNames).toEqual(['internal']);
+  });
+
+  it('buildSettingsPayload shapes Certificates only when the server sent it', () => {
+    expect(buildSettingsPayload({ logging: {} }).certificates).toBeUndefined();
+    const p = buildSettingsPayload({ certificates: { hostNames: [' x.example.com '] } });
+    expect(p.certificates.hostNames).toEqual(['x.example.com']);
+    expect(p.certificates.onDemand.enable).toBe(false);
+  });
+
+  it('recognizes names, patterns, and permitted names', () => {
+    for (const ok of ['shop.example.com', 'localhost', '*.example.com', '10.0.0.5', '2001:db8::1', '[2001:db8::1]', 'Example.COM.']) {
+      expect(isCertificateName(ok)).toBe(true);
+    }
+    for (const bad of ['', '*', '*.', 'a..b', '-a.example.com', 'a.*.example.com', 'http://x']) {
+      expect(isCertificateName(bad)).toBe(false);
+    }
+    for (const ok of ['IP', 'ip', '10.0.0.0/8', '2001:db8::/32', '*.internal', 'db.local', '192.0.2.1']) {
+      expect(isCertificatePattern(ok)).toBe(true);
+    }
+    for (const bad of ['', '10.0.0.0/33', 'a b', '**.x']) {
+      expect(isCertificatePattern(bad)).toBe(false);
+    }
+    for (const ok of ['internal', '.corp.example.com', '*.corp.example.com', '10.0.0.0/8', '192.0.2.1']) {
+      expect(isPermittedName(ok)).toBe(true);
+    }
+    for (const bad of ['', 'a..b', '10.0.0.0/40', 'a b']) {
+      expect(isPermittedName(bad)).toBe(false);
+    }
+  });
+
+  it('sends a name to the first matching rule, else the default issuer', () => {
+    const settings = {
+      issuer: 'Acme',
+      issuerRules: [
+        { pattern: 'IP', issuer: 'Internal' },
+        { pattern: '*.internal', issuer: 'Internal' },
+        { pattern: 'public.internal', issuer: 'Acme' },
+      ],
+    };
+    expect(certificateIssuerFor('10.0.0.5', settings)).toBe('Internal');
+    expect(certificateIssuerFor('a.b.internal', settings)).toBe('Internal');
+    expect(certificateIssuerFor('public.internal', settings)).toBe('Internal');
+    expect(certificateIssuerFor('internal', settings)).toBe('Acme');
+    expect(certificateIssuerFor('shop.example.com', settings)).toBe('Acme');
+    expect(certificateIssuerFor('shop.example.com', { issuer: 'Internal' })).toBe('Internal');
+  });
+
+  it('says when on-demand TLS has no gate', () => {
+    expect(onDemandGateState(undefined)).toBeNull();
+    expect(onDemandGateState({ onDemand: { enable: false } })).toBeNull();
+    expect(onDemandGateState({ onDemand: { enable: true } })).toBe('ungatedNothing');
+    expect(onDemandGateState({ onDemand: { enable: true }, issuerRules: [{ pattern: 'IP', issuer: 'Internal' }] })).toBe('ungated');
+    expect(onDemandGateState({ onDemand: { enable: true, allowedNames: ['*.example.com'] } })).toBeNull();
+    expect(onDemandGateState({ onDemand: { enable: true, askUrl: 'https://ask.example.com' } })).toBeNull();
+  });
+
+  it('validates names, rules, the ask URL, the CA name, permitted names, the internal CA, and ranges', () => {
+    expect(validateCertificateSettings(undefined, t)).toEqual([]);
+    expect(validateCertificateSettings(defaultCertificateSettings(), t)).toEqual([]);
+    const errors = validateCertificateSettings(
+      {
+        hostNames: ['ok.example.com', 'bad name', '10.0.0.5'],
+        issuer: 'Acme',
+        issuerRules: [{ pattern: 'IP', issuer: 'Internal' }, { pattern: '10.0.0.0/99', issuer: 'Internal' }, { pattern: '*.x', issuer: 'Other' }],
+        checkIntervalSeconds: 5,
+        onDemand: { askUrl: 'ftp://ask', allowedNames: ['*.example.com', 'no way'], maxConcurrentIssuances: 65 },
+        internalCa: { enable: false, name: 'n'.repeat(61), permittedNames: ['internal', 'a..b'], leafValidityDays: 398 },
+      },
+      t
+    );
+    expect(keysOf(errors)).toEqual([
+      'policies.v.certHostName',
+      'policies.v.certRulePattern',
+      'policies.v.certIssuer',
+      'policies.v.certAllowedName',
+      'policies.v.certAskUrl',
+      'policies.v.certCaName',
+      'policies.v.certPermittedName',
+      'policies.v.certInternalCaDisabled',
+      'policies.v.range',
+      'policies.v.range',
+      'policies.v.range',
+    ]);
+    expect(errors[7]).toContain('10.0.0.5');
+    expect(errors.slice(8).map((e) => JSON.parse(e.split('|')[1]).field)).toEqual([
+      'policies.settings.certCheckInterval',
+      'policies.settings.certMaxConcurrentIssuances',
+      'policies.settings.certLeafValidity',
+    ]);
+  });
+
+  it('limits the configured names to the server maximum and is part of the global validation', () => {
+    const hostNames = Array.from({ length: 4 }, (_, i) => `h${i}.example.com`);
+    expect(keysOf(validateCertificateSettings({ hostNames, maxConfiguredHostNames: 3 }, t))).toEqual(['policies.v.certHostNamesMax']);
+    expect(keysOf(validateGlobalPolicies({ certificates: { hostNames: ['bad name'] } }, t))).toEqual(['policies.v.certHostName']);
+    expect(validateGlobalPolicies({}, t)).toEqual([]);
   });
 });

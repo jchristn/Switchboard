@@ -21,6 +21,7 @@ export const NAV_GROUPS = [
       { to: '/dashboard/endpoints', labelKey: 'nav.endpoints', tipKey: 'nav.endpointsTip', icon: 'Route', titleKey: 'endpoints.title', subtitleKey: 'endpoints.subtitle' },
       { to: '/dashboard/tcp-endpoints', labelKey: 'nav.tcpEndpoints', tipKey: 'nav.tcpEndpointsTip', icon: 'Power', adminOnly: true, titleKey: 'tcpEndpoints.title', subtitleKey: 'tcpEndpoints.subtitle' },
       { to: '/dashboard/listeners', labelKey: 'nav.listeners', tipKey: 'nav.listenersTip', icon: 'Globe', titleKey: 'listeners.title', subtitleKey: 'listeners.subtitle' },
+      { to: '/dashboard/certificates', labelKey: 'nav.certificates', tipKey: 'nav.certificatesTip', icon: 'Lock', titleKey: 'certificates.title', subtitleKey: 'certificates.subtitle' },
       { to: '/dashboard/rewrites', labelKey: 'nav.rewrites', tipKey: 'nav.rewritesTip', icon: 'Shuffle', titleKey: 'nav.rewrites' },
     ],
   },
