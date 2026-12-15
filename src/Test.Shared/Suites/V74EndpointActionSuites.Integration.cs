@@ -5,7 +5,9 @@ namespace Test.Shared
     using System.Diagnostics.Metrics;
     using System.Linq;
     using System.Net.Http;
+    using System.Net.Http.Headers;
     using System.Text;
+    using System.Text.Json.Nodes;
     using System.Threading;
     using System.Threading.Tasks;
 
@@ -164,6 +166,60 @@ namespace Test.Shared
                     {
                         Check.Equal(204, (int)resp.StatusCode, "status");
                         Check.Contains(String.Join(",", resp.Content.Headers.Allow.Concat(resp.Headers.TryGetValues("Allow", out IEnumerable<string>? a) ? a : Array.Empty<string>())) + Header(resp, "Allow"), "GET", "Allow lists GET");
+                    }
+                }),
+
+                StaticCase("ManagementApi", "The management API creates static endpoints, refuses origins for them, and checks forward origins", async ct =>
+                {
+                    ProxyHarness h = new ProxyHarness(new List<string> { "Server 1" }, enableManagement: true);
+                    using (h)
+                    {
+                        await h.StartAsync(ct).ConfigureAwait(false);
+                        string body = "{\"Identifier\":\"sec-txt\",\"Action\":\"Respond\",\"Respond\":{\"ContentType\":\"text/plain\",\"Body\":\"Contact: mailto:security@example.com\\n\"}}";
+                        JsonObject created = await Json(HttpMethod.Post, h.ManagementUrl("/_sb/v1.0/endpoints"), body, 201, ct).ConfigureAwait(false);
+                        string guid = created["GUID"]!.GetValue<string>();
+                        Check.Equal("Respond", created["Action"]!.GetValue<string>(), "action stored");
+                        await Json(HttpMethod.Post, h.ManagementUrl("/_sb/v1.0/routes"), "{\"EndpointIdentifier\":\"sec-txt\",\"EndpointGUID\":\"" + guid + "\",\"HttpMethod\":\"GET\",\"UrlPattern\":\"/.well-known/security.txt\"}", 201, ct).ConfigureAwait(false);
+
+                        DateTime deadline = DateTime.UtcNow.AddSeconds(15);
+                        int status = 0;
+                        while (DateTime.UtcNow < deadline)
+                        {
+                            using (HttpResponseMessage resp = await _Http.GetAsync(h.Url("/.well-known/security.txt"), ct).ConfigureAwait(false))
+                            {
+                                status = (int)resp.StatusCode;
+                                if (status == 200)
+                                {
+                                    Check.Equal("Contact: mailto:security@example.com\n", await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false), "body");
+                                    break;
+                                }
+                            }
+                            await Task.Delay(100, ct).ConfigureAwait(false);
+                        }
+                        Check.Equal(200, status, "served after the reload");
+
+                        JsonObject origin = await Json(HttpMethod.Get, h.ManagementUrl("/_sb/v1.0/origins/" + Uri.EscapeDataString("Server 1")), null, 200, ct).ConfigureAwait(false);
+                        string originGuid = origin["GUID"]!.GetValue<string>();
+                        string mapping = "{\"EndpointIdentifier\":\"sec-txt\",\"EndpointGUID\":\"" + guid + "\",\"OriginIdentifier\":\"Server 1\",\"OriginGUID\":\"" + originGuid + "\"}";
+                        JsonObject refused = await Json(HttpMethod.Post, h.ManagementUrl("/_sb/v1.0/mappings"), mapping, 400, ct).ConfigureAwait(false);
+                        Check.Contains(refused.ToJsonString(), "InvalidEndpointAction", "mapping refused");
+
+                        // A proxy endpoint with a mapping cannot become static until the mapping is gone.
+                        JsonObject proxy = await Json(HttpMethod.Post, h.ManagementUrl("/_sb/v1.0/endpoints"), "{\"Identifier\":\"was-proxy\"}", 201, ct).ConfigureAwait(false);
+                        string proxyGuid = proxy["GUID"]!.GetValue<string>();
+                        JsonObject map = await Json(HttpMethod.Post, h.ManagementUrl("/_sb/v1.0/mappings"), "{\"EndpointIdentifier\":\"was-proxy\",\"EndpointGUID\":\"" + proxyGuid + "\",\"OriginIdentifier\":\"Server 1\",\"OriginGUID\":\"" + originGuid + "\"}", 201, ct).ConfigureAwait(false);
+                        proxy["Action"] = "Redirect";
+                        proxy["Redirect"] = new JsonObject { ["StatusCode"] = 308, ["Location"] = "https://example.com/" };
+                        await Json(HttpMethod.Put, h.ManagementUrl("/_sb/v1.0/endpoints/" + proxyGuid), proxy.ToJsonString(), 400, ct).ConfigureAwait(false);
+                        await Json(HttpMethod.Delete, h.ManagementUrl("/_sb/v1.0/mappings/" + map["Id"]!.GetValue<int>()), null, 204, ct).ConfigureAwait(false);
+                        await Json(HttpMethod.Put, h.ManagementUrl("/_sb/v1.0/endpoints/" + proxyGuid), proxy.ToJsonString(), 200, ct).ConfigureAwait(false);
+
+                        // Forward rules must name an existing HTTP origin.
+                        JsonObject withRule = await Json(HttpMethod.Post, h.ManagementUrl("/_sb/v1.0/endpoints"),
+                            "{\"Identifier\":\"ruled\",\"ResponseRules\":[{\"Match\":{\"StatusCodes\":\"502\"},\"Action\":\"Forward\",\"Forward\":{\"Origin\":\"no-such-origin\"}}]}", 400, ct).ConfigureAwait(false);
+                        Check.Contains(withRule.ToJsonString(), "ResponseRuleOriginNotFound", "unknown forward origin");
+                        await Json(HttpMethod.Post, h.ManagementUrl("/_sb/v1.0/endpoints"),
+                            "{\"Identifier\":\"ruled\",\"ResponseRules\":[{\"Match\":{\"StatusCodes\":\"502\"},\"Action\":\"Forward\",\"Forward\":{\"Origin\":\"Server 1\"}}]}", 201, ct).ConfigureAwait(false);
                     }
                 }),
 
@@ -509,6 +565,21 @@ namespace Test.Shared
                 }
                 lines.Sort(StringComparer.Ordinal);
                 return Tuple.Create(String.Join("\n", lines), await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false));
+            }
+        }
+
+        private static async Task<JsonObject> Json(HttpMethod method, string url, string? body, int expectedStatus, CancellationToken ct)
+        {
+            using (HttpRequestMessage request = new HttpRequestMessage(method, url))
+            {
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", "sbadmin");
+                if (body != null) request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+                using (HttpResponseMessage resp = await _Http.SendAsync(request, ct).ConfigureAwait(false))
+                {
+                    string text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                    Check.Equal(expectedStatus, (int)resp.StatusCode, method + " " + url + ": " + text);
+                    return String.IsNullOrWhiteSpace(text) ? new JsonObject() : (JsonNode.Parse(text) as JsonObject ?? new JsonObject());
+                }
             }
         }
 
