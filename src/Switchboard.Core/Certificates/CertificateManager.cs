@@ -651,19 +651,19 @@ namespace Switchboard.Core.Certificates
                 return null;
             }
 
-            if (!await EnforceLimitAsync(1, token).ConfigureAwait(false))
-            {
-                Interlocked.Increment(ref _LimitReached);
-                SwitchboardTelemetry.RecordTlsOnDemand(TelemetryLabels.TlsOnDemand.LimitReached);
-                _Logging?.Warn(_Header + "on-demand certificate refused for " + name + ": Certificates.MaxCertificates is reached and only configured names are stored");
-                return null;
-            }
-
             if (!_Gate.TryTakeRateSlot())
             {
                 Interlocked.Increment(ref _RateLimited);
                 SwitchboardTelemetry.RecordTlsOnDemand(TelemetryLabels.TlsOnDemand.RateLimited);
                 _Logging?.Debug(_Header + "on-demand certificate for " + name + " deferred: OnDemand.MaxIssuancesPerMinute reached");
+                return null;
+            }
+
+            if (!await EnforceLimitAsync(1, token).ConfigureAwait(false))
+            {
+                Interlocked.Increment(ref _LimitReached);
+                SwitchboardTelemetry.RecordTlsOnDemand(TelemetryLabels.TlsOnDemand.LimitReached);
+                _Logging?.Warn(_Header + "on-demand certificate refused for " + name + ": Certificates.MaxCertificates is reached and only configured names are stored");
                 return null;
             }
 
