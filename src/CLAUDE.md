@@ -508,9 +508,9 @@ In-house RFC 8555 client for `SwitchboardSettings.Acme` (`AcmeSettings`), create
   `V6AcmeSuites` and `V74AcmeDnsSuites` (unit, plus integration against Pebble in Docker via
   `Harness/PebbleFixture`, which also publishes challtestsrv's DNS and management ports for DNS-01 and Pebble's
   `set-renewal-info`; skipped without Docker or with `SWITCHBOARD_SKIP_DOCKER_TESTS=1`).
-- No OCSP stapling: Watson's `ServerCertificateProvider` (internal) builds `SslStreamCertificateContext` with
-  `offline: true` and only when a chain is set; stapling would need Watson to accept a caller-built context or an
-  online flag.
+- No OCSP stapling: certificate contexts are built with `offline: true` (Watson's `ServerCertificateProvider` for the
+  listener certificate, `CertificateManager` for per-name ones). Watson 8.1.0's `SslSettings.CertificateSelector`
+  returns a caller-built `SslStreamCertificateContext`, so stapling (`offline: false`) is now possible but not built.
 
 ### Per-name certificates (`Switchboard.Core/Certificates`, namespace `Switchboard.Core.Certificates`, 7.4.0)
 

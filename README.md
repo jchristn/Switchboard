@@ -274,6 +274,13 @@ change when upgrading ([MIGRATION.md](docs/MIGRATION.md#upgrading-from-v73x-to-v
 - **Wildcard certificates with DNS-01**: Cloudflare, Route 53, RFC 2136, a webhook, or your own `IDnsProvider` when
   embedding, with no extra dependencies; and ACME Renewal Information, so certificates renew when the CA suggests and
   are replaced at once when revoked ([details](#automatic-tls-acme--lets-encrypt)).
+- **A certificate per host name, on demand**: each name gets its own certificate, chosen by SNI and issued by Let's
+  Encrypt or another ACME service (wildcards through DNS-01) or a built-in internal CA; new names can get one during
+  their first handshake, gated by an allow-list and an ask URL, which is how SaaS customer domains get HTTPS
+  ([guide](docs/CERTIFICATES.md)).
+- **Internal CA**: HTTPS for `localhost`, internal names, and IP addresses with no external service, with a
+  name-constrained intermediate and a root you download from the dashboard ([guide](docs/CERTIFICATES.md)). Try every
+  certificate path locally with `Docker/tls-local`.
 - **Static responses and redirects**: serve `robots.txt`, `security.txt`, a `410 Gone` for a retired API, or a
   moved-docs redirect straight from an endpoint, with no origin and with every endpoint policy applied
   ([details](#static-responses-and-redirects)).
@@ -643,7 +650,8 @@ Switchboard is **intentionally lightweight**. As of v7.4.0 it does not include:
 - ❌ gRPC-Web (gRPC itself is proxied, including client-streaming and bidirectional calls; see [POLICIES.md](docs/POLICIES.md#grpc-proxying))
 - ❌ Body transformation from the settings file: the standalone server passes origin bodies through unchanged (headers and URLs can be rewritten; response rules can replace a whole response by status and headers, and endpoints can answer with a fixed body). An application that embeds Switchboard can rewrite or filter request bodies (also while they stream), responses, server-sent events, and streamed bodies chunk by chunk or line by line in code ([EMBEDDING.md](docs/EMBEDDING.md#response-transforms))
 - ❌ Traffic mirroring or shadowing
-- ❌ OCSP stapling (Watson's TLS layer does not staple; automatic TLS handles revocation through ACME Renewal Information)
+- ❌ OCSP stapling (certificate contexts are built offline; automatic TLS handles revocation through ACME Renewal Information)
+- ❌ An ACME directory for other servers: the internal CA issues certificates for Switchboard's own listeners only
 - ❌ Service discovery through Consul or the Kubernetes API: origins are configured explicitly. An origin can expand its host name into one instance per A or AAAA address (`Connection.ExpandAddresses`) or discover its instances from DNS SRV records (`Connection.Srv`)
 - ❌ A web application firewall or bot detection (an embedding application's decision hook can read request bodies up to 256 MiB and refuse requests, but no rules ship with Switchboard)
 - ❌ A plugin or scripting system (extend Switchboard in .NET code when embedding it; see [EMBEDDING.md](docs/EMBEDDING.md))
@@ -2579,8 +2587,8 @@ same time. When the service offers no renewal information, or it cannot be fetch
 `RenewBeforeDays`; a failure never affects the certificate being served. `GET /acme` reports the window
 (`RenewalInfo`) and why the next renewal happens (`NextRenewalReason`).
 
-OCSP stapling is not available: the TLS layer (Watson 8) builds the certificate context offline, so
-the runtime cannot fetch and staple OCSP responses. Let's Encrypt has also stopped running OCSP responders;
+OCSP stapling is not available: Switchboard builds certificate contexts offline, so it does not fetch or staple
+OCSP responses. Let's Encrypt has also stopped running OCSP responders;
 revocation is detected through renewal information instead.
 
 #### Per-name certificates, on-demand TLS, and the internal CA

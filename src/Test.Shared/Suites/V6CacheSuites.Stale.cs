@@ -147,9 +147,11 @@ namespace Test.Shared
                 }),
                 Rig(s, "SwrRevalidates", "A refresh of an entry with a validator is conditional; a 304 makes it fresh again", ep => ep.Cache.StaleWhileRevalidateSeconds = 30, async (h, o) =>
                 {
-                    string p = Path("/swr304", "cc", "max-age=1", "etag", "v1");
+                    // max-age=3: the refreshed entry must stay fresh while the loop below waits for it, even on a busy machine
+                    // (with max-age=1 a slow store let it go stale again, and a second, legitimate refresh failed the count).
+                    string p = Path("/swr304", "cc", "max-age=3", "etag", "v1");
                     await V6IntKit.GetAsync(h, p);
-                    await Task.Delay(1300);
+                    await Task.Delay(3300);
                     Check.Equal("STALE", (await V6IntKit.GetAsync(h, p)).Header("X-Cache"), "stale");
                     Check.True(await V6IntKit.WaitUntilAsync(() => o.NotModifiedCount(p) == 1, 5000), "origin answered 304");
                     // The origin counts the 304 before the gateway receives it and stores the refreshed entry.

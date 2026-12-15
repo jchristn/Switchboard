@@ -33,6 +33,26 @@
     "T:Switchboard.Core.Policies.StaticResponse",
     "T:Switchboard.Core.Policies.RedirectResponse",
     "T:Switchboard.Core.Policies.ResponseRule",
-    "P:Switchboard.Core.Policies.EndpointPolicySet.ResponseRules"
+    "P:Switchboard.Core.Policies.EndpointPolicySet.ResponseRules",
+    "T:Switchboard.Core.Certificates.CertificateManager",
+    "T:Switchboard.Core.Certificates.CertificateNames",
+    "T:Switchboard.Core.Certificates.InternalCertificateAuthority",
+    "T:Switchboard.Core.Certificates.CertificateIssuanceException",
+    "T:Switchboard.Core.Certificates.OnDemandGateResultEnum",
+    "T:Switchboard.Core.Settings.CertificatesSettings",
+    "T:Switchboard.Core.Settings.OnDemandTlsSettings",
+    "T:Switchboard.Core.Settings.InternalCaSettings",
+    "T:Switchboard.Core.Settings.CertificateIssuerRule",
+    "T:Switchboard.Core.Settings.CertificateIssuerEnum",
+    "T:Switchboard.Core.Settings.CertificatesSettingsValidator",
+    "T:Switchboard.Core.Models.TlsCertificateRecord",
+    "T:Switchboard.Core.Models.TlsCertificateEnumerationQuery",
+    "T:Switchboard.Core.Models.CertificateSourceEnum",
+    "T:Switchboard.Core.Models.TlsStatus",
+    "T:Switchboard.Core.Client.Interfaces.ITlsCertificateMethods",
+    "P:Switchboard.Core.Client.SwitchboardClient.TlsCertificates",
+    "P:Switchboard.Core.SwitchboardSettings.Certificates",
+    "P:Switchboard.Core.SwitchboardHostOptions.OnDemandTlsAllowed",
+    "P:Switchboard.Core.SwitchboardDaemon.Certificates"
   ]
 }

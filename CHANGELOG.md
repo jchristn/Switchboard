@@ -92,9 +92,32 @@ and the plan in `TLS_IMPROVEMENTS.md`.
   metric `switchboard_response_rules_total`, history tags `sb.response_rule`, `sb.rule_action`, `sb.origin_status`.
   New validation codes `InvalidEndpointAction`, `InvalidResponseRule`, `ResponseRuleOriginNotFound`,
   `StaticEndpointIgnoredPolicy`, and `TemplateRouteParameterUnknown`.
+- **A certificate per host name** (`Certificates`): `HostNames` and `IssuerRules` give each name its own
+  certificate, chosen by SNI during the handshake on every TLS listener (exact name, then a wildcard one label up, then
+  on demand, then the listener's own certificate), from ACME (HTTP-01 or DNS-01, wildcards included) or the internal
+  CA, stored in the new `tls_certificates` table (shared by instances on one database) and renewed in the background
+  (renewal information when `Acme.UseRenewalInfo`). Off by default: no selector is installed unless a feature needs it.
+- **On-demand TLS** (`Certificates.OnDemand`): a name with no certificate gets one during its first handshake, only
+  when every configured gate allows it (`AllowedNames`, an `AskUrl` that answers `200`, and
+  `SwitchboardHostOptions.OnDemandTlsAllowed`); fails closed, with per-minute and concurrency limits, one issuance per
+  name, a refusal cache, a handshake deadline (`HandshakeTimeoutMs`, then the listener's certificate), and
+  least-recently-used eviction at `MaxCertificates`. Names the listener's own certificate covers are not issued again.
+- **Internal certificate authority** (`Certificates.InternalCa`): a root (P-384) and a name-constrained intermediate
+  (P-256, rotated automatically) issue short-lived certificates for internal names, `localhost`, and IP addresses
+  without any external service. `GET /_sb/v1.0/tls/root-ca` downloads the root; instances sharing a database use one
+  root.
+- Management API: `GET /tls`, `GET /tls/root-ca`, `GET /tls/certificates`, `POST /tls/certificates/enumerate`,
+  `GET` and `DELETE /tls/certificates/{name}`, `POST /tls/certificates/{name}/renew`; SDK
+  `SwitchboardClient.TlsCertificates`. Metrics `switchboard_tls_certificate_selections_total`,
+  `switchboard_tls_on_demand_total`, `switchboard_tls_certificate_issuances_total`. Validation codes
+  `InvalidCertificateSettings`, `CertificateInternalCaDisabled`, `CertificateAcmeDisabled`,
+  `CertificateNameNotCertifiable`, `OnDemandTlsWithoutGate`.
+- Guide [docs/CERTIFICATES.md](docs/CERTIFICATES.md) (Let's Encrypt, wildcards, on-demand TLS, the internal CA and
+  trusting its root, your own certificate, renewal, troubleshooting) and `Docker/tls-local`, a local stack that runs
+  every certificate path against Pebble, with no public domain needed.
 - **Dashboard**: Basic and forward authentication in the endpoint Authentication tab (passwords hashed by the server),
   a nested match expression editor with a readable summary, redaction rule editors and "Redacted" badges in request
-  details, Prometheus settings, an endpoint action selector with Respond and Redirect editors, Static and Redirect badges, a Response rules section, the Hash and First available modes with a key editor, SRV discovery and wait-for-origin
+  details, Prometheus settings, an endpoint action selector with Respond and Redirect editors, Static and Redirect badges, a Response rules section, a Certificates page (search, filters, paging, renew, delete, root CA download) with Certificates, On-demand TLS, and Internal CA settings, the Hash and First available modes with a key editor, SRV discovery and wait-for-origin
   fields, DNS-01 provider settings with the renewal information toggle, and the new ACME status rows. Strings in all
   14 languages. Version 7.4.0.
 - Postman examples and requests for every new route and policy field.
@@ -108,8 +131,8 @@ and the plan in `TLS_IMPROVEMENTS.md`.
 - When several instances share a database, upgrade them all before using `Hash`, `FirstAvailable`, or the other new
   settings: a 7.3.x instance does not know them (it would proxy a `Respond` or `Redirect` endpoint, which has no
   origins, and answer `502`).
-- OCSP stapling is not available: Watson's TLS layer builds the certificate context offline. Revocation is handled
-  through renewal information.
+- OCSP stapling is not available: Switchboard builds its certificate contexts offline (no OCSP fetching), although
+  Watson 8.1.0 would now allow a stapled context. Revocation is handled through renewal information.
 - Management API consistency fixes:
   - `Database.Type` is now returned as a name (`"Sqlite"`, `"Postgres"`) by `GET /settings`, as in the settings
     file; it was a number. `PUT /settings` accepts the name (refused before) or the number.
@@ -118,6 +141,10 @@ and the plan in `TLS_IMPROVEMENTS.md`.
   - Postman requests, `docs/REST_API.md`, `LOAD_BALANCING.md`, and README examples use the PascalCase field names the
     API reads (some used camelCase, which the API ignores), and `scripts/check-api-docs.py` now checks every request
     body example against the OpenAPI schema.
+- Dependency: Watson 8.1.0 (per-handshake certificate selection, `SslSettings.CertificateSelector`; also brings the
+  8.0.2 to 8.0.4 fixes). One table, `tls_certificates`, is added at startup.
+- Fixed while building per-name certificates: concurrent ACME orders on a fresh database could fail creating the ACME
+  account ("UNIQUE constraint failed: acme_records.id"); account creation is now serialized.
 - Security: `Microsoft.Bcl.Cryptography` is pinned to 10.0.16 (it arrived as 10.0.2 through
   `Microsoft.IdentityModel.Tokens`), for CVE-2026-128145 (GHSA-jhxf-6qff-p2jg, a .NET denial of service). The same
   advisory covers the .NET 10 runtime through 10.0.15: run Switchboard on runtime 10.0.16 or later (the 7.4.0 Docker
