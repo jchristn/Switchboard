@@ -49,7 +49,9 @@
     "analytics": "Analytics",
     "analyticsTip": "Traffic, latency, errors, and connections for every listener, protocol, endpoint, and origin, with Request History as the first tab.",
     "certificates": "Certificates",
-    "certificatesTip": "TLS certificates this server holds per host name: configured names, on-demand certificates, the internal CA, renewal, and the root CA download."
+    "certificatesTip": "TLS certificates this server holds per host name: configured names, on-demand certificates, the internal CA, renewal, and the root CA download.",
+    "scripts": "Scripts",
+    "scriptsTip": "Python and JavaScript scripts that inspect and change requests and responses, with their state and error counts."
   },
   "topbar": {
     "roleAdmin": "Admin",
@@ -1518,7 +1520,7 @@
       "affinity": "A signed affinity cookie keeps each client on the same origin.",
       "hosts": "Only requests for the listed Host names match this endpoint.",
       "headerRules": "Header rules add, set or remove request or response headers.",
-      "hooks": "Hooks from the embedding application see this endpoint's requests or WebSocket messages.",
+      "hooks": "A script, or a hook of the embedding application, sees this endpoint's requests or WebSocket messages.",
       "match": "Only requests that also satisfy {{summary}} use this endpoint.",
       "respond": "Answers with a configured static response; no origin is contacted.",
       "redirect": "Answers with a redirect; no origin is contacted.",
@@ -3645,7 +3647,7 @@
       "compression": "Compress responses from the origin (Brotli, gzip, deflate) for clients that accept it, and optionally decompress compressed request bodies. Off by default.",
       "cache": "Store origin responses and answer repeat requests from the cache, following the origin's Cache-Control, Expires, ETag, Last-Modified, and Vary.",
       "history": "How many of this endpoint's requests are written to request history.",
-      "hooks": "Code hooks named by the application that embeds Switchboard. Shown here read-only.",
+      "hooks": "The script that runs for this endpoint, and code hooks named by the application that embeds Switchboard.",
       "responseRules": "Ordered rules over the origin's response: the first that matches replaces it with a static page, a redirect, or the error template, or sends the request to another origin."
     },
     "badgeTips": {
@@ -3858,9 +3860,9 @@
       "alwaysRecordErrorsTip": "Record every 4xx and 5xx response whatever the sample rate."
     },
     "hooks": {
-      "help": "Set by the application that embeds Switchboard; hooks run only in that application's process.",
+      "help": "Scripts are chosen here. Other hooks are set by the application that embeds Switchboard.",
       "readOnly": "Read-only",
-      "readOnlyTip": "Hooks are set in the embedding application's code, its settings file, or the management API. The dashboard cannot change them, and saving this endpoint keeps them as they are. Only the response mode rules below can be edited here.",
+      "readOnlyTip": "Hooks of the embedding application are set in its code, its settings file, or the management API. Saving this endpoint keeps them as they are. The script and the response mode rules can be edited here.",
       "none": "No hooks",
       "noneTip": "No decision hook, no request body for a hook, and no WebSocket interceptor. Requests go through the built-in policies only.",
       "notSet": "Not set",
@@ -3917,7 +3919,16 @@
       "addRule": "Add rule",
       "addRuleTip": "Add a rule at the end of the list. It matches every content type until you change it.",
       "removeRuleTip": "Remove this rule.",
-      "rulesMax": "The maximum of {{max}} rules is reached."
+      "rulesMax": "The maximum of {{max}} rules is reached.",
+      "script": "Script",
+      "scriptTip": "A Python or JavaScript script that can answer, change, or let through each request of this endpoint, and change its responses.",
+      "scriptName": "Script to run",
+      "scriptNone": "None",
+      "scriptNoneTip": "No script and no decision handler.",
+      "scriptOther": "{{name}} (application handler)",
+      "scriptOtherTip": "A decision handler of the application that embeds Switchboard, or a script this server does not have.",
+      "scriptBodyLimit": "Request body for the script (bytes)",
+      "scriptBodyLimitTip": "Largest request body read into memory and given to the script. 0 gives it no body. Up to 256 MiB."
     },
     "redaction": {
       "title": "Request history redaction",
@@ -6416,5 +6427,53 @@
     "pendingTip": "Configured names that have no certificate yet. They are retried at every check; see the last error for the reason.",
     "lastError": "Last error: {{error}}",
     "lastErrorTip": "The most recent error of the certificate store."
+  },
+  "scripts": {
+    "title": "Scripts",
+    "subtitle": "Python and JavaScript that runs for requests and responses",
+    "loadError": "Could not load the scripts",
+    "refreshTip": "Load the state of the interpreters and scripts again.",
+    "viewTitle": "Script",
+    "interpreters": "Interpreters",
+    "interpreterTip": "An interpreter in use on this server, its version, and how many scripts it runs at the same time.",
+    "workers": "Workers: {{n}}",
+    "colName": "Name",
+    "colNameTip": "The name endpoints use to run the script.",
+    "colLanguage": "Language",
+    "colLanguageTip": "The interpreter that runs the script.",
+    "colFile": "File",
+    "colFileTip": "The script file, relative to the script directory of its language.",
+    "colRuns": "Runs for",
+    "colRunsTip": "Whether the script sees requests, responses, or both.",
+    "onRequest": "Requests",
+    "onRequestTip": "Runs for each request before it is sent to an origin.",
+    "onResponse": "Response headers",
+    "onResponseTip": "Runs for each response with its status and headers.",
+    "onResponseBody": "Responses",
+    "onResponseBodyTip": "Runs for each response with its status, headers, and body.",
+    "colOnFailure": "On failure",
+    "colOnFailureTip": "What happens to a request when the script fails.",
+    "failureReject": "Answer 500",
+    "failureContinue": "Go on without it",
+    "colState": "State",
+    "colStateTip": "Whether the script loaded and whether its last call worked.",
+    "states": {
+      "Ready": "Ready",
+      "Failed": "Failed",
+      "NotLoaded": "Not loaded"
+    },
+    "stateTips": {
+      "Ready": "The script loaded and its last call did not fail.",
+      "Failed": "The script did not load, or its last call failed.",
+      "NotLoaded": "This server does not run the script."
+    },
+    "colCalls": "Calls",
+    "colCallsTip": "Calls since the server started.",
+    "colFailures": "Failures",
+    "colFailuresTip": "Calls that failed since the server started.",
+    "colLastError": "Last error",
+    "colLastErrorTip": "The last failure. The server log has the details.",
+    "empty": "No scripts are configured",
+    "emptyHint": "Add scripts to Scripting in the server's settings file, then restart the server."
   }
 }

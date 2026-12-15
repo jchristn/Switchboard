@@ -857,6 +857,14 @@ export class ApiClient {
     return this.post('/cache/purge', scope);
   }
 
+  // ---- Scripts (7.5.0) ----
+  // { available, languages: [{ language, version, workerCount, error }], scripts: [{ name, language, file, onRequest,
+  // onResponse, onFailure, state, invocations, failures, lastError, lastErrorUtc }] }. Read-only: scripts are configured in
+  // the server's settings file.
+  getScripts() {
+    return this.get('/scripts');
+  }
+
   // ---- Automatic TLS (ACME) ----
   getAcmeStatus() {
     return this.get('/acme');

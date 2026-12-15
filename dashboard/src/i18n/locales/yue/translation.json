@@ -49,7 +49,9 @@
     "analytics": "分析",
     "analyticsTip": "每個監聽器、協定、端點同來源伺服器嘅流量、延遲、錯誤同連線，第一個分頁係請求記錄。",
     "certificates": "憑證",
-    "certificatesTip": "呢部伺服器按主機名稱持有嘅 TLS 憑證：已設定嘅名稱、按需憑證、內部 CA、續期，同埋根 CA 下載。"
+    "certificatesTip": "呢部伺服器按主機名稱持有嘅 TLS 憑證：已設定嘅名稱、按需憑證、內部 CA、續期，同埋根 CA 下載。",
+    "scripts": "腳本",
+    "scriptsTip": "檢查同修改請求同回應嘅 Python 同 JavaScript 腳本，連埋佢哋嘅狀態同錯誤數。"
   },
   "topbar": {
     "roleAdmin": "管理員",
@@ -1518,7 +1520,7 @@
       "affinity": "已簽署嘅親和性 cookie 令每個客戶端保持喺同一個來源。",
       "hosts": "只有 Host 名稱喺清單內嘅請求先會符合此端點。",
       "headerRules": "標頭規則會新增、設定或移除請求或回應標頭。",
-      "hooks": "嵌入應用程式嘅鉤子睇到呢個端點嘅請求或者 WebSocket 訊息。",
+      "hooks": "腳本或者嵌入應用程式嘅掛鈎會睇到呢個端點嘅請求或者 WebSocket 訊息。",
       "match": "只有同時符合 {{summary}} 嘅請求先會用呢個端點。",
       "respond": "用設定好嘅靜態回應作答，唔會聯絡任何來源伺服器。",
       "redirect": "用重新導向作答，唔會聯絡任何來源伺服器。",
@@ -3642,7 +3644,7 @@
       "compression": "為支援壓縮嘅客戶端壓縮來自源站嘅回應（Brotli、gzip、Deflate），亦可以選擇解壓縮已壓縮嘅請求主體。預設關閉。",
       "cache": "儲存來源嘅回應，並用快取答覆重複請求，跟從來源嘅 Cache-Control、Expires、ETag、Last-Modified 同 Vary。",
       "history": "呢個端點有幾多請求寫入請求歷史記錄。",
-      "hooks": "由嵌入 Switchboard 嘅應用程式指定嘅程式碼鉤子。呢度只可以睇。",
+      "hooks": "為呢個端點執行嘅腳本，同埋嵌入 Switchboard 嘅應用程式指定嘅程式碼掛鈎。",
       "responseRules": "作用喺來源伺服器回應嘅有序規則：第一條符合嘅規則會將佢換成靜態頁面、重新導向或者錯誤範本，或者將請求送去另一個來源伺服器。"
     },
     "badgeTips": {
@@ -3855,9 +3857,9 @@
       "alwaysRecordErrorsTip": "無論抽樣率係幾多，都記錄每個 4xx 同 5xx 回應。"
     },
     "hooks": {
-      "help": "由嵌入 Switchboard 嘅應用程式設定；鉤子只會喺嗰個應用程式嘅程序入面運行。",
+      "help": "腳本喺度揀。其他掛鈎由嵌入 Switchboard 嘅應用程式設定。",
       "readOnly": "唯讀",
-      "readOnlyTip": "鉤子喺嵌入應用程式嘅程式碼、佢嘅設定檔或者管理 API 度設定。儀表板改唔到佢哋，儲存呢個端點嘅時候會原封不動保留。 呢度淨係可以改下面嘅回應模式規則。",
+      "readOnlyTip": "嵌入應用程式嘅掛鈎喺佢嘅程式碼、設定檔或者管理 API 度設定。儲存呢個端點唔會改動佢哋。喺度可以編輯腳本同回應模式規則。",
       "none": "冇鉤子",
       "noneTip": "冇決策鉤子，冇俾鉤子讀嘅請求內容，亦冇 WebSocket 攔截器。請求只會經過內置策略。",
       "notSet": "未設定",
@@ -3914,7 +3916,16 @@
       "addRule": "加規則",
       "addRuleTip": "喺清單尾加一條規則。喺你改佢之前，佢對到所有內容類型。",
       "removeRuleTip": "刪除呢條規則。",
-      "rulesMax": "已經到咗 {{max}} 條規則嘅上限。"
+      "rulesMax": "已經到咗 {{max}} 條規則嘅上限。",
+      "script": "腳本",
+      "scriptTip": "一個 Python 或 JavaScript 腳本，可以直接回覆、修改或者放行呢個端點嘅每個請求，亦可以修改佢嘅回應。",
+      "scriptName": "要執行嘅腳本",
+      "scriptNone": "冇",
+      "scriptNoneTip": "冇腳本，亦冇決策處理程式。",
+      "scriptOther": "{{name}}（應用程式處理程式）",
+      "scriptOtherTip": "嵌入 Switchboard 嘅應用程式嘅決策處理程式，或者呢部伺服器冇嘅腳本。",
+      "scriptBodyLimit": "俾腳本用嘅請求內容（位元組）",
+      "scriptBodyLimitTip": "讀入記憶體再交俾腳本嘅最大請求內容。0 代表唔提供內容。最多 256 MiB。"
     },
     "redaction": {
       "title": "請求歷史遮蔽",
@@ -6387,5 +6398,53 @@
     "pendingTip": "仲未有憑證嘅已設定名稱。每次檢查都會重試；原因請睇上次錯誤。",
     "lastError": "上次錯誤：{{error}}",
     "lastErrorTip": "憑證儲存區最近一次嘅錯誤。"
+  },
+  "scripts": {
+    "title": "腳本",
+    "subtitle": "為請求同回應執行嘅 Python 同 JavaScript",
+    "loadError": "載入唔到腳本",
+    "refreshTip": "重新載入直譯器同腳本嘅狀態。",
+    "viewTitle": "腳本",
+    "interpreters": "直譯器",
+    "interpreterTip": "呢部伺服器用緊嘅直譯器、佢嘅版本，同埋可以同時執行幾多個腳本。",
+    "workers": "工作程序：{{n}}",
+    "colName": "名稱",
+    "colNameTip": "端點執行呢個腳本時用嘅名稱。",
+    "colLanguage": "語言",
+    "colLanguageTip": "執行呢個腳本嘅直譯器。",
+    "colFile": "檔案",
+    "colFileTip": "腳本檔案，相對於佢嗰種語言嘅腳本目錄。",
+    "colRuns": "執行時機",
+    "colRunsTip": "腳本處理請求、回應，定係兩樣都處理。",
+    "onRequest": "請求",
+    "onRequestTip": "每個請求送去來源之前執行。",
+    "onResponse": "回應標頭",
+    "onResponseTip": "每個回應都執行，睇到狀態同標頭。",
+    "onResponseBody": "回應",
+    "onResponseBodyTip": "每個回應都執行，睇到狀態、標頭同內容。",
+    "colOnFailure": "失敗時",
+    "colOnFailureTip": "腳本失敗時點樣處理請求。",
+    "failureReject": "回覆 500",
+    "failureContinue": "略過腳本繼續",
+    "colState": "狀態",
+    "colStateTip": "腳本有冇載入，同埋上次呼叫有冇成功。",
+    "states": {
+      "Ready": "就緒",
+      "Failed": "失敗",
+      "NotLoaded": "未載入"
+    },
+    "stateTips": {
+      "Ready": "腳本已經載入，而且上次呼叫冇失敗。",
+      "Failed": "腳本載入唔到，或者上次呼叫失敗。",
+      "NotLoaded": "呢部伺服器唔會執行呢個腳本。"
+    },
+    "colCalls": "呼叫次數",
+    "colCallsTip": "伺服器啟動以來嘅呼叫次數。",
+    "colFailures": "失敗次數",
+    "colFailuresTip": "伺服器啟動以來失敗嘅呼叫次數。",
+    "colLastError": "最近錯誤",
+    "colLastErrorTip": "最近一次失敗。詳情喺伺服器記錄度。",
+    "empty": "未設定腳本",
+    "emptyHint": "請喺伺服器設定檔嘅 Scripting 加入腳本，然後重新啟動伺服器。"
   }
 }

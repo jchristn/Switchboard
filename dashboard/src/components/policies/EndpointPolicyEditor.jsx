@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { Badge, Icons, Segmented, Tooltip } from '../ui';
 import { useFormatters } from '../../hooks/useFormatters';
 import RedactionRulesEditor from './RedactionRulesEditor';
+import ScriptHookFields from './ScriptHookFields';
 import { StaticResponseFields, RedirectFields } from './EndpointActionFields';
 import {
   KEY_SOURCES,
@@ -179,7 +180,7 @@ export default function EndpointPolicyEditor({ form, setForm, readOnly = false, 
         {section === 'pinning' && <PinningSection {...shared} boundOrigins={boundOrigins} />}
         {section === 'responseRules' && <ResponseRulesSection {...shared} />}
         {section === 'history' && <HistorySection {...shared} />}
-        {section === 'hooks' && <HooksSection p={form} set={set} readOnly={readOnly} t={t} />}
+        {section === 'hooks' && <HooksSection p={form} set={set} readOnly={readOnly} t={t} apiClient={apiClient} />}
       </section>
     </div>
   );
@@ -2015,7 +2016,7 @@ HistorySection.propTypes = sectionPropTypes;
 // Hooks are code in the application that embeds Switchboard, named here by key. The keys and limits are read-only: the
 // section reads the loaded record (not the normalized one) and has no inputs for them, so a save sends them back as they
 // were loaded. The response mode rules (7.2.0) are edited below them.
-function HooksSection({ p, set, readOnly, t }) {
+function HooksSection({ p, set, readOnly, t, apiClient }) {
   const fmt = useFormatters();
   const h = endpointHooks(p);
   const notSet = (
@@ -2103,6 +2104,7 @@ function HooksSection({ p, set, readOnly, t }) {
   ];
   return (
     <>
+      <ScriptHookFields handler={h.decisionHandler} bodyLimit={h.decisionBodyLimitBytes} set={set} readOnly={readOnly} t={t} apiClient={apiClient} />
       <p className="pol-help" role="note" title={t('policies.hooks.readOnlyTip')}>
         <Badge tone="neutral" title={t('policies.hooks.readOnlyTip')}>
           {t('policies.hooks.readOnly')}
@@ -2127,7 +2129,7 @@ function HooksSection({ p, set, readOnly, t }) {
     </>
   );
 }
-HooksSection.propTypes = sectionPropTypes;
+HooksSection.propTypes = { ...sectionPropTypes, apiClient: PropTypes.object };
 
 // Hooks.ResponseModeRules: content type and mode per rule, first match wins, at most MAX_RESPONSE_MODE_RULES.
 function ResponseModeRulesEditor({ rules, set, readOnly, t }) {

@@ -49,7 +49,9 @@
     "analytics": "Analitik",
     "analyticsTip": "Trafik, kependaman, ralat dan sambungan untuk setiap pendengar, protokol, endpoint dan pelayan asal, dengan Sejarah Permintaan sebagai tab pertama.",
     "certificates": "Sijil",
-    "certificatesTip": "Sijil TLS yang disimpan oleh pelayan ini bagi setiap nama hos: nama yang dikonfigurasi, sijil atas permintaan, CA dalaman, pembaharuan dan muat turun CA akar."
+    "certificatesTip": "Sijil TLS yang disimpan oleh pelayan ini bagi setiap nama hos: nama yang dikonfigurasi, sijil atas permintaan, CA dalaman, pembaharuan dan muat turun CA akar.",
+    "scripts": "Skrip",
+    "scriptsTip": "Skrip Python dan JavaScript yang memeriksa dan mengubah permintaan dan respons, berserta keadaan dan bilangan ralatnya."
   },
   "topbar": {
     "roleAdmin": "Pentadbir",
@@ -1518,7 +1520,7 @@
       "affinity": "Kuki afiniti bertandatangan mengekalkan setiap klien pada pelayan asal yang sama.",
       "hosts": "Hanya permintaan untuk nama Host yang disenaraikan sepadan dengan endpoint ini.",
       "headerRules": "Peraturan pengepala menambah, menetapkan atau membuang pengepala permintaan atau respons.",
-      "hooks": "Cangkuk daripada aplikasi hos melihat permintaan atau mesej WebSocket titik akhir ini.",
+      "hooks": "Skrip, atau cangkuk aplikasi yang membenamkan Switchboard, melihat permintaan atau mesej WebSocket titik akhir ini.",
       "match": "Hanya permintaan yang turut memenuhi {{summary}} menggunakan endpoint ini.",
       "respond": "Menjawab dengan respons statik yang dikonfigurasi; tiada pelayan asal dihubungi.",
       "redirect": "Menjawab dengan ubah hala; tiada pelayan asal dihubungi.",
@@ -3642,7 +3644,7 @@
       "compression": "Memampatkan respons daripada origin (Brotli, gzip, Deflate) untuk klien yang menyokongnya, dan secara pilihan menyahmampat badan permintaan termampat. Dimatikan secara lalai.",
       "cache": "Simpan respons pelayan asal dan jawab permintaan berulang daripada cache, mengikut Cache-Control, Expires, ETag, Last-Modified dan Vary pelayan asal.",
       "history": "Berapa banyak permintaan titik akhir ini ditulis ke sejarah permintaan.",
-      "hooks": "Cangkuk kod yang dinamakan oleh aplikasi yang membenamkan Switchboard. Dipaparkan di sini untuk dibaca sahaja.",
+      "hooks": "Skrip yang dijalankan untuk titik akhir ini, dan cangkuk kod yang dinamakan oleh aplikasi yang membenamkan Switchboard.",
       "responseRules": "Peraturan tersusun ke atas respons pelayan asal: yang pertama sepadan menggantikannya dengan halaman statik, ubah hala atau templat ralat, atau menghantar permintaan ke pelayan asal lain."
     },
     "badgeTips": {
@@ -3855,9 +3857,9 @@
       "alwaysRecordErrorsTip": "Rekod setiap respons 4xx dan 5xx tanpa mengira kadar sampel."
     },
     "hooks": {
-      "help": "Ditetapkan oleh aplikasi yang membenamkan Switchboard; cangkuk hanya berjalan dalam proses aplikasi itu.",
+      "help": "Skrip dipilih di sini. Cangkuk lain ditetapkan oleh aplikasi yang membenamkan Switchboard.",
       "readOnly": "Baca sahaja",
-      "readOnlyTip": "Cangkuk ditetapkan dalam kod aplikasi hos, fail tetapannya, atau melalui API pengurusan. Papan pemuka tidak dapat mengubahnya, dan menyimpan titik akhir ini mengekalkannya seperti sedia ada. Hanya peraturan mod respons di bawah boleh disunting di sini.",
+      "readOnlyTip": "Cangkuk aplikasi yang membenamkan Switchboard ditetapkan dalam kodnya, fail tetapannya atau API pengurusan. Menyimpan titik akhir ini mengekalkannya. Skrip dan peraturan mod respons boleh disunting di sini.",
       "none": "Tiada cangkuk",
       "noneTip": "Tiada cangkuk keputusan, tiada badan permintaan untuk cangkuk, dan tiada pemintas WebSocket. Permintaan hanya melalui dasar terbina dalam.",
       "notSet": "Tidak ditetapkan",
@@ -3914,7 +3916,16 @@
       "addRule": "Tambah peraturan",
       "addRuleTip": "Tambah peraturan di hujung senarai. Ia sepadan dengan semua jenis kandungan sehingga anda mengubahnya.",
       "removeRuleTip": "Buang peraturan ini.",
-      "rulesMax": "Had maksimum {{max}} peraturan telah dicapai."
+      "rulesMax": "Had maksimum {{max}} peraturan telah dicapai.",
+      "script": "Skrip",
+      "scriptTip": "Skrip Python atau JavaScript yang boleh menjawab, mengubah atau membenarkan setiap permintaan titik akhir ini, dan mengubah responsnya.",
+      "scriptName": "Skrip untuk dijalankan",
+      "scriptNone": "Tiada",
+      "scriptNoneTip": "Tiada skrip dan tiada pengendali keputusan.",
+      "scriptOther": "{{name}} (pengendali aplikasi)",
+      "scriptOtherTip": "Pengendali keputusan bagi aplikasi yang membenamkan Switchboard, atau skrip yang tiada pada pelayan ini.",
+      "scriptBodyLimit": "Kandungan permintaan untuk skrip (bait)",
+      "scriptBodyLimitTip": "Kandungan permintaan terbesar yang dibaca ke dalam memori dan diberikan kepada skrip. 0 bermaksud tiada kandungan diberikan. Sehingga 256 MiB."
     },
     "redaction": {
       "title": "Suntingan sejarah permintaan",
@@ -6387,5 +6398,53 @@
     "pendingTip": "Nama yang dikonfigurasi tetapi belum mempunyai sijil. Ia dicuba semula pada setiap semakan; lihat ralat terakhir untuk sebabnya.",
     "lastError": "Ralat terakhir: {{error}}",
     "lastErrorTip": "Ralat terkini stor sijil."
+  },
+  "scripts": {
+    "title": "Skrip",
+    "subtitle": "Python dan JavaScript yang dijalankan untuk permintaan dan respons",
+    "loadError": "Skrip tidak dapat dimuatkan",
+    "refreshTip": "Muatkan semula keadaan pentafsir dan skrip.",
+    "viewTitle": "Skrip",
+    "interpreters": "Pentafsir",
+    "interpreterTip": "Pentafsir yang digunakan pada pelayan ini, versinya dan bilangan skrip yang dijalankannya serentak.",
+    "workers": "Proses: {{n}}",
+    "colName": "Nama",
+    "colNameTip": "Nama yang digunakan oleh titik akhir untuk menjalankan skrip.",
+    "colLanguage": "Bahasa",
+    "colLanguageTip": "Pentafsir yang menjalankan skrip.",
+    "colFile": "Fail",
+    "colFileTip": "Fail skrip, relatif kepada direktori skrip bahasanya.",
+    "colRuns": "Dijalankan untuk",
+    "colRunsTip": "Sama ada skrip melihat permintaan, respons atau kedua-duanya.",
+    "onRequest": "Permintaan",
+    "onRequestTip": "Dijalankan untuk setiap permintaan sebelum dihantar ke asal.",
+    "onResponse": "Pengepala respons",
+    "onResponseTip": "Dijalankan untuk setiap respons dengan status dan pengepalanya.",
+    "onResponseBody": "Respons",
+    "onResponseBodyTip": "Dijalankan untuk setiap respons dengan status, pengepala dan kandungannya.",
+    "colOnFailure": "Apabila gagal",
+    "colOnFailureTip": "Apa yang berlaku kepada permintaan apabila skrip gagal.",
+    "failureReject": "Jawab 500",
+    "failureContinue": "Teruskan tanpanya",
+    "colState": "Keadaan",
+    "colStateTip": "Sama ada skrip telah dimuatkan dan panggilan terakhirnya berjaya.",
+    "states": {
+      "Ready": "Sedia",
+      "Failed": "Gagal",
+      "NotLoaded": "Belum dimuatkan"
+    },
+    "stateTips": {
+      "Ready": "Skrip telah dimuatkan dan panggilan terakhirnya tidak gagal.",
+      "Failed": "Skrip tidak dapat dimuatkan, atau panggilan terakhirnya gagal.",
+      "NotLoaded": "Pelayan ini tidak menjalankan skrip tersebut."
+    },
+    "colCalls": "Panggilan",
+    "colCallsTip": "Panggilan sejak pelayan dimulakan.",
+    "colFailures": "Kegagalan",
+    "colFailuresTip": "Panggilan yang gagal sejak pelayan dimulakan.",
+    "colLastError": "Ralat terakhir",
+    "colLastErrorTip": "Kegagalan terakhir. Butirannya ada dalam log pelayan.",
+    "empty": "Tiada skrip dikonfigurasi",
+    "emptyHint": "Tambahkan skrip pada Scripting dalam fail tetapan pelayan, kemudian mulakan semula pelayan."
   }
 }

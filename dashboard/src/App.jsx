@@ -17,6 +17,7 @@ import BlockedHeadersView from './components/views/BlockedHeadersView';
 import ApiExplorerView from './components/views/ApiExplorerView';
 import ObservabilityView from './components/views/ObservabilityView';
 import CertificatesView from './components/views/CertificatesView';
+import ScriptsView from './components/views/ScriptsView';
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, isRestoring, mustChangePassword, usingDefaultPassword } = useAuth();
@@ -75,6 +76,7 @@ function App() {
         <Route path="tcp-endpoints" element={<TcpEndpointsView />} />
         <Route path="listeners" element={<ListenersView />} />
         <Route path="certificates" element={<CertificatesView />} />
+        <Route path="scripts" element={<ScriptsView />} />
         <Route path="rewrites" element={<RewritesView />} />
         <Route path="analytics" element={<AnalyticsView />} />
         <Route path="analytics/:view" element={<AnalyticsView />} />
