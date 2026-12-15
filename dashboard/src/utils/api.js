@@ -3,6 +3,7 @@
 // converted to PascalCase and responses back to camelCase at the boundary.
 
 import { buildEnumerationParams, normalizeEnumerationResult } from './enumeration';
+import { parseServerJson, stringifyExact } from './exactJson';
 
 // Dictionaries whose keys are user data (claim names, header names), not property names. Their keys
 // are passed through untouched in both directions. Each entry is [parentProperty, property]; a null
@@ -20,6 +21,10 @@ const OPAQUE_DICTIONARIES = [
   // Settings tree: OpenAPI security schemes keyed by scheme name (security requirements refer to the name, so
   // bearerAuth must not come back as BearerAuth), and a listener's default response headers keyed by header name.
   ['OpenApi', 'SecuritySchemes'],
+  // OpenAPI documentation of an endpoint and the reusable schemas (7.4.1): route patterns, response codes, media types,
+  // and JSON schemas.
+  [null, 'OpenApiDocumentation'],
+  ['OpenApi', 'Schemas'],
   ['Headers', 'DefaultHeaders'],
   // Static responses (endpoint Respond and a response rule's Respond, 7.4.0): header name -> value template.
   ['Respond', 'Headers'],
@@ -360,7 +365,7 @@ export class ApiClient {
       response = await fetch(url, {
         method,
         headers: this._headers(),
-        body: body !== undefined ? JSON.stringify(toServer(body)) : undefined,
+        body: body !== undefined ? stringifyExact(toServer(body)) : undefined,
       });
     } catch (err) {
       throw new ApiError(0, null, err.message || 'No response from server');
@@ -372,7 +377,7 @@ export class ApiClient {
     const text = await response.text();
     if (text) {
       try {
-        payload = keysToCamelCase(JSON.parse(text));
+        payload = keysToCamelCase(parseServerJson(text));
       } catch {
         payload = text;
       }
@@ -465,7 +470,7 @@ export class ApiClient {
     let body = null;
     if (text) {
       try {
-        body = keysToCamelCase(JSON.parse(text));
+        body = keysToCamelCase(parseServerJson(text));
       } catch {
         body = text;
       }
@@ -914,7 +919,7 @@ export class ApiClient {
       let payload = null;
       if (text) {
         try {
-          payload = keysToCamelCase(JSON.parse(text));
+          payload = keysToCamelCase(parseServerJson(text));
         } catch {
           payload = text;
         }

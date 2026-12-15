@@ -35,6 +35,8 @@ import {
   withEndpointAction,
 } from '../../utils/policies';
 import EndpointPolicyEditor from '../policies/EndpointPolicyEditor';
+import EndpointDocumentationEditor from '../policies/EndpointDocumentationEditor';
+import { validateDocumentation } from '../../utils/openApiDocs';
 import { EndpointActionSelect, StaticResponseFields, RedirectFields } from '../policies/EndpointActionFields';
 import { TextField, NumberField, CheckField, withItemTips, checkIntField, ConfigFilePill } from './ResourceFormFields';
 import PolicyBadges from '../policies/PolicyBadges';
@@ -82,6 +84,14 @@ export async function loadBoundOrigins(apiClient, endpointIdentifier) {
   return result.objects.map((m) => m.originIdentifier);
 }
 
+// Every route of an endpoint (one bounded request, the server ceiling), for the documentation tab.
+export async function loadEndpointRoutes(apiClient, endpointIdentifier) {
+  const result = await apiClient.enumerateRoutes({ filters: { endpoint: endpointIdentifier }, maxResults: MAX_RESULTS_CEILING, ordering: 'NameAscending' });
+  // More routes than one page: the rest are unknown, so no documented entry can be called unmatched.
+  if (result.totalRecords > result.objects.length) return null;
+  return result.objects;
+}
+
 // An endpoint from the server's configuration file (Source "SettingsFile"). The file stays the source of truth,
 // so the management API refuses to update or delete it (409) and the dashboard shows it read-only.
 export function isSettingsFileEndpoint(endpoint) {
@@ -102,6 +112,9 @@ function CatchAllBadge({ pattern }) {
 CatchAllBadge.propTypes = {
   pattern: PropTypes.string,
 };
+
+// Detail tabs that edit the endpoint record, saved together from the footer.
+const SETTINGS_TABS = ['settings', 'policies', 'documentation'];
 
 const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 
@@ -151,6 +164,7 @@ const EMPTY_ENDPOINT = {
   maxCaptureRequestBodySize: 65536,
   maxCaptureResponseBodySize: 65536,
   listeners: [],
+  openApiDocumentation: null,
 };
 
 // General numeric fields with the ranges the server accepts: [field, min, max, label key].
@@ -194,6 +208,7 @@ export function endpointToForm(e) {
     captureResponseHeaders: boolOr(e.captureResponseHeaders, d.captureResponseHeaders),
     captureRequestBody: boolOr(e.captureRequestBody, d.captureRequestBody),
     captureResponseBody: boolOr(e.captureResponseBody, d.captureResponseBody),
+    openApiDocumentation: e.openApiDocumentation ?? null,
     maxCaptureRequestBodySize: e.maxCaptureRequestBodySize ?? d.maxCaptureRequestBodySize,
     maxCaptureResponseBodySize: e.maxCaptureResponseBodySize ?? d.maxCaptureResponseBodySize,
     listeners: Array.isArray(e.listeners) ? e.listeners : [],
@@ -360,6 +375,7 @@ function EndpointsView() {
   const [saving, setSaving] = useState(false);
   const [formTab, setFormTab] = useState('general');
   const [formBoundOrigins, setFormBoundOrigins] = useState(null);
+  const [formRoutes, setFormRoutes] = useState(undefined);
   const [formErrors, setFormErrors] = useState([]);
   const [formServerError, setFormServerError] = useState(null);
 
@@ -372,6 +388,7 @@ function EndpointsView() {
   const [detail, setDetail] = useState(null); // the endpoint being inspected
   const [activeTab, setActiveTab] = useState('routes');
   const [boundOrigins, setBoundOrigins] = useState(null);
+  const [detailRoutes, setDetailRoutes] = useState(undefined);
   const [settingsForm, setSettingsForm] = useState(() => endpointToForm(null));
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsErrors, setSettingsErrors] = useState([]);
@@ -414,6 +431,11 @@ function EndpointsView() {
       } catch {
         setBoundOrigins(null);
       }
+      try {
+        setDetailRoutes(await loadEndpointRoutes(apiClient, identifier));
+      } catch {
+        setDetailRoutes(null);
+      }
     },
     [apiClient]
   );
@@ -441,6 +463,7 @@ function EndpointsView() {
       setAttachValue('');
       setAttachItem(null);
       setBoundOrigins(null);
+      setDetailRoutes(undefined);
       refreshBound(endpoint.identifier);
     },
     [refreshBound]
@@ -470,6 +493,7 @@ function EndpointsView() {
     setEditingGuid(null);
     setForm(endpointToForm(null));
     setFormBoundOrigins(null);
+    setFormRoutes(undefined);
     resetFormState();
     setFormOpen(true);
   };
@@ -478,12 +502,16 @@ function EndpointsView() {
     setEditingGuid(endpoint.guid);
     setForm(endpointToForm(endpoint));
     setFormBoundOrigins(null);
+    setFormRoutes(undefined);
     resetFormState();
     setFormOpen(true);
     // Pinning rules may only target origins bound to the endpoint; load them for the origin picker.
     loadBoundOrigins(apiClient, endpoint.identifier)
       .then(setFormBoundOrigins)
       .catch(() => setFormBoundOrigins(null));
+    loadEndpointRoutes(apiClient, endpoint.identifier)
+      .then(setFormRoutes)
+      .catch(() => setFormRoutes(null));
   };
 
   // Duplicate: the create form filled from an existing endpoint, without its GUID, identifier, or creation
@@ -493,6 +521,7 @@ function EndpointsView() {
     setEditingGuid(null);
     setForm({ ...endpointToForm(rest), identifier: '' });
     setFormBoundOrigins(null);
+    setFormRoutes(undefined);
     resetFormState();
     setFormOpen(true);
   };
@@ -501,11 +530,13 @@ function EndpointsView() {
     e.preventDefault();
     const generalProblems = validateEndpointGeneral(form, t);
     const policyProblems = validateEndpointPolicies(form, t, editingGuid ? formBoundOrigins : null);
-    const problems = [...generalProblems, ...policyProblems];
+    const documentationProblems = validateDocumentation(form.openApiDocumentation, t);
+    const problems = [...generalProblems, ...policyProblems, ...documentationProblems];
     setFormErrors(problems);
     setFormServerError(null);
     if (problems.length > 0) {
-      setFormTab(generalProblems.length > 0 ? 'general' : 'policies');
+      if (generalProblems.length > 0) setFormTab('general');
+      else setFormTab(policyProblems.length > 0 ? 'policies' : 'documentation');
       return;
     }
     setSaving(true);
@@ -562,6 +593,7 @@ function EndpointsView() {
     const problems = [
       ...validateEndpointGeneral(settingsForm, t),
       ...validateEndpointPolicies(settingsForm, t, boundOrigins),
+      ...validateDocumentation(settingsForm.openApiDocumentation, t),
     ];
     setSettingsErrors(problems);
     setSettingsServerError(null);
@@ -875,9 +907,18 @@ function EndpointsView() {
               options={[
                 { value: 'general', label: t('policies.general'), title: t('endpoints.tabGeneralTip') },
                 { value: 'policies', label: t('policies.tab'), title: t('endpoints.tabPoliciesTip') },
+                { value: 'documentation', label: t('apiDocs.tab'), title: t('apiDocs.tabTip') },
               ]}
             />
-            {formTab === 'general' ? (
+            {formTab === 'documentation' && (
+              <EndpointDocumentationEditor
+                value={form.openApiDocumentation}
+                onChange={(v) => setForm((prev) => ({ ...prev, openApiDocumentation: v }))}
+                routes={formRoutes}
+                canAdd={!editingGuid}
+              />
+            )}
+            {formTab === 'general' && (
               <>
                 <EndpointFormFields
                   form={form}
@@ -893,7 +934,8 @@ function EndpointsView() {
                   </p>
                 )}
               </>
-            ) : (
+            )}
+            {formTab === 'policies' && (
               <EndpointPolicyEditor
                 form={form}
                 setForm={setForm}
@@ -945,7 +987,7 @@ function EndpointsView() {
               >
                 {t('common.close')}
               </button>
-              {detailEditable && (settingsDirty || activeTab === 'settings' || activeTab === 'policies') && (
+              {detailEditable && (settingsDirty || SETTINGS_TABS.includes(activeTab)) && (
                 <>
                   <button
                     type="button"
@@ -988,6 +1030,7 @@ function EndpointsView() {
                 : [{ value: 'origins', label: `${t('endpoints.tabOrigins')} (${fmt.number(mappingsTable.total)})`, title: t('endpoints.tabOriginsTip') }]),
               { value: 'settings', label: t('endpoints.tabSettings'), title: t('endpoints.tabSettingsTip') },
               { value: 'policies', label: t('policies.tab'), title: t('endpoints.tabPoliciesTip') },
+              { value: 'documentation', label: t('apiDocs.tab'), title: t('apiDocs.tabTip') },
               { value: 'analytics', label: t('analyticsSurfaces.entity.tab'), title: t('analyticsSurfaces.entity.tabEndpointTip') },
             ]}
           />
@@ -1029,9 +1072,9 @@ function EndpointsView() {
               />
             )}
 
-            {(activeTab === 'settings' || activeTab === 'policies') && (
+            {SETTINGS_TABS.includes(activeTab) && (
               <div className="ep-settings">
-                {activeTab === 'settings' ? (
+                {activeTab === 'settings' && (
                   <EndpointFormFields
                     form={settingsForm}
                     setForm={setSettingsForm}
@@ -1042,7 +1085,16 @@ function EndpointsView() {
                     listeners={httpListeners}
                     boundOriginCount={Array.isArray(boundOrigins) ? boundOrigins.length : mappingsTable.total || 0}
                   />
-                ) : (
+                )}
+                {activeTab === 'documentation' && (
+                  <EndpointDocumentationEditor
+                    value={settingsForm.openApiDocumentation}
+                    onChange={(v) => setSettingsForm((prev) => ({ ...prev, openApiDocumentation: v }))}
+                    routes={detailRoutes}
+                    readOnly={!detailEditable}
+                  />
+                )}
+                {activeTab === 'policies' && (
                   <EndpointPolicyEditor
                     form={settingsForm}
                     setForm={setSettingsForm}

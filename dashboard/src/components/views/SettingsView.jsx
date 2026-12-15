@@ -8,11 +8,13 @@ import {
   PageHeader,
   ConfirmModal,
   JsonViewerModal,
+  JsonField,
   Badge,
   ErrorBanner,
   Icons,
 } from '../ui';
 import './SettingsView.css';
+import { unfinishedText } from '../../utils/exactJson';
 import {
   validateGlobalPolicies,
   buildSettingsPayload,
@@ -219,6 +221,7 @@ const SECTIONS = [
       { path: 'openApi.title', labelKey: 'settings.fieldOpenApiTitle', tipKey: 'settings.fieldOpenApiTitleTip', type: 'text' },
       { path: 'openApi.version', labelKey: 'settings.fieldOpenApiVersion', tipKey: 'settings.fieldOpenApiVersionTip', type: 'text' },
       { path: 'openApi.description', labelKey: 'settings.fieldOpenApiDescription', tipKey: 'settings.fieldOpenApiDescriptionTip', type: 'text' },
+      { path: 'openApi.schemas', labelKey: 'settings.fieldOpenApiSchemas', tipKey: 'settings.fieldOpenApiSchemasTip', type: 'json', wide: true },
     ],
   },
   {
@@ -669,7 +672,10 @@ function SettingsView() {
       original?.listeners,
       loadedListenerIds
     );
-    const problems = [...validateGlobalPolicies(draft, t), ...issueSummaries(listenerProblems, t)];
+    const jsonProblems = ALL_FIELDS.filter((f) => f.type === 'json' && unfinishedText(getPath(draft, f.path)) !== null).map(
+      (f) => `${t(f.labelKey)}: ${t('apiDocs.notObject')}`
+    );
+    const problems = [...validateGlobalPolicies(draft, t), ...jsonProblems, ...issueSummaries(listenerProblems, t)];
     setListenerIssues(listenerProblems);
     setValidationErrors(problems);
     setServerError(null);
@@ -1383,6 +1389,8 @@ function SettingField({ field, value, restartRequired, readOnly, onChange, stora
     );
   } else if (type === 'issuerRules') {
     control = <IssuerRulesInput id={id} value={value} readOnly={readOnly} onChange={onChange} t={t} />;
+  } else if (type === 'json') {
+    control = <JsonField id={id} value={value} readOnly={readOnly} objectOnly rows={12} tip={tip} onChange={(v) => onChange(v ?? {})} />;
   } else if (type === 'list') {
     control = <ListInput id={id} value={value} placeholder={field.placeholder} readOnly={readOnly} tip={tip} onChange={onChange} />;
   } else if (type === 'password') {

@@ -42,5 +42,7 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.js'],
     include: ['src/**/*.{test,spec}.{js,jsx}'],
+    // The largest form and chart pages take a few seconds to render on a two-core CI runner; the default is 5 s.
+    testTimeout: 20000,
   },
 });

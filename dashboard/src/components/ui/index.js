@@ -16,6 +16,7 @@ export { default as CopyableId } from './CopyableId';
 export { default as Modal } from './Modal';
 export { default as ConfirmModal } from './ConfirmModal';
 export { default as JsonViewerModal } from './JsonViewerModal';
+export { default as JsonField } from './JsonField';
 
 export { default as ActionMenu } from './ActionMenu';
 export { entityActions } from './entityActions';

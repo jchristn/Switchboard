@@ -161,13 +161,14 @@ describe('Analytics toolbar and URL', () => {
   it('writes the range, filters, refresh, and percentile to the query string', async () => {
     renderAt('/dashboard/analytics/latency');
     await screen.findByTestId('analytics-kpis');
-    fireEvent.click(screen.getByRole('radio', { name: t('chart.rangeWeek') }));
-    expect(query()).toMatchObject({ range: 'week' });
+    // The hour is the cheapest window for the mock API to generate.
+    fireEvent.click(screen.getByRole('radio', { name: t('chart.rangeHour') }));
+    expect(query()).toMatchObject({ range: 'hour' });
 
     const listener = await screen.findByRole('combobox', { name: t('analytics.filters.listener') });
     await waitFor(() => expect(within(listener).getAllByRole('option').length).toBeGreaterThan(1));
     fireEvent.change(listener, { target: { value: 'web' } });
-    expect(query()).toMatchObject({ range: 'week', listener: 'web' });
+    expect(query()).toMatchObject({ range: 'hour', listener: 'web' });
 
     fireEvent.change(screen.getByRole('combobox', { name: t('analytics.toolbar.percentile') }), { target: { value: 'p50' } });
     fireEvent.change(screen.getByRole('combobox', { name: t('analytics.toolbar.autoRefresh') }), { target: { value: '30' } });
