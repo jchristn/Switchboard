@@ -1452,6 +1452,7 @@
     "maxCaptureResponseBodySize": "Corpo de resposta capturado máx. (bytes)",
     "maxCaptureResponseBodySizeTip": "Maior corpo de resposta, em bytes, guardado no Histórico de pedidos. O limite usado é o maior entre os valores global, do endpoint e da origem; os corpos maiores não são guardados. 0 ou mais; predefinição 65536 (64 KiB).",
     "sectionRouting": "Encaminhamento e novas tentativas",
+    "sectionRoutingNoOrigin": "Encaminhamento",
     "sectionRoutingTip": "Como os pedidos são distribuídos pelas origens deste endpoint e o que acontece quando uma origem falha.",
     "sectionRequest": "Tratamento de pedidos",
     "sectionRequestTip": "Limites e cabeçalhos aplicados a cada pedido antes de ser encaminhado para uma origem.",

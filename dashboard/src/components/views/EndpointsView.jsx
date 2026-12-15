@@ -1233,12 +1233,12 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
         <EndpointActionSelect value={action} readOnly={readOnly} onChange={(v) => setForm((prev) => withEndpointAction(prev, v))} />
       </div>
       {!proxy && (
-        <p className="form-hint" role="note" data-testid="endpoint-action-note">
+        <p className="form-hint ep-action-note" role="note" data-testid="endpoint-action-note">
           {t('endpoints.actionNoOrigins')}
         </p>
       )}
       {!proxy && boundOriginCount > 0 && (
-        <p className="form-hint ep-warning" role="alert" data-testid="endpoint-action-detach">
+        <p className="form-hint ep-warning ep-action-note" role="alert" data-testid="endpoint-action-detach">
           {t('endpoints.actionDetachWarning', { number: boundOriginCount })}
         </p>
       )}
@@ -1250,7 +1250,7 @@ function EndpointFormFields({ form, setForm, disableIdentifier = false, readOnly
       )}
 
       <h4 className="ep-form-section" title={t('endpoints.sectionRoutingTip')}>
-        {t('endpoints.sectionRouting')}
+        {t(proxy ? 'endpoints.sectionRouting' : 'endpoints.sectionRoutingNoOrigin')}
       </h4>
       {proxy && (
         <>

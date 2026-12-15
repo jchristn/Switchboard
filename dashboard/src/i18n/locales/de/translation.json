@@ -1452,6 +1452,7 @@
     "maxCaptureResponseBodySize": "Max. erfasster Antwort-Body (Bytes)",
     "maxCaptureResponseBodySizeTip": "Größter im Anfrageverlauf gespeicherter Antwort-Body in Bytes. Es gilt der größte der globalen, Endpunkt- und Ursprungsserver-Werte; größere Bodys werden nicht gespeichert. 0 oder mehr; Standard 65536 (64 KiB).",
     "sectionRouting": "Routing und Wiederholungen",
+    "sectionRoutingNoOrigin": "Routing",
     "sectionRoutingTip": "Wie Anfragen auf die Ursprungsserver dieses Endpunkts verteilt werden und was passiert, wenn ein Ursprungsserver ausfällt.",
     "sectionRequest": "Anfragebehandlung",
     "sectionRequestTip": "Limits und Header, die auf jede Anfrage angewendet werden, bevor sie an einen Ursprungsserver weitergeleitet wird.",

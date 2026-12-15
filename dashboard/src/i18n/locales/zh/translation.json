@@ -1452,6 +1452,7 @@
     "maxCaptureResponseBodySize": "最大捕获响应正文（字节）",
     "maxCaptureResponseBodySizeTip": "存储在请求历史中的最大响应正文，单位为字节。实际使用的限制是全局、端点和源服务器取值中的最大者；更大的正文不会被存储。0 或更大；默认为 65536（64 KiB）。",
     "sectionRouting": "路由与重试",
+    "sectionRoutingNoOrigin": "路由",
     "sectionRoutingTip": "请求如何分布到此端点的源服务器，以及源服务器失败时会发生什么。",
     "sectionRequest": "请求处理",
     "sectionRequestTip": "在请求转发到源服务器之前应用于每个请求的限制和请求头。",

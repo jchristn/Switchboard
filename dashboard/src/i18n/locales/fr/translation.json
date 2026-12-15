@@ -1452,6 +1452,7 @@
     "maxCaptureResponseBodySize": "Corps de réponse capturé max. (octets)",
     "maxCaptureResponseBodySizeTip": "Taille maximale, en octets, d'un corps de réponse stocké dans l'historique des requêtes. La limite appliquée est la plus grande des valeurs globale, du point de terminaison et de l'origine ; les corps plus volumineux ne sont pas stockés. 0 ou plus ; par défaut 65536 (64 Kio).",
     "sectionRouting": "Routage et nouvelles tentatives",
+    "sectionRoutingNoOrigin": "Routage",
     "sectionRoutingTip": "Façon dont les requêtes sont réparties entre les origines de ce point de terminaison et ce qui se passe lorsqu'une origine échoue.",
     "sectionRequest": "Traitement des requêtes",
     "sectionRequestTip": "Limites et en-têtes appliqués à chaque requête avant sa transmission à une origine.",

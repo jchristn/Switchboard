@@ -1452,6 +1452,7 @@
     "maxCaptureResponseBodySize": "キャプチャするレスポンスボディの最大サイズ (バイト)",
     "maxCaptureResponseBodySizeTip": "リクエスト履歴に保存するレスポンスボディの最大サイズ (バイト) です。グローバル、エンドポイント、オリジンの値のうち最大のものが上限として使用され、それより大きいボディは保存されません。0 以上で、既定値は 65536 (64 KiB) です。",
     "sectionRouting": "ルーティングと再試行",
+    "sectionRoutingNoOrigin": "ルーティング",
     "sectionRoutingTip": "リクエストをこのエンドポイントのオリジンに振り分ける方法と、オリジンが失敗した場合の動作です。",
     "sectionRequest": "リクエストの処理",
     "sectionRequestTip": "リクエストをオリジンに転送する前に、各リクエストに適用される制限とヘッダーです。",

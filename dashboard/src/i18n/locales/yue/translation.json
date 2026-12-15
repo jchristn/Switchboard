@@ -1452,6 +1452,7 @@
     "maxCaptureResponseBodySize": "最大擷取回應主體（位元組）",
     "maxCaptureResponseBodySizeTip": "儲存到請求記錄嘅最大回應主體（位元組）。實際使用嘅上限係全域、端點同來源數值中最大嗰個；更大嘅主體唔會儲存。0 或以上；預設 65536（64 KiB）。",
     "sectionRouting": "路由同重試",
+    "sectionRoutingNoOrigin": "路由",
     "sectionRoutingTip": "請求如何分配到此端點嘅來源，以及來源失敗時會發生咩事。",
     "sectionRequest": "請求處理",
     "sectionRequestTip": "請求轉發到來源之前，套用於每個請求嘅限制同標頭。",

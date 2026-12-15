@@ -1452,6 +1452,7 @@
     "maxCaptureResponseBodySize": "Dimensione massima del corpo della risposta acquisito (byte)",
     "maxCaptureResponseBodySizeTip": "Corpo della risposta più grande, in byte, memorizzato nella cronologia richieste. Il limite usato è il maggiore tra i valori globale, dell'endpoint e dell'origine; i corpi più grandi non vengono memorizzati. 0 o superiore; predefinito 65536 (64 KiB).",
     "sectionRouting": "Instradamento e nuovi tentativi",
+    "sectionRoutingNoOrigin": "Instradamento",
     "sectionRoutingTip": "Come le richieste vengono distribuite tra le origini di questo endpoint e cosa accade quando un'origine ha un guasto.",
     "sectionRequest": "Gestione delle richieste",
     "sectionRequestTip": "Limiti e header applicati a ogni richiesta prima che venga inoltrata a un'origine.",

@@ -311,3 +311,8 @@
 .ep-warning {
   color: var(--color-warning-text, var(--color-warning));
 }
+
+/* Notes under the endpoint action selector: keep them apart from the fields that follow. */
+.ep-action-note {
+  margin-block-end: var(--space-4, 16px);
+}

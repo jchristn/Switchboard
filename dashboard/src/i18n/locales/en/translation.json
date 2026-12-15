@@ -1452,6 +1452,7 @@
     "maxCaptureResponseBodySize": "Max Captured Response Body (bytes)",
     "maxCaptureResponseBodySizeTip": "Largest response body, in bytes, stored in Request History. The limit used is the largest of the global, endpoint and origin values; bigger bodies are not stored. 0 or more; default 65536 (64 KiB).",
     "sectionRouting": "Routing and retries",
+    "sectionRoutingNoOrigin": "Routing",
     "sectionRoutingTip": "How requests are spread across this endpoint's origins and what happens when an origin fails.",
     "sectionRequest": "Request handling",
     "sectionRequestTip": "Limits and headers applied to each request before it is forwarded to an origin.",

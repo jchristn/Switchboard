@@ -1452,6 +1452,7 @@
     "maxCaptureResponseBodySize": "Badan Respons Tertangkap Maksimum (bait)",
     "maxCaptureResponseBodySizeTip": "Badan respons terbesar, dalam bait, yang disimpan dalam Sejarah Permintaan. Had yang digunakan ialah yang terbesar antara nilai global, endpoint dan pelayan asal; badan yang lebih besar tidak disimpan. 0 atau lebih; lalai 65536 (64 KiB).",
     "sectionRouting": "Penghalaan dan percubaan semula",
+    "sectionRoutingNoOrigin": "Penghalaan",
     "sectionRoutingTip": "Cara permintaan diagihkan merentas pelayan asal endpoint ini dan apa yang berlaku apabila pelayan asal gagal.",
     "sectionRequest": "Pengendalian permintaan",
     "sectionRequestTip": "Had dan pengepala yang dikenakan pada setiap permintaan sebelum dimajukan ke pelayan asal.",

@@ -1452,6 +1452,7 @@
     "maxCaptureResponseBodySize": "Máx. cuerpo de respuesta capturado (bytes)",
     "maxCaptureResponseBodySizeTip": "Cuerpo de respuesta más grande, en bytes, que se almacena en el historial de solicitudes. El límite aplicado es el mayor de los valores global, de endpoint y de origen; los cuerpos mayores no se almacenan. 0 o más; predeterminado 65536 (64 KiB).",
     "sectionRouting": "Enrutamiento y reintentos",
+    "sectionRoutingNoOrigin": "Enrutamiento",
     "sectionRoutingTip": "Cómo se reparten las solicitudes entre los orígenes de este endpoint y qué ocurre cuando un origen falla.",
     "sectionRequest": "Gestión de solicitudes",
     "sectionRequestTip": "Límites y encabezados que se aplican a cada solicitud antes de reenviarla a un origen.",
