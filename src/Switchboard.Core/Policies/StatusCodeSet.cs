@@ -100,6 +100,21 @@ namespace Switchboard.Core.Policies
             return false;
         }
 
+        /// <summary>
+        /// Determine whether every code in the set lies within an inclusive range (7.4.0).
+        /// </summary>
+        /// <param name="low">Lowest allowed code.</param>
+        /// <param name="high">Highest allowed code.</param>
+        /// <returns>True when every range of the set is within low and high.</returns>
+        public bool IsWithin(int low, int high)
+        {
+            foreach ((int l, int h) in _Ranges)
+            {
+                if (l < low || h > high) return false;
+            }
+            return true;
+        }
+
         #endregion
 
         #region Private-Methods

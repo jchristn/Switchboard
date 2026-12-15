@@ -87,6 +87,20 @@ namespace Switchboard.Core.Models.Analytics
         /// <see cref="NoOrigin"/> and <see cref="Timeout"/> like other gateway failures. Since 7.1.0.
         /// </summary>
         [EnumMember(Value = "Hook")]
-        Hook
+        Hook,
+
+        /// <summary>
+        /// The endpoint answered by itself: its <c>Action</c> is <c>Respond</c> or <c>Redirect</c>, so no origin was
+        /// contacted, whatever the status. Since 7.4.0.
+        /// </summary>
+        [EnumMember(Value = "Static")]
+        Static,
+
+        /// <summary>
+        /// An origin answered, and a response rule (<c>ResponseRules</c>) replaced its response with a static response, a
+        /// redirect, an error template, or the response of the origin it forwarded to. Since 7.4.0.
+        /// </summary>
+        [EnumMember(Value = "Intercepted")]
+        Intercepted
     }
 }

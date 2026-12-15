@@ -74,6 +74,12 @@ namespace Switchboard.Core.Telemetry
             /// <summary>A request body filter rejected the body (<c>GatewayRequestBodyRejectedException</c>); the client got the
             /// filter's response, or its connection was aborted when the response had already started (7.3.0).</summary>
             public const string RequestBodyRejected = "request_body_rejected";
+            /// <summary>A response rule's <c>Forward</c> could not be completed: the origin it names is missing or unavailable,
+            /// or it gave no response (502, 7.4.0).</summary>
+            public const string ResponseRuleForwardFailed = "response_rule_forward_failed";
+            /// <summary>A redirect location could not be built from its template and the request (for example a host part
+            /// that does not expand to a host name); 500 (7.4.0).</summary>
+            public const string RedirectInvalid = "redirect_invalid";
         }
 
         #endregion

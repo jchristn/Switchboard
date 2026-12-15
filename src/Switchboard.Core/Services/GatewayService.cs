@@ -697,6 +697,18 @@
                     return;
                 }
 
+                #region Endpoint-Action
+
+                // 7.4.0: an endpoint that answers by itself (Action Respond or Redirect), after its policies and before the
+                // response cache and origin selection.
+                if (endpoint.Action != EndpointActionEnum.Proxy)
+                {
+                    await SendEndpointActionAsync(ctx, facts, endpoint, state, captureContext).ConfigureAwait(false);
+                    return;
+                }
+
+                #endregion
+
                 #region Request-Decompression
 
                 // A compressed body is decoded once, before an origin is chosen, so every attempt sends the same
@@ -1084,6 +1096,14 @@
 
                     _Logging.Warn(_Header + "no successful response for API endpoint " + endpoint.Identifier + " after " + triedOrigins.Count + " origin attempt(s)");
                     await SendErrorAsync(ctx, facts, endpoint, ApiErrorEnum.BadGateway, "No origin servers are available to service your request", captureContext, captureMessage: "No response from origin", policy: TelemetryLabels.Policy.NoOrigin).ConfigureAwait(false);
+                    return;
+                }
+
+                // 7.4.0: a response rule's Forward matched the final response; send the request once to its origin.
+                if (state.PendingForward != null)
+                {
+                    await ForwardForResponseRuleAsync(requestGuid, ctx, match, authContext, facts, state, captureContext).ConfigureAwait(false);
+                    if (captureContext != null && captureContext.StatusCode == 0) captureContext.StatusCode = ctx.Response.StatusCode;
                     return;
                 }
 
@@ -2053,13 +2073,19 @@
             GatewayDecision decision = facts?.Decision;
             if (decision?.RewritePath != null) url = decision.RewritePath;
 
-            string query = decision?.RewriteQuery ?? ctx.Request.Query?.Querystring;
+            string query = OriginQuery(ctx, endpoint, facts);
+            if (!String.IsNullOrEmpty(query)) url += "?" + query;
+            return url;
+        }
+
+        // The query string sent to an origin: the decision's RewriteQuery or the client's, without a stripped API key.
+        private static string OriginQuery(HttpContextBase ctx, ApiEndpoint endpoint, RequestFacts facts)
+        {
+            string query = facts?.Decision?.RewriteQuery ?? ctx.Request.Query?.Querystring;
             ApiKeyAuthSettings apiKey = endpoint.Authentication.ApiKey;
             if (apiKey.Enabled && apiKey.StripFromRequest && !String.IsNullOrWhiteSpace(apiKey.QueryParameter))
                 query = QueryStringTools.Remove(query, apiKey.QueryParameter.Trim());
-
-            if (!String.IsNullOrEmpty(query)) url += "?" + query;
-            return url;
+            return query;
         }
 
         private static Stream GetRawConnectionStream(HttpContextBase ctx)
@@ -3890,7 +3916,8 @@
                 {
                     #region Rewrite-URL
 
-                    url = origin.UrlPrefix + BuildOriginPathAndQuery(ctx, ep, facts);
+                    // 7.4.0: a response rule's forward may send its own path (Forward.Path).
+                    url = origin.UrlPrefix + (state.Forwarded && state.ForwardPathAndQuery != null ? state.ForwardPathAndQuery : BuildOriginPathAndQuery(ctx, ep, facts));
                     if (facts != null && !refreshOnly)
                     {
                         // Noted for the completion summary (E6): references and a struct, nothing allocated.
@@ -4361,6 +4388,43 @@
                             return ProxyOutcome.Failed;
                         }
 
+                        #region Response-Rules
+
+                        // 7.4.0: the final origin response (after retries, failover, and stale-if-error) may be replaced by
+                        // the first matching response rule, before any body byte is sent. The origin's body is not relayed;
+                        // disposing the response closes the origin connection when the body was not read to its end. The
+                        // response is never stored in the cache (a background refresh that meets a matching response simply
+                        // ends), and the origin's status still counts for passive health (RecordProxyOutcome below).
+                        int ruleIndex = FindResponseRule(ep, state, grpc || grpcRequest, streamedBody != null, statusCode, originContentType, originHeaders);
+                        if (ruleIndex >= 0)
+                        {
+                            if (refreshOnly) return ProxyOutcome.Completed;
+
+                            ResponseRule rule = ep.ResponseRules[ruleIndex];
+                            NoteResponseRuleMatch(ctx, facts, ep, origin, rule, ruleIndex, statusCode, captureContext, activity);
+                            await InvalidateAfterUnsafeRequestAsync(ctx, facts, statusCode).ConfigureAwait(false);
+                            if (rule.Action == ResponseRuleActionEnum.Forward)
+                            {
+                                // The caller sends the request to the forward origin once this response is disposed.
+                                state.PendingForward = rule;
+                                state.PendingForwardIndex = ruleIndex;
+                                state.PendingForwardOriginStatus = statusCode;
+                                return ProxyOutcome.Completed;
+                            }
+
+                            if (state.Cache != null)
+                            {
+                                string ruleCacheResult = state.Cache.Bypass ? TelemetryLabels.CacheResult.Bypass : TelemetryLabels.CacheResult.Miss;
+                                ResponseCache.CountResult(ep.Identifier, ruleCacheResult);
+                                CountCacheResult(facts, ep.Identifier, ruleCacheResult);
+                            }
+                            responseStarted = true;
+                            await SendResponseRuleAsync(ctx, facts, ep, state, captureContext, rule, statusCode).ConfigureAwait(false);
+                            return ProxyOutcome.Completed;
+                        }
+
+                        #endregion
+
                         #region Response-Cache
 
                         string cacheResult = null;
@@ -4530,7 +4594,8 @@
                         if (LearnedAffinity != null
                             && Switchboard.Core.SharedState.LearnedAffinityService.IsEnabled(ep)
                             && ctx.Request.Method != HttpMethod.DELETE
-                            && !origin.IsDraining)
+                            && !origin.IsDraining
+                            && !state.Forwarded)
                         {
                             string learnedValue = responseTransform != null ? learnedFromOrigin : originHeaders.Get(ep.Affinity.LearnFromResponseHeader);
                             await LearnedAffinity.LearnAsync(ep, origin.Identifier, learnedValue, state.LearnedKey, state.LearnedHitOrigin).ConfigureAwait(false);

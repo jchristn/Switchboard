@@ -13,6 +13,34 @@ namespace Switchboard.Core.Services
         #region Public-Members
 
         /// <summary>
+        /// The response rule (7.4.0) whose <c>Forward</c> action matched the last attempt's response: the caller sends the
+        /// request once more, to the rule's origin. Null otherwise.
+        /// </summary>
+        public Switchboard.Core.Policies.ResponseRule? PendingForward { get; set; } = null;
+
+        /// <summary>
+        /// Zero-based position of <see cref="PendingForward"/> in the endpoint's rules.
+        /// </summary>
+        public int PendingForwardIndex { get; set; } = -1;
+
+        /// <summary>
+        /// The status of the origin response that <see cref="PendingForward"/> intercepted.
+        /// </summary>
+        public int PendingForwardOriginStatus { get; set; } = 0;
+
+        /// <summary>
+        /// True while the request is sent to a response rule's forward origin (7.4.0): no response rule is applied, nothing
+        /// is learned for affinity, and the response is not stored in the cache.
+        /// </summary>
+        public bool Forwarded { get; set; } = false;
+
+        /// <summary>
+        /// The path and query a forward sends instead of the endpoint's own (the rule's <c>Forward.Path</c>); null keeps
+        /// the path and query of the first attempt.
+        /// </summary>
+        public string? ForwardPathAndQuery { get; set; } = null;
+
+        /// <summary>
         /// Reserves a retry against the retry budget; returns false when the budget is exhausted.
         /// </summary>
         public Func<bool> TryReserveRetry { get; set; } = () => true;

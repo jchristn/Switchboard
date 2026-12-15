@@ -39,6 +39,22 @@ namespace Switchboard.Core.Services
         internal const string LargeHookBufferCode = "LargeHookBuffer";
 
         /// <summary>
+        /// A response rule forwards to an origin that does not exist or is not an HTTP origin (error, 7.4.0).
+        /// </summary>
+        internal const string ResponseRuleOriginNotFoundCode = "ResponseRuleOriginNotFound";
+
+        /// <summary>
+        /// A non-proxy endpoint sets origin-only policies that it never uses (warning, 7.4.0).
+        /// </summary>
+        internal const string StaticEndpointIgnoredPolicyCode = "StaticEndpointIgnoredPolicy";
+
+        /// <summary>
+        /// An endpoint action or response rule template names a route parameter no route of the endpoint captures
+        /// (warning, 7.4.0).
+        /// </summary>
+        internal const string TemplateRouteParameterUnknownCode = "TemplateRouteParameterUnknown";
+
+        /// <summary>
         /// Endpoint hook limit above which <see cref="LargeHookBufferCode"/> is reported without a budget: 64 MiB, the
         /// largest limit before 7.2.0.
         /// </summary>
@@ -146,11 +162,16 @@ namespace Switchboard.Core.Services
                 {
                     string message = "Endpoint '" + endpoint.Identifier + "': " + problem;
                     // SB-2: a Hooks.ResponseModeRules problem has its own code; so does a Match expression problem (7.4.0).
+                    // 7.4.0: endpoint actions and response rules have their own codes too.
                     string code = problem.StartsWith(PolicyValidator.ResponseModeRulesField, StringComparison.Ordinal)
                         ? PolicyValidator.InvalidResponseModeRuleCode
                         : IsMatchExpressionProblem(problem)
                             ? PolicyValidator.InvalidMatchExpressionCode
-                            : "InvalidEndpointPolicy";
+                            : IsEndpointActionProblem(problem)
+                                ? PolicyValidator.InvalidEndpointActionCode
+                                : problem.StartsWith(PolicyValidator.ResponseRulesField, StringComparison.Ordinal)
+                                    ? PolicyValidator.InvalidResponseRuleCode
+                                    : "InvalidEndpointPolicy";
                     issues.Add(new ConfigurationIssue(code, message, false, endpoint.Identifier, null, null, new
                     {
                         code,
@@ -170,6 +191,8 @@ namespace Switchboard.Core.Services
                     }));
                 }
             }
+
+            issues.AddRange(ValidateEndpointActions(endpoints, origins, routes));
 
             foreach (OriginServerConfig origin in origins)
             {
@@ -464,6 +487,121 @@ namespace Switchboard.Core.Services
                 field = issue.Field,
                 endpoint = issue.EndpointId
             });
+        }
+
+        private static bool IsEndpointActionProblem(string problem)
+        {
+            return problem.StartsWith("Action", StringComparison.Ordinal)
+                || problem.StartsWith("Respond", StringComparison.Ordinal)
+                || problem.StartsWith("Redirect", StringComparison.Ordinal);
+        }
+
+        // 7.4.0: what PolicyValidator cannot see from one endpoint's policies: a Forward rule's origin must exist and be an
+        // HTTP origin (error ResponseRuleOriginNotFound); a non-proxy endpoint's origin-only settings are ignored
+        // (warning StaticEndpointIgnoredPolicy); a bare template variable that no route of the endpoint captures expands
+        // to nothing useful (warning TemplateRouteParameterUnknown).
+        private static List<ConfigurationIssue> ValidateEndpointActions(List<ApiEndpointConfig> endpoints, List<OriginServerConfig> origins, List<EndpointRoute> routes)
+        {
+            List<ConfigurationIssue> issues = new List<ConfigurationIssue>();
+            Dictionary<string, OriginServerConfig> byId = new Dictionary<string, OriginServerConfig>(StringComparer.Ordinal);
+            foreach (OriginServerConfig origin in origins) byId[origin.Identifier] = origin;
+
+            foreach (ApiEndpointConfig endpoint in endpoints)
+            {
+                for (int i = 0; i < endpoint.ResponseRules.Count; i++)
+                {
+                    ResponseRule? rule = endpoint.ResponseRules[i];
+                    if (rule == null || rule.Action != ResponseRuleActionEnum.Forward || String.IsNullOrEmpty(rule.Forward?.Origin)) continue;
+                    string target = rule.Forward!.Origin;
+                    string? problem = null;
+                    if (!byId.TryGetValue(target, out OriginServerConfig? found))
+                        problem = "forwards to origin '" + target + "', which does not exist.";
+                    else if (found.Type != OriginTypeEnum.Http)
+                        problem = "forwards to origin '" + target + "', which is not an HTTP origin.";
+                    if (problem == null) continue;
+                    string message = "Endpoint '" + endpoint.Identifier + "': ResponseRules[" + i + "] (" + rule.LabelAt(i) + ") " + problem;
+                    issues.Add(new ConfigurationIssue(ResponseRuleOriginNotFoundCode, message, false, endpoint.Identifier, target, null, new
+                    {
+                        code = ResponseRuleOriginNotFoundCode,
+                        message,
+                        endpoint = endpoint.Identifier,
+                        origin = target
+                    }));
+                }
+
+                List<string> ignored = PolicyValidator.FindIgnoredForAction(endpoint);
+                if (ignored.Count > 0)
+                {
+                    string message = "Endpoint '" + endpoint.Identifier + "' answers with Action " + endpoint.Action
+                        + " and never contacts an origin, so these settings have no effect: " + String.Join(", ", ignored) + ".";
+                    issues.Add(new ConfigurationIssue(StaticEndpointIgnoredPolicyCode, message, true, endpoint.Identifier, null, null, new
+                    {
+                        code = StaticEndpointIgnoredPolicyCode,
+                        message,
+                        endpoint = endpoint.Identifier,
+                        fields = ignored
+                    }));
+                }
+
+                HashSet<string> captured = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (EndpointRoute route in routes.Where(r => String.Equals(r.EndpointIdentifier, endpoint.Identifier, StringComparison.OrdinalIgnoreCase)))
+                    foreach (string name in RouteParameterNames(route.UrlPattern)) captured.Add(name);
+                HashSet<string> missing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (string template in ActionTemplates(endpoint))
+                    foreach (string name in StaticResponseRenderer.RouteParameterNames(template))
+                        if (!captured.Contains(name)) missing.Add(name);
+                if (missing.Count > 0)
+                {
+                    string message = "Endpoint '" + endpoint.Identifier + "' templates use {" + String.Join("}, {", missing.OrderBy(n => n, StringComparer.Ordinal))
+                        + "}, which no route of the endpoint captures; such a variable is sent as written.";
+                    issues.Add(new ConfigurationIssue(TemplateRouteParameterUnknownCode, message, true, endpoint.Identifier, null, null, new
+                    {
+                        code = TemplateRouteParameterUnknownCode,
+                        message,
+                        endpoint = endpoint.Identifier
+                    }));
+                }
+            }
+            return issues;
+        }
+
+        // Every template of an endpoint's action and response rules.
+        private static IEnumerable<string> ActionTemplates(ApiEndpointConfig endpoint)
+        {
+            List<StaticResponse> responds = new List<StaticResponse>();
+            List<RedirectResponse> redirects = new List<RedirectResponse>();
+            if (endpoint.Action == EndpointActionEnum.Respond && endpoint.Respond != null) responds.Add(endpoint.Respond);
+            if (endpoint.Action == EndpointActionEnum.Redirect && endpoint.Redirect != null) redirects.Add(endpoint.Redirect);
+            foreach (ResponseRule? rule in endpoint.ResponseRules)
+            {
+                if (rule == null) continue;
+                if (rule.Action == ResponseRuleActionEnum.Respond && rule.Respond != null) responds.Add(rule.Respond);
+                if (rule.Action == ResponseRuleActionEnum.Redirect && rule.Redirect != null) redirects.Add(rule.Redirect);
+                if (rule.Action == ResponseRuleActionEnum.Forward && rule.Forward?.Path != null) yield return rule.Forward.Path;
+            }
+            foreach (StaticResponse r in responds)
+            {
+                if (r.Body != null) yield return r.Body;
+                foreach (string value in r.Headers.Values) yield return value;
+            }
+            foreach (RedirectResponse r in redirects) yield return r.Location;
+        }
+
+        // The parameter names of a route pattern: {name} and {*name}.
+        private static IEnumerable<string> RouteParameterNames(string? pattern)
+        {
+            if (String.IsNullOrEmpty(pattern)) yield break;
+            int i = 0;
+            while (i < pattern.Length)
+            {
+                int open = pattern.IndexOf('{', i);
+                if (open < 0) yield break;
+                int close = pattern.IndexOf('}', open + 1);
+                if (close < 0) yield break;
+                string name = pattern.Substring(open + 1, close - open - 1).TrimStart('*');
+                if (name.Length > 0) yield return name;
+                i = close + 1;
+            }
         }
 
         private static bool IsMatchExpressionProblem(string problem)

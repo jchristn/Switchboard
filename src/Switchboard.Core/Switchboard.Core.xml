@@ -2848,6 +2848,18 @@
             Held requests for which no origin became available in time (7.4.0). Dimensions: listener, endpoint.
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Analytics.AnalyticsCounterNames.StaticResponses">
+            <summary>
+            Requests an endpoint answered itself with its <c>Action</c> <c>Respond</c> or <c>Redirect</c> (7.4.0). Dimensions:
+            listener, endpoint.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Analytics.AnalyticsCounterNames.ResponseRuleMatches">
+            <summary>
+            Origin responses replaced by a response rule (<c>ResponseRules</c>, 7.4.0), counted against the origin whose
+            response was replaced. Dimensions: listener, endpoint, origin.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Analytics.AnalyticsCounterNames.All">
             <summary>
             Every counter name, in catalog order.
@@ -6701,6 +6713,36 @@
             The request key hashed by the <see cref="F:Switchboard.Core.LoadBalancingMode.Hash"/> mode (client IP by default), and the mode
             used for a request without it (RoundRobin by default); see <see cref="T:Switchboard.Core.Policies.LoadBalancingKeyPolicy"/>. Added in
             7.4.0. Ignored by the other modes. Null sets the default. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.ApiEndpoint.Action">
+            <summary>
+            What the endpoint does with a request its policies let through (7.4.0): <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Proxy"/>
+            (the default) sends it to an origin; <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Respond"/> answers it from <see cref="P:Switchboard.Core.ApiEndpoint.Respond"/>
+            and <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Redirect"/> from <see cref="P:Switchboard.Core.ApiEndpoint.Redirect"/>, without an origin. Policies still apply
+            first (IP filter, maintenance, authentication, the decision hook, rate limit, body size), and the response gets
+            the endpoint's response decorations (request ID, CORS, response header rules, compression, rate limit headers).
+            An endpoint that does not proxy must not list origins.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.ApiEndpoint.Respond">
+            <summary>
+            The response of an endpoint whose <see cref="P:Switchboard.Core.ApiEndpoint.Action"/> is <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Respond"/> (7.4.0). Null
+            (the default) answers such an endpoint with an empty 200.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.ApiEndpoint.Redirect">
+            <summary>
+            The redirect of an endpoint whose <see cref="P:Switchboard.Core.ApiEndpoint.Action"/> is <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Redirect"/> (7.4.0); required
+            by validation for that action. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.ApiEndpoint.ResponseRules">
+            <summary>
+            Origin response interception (7.4.0): rules evaluated in order on the final origin response; the first whose
+            <c>Match</c> holds replaces the response (<see cref="T:Switchboard.Core.Policies.ResponseRule"/>). Empty (the default) relays every response.
+            At most 32 entries (<see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxResponseRules"/>); the management API
+            rejects more with 400. Null sets an empty list. Never null.
             </summary>
         </member>
         <member name="P:Switchboard.Core.ApiEndpoint.Listeners">
@@ -16985,6 +17027,18 @@
             <see cref="F:Switchboard.Core.Models.Analytics.ResponseSourceEnum.NoOrigin"/> and <see cref="F:Switchboard.Core.Models.Analytics.ResponseSourceEnum.Timeout"/> like other gateway failures. Since 7.1.0.
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Models.Analytics.ResponseSourceEnum.Static">
+            <summary>
+            The endpoint answered by itself: its <c>Action</c> is <c>Respond</c> or <c>Redirect</c>, so no origin was
+            contacted, whatever the status. Since 7.4.0.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Models.Analytics.ResponseSourceEnum.Intercepted">
+            <summary>
+            An origin answered, and a response rule (<c>ResponseRules</c>) replaced its response with a static response, a
+            redirect, an error template, or the response of the origin it forwarded to. Since 7.4.0.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Models.Analytics.SlowRequest">
             <summary>
             A slow request or TCP connection (ANALYTICS.md, Slow requests; ../../../../archive/V7_ANALYTICS_PLAN.md F8), stored in
@@ -18318,6 +18372,36 @@
             The request key hashed by the <see cref="F:Switchboard.Core.LoadBalancingMode.Hash"/> mode (client IP by default), and the mode
             used for a request without it (RoundRobin by default); see <see cref="T:Switchboard.Core.Policies.LoadBalancingKeyPolicy"/>. Added in
             7.4.0. Ignored by the other modes. Null sets the default. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.ApiEndpointConfig.Action">
+            <summary>
+            What the endpoint does with a request its policies let through (7.4.0): <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Proxy"/>
+            (the default) sends it to an origin; <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Respond"/> answers it from <see cref="P:Switchboard.Core.Models.ApiEndpointConfig.Respond"/>
+            and <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Redirect"/> from <see cref="P:Switchboard.Core.Models.ApiEndpointConfig.Redirect"/>, without an origin. Policies still apply
+            first (IP filter, maintenance, authentication, the decision hook, rate limit, body size), and the response gets
+            the endpoint's response decorations (request ID, CORS, response header rules, compression, rate limit headers).
+            An endpoint that does not proxy must not list origins.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.ApiEndpointConfig.Respond">
+            <summary>
+            The response of an endpoint whose <see cref="P:Switchboard.Core.Models.ApiEndpointConfig.Action"/> is <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Respond"/> (7.4.0). Null
+            (the default) answers such an endpoint with an empty 200.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.ApiEndpointConfig.Redirect">
+            <summary>
+            The redirect of an endpoint whose <see cref="P:Switchboard.Core.Models.ApiEndpointConfig.Action"/> is <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Redirect"/> (7.4.0); required
+            by validation for that action. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Models.ApiEndpointConfig.ResponseRules">
+            <summary>
+            Origin response interception (7.4.0): rules evaluated in order on the final origin response; the first whose
+            <c>Match</c> holds replaces the response (<see cref="T:Switchboard.Core.Policies.ResponseRule"/>). Empty (the default) relays every response.
+            At most 32 entries (<see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxResponseRules"/>); the management API
+            rejects more with 400. Null sets an empty list. Never null.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Models.ApiEndpointConfig.Listeners">
@@ -23065,6 +23149,27 @@
             Instantiate.
             </summary>
         </member>
+        <member name="T:Switchboard.Core.Policies.EndpointActionEnum">
+            <summary>
+            What an endpoint does with a request once its policies (IP filter, maintenance, authentication, the decision
+            hook, rate limit, and body size) let it through (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.EndpointActionEnum.Proxy">
+            <summary>
+            Proxy the request to one of the endpoint's origins (the default, and the only behavior before 7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.EndpointActionEnum.Respond">
+            <summary>
+            Answer with the endpoint's <c>Respond</c> settings (status, headers, and a templated body), without an origin.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.EndpointActionEnum.Redirect">
+            <summary>
+            Answer with a redirect built from the endpoint's <c>Redirect</c> settings, without an origin.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Policies.EndpointAuthenticationPolicy">
             <summary>
             Built-in authentication for an endpoint's authenticated routes. When any built-in method (API key, JWT, HTTP
@@ -23342,6 +23447,18 @@
             <inheritdoc />
         </member>
         <member name="P:Switchboard.Core.Policies.EndpointPolicySet.LoadBalancingKey">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.EndpointPolicySet.Action">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.EndpointPolicySet.Respond">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.EndpointPolicySet.Redirect">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.EndpointPolicySet.ResponseRules">
             <inheritdoc />
         </member>
         <member name="M:Switchboard.Core.Policies.EndpointPolicySet.#ctor">
@@ -24049,6 +24166,19 @@
             <param name="forHeader">True to remove CR and LF from expanded values, preventing header injection.</param>
             <returns>Expanded text; never null.</returns>
         </member>
+        <member name="M:Switchboard.Core.Policies.HeaderTemplate.Expand(System.String,Switchboard.Core.Policies.RequestFacts,System.Collections.Generic.IDictionary{System.String,System.String},System.Func{System.String,System.String})">
+            <summary>
+            Expand a template, passing every expanded value through an encoder (7.4.0), for example JSON or HTML escaping
+            of values inserted into a body. Literal template text is never encoded.
+            </summary>
+            <param name="template">Template; may be null (returns an empty string).</param>
+            <param name="facts">Request facts; may be null (request variables expand to empty).</param>
+            <param name="extra">Additional variables by name (without braces); may be null. They take precedence over the
+            built-in variables.</param>
+            <param name="encode">Encoder applied to each expanded value (never null when called); null inserts values as
+            they are.</param>
+            <returns>Expanded text; never null.</returns>
+        </member>
         <member name="M:Switchboard.Core.Policies.HeaderTemplate.Validate(System.String,System.String@,System.Collections.Generic.IEnumerable{System.String})">
             <summary>
             Determine whether a template references only known variables.
@@ -24057,6 +24187,22 @@
             <param name="unknown">The first unknown variable, if any.</param>
             <param name="extraNames">Additional variable names the caller supplies; may be null.</param>
             <returns>True if every variable is known.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HeaderTemplate.IsBuiltIn(System.String)">
+            <summary>
+            Determine whether a variable name (without braces) is one of the built-in variables or prefixed forms
+            (<c>{host}</c>, <c>{header:Name}</c>, <c>{route:name}</c>, ...), as opposed to a bare route parameter name.
+            </summary>
+            <param name="name">Variable name; may be null.</param>
+            <returns>True for a built-in variable.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.HeaderTemplate.VariableNames(System.String)">
+            <summary>
+            The variable names a template references (without braces), in order, duplicates included. Literal braces that
+            cannot be variables (JSON objects, for example) are skipped as <see cref="M:Switchboard.Core.Policies.HeaderTemplate.Validate(System.String,System.String@,System.Collections.Generic.IEnumerable{System.String})"/> skips them.
+            </summary>
+            <param name="template">Template; may be null.</param>
+            <returns>Names; never null.</returns>
         </member>
         <member name="T:Switchboard.Core.Policies.HealthCheckRules">
             <summary>
@@ -24796,6 +24942,34 @@
             <summary>
             The request key hashed by the <see cref="F:Switchboard.Core.LoadBalancingMode.Hash"/> mode, and the mode used for a request without
             it (<see cref="T:Switchboard.Core.Policies.LoadBalancingKeyPolicy"/>; 7.4.0). Ignored by the other modes. Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.IEndpointPolicies.Action">
+            <summary>
+            What the endpoint does with a request its policies let through (7.4.0): <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Proxy"/>
+            (the default) sends it to an origin; <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Respond"/> and
+            <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Redirect"/> answer it from <see cref="P:Switchboard.Core.Policies.IEndpointPolicies.Respond"/> or <see cref="P:Switchboard.Core.Policies.IEndpointPolicies.Redirect"/> without an
+            origin. An endpoint that does not proxy must not list origins.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.IEndpointPolicies.Respond">
+            <summary>
+            The response of an endpoint whose <see cref="P:Switchboard.Core.Policies.IEndpointPolicies.Action"/> is <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Respond"/> (7.4.0). Null
+            (the default) answers such an endpoint with an empty 200.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.IEndpointPolicies.Redirect">
+            <summary>
+            The redirect of an endpoint whose <see cref="P:Switchboard.Core.Policies.IEndpointPolicies.Action"/> is <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Redirect"/> (7.4.0); required
+            by validation for that action. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.IEndpointPolicies.ResponseRules">
+            <summary>
+            Origin response interception (7.4.0): rules evaluated in order on the final origin response; the first whose
+            <c>Match</c> holds replaces the response (<see cref="T:Switchboard.Core.Policies.ResponseRule"/>). Empty (the default) relays every response.
+            At most <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxResponseRules"/> entries; the management API
+            rejects more with 400.
             </summary>
         </member>
         <member name="T:Switchboard.Core.Policies.IOriginPolicies">
@@ -26598,6 +26772,43 @@
             Field name that starts every message about an endpoint's <c>Hooks.ResponseModeRules</c>.
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.InvalidEndpointActionCode">
+            <summary>
+            <c>/config/validate</c> code for a problem with an endpoint's <c>Action</c>, <c>Respond</c>, or <c>Redirect</c>
+            (7.4.0); every such message starts with one of those field names.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.InvalidResponseRuleCode">
+            <summary>
+            <c>/config/validate</c> code for a problem with an endpoint's <c>ResponseRules</c> (7.4.0); every such message
+            starts with <see cref="F:Switchboard.Core.Policies.PolicyValidator.ResponseRulesField"/>.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.ResponseRulesField">
+            <summary>
+            The field name that starts every <c>ResponseRules</c> problem message.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxResponseRules">
+            <summary>
+            Maximum number of response rules per endpoint (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxStaticHeaders">
+            <summary>
+            Maximum number of headers in a <see cref="T:Switchboard.Core.Policies.StaticResponse"/> (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxStaticBodyLength">
+            <summary>
+            Maximum length, in characters, of a <see cref="P:Switchboard.Core.Policies.StaticResponse.Body"/> template (7.4.0): 256 KiB.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.PolicyValidator.MaxResponseRuleNameLength">
+            <summary>
+            Maximum length of a <see cref="P:Switchboard.Core.Policies.ResponseRule.Name"/> (7.4.0).
+            </summary>
+        </member>
         <member name="M:Switchboard.Core.Policies.PolicyValidator.ValidateEndpoint(Switchboard.Core.Policies.IEndpointPolicies,System.Collections.Generic.IEnumerable{System.String})">
             <summary>
             Validate endpoint policies.
@@ -26605,6 +26816,18 @@
             <param name="policies">Policies.</param>
             <param name="boundOrigins">Origins bound to the endpoint, used to check pinning targets; null skips that check.</param>
             <returns>Error messages; empty when valid.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when policies is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.PolicyValidator.FindIgnoredForAction(Switchboard.Core.Policies.IEndpointPolicies)">
+            <summary>
+            Policies a non-proxy endpoint (<c>Action</c> <c>Respond</c> or <c>Redirect</c>, 7.4.0) has set but never uses,
+            because they only concern origins: retries and waiting for an origin, timeouts, affinity, caching, pinning,
+            the load-balancing key, response rules, and response transform rules. Reported as <c>/config/validate</c>
+            warnings (<c>StaticEndpointIgnoredPolicy</c>), not errors, so switching an endpoint between actions keeps its
+            settings.
+            </summary>
+            <param name="policies">Policies.</param>
+            <returns>Field names; empty for a proxy endpoint or when none is set.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when policies is null.</exception>
         </member>
         <member name="M:Switchboard.Core.Policies.PolicyValidator.ValidateLearnedRefreshInterval(Switchboard.Core.Policies.AffinityPolicy)">
@@ -27100,6 +27323,40 @@
         <member name="F:Switchboard.Core.Policies.RedactionTargetEnum.ResponseBody">
             <summary>
             The captured response body (only when bodies are captured).
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.RedirectResponse">
+            <summary>
+            A redirect Switchboard answers with itself (7.4.0): the <c>Redirect</c> settings of an endpoint whose <c>Action</c>
+            is <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Redirect"/>, or of a response rule (<see cref="T:Switchboard.Core.Policies.ResponseRule"/>) whose action is
+            <see cref="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Redirect"/>. The response has no body. See
+            <see cref="M:Switchboard.Core.Policies.StaticResponseRenderer.TryBuildLocation(Switchboard.Core.Policies.RedirectResponse,Switchboard.Core.Policies.RequestFacts,System.String,System.Collections.Generic.IDictionary{System.String,System.String},System.String@,System.String@)"/> for how <see cref="P:Switchboard.Core.Policies.RedirectResponse.Location"/> is built and escaped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedirectResponse.StatusCode">
+            <summary>
+            Status code: 301, 302, 303, 307, or 308 (validation rejects any other). Default is 302. Use 307 or 308 to keep
+            the request method and body, 301 or 308 for a permanent move.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedirectResponse.Location">
+            <summary>
+            Location template: an absolute <c>http://</c> or <c>https://</c> URL (the scheme may also be <c>{scheme}</c>),
+            or a path that starts with a single <c>/</c>. Variables are <see cref="T:Switchboard.Core.Policies.HeaderTemplate"/> variables and route
+            parameters (<c>{rest}</c> of <c>/docs/{*rest}</c>, also <c>{route:rest}</c>); each value is percent-encoded for
+            the part of the URL it lands in, so a value can neither change the host of an absolute URL nor turn a path into
+            a protocol-relative URL. Required (validation rejects an empty one). Default is <c>/</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.RedirectResponse.PreserveQuery">
+            <summary>
+            True to append the request's query string to the location (after a <c>&amp;</c> when the location already has
+            a query). Default is false.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.RedirectResponse.#ctor">
+            <summary>
+            Instantiate.
             </summary>
         </member>
         <member name="T:Switchboard.Core.Policies.RenderedResponse">
@@ -27894,6 +28151,212 @@
             <returns>Compressing stream.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when output is null.</exception>
         </member>
+        <member name="T:Switchboard.Core.Policies.ResponseRule">
+            <summary>
+            A response rule (7.4.0, endpoint <c>ResponseRules</c>): when the final response of an origin (after retries and
+            failover, and after stale-if-error had its chance) matches <see cref="P:Switchboard.Core.Policies.ResponseRule.Match"/>, Switchboard answers with
+            <see cref="P:Switchboard.Core.Policies.ResponseRule.Action"/> instead of relaying it. Rules are evaluated in order once the origin's response headers
+            arrive, before any body byte goes to the client; the first match wins. The origin's body is not relayed (the
+            origin connection is closed when it is not read to its end). An intercepted response is never stored in the
+            response cache, and the origin's status still counts for passive health and ejection. gRPC and WebSocket requests
+            are never intercepted.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRule.Name">
+            <summary>
+            Name, used in logs, telemetry (<c>rule</c> label), and the request history tag <c>sb.response_rule</c>. Null
+            (the default) uses the rule's position, <c>#1</c> for the first. At most 64 characters of letters, digits,
+            <c>_</c>, <c>.</c>, and <c>-</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRule.Match">
+            <summary>
+            What the origin's response must look like. Null sets the default (status 404, no header). Never null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRule.Action">
+            <summary>
+            What to answer with. Default is <see cref="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Respond"/>. The matching settings object
+            (<see cref="P:Switchboard.Core.Policies.ResponseRule.Respond"/>, <see cref="P:Switchboard.Core.Policies.ResponseRule.Redirect"/>, <see cref="P:Switchboard.Core.Policies.ResponseRule.Template"/>, or <see cref="P:Switchboard.Core.Policies.ResponseRule.Forward"/>) is required by
+            validation, except <see cref="P:Switchboard.Core.Policies.ResponseRule.Template"/>, whose default keeps the origin's status.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRule.Respond">
+            <summary>
+            Settings of the <see cref="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Respond"/> action; <c>{status}</c> in its templates is the
+            origin's status. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRule.Redirect">
+            <summary>
+            Settings of the <see cref="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Redirect"/> action. Default is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRule.Template">
+            <summary>
+            Settings of the <see cref="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Template"/> action. Null (the default) keeps the origin's
+            status.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRule.Forward">
+            <summary>
+            Settings of the <see cref="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Forward"/> action. Default is null.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ResponseRule.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ResponseRule.LabelAt(System.Int32)">
+            <summary>
+            The rule's label: its <see cref="P:Switchboard.Core.Policies.ResponseRule.Name"/>, else <c>#</c> and its one-based position.
+            </summary>
+            <param name="index">Zero-based position of the rule in the endpoint's list.</param>
+            <returns>Label; never null.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Policies.ResponseRuleActionEnum">
+            <summary>
+            What a matching response rule (<see cref="T:Switchboard.Core.Policies.ResponseRule"/>) does with the origin's response (7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Respond">
+            <summary>
+            Answer with the rule's <c>Respond</c> settings (status, headers, and a templated body).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Redirect">
+            <summary>
+            Answer with a redirect built from the rule's <c>Redirect</c> settings.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Template">
+            <summary>
+            Answer as Switchboard answers its own errors: the body comes from the global <c>ErrorResponses</c> template for
+            the status (the rule's <c>Template.StatusCode</c>, or the origin's status), else the standard JSON error body.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Forward">
+            <summary>
+            Send the request once more, to the origin named by the rule's <c>Forward.Origin</c>, and relay that origin's
+            response instead. Response rules are not applied to the forwarded response, so a forward never loops.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.ResponseRuleEvaluator">
+            <summary>
+            Matches origin responses against response rules (7.4.0, <see cref="T:Switchboard.Core.Policies.ResponseRule"/>). Status code lists are parsed
+            once and cached; header comparisons use <see cref="T:Switchboard.Core.Policies.MatchConditionEvaluator"/> (regular expressions with the
+            non-backtracking engine, cached). Stateless apart from the caches; thread-safe.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ResponseRuleEvaluator.FindMatch(System.Collections.Generic.IReadOnlyList{Switchboard.Core.Policies.ResponseRule},System.Int32,System.Collections.Specialized.NameValueCollection,System.Func{Switchboard.Core.Policies.ResponseRule,System.Boolean})">
+            <summary>
+            Find the first rule that matches a response.
+            </summary>
+            <param name="rules">Rules in order; null or empty matches nothing.</param>
+            <param name="statusCode">The origin's status code.</param>
+            <param name="headers">The origin's response headers (content headers included); may be null.</param>
+            <param name="skip">Optional predicate; a rule for which it returns true is passed over (for example a
+            <c>Forward</c> rule when the request cannot be sent again). May be null.</param>
+            <returns>Zero-based index of the first matching rule, or -1.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ResponseRuleEvaluator.Matches(Switchboard.Core.Policies.ResponseRuleMatch,System.Int32,System.Collections.Specialized.NameValueCollection)">
+            <summary>
+            Determine whether a response matches: its status is in <see cref="P:Switchboard.Core.Policies.ResponseRuleMatch.StatusCodes"/> (an invalid
+            list matches nothing) and, when <see cref="P:Switchboard.Core.Policies.ResponseRuleMatch.Header"/> is set, the header passes the comparison.
+            </summary>
+            <param name="match">Match settings; null matches nothing.</param>
+            <param name="statusCode">Status code.</param>
+            <param name="headers">Response headers; may be null (no header present).</param>
+            <returns>True when the response matches.</returns>
+        </member>
+        <member name="T:Switchboard.Core.Policies.ResponseRuleForward">
+            <summary>
+            The <see cref="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Forward"/> action of a response rule (7.4.0): the request is sent once more,
+            to <see cref="P:Switchboard.Core.Policies.ResponseRuleForward.Origin"/>, and that origin's response is relayed instead (with the endpoint's response decorations,
+            compression, and response transform, as any proxied response). A forward is a single re-dispatch: no origin
+            selection, no retry, no failover, and no response rule is applied to the forwarded response, so it cannot loop.
+            A request whose body was streamed to the first origin cannot be sent again, so the rule does not apply to it.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRuleForward.Origin">
+            <summary>
+            Identifier of the HTTP origin to send the request to. It need not be bound to the endpoint, which lets a
+            fallback origin stay out of normal load balancing. An origin that is unavailable (unhealthy, ejected, or
+            draining) answers 502. Required.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRuleForward.Path">
+            <summary>
+            Path template sent to <see cref="P:Switchboard.Core.Policies.ResponseRuleForward.Origin"/>, starting with <c>/</c> (for example <c>/fallback/{rest}</c>); each
+            variable value is percent-encoded for a path. The request's query string is appended unless the path has its
+            own <c>?</c>. Null (the default) sends the path and query the first origin was sent.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ResponseRuleForward.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.ResponseRuleMatch">
+            <summary>
+            What an origin response must look like for a response rule (<see cref="T:Switchboard.Core.Policies.ResponseRule"/>) to apply (7.4.0): its status
+            is in <see cref="P:Switchboard.Core.Policies.ResponseRuleMatch.StatusCodes"/> and, when <see cref="P:Switchboard.Core.Policies.ResponseRuleMatch.Header"/> is set, that response header passes
+            <see cref="P:Switchboard.Core.Policies.ResponseRuleMatch.Operator"/> and <see cref="P:Switchboard.Core.Policies.ResponseRuleMatch.Value"/>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRuleMatch.StatusCodes">
+            <summary>
+            Status codes and inclusive ranges, for example <c>404</c> or <c>500-599,404</c> (100 through 599). Required.
+            Default is <c>404</c>.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRuleMatch.Header">
+            <summary>
+            Name of a response header the origin's response must also match. Null (the default) checks no header.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRuleMatch.Operator">
+            <summary>
+            How the header is compared: <c>Present</c> (the default), <c>Absent</c>, <c>Equals</c>, <c>NotEquals</c>,
+            <c>Prefix</c>, <c>Suffix</c>, <c>Contains</c>, or <c>Regex</c> (a pattern the non-backtracking engine accepts).
+            <c>In</c> and <c>Cidr</c> are rejected by validation. Ignored when <see cref="P:Switchboard.Core.Policies.ResponseRuleMatch.Header"/> is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRuleMatch.Value">
+            <summary>
+            The value <see cref="P:Switchboard.Core.Policies.ResponseRuleMatch.Operator"/> compares with; required except for <c>Present</c> and <c>Absent</c>. Default
+            is null.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRuleMatch.IgnoreCase">
+            <summary>
+            True (the default) to compare the header value case-insensitively.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ResponseRuleMatch.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.ResponseRuleTemplate">
+            <summary>
+            The <see cref="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Template"/> action of a response rule (7.4.0): answer as Switchboard answers its
+            own errors, with the global <c>ErrorResponses</c> template for the status when one is configured, else the standard
+            JSON error body.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ResponseRuleTemplate.StatusCode">
+            <summary>
+            Status code sent. Zero (the default) keeps the origin's status, which the rule's <c>Match.StatusCodes</c> must
+            then keep within 400-599 (validation). Otherwise minimum 400, maximum 599; values in between are clamped.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ResponseRuleTemplate.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
         <member name="T:Switchboard.Core.Policies.RetryBudget">
             <summary>
             Tracks requests and retries per scope over a sliding window (one-second buckets) and decides whether
@@ -28153,6 +28616,210 @@
             <param name="name">Key holder name.</param>
             <param name="key">Plaintext key.</param>
         </member>
+        <member name="T:Switchboard.Core.Policies.StaticResponse">
+            <summary>
+            A response Switchboard answers with itself (7.4.0): the <c>Respond</c> settings of an endpoint whose <c>Action</c> is
+            <see cref="F:Switchboard.Core.Policies.EndpointActionEnum.Respond"/>, or of a response rule (<see cref="T:Switchboard.Core.Policies.ResponseRule"/>) whose action is
+            <see cref="F:Switchboard.Core.Policies.ResponseRuleActionEnum.Respond"/>. <see cref="P:Switchboard.Core.Policies.StaticResponse.Body"/> and the <see cref="P:Switchboard.Core.Policies.StaticResponse.Headers"/> values are templates
+            (<see cref="T:Switchboard.Core.Policies.HeaderTemplate"/> variables, route parameters such as <c>{rest}</c> of <c>/docs/{*rest}</c>, and
+            <c>{status}</c>); values inserted into the body are escaped for its content type (JSON strings for a JSON type,
+            HTML or XML entities for an HTML or XML type) and line breaks are removed from header values.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.StaticResponse.StatusCode">
+            <summary>
+            Status code. Default is 200. Minimum is 200. Maximum is 599. Values are clamped.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.StaticResponse.ContentType">
+            <summary>
+            Content type of the body. Default is <c>text/plain; charset=utf-8</c>. Null or blank sets the default.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.StaticResponse.Body">
+            <summary>
+            Body template. Null (the default) sends an empty body. At most
+            <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxStaticBodyLength"/> characters; the management API rejects more with 400.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.StaticResponse.Headers">
+            <summary>
+            Response headers by name; each value is a template. Hop-by-hop and framing headers (for example
+            <c>Connection</c>, <c>Content-Length</c>, <c>Transfer-Encoding</c>) and <c>Content-Type</c> (use
+            <see cref="P:Switchboard.Core.Policies.StaticResponse.ContentType"/>) are rejected by validation. The endpoint's response <c>HeaderRules</c> run after these.
+            At most <see cref="F:Switchboard.Core.Policies.PolicyValidator.MaxStaticHeaders"/> entries. Default is empty. Null sets an empty dictionary.
+            Never null.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.StaticResponse.DefaultContentType">
+            <summary>
+            The default content type, <c>text/plain; charset=utf-8</c>.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponse.#ctor">
+            <summary>
+            Instantiate.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.StaticResponseRenderer">
+            <summary>
+            Renders the responses Switchboard answers with itself for endpoint actions and response rules (7.4.0): bodies,
+            header values, redirect locations, and forward paths, from templates. Every expanded value is escaped for where it
+            lands: JSON string escaping in a JSON body, HTML entities in an HTML or XML body, control characters removed from a
+            header value, and percent-encoding in a URL, by URL part. Literal template text is never changed. Stateless and
+            thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.StaticResponseRenderer.StatusVariable">
+            <summary>
+            The variable every endpoint action and response rule template may use in addition to the request variables:
+            <c>{status}</c>, the status being answered (a response rule's is the origin's status).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.Variables(Switchboard.Core.Policies.RequestFacts,System.Int32)">
+            <summary>
+            The template variables a request offers in addition to the built-in ones: every route parameter of the matched
+            route by its bare name (<c>{rest}</c> for <c>/docs/{*rest}</c>), unless the name is a built-in variable, plus
+            <c>{status}</c> when a status is given. Route parameter values are the raw (still percent-encoded) path text.
+            </summary>
+            <param name="facts">Request facts; may be null.</param>
+            <param name="statusCode">The status being answered; zero or less leaves <c>{status}</c> out.</param>
+            <returns>Variables; never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.RenderBody(System.String,System.String,Switchboard.Core.Policies.RequestFacts,System.Collections.Generic.IDictionary{System.String,System.String})">
+            <summary>
+            Render a body template for a content type: values are JSON-escaped for a content type containing <c>json</c>,
+            HTML-encoded for one containing <c>html</c> or <c>xml</c>, and inserted as they are otherwise.
+            </summary>
+            <param name="template">Body template; null renders an empty body.</param>
+            <param name="contentType">Content type; may be null (values inserted as they are).</param>
+            <param name="facts">Request facts; may be null.</param>
+            <param name="variables">Additional variables (<see cref="M:Switchboard.Core.Policies.StaticResponseRenderer.Variables(Switchboard.Core.Policies.RequestFacts,System.Int32)"/>); may be null.</param>
+            <returns>Body text; never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.BodyEncoder(System.String)">
+            <summary>
+            The value encoder a body of a content type uses (see <see cref="M:Switchboard.Core.Policies.StaticResponseRenderer.RenderBody(System.String,System.String,Switchboard.Core.Policies.RequestFacts,System.Collections.Generic.IDictionary{System.String,System.String})"/>); null inserts values unchanged.
+            </summary>
+            <param name="contentType">Content type; may be null.</param>
+            <returns>Encoder, or null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.RenderHeaderValue(System.String,Switchboard.Core.Policies.RequestFacts,System.Collections.Generic.IDictionary{System.String,System.String})">
+            <summary>
+            Render a header value template: control characters (CR and LF included) are removed from the expanded values,
+            so a value can never start another header.
+            </summary>
+            <param name="template">Value template; may be null.</param>
+            <param name="facts">Request facts; may be null.</param>
+            <param name="variables">Additional variables; may be null.</param>
+            <returns>Header value; never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.TryBuildLocation(Switchboard.Core.Policies.RedirectResponse,Switchboard.Core.Policies.RequestFacts,System.String,System.Collections.Generic.IDictionary{System.String,System.String},System.String@,System.String@)">
+            <summary>
+            Build a redirect location from a <see cref="T:Switchboard.Core.Policies.RedirectResponse"/>. The template must be an absolute <c>http://</c>
+            or <c>https://</c> URL (or <c>{scheme}://</c>), or a path starting with one <c>/</c>. Values are percent-encoded
+            for the URL part they land in (path, query, or fragment; a <c>%</c> that starts a valid escape is kept), so they
+            cannot add a query or fragment, a line break, or a host. Values in the host part of an absolute URL must expand to
+            a host name or address with an optional port, or the location is refused. A relative location that expands to
+            start with <c>//</c> is reduced to one <c>/</c>, so it can never become protocol-relative (an open redirect). With
+            <see cref="P:Switchboard.Core.Policies.RedirectResponse.PreserveQuery"/> the request's raw query string is appended.
+            </summary>
+            <param name="redirect">Redirect settings.</param>
+            <param name="facts">Request facts; may be null.</param>
+            <param name="rawQuery">The request's raw query string, without <c>?</c>; may be null.</param>
+            <param name="variables">Additional variables; may be null.</param>
+            <param name="location">The location, or null when it cannot be built.</param>
+            <param name="error">Why the location cannot be built; null on success.</param>
+            <returns>True when built.</returns>
+            <exception cref="T:System.ArgumentNullException">Thrown when redirect is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.TryBuildPath(System.String,Switchboard.Core.Policies.RequestFacts,System.String,System.Collections.Generic.IDictionary{System.String,System.String},System.String@)">
+            <summary>
+            Build the path and query a response rule forwards to (<see cref="P:Switchboard.Core.Policies.ResponseRuleForward.Path"/>): values are
+            percent-encoded as in <see cref="M:Switchboard.Core.Policies.StaticResponseRenderer.TryBuildLocation(Switchboard.Core.Policies.RedirectResponse,Switchboard.Core.Policies.RequestFacts,System.String,System.Collections.Generic.IDictionary{System.String,System.String},System.String@,System.String@)"/>, a result that starts with <c>//</c> is reduced to one
+            <c>/</c>, and the request's raw query string is appended unless the template has its own <c>?</c>.
+            </summary>
+            <param name="template">Path template; must start with one <c>/</c>.</param>
+            <param name="facts">Request facts; may be null.</param>
+            <param name="rawQuery">The request's raw query string, without <c>?</c>; may be null.</param>
+            <param name="variables">Additional variables; may be null.</param>
+            <param name="pathAndQuery">The path and query, or null when the template is not valid.</param>
+            <returns>True when built.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.ValidateLocationTemplate(System.String)">
+            <summary>
+            Check a redirect location template: an absolute <c>http://</c>, <c>https://</c>, or <c>{scheme}://</c> URL with a
+            host part, or a path that starts with one <c>/</c> (not <c>//</c> or <c>/\</c>); no whitespace or control
+            characters.
+            </summary>
+            <param name="template">Template; may be null.</param>
+            <returns>An error message, or null when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.ValidatePathTemplate(System.String,System.String)">
+            <summary>
+            Check a path template (a forward path, or a relative location): it starts with one <c>/</c>, not <c>//</c> or
+            <c>/\</c>, and has no whitespace or control characters.
+            </summary>
+            <param name="template">Template; may be null.</param>
+            <param name="field">Field name used in the message. Default is <c>Path</c>.</param>
+            <returns>An error message, or null when valid.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.ValidateTemplate(System.String,System.String@)">
+            <summary>
+            Check the variables of an endpoint action or response rule template: each must be a built-in variable
+            (<see cref="T:Switchboard.Core.Policies.HeaderTemplate"/>), <c>{status}</c>, or a bare route parameter name (letters, digits, and <c>_</c>,
+            not starting with a digit).
+            </summary>
+            <param name="template">Template; may be null.</param>
+            <param name="unknown">The first variable that is none of these, if any.</param>
+            <returns>True when every variable is acceptable.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.RouteParameterNames(System.String)">
+            <summary>
+            The bare route parameter names a template uses (variables that are neither built-in nor <c>{status}</c>).
+            </summary>
+            <param name="template">Template; may be null.</param>
+            <returns>Names; never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.EncodeJsonString(System.String)">
+            <summary>
+            Escape a value for the inside of a JSON string (without the quotes). Non-ASCII and HTML-sensitive characters
+            are written as <c>\uXXXX</c>.
+            </summary>
+            <param name="value">Value; may be null (empty result).</param>
+            <returns>Escaped text; never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.EncodeHtml(System.String)">
+            <summary>
+            Encode a value for HTML or XML text or attribute values (<c>&amp;</c>, <c>&lt;</c>, <c>&gt;</c>, quotes).
+            </summary>
+            <param name="value">Value; may be null (empty result).</param>
+            <returns>Encoded text; never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.StripControl(System.String)">
+            <summary>
+            Remove control characters (U+0000 to U+001F except tab, and U+007F) from a value.
+            </summary>
+            <param name="value">Value; may be null (empty result).</param>
+            <returns>Cleaned text; never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.EncodePath(System.String)">
+            <summary>
+            Percent-encode a value for a URL path: unreserved characters, sub-delimiters, <c>:</c>, <c>@</c>, and <c>/</c> are
+            kept, as is a <c>%</c> that starts a valid escape; everything else (<c>?</c>, <c>#</c>, <c>\</c>, spaces, control
+            and non-ASCII characters) is encoded as UTF-8.
+            </summary>
+            <param name="value">Value; may be null (empty result).</param>
+            <returns>Encoded text; never null.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StaticResponseRenderer.EncodeQueryValue(System.String)">
+            <summary>
+            Percent-encode a value for a URL query or fragment: as <see cref="M:Switchboard.Core.Policies.StaticResponseRenderer.EncodePath(System.String)"/> but <c>?</c> is kept and
+            <c>&amp;</c>, <c>=</c>, <c>+</c>, and <c>#</c> are encoded, so a value stays one query value.
+            </summary>
+            <param name="value">Value; may be null (empty result).</param>
+            <returns>Encoded text; never null.</returns>
+        </member>
         <member name="T:Switchboard.Core.Policies.StatusCodeSet">
             <summary>
             A set of HTTP status codes parsed from a list such as <c>200-299,301,404</c>. Immutable and thread-safe.
@@ -28173,6 +28840,14 @@
             </summary>
             <param name="statusCode">Status code.</param>
             <returns>True if contained.</returns>
+        </member>
+        <member name="M:Switchboard.Core.Policies.StatusCodeSet.IsWithin(System.Int32,System.Int32)">
+            <summary>
+            Determine whether every code in the set lies within an inclusive range (7.4.0).
+            </summary>
+            <param name="low">Lowest allowed code.</param>
+            <param name="high">Highest allowed code.</param>
+            <returns>True when every range of the set is within low and high.</returns>
         </member>
         <member name="T:Switchboard.Core.Policies.StreamingCompressor">
             <summary>
@@ -29690,6 +30365,22 @@
             <see cref="F:Switchboard.Core.Services.ConfigurationValidator.LargeHookBufferThresholdBytes"/> while <c>HookBuffers.MaxTotalBytes</c> is 0 (no budget). 7.2.0.
             </summary>
         </member>
+        <member name="F:Switchboard.Core.Services.ConfigurationValidator.ResponseRuleOriginNotFoundCode">
+            <summary>
+            A response rule forwards to an origin that does not exist or is not an HTTP origin (error, 7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Services.ConfigurationValidator.StaticEndpointIgnoredPolicyCode">
+            <summary>
+            A non-proxy endpoint sets origin-only policies that it never uses (warning, 7.4.0).
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Services.ConfigurationValidator.TemplateRouteParameterUnknownCode">
+            <summary>
+            An endpoint action or response rule template names a route parameter no route of the endpoint captures
+            (warning, 7.4.0).
+            </summary>
+        </member>
         <member name="F:Switchboard.Core.Services.ConfigurationValidator.LargeHookBufferThresholdBytes">
             <summary>
             Endpoint hook limit above which <see cref="F:Switchboard.Core.Services.ConfigurationValidator.LargeHookBufferCode"/> is reported without a budget: 64 MiB, the
@@ -29988,6 +30679,11 @@
             body for the hook when the endpoint opts in, running the hook with a timeout, failing closed, answering
             <see cref="F:Switchboard.Core.GatewayDecisionKindEnum.Respond"/> decisions, and applying <see cref="F:Switchboard.Core.GatewayDecisionKindEnum.Continue"/>
             decisions to the request sent to the origin.
+            </summary>
+            <summary>
+            Endpoint actions and response rules (7.4.0): answering a request from an endpoint's <c>Respond</c> or
+            <c>Redirect</c> settings without an origin, and replacing an origin's response with a response rule's action
+            (<c>Respond</c>, <c>Redirect</c>, <c>Template</c>, or a single <c>Forward</c> to another origin).
             </summary>
             <summary>
             Request body filters (plan item SB-12, 7.3.0): validating a decision that asks for one, filtering a body already in
@@ -30527,6 +31223,54 @@
             <summary>
             True when the legacy callback's result must be refused with 403 under
             <see cref="F:Switchboard.Core.LegacyDenialStatusEnum.DistinguishForbidden"/>: authentication succeeded, authorization was denied.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.SendEndpointActionAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.Services.ProxyAttemptState,Switchboard.Core.Services.RequestCaptureContext)">
+            <summary>
+            Answer a request with the endpoint's own action (<c>Respond</c> or <c>Redirect</c>). Runs after the endpoint's
+            policies and before the response cache and origin selection.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.SendStaticResponseAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.Services.ProxyAttemptState,Switchboard.Core.Services.RequestCaptureContext,Switchboard.Core.Policies.StaticResponse,System.Int32,Switchboard.Core.Models.Analytics.ResponseSourceEnum)">
+            <summary>
+            Send a <see cref="T:Switchboard.Core.Policies.StaticResponse"/>: templated headers and body, then the endpoint's response decorations.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.SendRedirectAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.Services.ProxyAttemptState,Switchboard.Core.Services.RequestCaptureContext,Switchboard.Core.Policies.RedirectResponse,Switchboard.Core.Models.Analytics.ResponseSourceEnum)">
+            <summary>
+            Send a <see cref="T:Switchboard.Core.Policies.RedirectResponse"/> with no body. A location that cannot be built is answered with 500 and
+            false is returned.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.SendGeneratedAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.Services.ProxyAttemptState,Switchboard.Core.Services.RequestCaptureContext,System.Int32,System.String,System.Byte[],System.Collections.Specialized.NameValueCollection,Switchboard.Core.Models.Analytics.ResponseSourceEnum)">
+            <summary>
+            Send a response Switchboard generated for an endpoint action or a response rule: <c>x-sb-request-id</c>, the
+            endpoint's response decorations (CORS, rate limit headers, affinity cookie, response header rules), and
+            compression; HEAD gets the headers and the length only.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.FindResponseRule(Switchboard.Core.ApiEndpoint,Switchboard.Core.Services.ProxyAttemptState,System.Boolean,System.Boolean,System.Int32,System.String,System.Collections.Specialized.NameValueCollection)">
+            <summary>
+            The response rule that applies to an origin response, or -1. Rules are not evaluated for a forwarded request
+            (so a forward never loops), for gRPC, or for the 304 that confirms a stale cache entry. A <c>Forward</c> rule
+            is passed over when the request body was streamed (it cannot be sent again).
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.NoteResponseRuleMatch(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.OriginServer,Switchboard.Core.Policies.ResponseRule,System.Int32,System.Int32,Switchboard.Core.Services.RequestCaptureContext,System.Diagnostics.Activity)">
+            <summary>
+            Note an origin response replaced by a response rule: telemetry, the analytics counter (against the origin), the
+            span, the request history tags, and a log line.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.SendResponseRuleAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.Services.ProxyAttemptState,Switchboard.Core.Services.RequestCaptureContext,Switchboard.Core.Policies.ResponseRule,System.Int32)">
+            <summary>
+            Answer with a response rule's Respond, Redirect, or Template action in place of the origin's response.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.ForwardForResponseRuleAsync(System.Guid,WatsonWebserver.Core.HttpContextBase,Switchboard.Core.MatchingApiEndpoint,Switchboard.Core.AuthContext,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.Services.ProxyAttemptState,Switchboard.Core.Services.RequestCaptureContext)">
+            <summary>
+            Send the request once more, to a response rule's forward origin, and relay its response. Returns when the
+            request has been answered (by the forward origin, a stale cache entry, or an error).
             </summary>
         </member>
         <member name="M:Switchboard.Core.Services.GatewayService.CheckRequestBodyFilter(System.Collections.Generic.List{System.String},WatsonWebserver.Core.HttpContextBase,Switchboard.Core.ApiEndpoint,System.Func{Switchboard.Core.GatewayRequestBodyContext,System.IO.Stream,System.IO.Stream})">
@@ -32198,6 +32942,34 @@
             <summary>
             Per-request retry bookkeeping shared between the retry loop and each proxy attempt.
             Not thread-safe; used by one request at a time.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ProxyAttemptState.PendingForward">
+            <summary>
+            The response rule (7.4.0) whose <c>Forward</c> action matched the last attempt's response: the caller sends the
+            request once more, to the rule's origin. Null otherwise.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ProxyAttemptState.PendingForwardIndex">
+            <summary>
+            Zero-based position of <see cref="P:Switchboard.Core.Services.ProxyAttemptState.PendingForward"/> in the endpoint's rules.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ProxyAttemptState.PendingForwardOriginStatus">
+            <summary>
+            The status of the origin response that <see cref="P:Switchboard.Core.Services.ProxyAttemptState.PendingForward"/> intercepted.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ProxyAttemptState.Forwarded">
+            <summary>
+            True while the request is sent to a response rule's forward origin (7.4.0): no response rule is applied, nothing
+            is learned for affinity, and the response is not stored in the cache.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Services.ProxyAttemptState.ForwardPathAndQuery">
+            <summary>
+            The path and query a forward sends instead of the endpoint's own (the rule's <c>Forward.Path</c>); null keeps
+            the path and query of the first attempt.
             </summary>
         </member>
         <member name="P:Switchboard.Core.Services.ProxyAttemptState.TryReserveRetry">
@@ -40824,6 +41596,23 @@
             <param name="endpoint">Endpoint identifier.</param>
             <param name="statusCode">Maintenance response status code.</param>
         </member>
+        <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordStaticResponse(System.String,System.String,System.Int32)">
+            <summary>
+            Record a request answered by an endpoint's own action (7.4.0).
+            </summary>
+            <param name="endpoint">Endpoint identifier.</param>
+            <param name="action">Action (Respond or Redirect).</param>
+            <param name="statusCode">Status code sent.</param>
+        </member>
+        <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordResponseRule(System.String,System.String,System.String,System.Int32)">
+            <summary>
+            Record an origin response replaced by a response rule (7.4.0).
+            </summary>
+            <param name="endpoint">Endpoint identifier.</param>
+            <param name="rule">Rule label (its name, or its position such as <c>#1</c>).</param>
+            <param name="action">Rule action.</param>
+            <param name="originStatusCode">The origin's status code.</param>
+        </member>
         <member name="M:Switchboard.Core.Telemetry.SwitchboardTelemetry.RecordOriginRequest(System.String,System.Int32)">
             <summary>
             Record a proxied request to an origin.
@@ -41594,6 +42383,14 @@
         <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.Policy.RequestBodyRejected">
             <summary>A request body filter rejected the body (<c>GatewayRequestBodyRejectedException</c>); the client got the
             filter's response, or its connection was aborted when the response had already started (7.3.0).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.Policy.ResponseRuleForwardFailed">
+            <summary>A response rule's <c>Forward</c> could not be completed: the origin it names is missing or unavailable,
+            or it gave no response (502, 7.4.0).</summary>
+        </member>
+        <member name="F:Switchboard.Core.Telemetry.TelemetryLabels.Policy.RedirectInvalid">
+            <summary>A redirect location could not be built from its template and the request (for example a host part
+            that does not expand to a host name); 500 (7.4.0).</summary>
         </member>
         <member name="T:Switchboard.Core.Telemetry.TelemetryLabels.AuthReason">
             <summary>
