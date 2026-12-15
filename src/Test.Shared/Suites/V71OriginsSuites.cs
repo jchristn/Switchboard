@@ -265,8 +265,18 @@ namespace Test.Shared
                     using (CancellationTokenSource limit = CancellationTokenSource.CreateLinkedTokenSource(ct))
                     {
                         limit.CancelAfter(TimeSpan.FromSeconds(30));
-                        OriginDrainStatus idle = await d.Origins.WaitForIdleAsync("o1", limit.Token).ConfigureAwait(false);
-                        Check.True(idle.Idle && idle.InFlightRequests == 0, "o1 idle");
+                        int sentWhenDrained = h.Origins[0].RequestCount;
+                        try
+                        {
+                            OriginDrainStatus idle = await d.Origins.WaitForIdleAsync("o1", limit.Token).ConfigureAwait(false);
+                            Check.True(idle.Idle && idle.InFlightRequests == 0, "o1 idle");
+                        }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                        {
+                            OriginDrainStatus? busy = await d.Origins.GetDrainStatusAsync("o1", ct).ConfigureAwait(false);
+                            throw new TimeoutException("o1 not idle 30 s after its drain: " + Serialize(busy!).ToJsonString() + "; requests it got since the drain: "
+                                + (h.Origins[0].RequestCount - sentWhenDrained) + "; load requests " + Volatile.Read(ref total) + ", failures " + failures + " (" + lastFailure + ")");
+                        }
                     }
 
                     // Restart the node: stop it, keep traffic going on o2, start it again on the same port.
