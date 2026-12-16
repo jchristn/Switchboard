@@ -131,6 +131,15 @@
       "ReloadOnChange": true,
       "EnvironmentVariables": {}
     },
+    "CSharp": {
+      "Executable": "/usr/bin/dotnet",
+      "ScriptDirectory": "./scripts/",
+      "ProjectFile": null,
+      "WorkerCount": 4,
+      "TimeoutMs": 3000,
+      "ReloadOnChange": true,
+      "EnvironmentVariables": {}
+    },
     "Scripts": []
   },
   "Telemetry": {

@@ -408,7 +408,7 @@
         }
 
         /// <summary>
-        /// Scripts in Python and JavaScript that inspect and change requests and responses, and the interpreters that run
+        /// Scripts in Python, JavaScript, and C# that inspect and change requests and responses, and the interpreters that run
         /// them. Default has no scripts. Read at start; restart required. The management API cannot change it. Never null.
         /// Added in 7.5.0.
         /// </summary>

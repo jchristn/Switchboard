@@ -2,7 +2,38 @@
 
 ## Current Version
 
-v7.5.0
+v7.6.0
+
+### Changes in v7.6.0
+
+Released 2026-12-15. Scripts can be written in C#. Settings files, clients, embedding applications, and scripts from v7.5.0 keep
+working, and no database change is made. See [SCRIPTING.md](docs/SCRIPTING.md#c-scripts) and
+[Upgrading from v7.5.x to v7.6.0](docs/MIGRATION.md#upgrading-from-v75x-to-v760).
+
+#### Scripting
+
+- **C# scripts**: set `"Language": "CSharp"` on an entry of `Scripting.Scripts`. A script is a `.cs` file with a method named
+  `Process`, without a project or a class around it. It gets and returns the same things as Python and JavaScript scripts.
+- Scripts are **compiled by the server** when it starts and when a file changes. Compile errors are in the log and in the script's
+  status, with the file and line.
+- **`Scripting.CSharp`** has the settings of the other languages (`Executable`, `ScriptDirectory`, `WorkerCount`, `TimeoutMs`,
+  `ReloadOnChange`, `EnvironmentVariables`) and `ProjectFile`, a `.csproj` whose NuGet packages are installed at startup.
+- **Dashboard, management API, validation, and metrics** cover C# scripts as they do the others. `CSharp` is a new value of
+  `language` in `GET /scripts` and in the `switchboard_script_*` metrics.
+
+- **Fixed: a request could get a `500` because of an earlier one.** When a script finished just as its `TimeoutMs` was reached, its
+  process was stopped and then given to the next request, whose script failed. Such a process is now replaced.
+- **Fixed: Python packages that could not be installed went almost unnoticed.** Only a warning was logged, and the installation was
+  not tried again. Python scripts now fail with `pip`'s output in the log, as JavaScript scripts do.
+- **Fixed: requests started installations.** After a failed installation each request for a script began another one and waited for
+  it. Requests now fail at once, and the server tries again in the background, at most every 10 seconds. A restart is no longer needed.
+
+#### Packages and images
+
+- `SwitchboardApplicationProxy.Scripting` uses PythonSharp 1.2.0, JavaScriptSharp 1.1.0, and Inception 1.0.1.
+- `SwitchboardApplicationProxy.Scripting` runs C# scripts through the new [Inception](https://github.com/jchristn/Inception)
+  package, which brings the C# compiler with it. `SwitchboardApplicationProxy` has no new dependencies.
+- The server image already had .NET, so C# scripts need nothing more. `Docker/scripts/` has a C# sample, `hide_fields.cs`.
 
 ### Changes in v7.5.0
 

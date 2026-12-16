@@ -1791,8 +1791,8 @@ Returns the full server configuration with secrets (`Database.Password`, `Manage
 `Ssl.PfxCertificatePassword` of `Management`, `Webserver`, and every `Listeners.Http` entry, `Acme.ExternalAccountHmacKey`, and
 the DNS-01 provider secrets (v7.4.0) `Acme.Dns.Cloudflare.ApiToken`, `Acme.Dns.Route53.SecretAccessKey`, `Acme.Dns.Route53.SessionToken`,
 `Acme.Dns.Rfc2136.TsigSecret`, and `Acme.Dns.Webhook.BearerToken`, `ResponseCache.Redis.Password`,
-`SharedState.Redis.Password`, `SharedState.PepperX.Password`, and the values in `Scripting.Python.EnvironmentVariables` and
-`Scripting.JavaScript.EnvironmentVariables` (v7.5.0)) masked as `"********"`. The top-level configuration objects
+`SharedState.Redis.Password`, `SharedState.PepperX.Password`, and the values in `Scripting.Python.EnvironmentVariables`,
+`Scripting.JavaScript.EnvironmentVariables` (v7.5.0), and `Scripting.CSharp.EnvironmentVariables` (v7.6.0)) masked as `"********"`. The top-level configuration objects
 are **PascalCase** (`Logging`, `Listeners`, `Shutdown`, `OpenApi`, `Database`, `Management`, `RequestHistory`,
 `TcpSessionHistory`, `ManagementHistory`, `Analytics`, `Certificates`, `Telemetry`, `Forwarding`, `Cors`, `ErrorResponses`, `AffinityCookieSecret`, `ResponseCache`, `Acme`,
 `SharedState`, `HookBuffers`, `Scripting` (v7.5.0), and the deprecated `Webserver`, absent unless the settings file has one), plus two **camelCase**
@@ -2415,7 +2415,7 @@ credential.
 
 ### Scripts
 
-7.5.0. The [Python and JavaScript scripts](SCRIPTING.md) in the settings file, and how they are doing on this instance.
+7.5.0. The [Python, JavaScript, and C# scripts](SCRIPTING.md) (C# since 7.6.0) in the settings file, and how they are doing on this instance.
 Scripts cannot be added or changed through the API. An endpoint runs one when its `Hooks.DecisionHandler` is the script's
 name.
 
@@ -2451,7 +2451,7 @@ Any credential can read it.
 | Field | Description |
 |---|---|
 | `Available` | True when this instance runs scripts. False when no script is configured, and in an application that embeds Switchboard without the `SwitchboardApplicationProxy.Scripting` package |
-| `Languages[].Version` | Version of the interpreter. Absent until it has started |
+| `Languages[].Version` | Version of the interpreter, or of .NET for C#. Absent until it has started |
 | `Languages[].WorkerCount` | Interpreter processes, which is how many scripts of the language run at the same time |
 | `Languages[].Error` | Why the interpreter could not be started. Absent when it was |
 | `Scripts[].State` | `Ready`, `Failed` (it did not load, or its last call failed), or `NotLoaded` (this instance does not run it) |

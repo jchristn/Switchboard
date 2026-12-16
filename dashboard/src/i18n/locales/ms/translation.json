@@ -51,7 +51,7 @@
     "certificates": "Sijil",
     "certificatesTip": "Sijil TLS yang disimpan oleh pelayan ini bagi setiap nama hos: nama yang dikonfigurasi, sijil atas permintaan, CA dalaman, pembaharuan dan muat turun CA akar.",
     "scripts": "Skrip",
-    "scriptsTip": "Skrip Python dan JavaScript yang memeriksa dan mengubah permintaan dan respons, berserta keadaan dan bilangan ralatnya."
+    "scriptsTip": "Skrip Python, JavaScript dan C# yang memeriksa dan mengubah permintaan dan respons, berserta keadaan dan bilangan ralatnya."
   },
   "topbar": {
     "roleAdmin": "Pentadbir",
@@ -3920,7 +3920,7 @@
       "removeRuleTip": "Buang peraturan ini.",
       "rulesMax": "Had maksimum {{max}} peraturan telah dicapai.",
       "script": "Skrip",
-      "scriptTip": "Skrip Python atau JavaScript yang boleh menjawab, mengubah atau membenarkan setiap permintaan titik akhir ini, dan mengubah responsnya.",
+      "scriptTip": "Skrip Python, JavaScript atau C# yang boleh menjawab, mengubah atau membenarkan setiap permintaan titik akhir ini, dan mengubah responsnya.",
       "scriptName": "Skrip untuk dijalankan",
       "scriptNone": "Tiada",
       "scriptNoneTip": "Tiada skrip dan tiada pengendali keputusan.",
@@ -6403,7 +6403,7 @@
   },
   "scripts": {
     "title": "Skrip",
-    "subtitle": "Python dan JavaScript yang dijalankan untuk permintaan dan respons",
+    "subtitle": "Python, JavaScript dan C# yang dijalankan untuk permintaan dan respons",
     "loadError": "Skrip tidak dapat dimuatkan",
     "refreshTip": "Muatkan semula keadaan pentafsir dan skrip.",
     "viewTitle": "Skrip",

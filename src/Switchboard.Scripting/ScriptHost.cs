@@ -42,7 +42,19 @@ namespace Switchboard.Scripting
         private readonly List<ScriptEntry> _Entries = new List<ScriptEntry>();
         private readonly List<ScriptStatus> _Invalid = new List<ScriptStatus>();
         private readonly object _Lock = new object();
+        private readonly Dictionary<ScriptLanguageEnum, long> _FailedStarts = new Dictionary<ScriptLanguageEnum, long>();
+        private readonly HashSet<ScriptLanguageEnum> _Starting = new HashSet<ScriptLanguageEnum>();
+        private readonly CancellationTokenSource _Stop = new CancellationTokenSource();
         private int _LongestTimeoutMs = 0;
+
+        #endregion
+
+        #region Internal-Members
+
+        /// <summary>
+        /// Least time between two attempts to start an interpreter that could not be started, in milliseconds.
+        /// </summary>
+        internal int RestartIntervalMs { get; set; } = 10000;
 
         #endregion
 
@@ -141,8 +153,7 @@ namespace Switchboard.Scripting
                         Language = runner.Key,
                         Version = version,
                         WorkerCount = _WorkerCounts[runner.Key],
-                        // An interpreter that was missing at startup is tried again by every call.
-                        Error = version == null && _RunnerErrors.TryGetValue(runner.Key, out string? error) ? error : null
+                        Error = _RunnerErrors.TryGetValue(runner.Key, out string? error) ? error : null
                     });
                 }
             }
@@ -157,6 +168,7 @@ namespace Switchboard.Scripting
         /// </summary>
         public void Dispose()
         {
+            _Stop.Cancel();
             foreach (IScriptRunner runner in _Runners.Values) runner.Dispose();
         }
 
@@ -167,7 +179,7 @@ namespace Switchboard.Scripting
         private static List<ConfigurationIssue> Check(ScriptSettings script, ScriptingSettings settings)
         {
             // One script at a time, so a mistake in one does not stop the others.
-            ScriptingSettings single = new ScriptingSettings { Python = settings.Python, JavaScript = settings.JavaScript };
+            ScriptingSettings single = new ScriptingSettings { Python = settings.Python, JavaScript = settings.JavaScript, CSharp = settings.CSharp };
             single.Scripts.Add(script);
             return ScriptingSettingsValidator.Validate(single).Where(i => !i.IsWarning).ToList();
         }
@@ -198,12 +210,18 @@ namespace Switchboard.Scripting
             try
             {
                 await runner.StartAsync(token).ConfigureAwait(false);
+                lock (_Lock) _RunnerErrors.Remove(language);
                 _Logging?.Info(_Header + "started " + language + " " + runner.InterpreterVersion + " with " + _WorkerCounts[language] + " worker(s)");
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                _Logging?.Error(_Header + "unable to start " + language + ", its scripts will fail: " + e.Message);
-                lock (_Lock) _RunnerErrors[language] = Shorten(e.Message, _MaxStatusCharacters);
+                if (_Stop.IsCancellationRequested) return;
+                _Logging?.Error(_Header + "unable to start " + language + ", its scripts will fail: " + Shorten(e.Message, _MaxLoggedCharacters));
+                lock (_Lock)
+                {
+                    _RunnerErrors[language] = Shorten(e.Message, _MaxStatusCharacters);
+                    _FailedStarts[language] = Stopwatch.GetTimestamp();
+                }
                 foreach (ScriptEntry entry in entries) entry.RecordLoad(language + " could not be started");
                 return;
             }
@@ -223,6 +241,38 @@ namespace Switchboard.Scripting
                     _Logging?.Error(_Header + "unable to load script '" + entry.Settings.Name + "' from " + entry.File + ": " + Shorten(e.Message, _MaxLoggedCharacters));
                     entry.RecordLoad(Summary(entry, e));
                 }
+            }
+        }
+
+        // Starting an interpreter can install packages, so requests do not wait for it and do not each begin it: they fail, and
+        // at most one attempt runs beside them.
+        private void ThrowIfNotStarted(ScriptEntry entry)
+        {
+            ScriptLanguageEnum language = entry.Settings.Language;
+
+            lock (_Lock)
+            {
+                if (!_RunnerErrors.ContainsKey(language)) return;
+
+                if (Stopwatch.GetElapsedTime(_FailedStarts[language]).TotalMilliseconds >= RestartIntervalMs && _Starting.Add(language))
+                    _ = Task.Run(() => RestartRunnerAsync(language, entry.Runner));
+            }
+
+            throw new ScriptException(_Error, language + " could not be started");
+        }
+
+        private async Task RestartRunnerAsync(ScriptLanguageEnum language, IScriptRunner runner)
+        {
+            try
+            {
+                await StartRunnerAsync(language, runner, _Stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            finally
+            {
+                lock (_Lock) _Starting.Remove(language);
             }
         }
 
@@ -281,6 +331,7 @@ namespace Switchboard.Scripting
 
             try
             {
+                ThrowIfNotStarted(entry);
                 ScriptRunResult result = await entry.Runner.RunAsync(entry.File, input, token).ConfigureAwait(false);
                 LogOutput(entry, result);
                 if (!result.Success) throw Failure(result);
@@ -332,16 +383,19 @@ namespace Switchboard.Scripting
         }
 
         // One line for the status: Python names the error on the last line of its traceback, Node.js on the first line that
-        // has one. The log has the whole text.
+        // has one, and C# on the first line. The log has the whole text.
         private static string Summary(ScriptEntry entry, Exception e)
         {
             if (e is not ScriptException) return e.GetType().Name;
 
             string[] lines = e.Message.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (lines.Length == 0) return "the script failed";
-            string line = entry.Settings.Language == ScriptLanguageEnum.Python
-                ? lines[lines.Length - 1]
-                : Array.Find(lines, l => l.Contains("Error", StringComparison.Ordinal)) ?? lines[0];
+            string line = entry.Settings.Language switch
+            {
+                ScriptLanguageEnum.Python => lines[lines.Length - 1],
+                ScriptLanguageEnum.JavaScript => Array.Find(lines, l => l.Contains("Error", StringComparison.Ordinal)) ?? lines[0],
+                _ => lines[0]
+            };
             return Shorten(line, _MaxStatusCharacters);
         }
 

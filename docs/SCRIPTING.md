@@ -1,10 +1,10 @@
-# Scripting with Python and JavaScript
+# Scripting with Python, JavaScript, and C#
 
-A script is a small Python or JavaScript file that Switchboard runs for the requests of an endpoint. It can answer a
-request itself, change it before an origin gets it, or change the response on the way back. You do not need .NET, and you do
-not need to rebuild anything: put the file in a directory, name it in `sb.json`, and choose it on an endpoint.
+A script is a small Python, JavaScript, or C# file that Switchboard runs for the requests of an endpoint. It can answer a
+request itself, change it before an origin gets it, or change the response on the way back. You do not need to rebuild
+anything: put the file in a directory, name it in `sb.json`, and choose it on an endpoint.
 
-Scripting needs v7.5.0 or later. The standalone server and the Docker image include it. If you embed Switchboard in your own
+Scripting needs v7.5.0 or later, and C# scripts v7.6.0. The standalone server and the Docker image include it. If you embed Switchboard in your own
 application, add the [`SwitchboardApplicationProxy.Scripting`](#in-your-own-application) package.
 
 - [Quick start](#quick-start)
@@ -26,7 +26,8 @@ application, add the [`SwitchboardApplicationProxy.Scripting`](#in-your-own-appl
 
 This example lets in only requests that have a known API key, and tells the origin which tenant the key belongs to.
 
-**1. Install the interpreter.** Python 3.9 or later, or Node.js 20 or later. The Docker image has both.
+**1. Install the interpreter.** Python 3.9 or later, or Node.js 20 or later. C# scripts use the .NET that runs the
+server. The Docker image has all three.
 
 **2. Write the script.** Save it as `scripts/tenant.py`, next to `sb.json`:
 
@@ -63,6 +64,26 @@ function process(req) {
 }
 ```
 
+And in C#, as `scripts/tenant.cs`:
+
+```csharp
+static readonly Dictionary<string, string> Tenants = new() { ["key-of-acme"] = "acme", ["key-of-globex"] = "globex" };
+
+static object Process(JsonNode req)
+{
+    string key = (string?)req["headers"]!["x-api-key"] ?? "";
+    if (!Tenants.TryGetValue(key, out string? tenant))
+        return new { respond = new { status = 403, body = new { error = "unknown API key" } } };
+
+    return new
+    {
+        identity = tenant,
+        setHeaders = new Dictionary<string, string> { ["X-Tenant"] = tenant },
+        removeHeaders = new[] { "X-Api-Key" }
+    };
+}
+```
+
 **3. Name it in `sb.json`**, and use the name on an endpoint:
 
 ```json
@@ -89,7 +110,8 @@ function process(req) {
 }
 ```
 
-For the JavaScript version, use `"Language": "JavaScript", "File": "tenant.js"`.
+For the JavaScript version, use `"Language": "JavaScript", "File": "tenant.js"`, and for the C# version
+`"Language": "CSharp", "File": "tenant.cs"`.
 
 For an endpoint you made in the dashboard, open it, choose **Hooks** among its policies, and pick the script under
 **Script to run**.
@@ -110,16 +132,36 @@ Edit the script while the server runs, and the next request uses the new version
 
 ## Choosing a language
 
-`Language` is `Python` or `JavaScript`. Both get the same input and return the same things, and one server can run scripts in
-both. Pick the one you know.
+`Language` is `Python`, `JavaScript`, or `CSharp`. All get the same input and return the same things, and one server can run
+scripts in all of them. Pick the one you know.
 
 Every script has a function named `process` that takes one argument. In JavaScript it can be `async`, and you can also write
 it as `module.exports = function (req) { ... }` or `export function process(req) { ... }`.
 
+### C# scripts
+
+A C# script is an ordinary `.cs` file with a method named `Process`. You do not need a project, a class, or `using` lines for
+the common namespaces (`System`, `System.Collections.Generic`, `System.IO`, `System.Linq`, `System.Net.Http`,
+`System.Text.Json`, `System.Text.Json.Nodes`, `System.Threading`, and `System.Threading.Tasks`).
+
+- **Input.** Take a `JsonNode`, as in the examples, and read it like a dictionary: `(string?)req["path"]`. You can also take a
+  class or record of your own with the fields you need: `record Request(string Path, Dictionary<string, string> Headers);`.
+- **Output.** Return an anonymous object, a `Dictionary`, a `JsonObject`, or `null`. Write the names as in the tables below, in
+  lower camel case: `setHeaders`, not `SetHeaders`. Header names are not valid C# names, so put headers in a `Dictionary`.
+- **Waiting.** `Process` can be `async` and return a `Task` or `Task<object>`.
+- **Fields.** A `static` field keeps its value between calls, in one worker process. Workers handle one call at a time.
+- **More files.** Lines such as `#load "shared.cs"` and `#r "Library.dll"` at the top of the file add another source file or a
+  library. For NuGet packages, see [Packages](#packages).
+
+The server compiles a script when it starts and when the file changes. A compile error does not stop the server. The log and
+the [script status](#watching-scripts) name the line, as in `tenant.cs(6,18): error CS0103`, and the script fails until you
+correct it.
+
 ## What a script gets
 
 `process` is called once for each request (the *request stage*), and, if you ask for it, once for its response (the
-*response stage*). `req` is a dictionary in Python and an object in JavaScript. A value that is absent is `None` or `null`.
+*response stage*). `req` is a dictionary in Python, an object in JavaScript, and a `JsonNode` or a type of your own in C#. A value that is absent is
+`None` or `null`.
 
 | Field | Stage | Description |
 |---|---|---|
@@ -250,8 +292,8 @@ response that does is not cached.
 
 ## When a script fails
 
-A script fails when it raises an error, runs longer than `TimeoutMs`, returns something Switchboard cannot use, or has no
-interpreter to run it. `OnFailure` says what happens then:
+A script fails when it raises an error, runs longer than `TimeoutMs`, returns something Switchboard cannot use, has a
+syntax or compile error, or has no interpreter to run it. `OnFailure` says what happens then:
 
 | `OnFailure` | What happens |
 |---|---|
@@ -295,19 +337,28 @@ Everything is in the `Scripting` section of `sb.json`. A change needs a restart;
     "ReloadOnChange": true,
     "EnvironmentVariables": {}
   },
+  "CSharp": {
+    "Executable": null,
+    "ScriptDirectory": "./scripts/",
+    "ProjectFile": null,
+    "WorkerCount": 4,
+    "TimeoutMs": 3000,
+    "ReloadOnChange": true,
+    "EnvironmentVariables": {}
+  },
   "Scripts": []
 }
 ```
 
-Both languages have these. Relative paths start at the directory you start the server in, where `sb.json` is.
+All languages have these. Relative paths start at the directory you start the server in, where `sb.json` is.
 
 | Setting | Default | Description |
 |---|---|---|
-| `Executable` | `null` | Full path of the interpreter, such as `/usr/bin/python3.13` or `/opt/node/bin/node`. `null` uses the first one in `PATH`: `python3` or `python`, and `node` |
+| `Executable` | `null` | Full path of the interpreter, such as `/usr/bin/python3.13`, `/opt/node/bin/node`, or `/usr/bin/dotnet`. `null` uses the first one in `PATH`: `python3` or `python`, `node`, and `dotnet` |
 | `ScriptDirectory` | `./scripts/` | Directory of the scripts, and the directory they run in |
 | `WorkerCount` | `4` | Interpreter processes to keep running, 1 to 256. This is how many scripts of the language run at the same time; further requests wait |
 | `TimeoutMs` | `3000` | Most time a call may take, including the wait, in milliseconds. 10 to 50,000 |
-| `ReloadOnChange` | `true` | Use a changed script file without a restart. Files that a script imports are not checked |
+| `ReloadOnChange` | `true` | Use a changed script file without a restart. Files that a script imports are not checked, except those that a C# script names with `#load` or `#r` |
 | `EnvironmentVariables` | `{}` | Variables for the interpreter, on top of the server's own. `null` removes one. The management API and the dashboard show the names and hide the values |
 
 | Python only | Default | Description |
@@ -320,12 +371,16 @@ Both languages have these. Relative paths start at the directory you start the s
 | `PackageFile` | `null` | `package.json` whose packages are installed at startup if there is no `node_modules` next to it |
 | `NpmCommand` | `null` | Command that installs them, as a path or a name in `PATH`. `null` uses the npm that comes with Node.js |
 
+| C# only | Default | Description |
+|---|---|---|
+| `ProjectFile` | `null` | `.csproj` whose packages are installed at startup if there is no `packages` directory for it next to it. Needs the .NET SDK |
+
 Each entry of `Scripts`:
 
 | Setting | Default | Description |
 |---|---|---|
 | `Name` | | What endpoints call it. 1 to 64 letters, digits, `_`, `-`, `.`, and `:`. Upper and lower case differ |
-| `Language` | `Python` | `Python` or `JavaScript` |
+| `Language` | `Python` | `Python`, `JavaScript`, or `CSharp` |
 | `File` | | File in the script directory |
 | `OnRequest` | `true` | Run for requests |
 | `OnResponse` | `None` | Run for responses: `None`, `HeadersOnly`, or `Buffered`. See [Changing responses](#changing-responses) |
@@ -346,9 +401,7 @@ An interpreter starts only if a script uses it.
 The first start creates the environment and installs the packages, which can take a minute. Later starts use what is there. To
 install a changed `requirements.txt`, delete the contents of the environment's directory and restart.
 
-If the installation fails, the server logs a warning and starts without the missing packages, and scripts that import them
-fail. Fix the cause, delete the contents of the directory, and restart: the installation is not tried again while there is an
-environment in it.
+If the installation fails, see [below](#when-packages-cannot-be-installed).
 
 **JavaScript.** Put a `package.json` in the script directory:
 
@@ -356,31 +409,60 @@ environment in it.
 "JavaScript": { "PackageFile": "./scripts/package.json" }
 ```
 
-The first start runs `npm install` without development packages, or `npm ci` if there is a `package-lock.json`. To install changed packages, delete `node_modules` and restart. If the installation fails, the
-scripts of the language fail until a restart installs them; the log says so.
+The first start runs `npm install` without development packages, or `npm ci` if there is a `package-lock.json`. To
+install changed packages, delete `node_modules` and restart.
+
+**C#.** List the packages in a project file, such as `scripts/scripts.csproj`:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Humanizer.Core" Version="2.14.1" />
+  </ItemGroup>
+</Project>
+```
+
+```json
+"CSharp": { "ProjectFile": "./scripts/scripts.csproj" }
+```
+
+The first start runs `dotnet publish` on it, which needs the .NET SDK; running scripts needs only the runtime. The packages go to
+`packages/scripts/` next to the project file: the last part is the project file's name. To install changed
+packages, delete that directory and restart.
 
 The server does not accept requests until its packages are installed.
 
+### When packages cannot be installed
+
+The server starts anyway, and every script of that language fails, also those that need no packages. The log has the output of
+`pip`, `npm`, or `dotnet`, and the [script status](#watching-scripts) shows the language's error. Correct the cause; a restart is not needed. While requests for these
+scripts arrive, the server tries again in the background, at most every 10 seconds. Requests do not wait for it and fail as
+`OnFailure` says until it succeeds. The same goes for an interpreter that cannot be started.
+
 ## Docker
 
-The `jchristn77/switchboard` image has Python, with `venv` and `pip`, and Node.js, with `npm`. Mount your scripts over
+The `jchristn77/switchboard` image has Python, with `venv` and `pip`, Node.js, with `npm`, and the .NET SDK. Mount your scripts over
 `/app/scripts`:
 
 ```yaml
 services:
   switchboard:
-    image: jchristn77/switchboard:v7.5.0
+    image: jchristn77/switchboard:v7.6.0
     volumes:
       - ./sb.json:/app/sb.json
       - ./scripts/:/app/scripts/
 ```
 
-The `compose*.yaml` files in [`Docker/`](../Docker) do this already, with two sample scripts. To try one, add it to the
+The `compose*.yaml` files in [`Docker/`](../Docker) do this already, with a sample script in each language. To try one, add it to the
 `Scripting` section of the settings file that your compose file mounts, which is `Docker/sb.json` for `compose.yaml`.
 
 If you install packages, also mount a directory for them, so a new container does not install them again. For Python,
 mount `./venv/:/app/venv/` and set `VirtualEnvironmentPath` to `/app/venv`. JavaScript packages are installed next to
-`package.json`, so they are kept when that file is in the mounted `scripts` directory.
+`package.json` and C# packages next to the project file, so they are kept when that file is in the mounted `scripts` directory.
 
 ## Watching scripts
 
@@ -403,7 +485,7 @@ Scripts run as [hooks](POLICIES.md#hooks), so the `switchboard_hook_*` metrics c
 ## Performance
 
 The interpreters keep running between requests, and scripts stay loaded, so a call costs far less than starting a process. On
-an Apple M-series laptop, a script that does almost nothing takes about 0.03 ms. What your own code does comes on top.
+an Apple M-series laptop, a script that does almost nothing takes less than 0.1 ms in every language. What your own code does comes on top.
 
 `WorkerCount` is the number of calls in progress at once. If a script waits for something, such as a database, raise it: four
 workers and a script that waits 100 ms can serve 40 requests a second. Each worker is a process of its own, so variables are
@@ -454,8 +536,8 @@ scripts?.Dispose();
 your own [handlers](EMBEDDING.md#the-decision-hook). It throws `InvalidOperationException` if a name is taken. If you assign
 a new object to `daemon.Callbacks`, do so before you attach. `daemon.ScriptHost.GetStatus()` returns what `GET /scripts` does.
 
-The packages use [PythonSharp](https://github.com/jchristn/PythonSharp) and
-[JavaScriptSharp](https://github.com/jchristn/JavaScriptSharp) to run the interpreters. `SwitchboardApplicationProxy` on its
+The packages use [PythonSharp](https://github.com/jchristn/PythonSharp),
+[JavaScriptSharp](https://github.com/jchristn/JavaScriptSharp), and [Inception](https://github.com/jchristn/Inception) to run the scripts. `SwitchboardApplicationProxy` on its
 own does not depend on them.
 
 ## What scripts cannot do
@@ -466,4 +548,4 @@ These need [.NET code in an embedding application](EMBEDDING.md):
 - See WebSocket messages. A script can refuse the upgrade
 - Handle TCP connections
 
-An endpoint runs one script. To combine several steps, import one file from another.
+An endpoint runs one script. To combine several steps, import one file from another, or use `#load` in C#.

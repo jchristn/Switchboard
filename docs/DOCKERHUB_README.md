@@ -29,7 +29,7 @@ standalone binary, or as these containers.
 - Automatic TLS certificates from Let's Encrypt or any ACME service, renewed for you: one per host name, wildcards through
   DNS, certificates for customers' own domains on their first visit, and an internal CA for `localhost` and private names.
   See [CERTIFICATES.md](https://github.com/jchristn/switchboard/blob/main/docs/CERTIFICATES.md)
-- Python and JavaScript scripts that check, answer, or change requests and responses. Both interpreters are in the image;
+- Python, JavaScript, and C# scripts that check, answer, or change requests and responses. The image has all they need;
   mount your scripts over `/app/scripts`. See
   [SCRIPTING.md](https://github.com/jchristn/switchboard/blob/main/docs/SCRIPTING.md)
 - Several HTTP listeners, each with its own port, TLS, and protocols, and a TCP proxy for Redis, PostgreSQL, MQTT, and other
@@ -101,7 +101,7 @@ the mounted `data` directory:
 docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
   -v "$(pwd)/data:/app/data" \
-  jchristn77/switchboard:v7.5.0
+  jchristn77/switchboard:v7.6.0
 ```
 
 Port 8000 is the gateway (the HTTP listener in `Listeners.Http`). Port 9000 is the management API, OpenAPI,
@@ -189,7 +189,7 @@ so adding or changing one needs a restart.
 
 ## Tags
 
-- `v7.5.0`: Python and JavaScript scripting
+- `v7.6.0`: Python, JavaScript, and C# scripting
 - `latest`: most recent build
 
 Every version is a tag. The [change log](https://github.com/jchristn/switchboard/blob/main/CHANGELOG.md) says what is in each.

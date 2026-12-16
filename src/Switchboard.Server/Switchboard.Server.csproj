@@ -5,6 +5,8 @@
 		<TargetFrameworks>net10.0</TargetFrameworks>
 		<GenerateDocumentationFile>True</GenerateDocumentationFile>
 		<DocumentationFile>Switchboard.Server.xml</DocumentationFile>
+		<!-- The C# compiler for scripts brings its messages in 13 languages; the server logs in English. -->
+		<SatelliteResourceLanguages>en</SatelliteResourceLanguages>
 	</PropertyGroup>
 
 	<ItemGroup>

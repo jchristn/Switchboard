@@ -8,7 +8,7 @@ import './ScriptsView.css';
 
 const STATE_TONES = { Ready: 'success', Failed: 'danger', NotLoaded: 'neutral' };
 
-// Scripts (7.5.0): the Python and JavaScript scripts of this server and their interpreters (GET /scripts), read-only.
+// Scripts (7.5.0): the Python, JavaScript, and C# scripts of this server and their interpreters (GET /scripts), read-only.
 // Scripts come from the server's settings file, never from the management API, because they run on the server.
 export default function ScriptsView() {
   const { t } = useTranslation();

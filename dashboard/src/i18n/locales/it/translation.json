@@ -51,7 +51,7 @@
     "certificates": "Certificati",
     "certificatesTip": "Certificati TLS che questo server conserva per nome host: nomi configurati, certificati su richiesta, la CA interna, il rinnovo e il download della CA radice.",
     "scripts": "Script",
-    "scriptsTip": "Script Python e JavaScript che esaminano e modificano richieste e risposte, con il loro stato e il numero di errori."
+    "scriptsTip": "Script Python, JavaScript e C# che esaminano e modificano richieste e risposte, con il loro stato e il numero di errori."
   },
   "topbar": {
     "roleAdmin": "Amministratore",
@@ -3926,7 +3926,7 @@
       "removeRuleTip": "Rimuovi questa regola.",
       "rulesMax": "È stato raggiunto il massimo di {{max}} regole.",
       "script": "Script",
-      "scriptTip": "Uno script Python o JavaScript che può rispondere a ogni richiesta di questo endpoint, modificarla o lasciarla passare, e modificarne le risposte.",
+      "scriptTip": "Uno script Python, JavaScript o C# che può rispondere a ogni richiesta di questo endpoint, modificarla o lasciarla passare, e modificarne le risposte.",
       "scriptName": "Script da eseguire",
       "scriptNone": "Nessuno",
       "scriptNoneTip": "Nessuno script e nessun gestore delle decisioni.",
@@ -6461,7 +6461,7 @@
   },
   "scripts": {
     "title": "Script",
-    "subtitle": "Python e JavaScript eseguiti per richieste e risposte",
+    "subtitle": "Python, JavaScript e C# eseguiti per richieste e risposte",
     "loadError": "Impossibile caricare gli script",
     "refreshTip": "Ricarica lo stato degli interpreti e degli script.",
     "viewTitle": "Script",

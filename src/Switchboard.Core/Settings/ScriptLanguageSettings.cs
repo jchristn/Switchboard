@@ -33,7 +33,7 @@ namespace Switchboard.Core.Settings
 
         /// <summary>
         /// Full path and filename of the interpreter. Null (the default) uses the first one found in the <c>PATH</c>
-        /// environment variable: <c>python3</c> or <c>python</c>, and <c>node</c>.
+        /// environment variable: <c>python3</c> or <c>python</c>, <c>node</c>, and <c>dotnet</c>.
         /// </summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public string? Executable
@@ -75,7 +75,7 @@ namespace Switchboard.Core.Settings
 
         /// <summary>
         /// True (the default) to load a script again when its file changes, without a restart. Modules it uses are not
-        /// checked.
+        /// checked, except files a C# script names with <c>#load</c> or <c>#r</c>.
         /// </summary>
         public bool ReloadOnChange { get; set; } = true;
 

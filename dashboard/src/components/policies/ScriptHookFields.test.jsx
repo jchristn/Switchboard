@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import EndpointPolicyEditor from './EndpointPolicyEditor';
 
-const SCRIPTS = { scripts: [{ name: 'tenant', language: 'Python', file: 'tenant.py' }, { name: 'mask', language: 'JavaScript', file: 'mask.js' }] };
+const SCRIPTS = { scripts: [{ name: 'tenant', language: 'Python', file: 'tenant.py' }, { name: 'mask', language: 'JavaScript', file: 'mask.js' }, { name: 'hide', language: 'CSharp', file: 'hide.cs' }] };
 let form;
 
 function Harness({ initial, ...props }) {
@@ -19,7 +19,7 @@ describe('script of an endpoint', () => {
   it('sets the decision handler to the chosen script, and back to none', async () => {
     setup(null);
     const select = await screen.findByLabelText('Script to run');
-    expect([...select.options].map((o) => o.textContent)).toEqual(['None', 'tenant (Python)', 'mask (JavaScript)']);
+    expect([...select.options].map((o) => o.textContent)).toEqual(['None', 'tenant (Python)', 'mask (JavaScript)', 'hide (CSharp)']);
     fireEvent.change(select, { target: { value: 'mask' } });
     expect(form.hooks.decisionHandler).toBe('mask');
     fireEvent.change(select, { target: { value: '' } });

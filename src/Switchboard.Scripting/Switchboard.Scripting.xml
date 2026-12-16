@@ -4,6 +4,26 @@
         <name>Switchboard.Scripting</name>
     </assembly>
     <members>
+        <member name="T:Switchboard.Scripting.CSharpScriptRunner">
+            <summary>
+            Compiles and runs C# scripts with Inception.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Scripting.CSharpScriptRunner.InterpreterVersion">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.CSharpScriptRunner.StartAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.CSharpScriptRunner.LoadAsync(System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.CSharpScriptRunner.RunAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Scripting.CSharpScriptRunner.Dispose">
+            <inheritdoc />
+        </member>
         <member name="T:Switchboard.Scripting.IScriptRunner">
             <summary>
             Runs the scripts of one language. To add a language, add a <see cref="T:Switchboard.Core.Settings.ScriptLanguageEnum"/> value, its settings in
@@ -81,6 +101,11 @@
             decision handler and response transform under its name, so an endpoint runs it by naming it in
             <c>Hooks.DecisionHandler</c>. Keep the host for as long as the daemon runs and dispose it after the daemon: that stops
             the interpreters. Thread safe.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Scripting.ScriptHost.RestartIntervalMs">
+            <summary>
+            Least time between two attempts to start an interpreter that could not be started, in milliseconds.
             </summary>
         </member>
         <member name="M:Switchboard.Scripting.ScriptHost.AttachAsync(Switchboard.Core.SwitchboardDaemon,Switchboard.Core.SwitchboardSettings,System.Threading.CancellationToken)">

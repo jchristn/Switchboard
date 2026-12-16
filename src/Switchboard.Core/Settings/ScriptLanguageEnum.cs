@@ -19,6 +19,11 @@ namespace Switchboard.Core.Settings
         /// <summary>
         /// JavaScript, run by Node.js as set in <see cref="ScriptingSettings.JavaScript"/>.
         /// </summary>
-        JavaScript
+        JavaScript,
+
+        /// <summary>
+        /// C#, compiled by Switchboard and run by .NET as set in <see cref="ScriptingSettings.CSharp"/>. Added in 7.6.0.
+        /// </summary>
+        CSharp
     }
 }

@@ -1,5 +1,5 @@
 if [ -z "${IMG_TAG}" ]; then
-  IMG_TAG='v7.5.0'
+  IMG_TAG='v7.6.0'
 fi
 
 echo Using image tag $IMG_TAG

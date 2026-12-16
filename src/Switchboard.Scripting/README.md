@@ -1,6 +1,6 @@
 # SwitchboardApplicationProxy.Scripting
 
-Runs Python and JavaScript scripts in an application that embeds
+Runs Python, JavaScript, and C# scripts in an application that embeds
 [Switchboard](https://github.com/jchristn/switchboard), the reverse proxy and API gateway. A script can answer a request,
 change it before an origin gets it, or change the response.
 
@@ -12,7 +12,7 @@ dotnet add package SwitchboardApplicationProxy
 dotnet add package SwitchboardApplicationProxy.Scripting
 ```
 
-You also need the interpreter: Python 3.9 or later, or Node.js 20 or later.
+You also need the interpreter: Python 3.9 or later, or Node.js 20 or later. C# scripts need the .NET runtime, version 8 or later.
 
 ```python
 # scripts/tenant.py
@@ -44,5 +44,5 @@ scripts?.Dispose();
 The [scripting guide](https://github.com/jchristn/switchboard/blob/main/docs/SCRIPTING.md) has everything a script gets and
 can return, and all settings.
 
-MIT licensed. The interpreters run through [PythonSharp](https://github.com/jchristn/PythonSharp) and
-[JavaScriptSharp](https://github.com/jchristn/JavaScriptSharp).
+MIT licensed. The interpreters run through [PythonSharp](https://github.com/jchristn/PythonSharp),
+[JavaScriptSharp](https://github.com/jchristn/JavaScriptSharp), and [Inception](https://github.com/jchristn/Inception).
