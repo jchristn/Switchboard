@@ -8,6 +8,7 @@ Scripting needs v7.5.0 or later, and C# scripts v7.6.0. The standalone server an
 application, add the [`SwitchboardApplicationProxy.Scripting`](#in-your-own-application) package.
 
 - [Quick start](#quick-start)
+- [Authenticating requests](#authenticating-requests)
 - [Choosing a language](#choosing-a-language)
 - [What a script gets](#what-a-script-gets)
 - [What a script returns](#what-a-script-returns)
@@ -129,6 +130,219 @@ curl -i -H "X-Api-Key: key-of-acme" http://localhost:8000/orders/1   # the origi
 ```
 
 Edit the script while the server runs, and the next request uses the new version.
+
+## Authenticating requests
+
+This script authenticates the caller with a bearer token, and refuses changes by users who may only read. The quick start's
+steps apply; here are the files.
+
+**`sb.json`**
+
+```json
+{
+  "Listeners": {
+    "Http": [ { "Id": "default", "Hostname": "localhost", "Port": 8000 } ]
+  },
+  "Scripting": {
+    "Python": {
+      "EnvironmentVariables": {
+        "API_KEYS": "{\"alice-secret\": {\"user\": \"alice\", \"role\": \"admin\"}, \"bob-secret\": {\"user\": \"bob\", \"role\": \"reader\"}}"
+      }
+    },
+    "Scripts": [
+      { "Name": "auth", "Language": "Python", "File": "auth.py", "OnFailure": "Reject" }
+    ]
+  },
+  "Origins": [
+    { "Identifier": "orders", "Hostname": "127.0.0.1", "Port": 5000 }
+  ],
+  "Endpoints": [
+    {
+      "Identifier": "orders-api",
+      "OriginServers": [ "orders" ],
+      "Unauthenticated": {
+        "ParameterizedUrls": {
+          "GET": [ "/orders", "/orders/{id}" ],
+          "POST": [ "/orders" ]
+        }
+      },
+      "Hooks": { "DecisionHandler": "auth" }
+    }
+  ]
+}
+```
+
+**`scripts/auth.py`**
+
+```python
+import hmac
+import json
+import os
+
+# Runs once, when the script is loaded.
+KEYS = json.loads(os.environ["API_KEYS"])
+
+
+def deny(status, message):
+    response = {"status": status, "body": {"error": message}}
+    if status == 401:
+        response["headers"] = {"WWW-Authenticate": "Bearer"}
+    return {"respond": response}
+
+
+def find_user(token):
+    found = None
+    for key, user in KEYS.items():
+        # Takes the same time whether or not the key matches.
+        if hmac.compare_digest(key.encode(), token.encode()):
+            found = user
+    return found
+
+
+def process(req):
+    # Authentication: who is this?
+    scheme, _, token = (req["headers"].get("authorization") or "").partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        return deny(401, "missing bearer token")
+
+    user = find_user(token.strip())
+    if user is None:
+        return deny(401, "invalid token")
+
+    # Authorization: may they do this?
+    if req["method"] != "GET" and user["role"] != "admin":
+        return deny(403, "read-only access")
+
+    # Let the request through, and tell the origin who it is.
+    return {
+        "identity": user["user"],
+        "setHeaders": {"X-User": user["user"], "X-Role": user["role"]},
+        "removeHeaders": ["Authorization"],
+    }
+```
+
+<details>
+<summary>The same script in JavaScript, <code>scripts/auth.js</code></summary>
+
+Use `"Language": "JavaScript", "File": "auth.js"`, and put `EnvironmentVariables` in `Scripting.JavaScript`.
+
+```javascript
+const crypto = require('node:crypto');
+
+// Runs once, when the script is loaded.
+const KEYS = Object.entries(JSON.parse(process.env.API_KEYS));
+const hash = text => crypto.createHash('sha256').update(text).digest();
+
+function deny(status, message) {
+  const headers = status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {};
+  return { respond: { status, headers, body: { error: message } } };
+}
+
+function findUser(token) {
+  let found = null;
+  for (const [key, user] of KEYS) {
+    // Takes the same time whether or not the key matches.
+    if (crypto.timingSafeEqual(hash(key), hash(token))) found = user;
+  }
+  return found;
+}
+
+module.exports = function (req) {
+  // Authentication: who is this?
+  const match = /^bearer +(\S+)$/i.exec(req.headers.authorization ?? '');
+  if (!match) return deny(401, 'missing bearer token');
+
+  const user = findUser(match[1]);
+  if (!user) return deny(401, 'invalid token');
+
+  // Authorization: may they do this?
+  if (req.method !== 'GET' && user.role !== 'admin') return deny(403, 'read-only access');
+
+  // Let the request through, and tell the origin who it is.
+  return {
+    identity: user.user,
+    setHeaders: { 'X-User': user.user, 'X-Role': user.role },
+    removeHeaders: ['Authorization'],
+  };
+};
+```
+
+</details>
+
+<details>
+<summary>The same script in C#, <code>scripts/auth.cs</code></summary>
+
+Use `"Language": "CSharp", "File": "auth.cs"`, and put `EnvironmentVariables` in `Scripting.CSharp`.
+
+```csharp
+using System.Security.Cryptography;
+using System.Text;
+
+// Read once, when the script is loaded.
+static readonly JsonObject Keys = JsonNode.Parse(Environment.GetEnvironmentVariable("API_KEYS")!)!.AsObject();
+
+static object Deny(int status, string message)
+{
+    var headers = new Dictionary<string, string>();
+    if (status == 401) headers["WWW-Authenticate"] = "Bearer";
+    return new { respond = new { status, headers, body = new { error = message } } };
+}
+
+static JsonNode? FindUser(string token)
+{
+    JsonNode? found = null;
+    foreach (var (key, user) in Keys)
+    {
+        // Takes the same time whether or not the key matches.
+        if (CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(token))) found = user;
+    }
+    return found;
+}
+
+static object Process(JsonNode req)
+{
+    // Authentication: who is this?
+    string header = (string?)req["headers"]!["authorization"] ?? "";
+    if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return Deny(401, "missing bearer token");
+
+    JsonNode? user = FindUser(header.Substring(7).Trim());
+    if (user == null) return Deny(401, "invalid token");
+
+    // Authorization: may they do this?
+    string name = (string)user["user"]!, role = (string)user["role"]!;
+    if ((string)req["method"]! != "GET" && role != "admin") return Deny(403, "read-only access");
+
+    // Let the request through, and tell the origin who it is.
+    return new
+    {
+        identity = name,
+        setHeaders = new Dictionary<string, string> { ["X-User"] = name, ["X-Role"] = role },
+        removeHeaders = new[] { "Authorization" }
+    };
+}
+```
+
+</details>
+
+| Request to `/orders` | Answer |
+|---|---|
+| Without a token | `401`, `{"error": "missing bearer token"}` |
+| `Authorization: Bearer nope` | `401`, `{"error": "invalid token"}` |
+| `GET` with `Bearer bob-secret` | The origin's. It gets `X-User: bob` and `X-Role: reader`, also when the client sends other values for these headers |
+| `POST` with `Bearer bob-secret` | `403`, `{"error": "read-only access"}` |
+| `POST` with `Bearer alice-secret` | The origin's. It gets `X-User: alice` and `X-Role: admin` |
+
+- **The routes are under `Unauthenticated`** because the script authenticates, not Switchboard. The script still runs for every
+  request to them. A route under `Authenticated` must also pass the endpoint's
+  [API key, JWT, Basic, or forward authentication](POLICIES.md#authentication), which runs before the script.
+- **Every endpoint names its own script.** An endpoint without `Hooks.DecisionHandler` is not protected by it.
+- **Keep `OnFailure` at `Reject`.** A script that fails then answers `500`, and the request does not reach the origin. With
+  `Continue` the request would go on without authentication.
+- **Make sure that clients cannot reach the origin directly**, because it trusts `X-User` and `X-Role`.
+- **The keys are in plain text in `sb.json`** here, and changing them needs a restart. In production, have the script look them up
+  in your own store. The management API masks the values of `EnvironmentVariables`.
+- **`identity`** says who the caller is, for example to a [rate limit](POLICIES.md#ratelimit) with the `AuthIdentity` key. Request
+  history marks the request as authenticated, and does not record the name.
 
 ## Choosing a language
 
