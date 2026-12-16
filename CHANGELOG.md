@@ -6,7 +6,7 @@ v7.6.1
 
 ### Changes in v7.6.1
 
-A patch release with one fix. Upgrade if clients upload through Switchboard to origins that can refuse a request. Settings
+Released 2026-12-16. A patch release with one fix. Upgrade if clients upload through Switchboard to origins that can refuse a request. Settings
 files, clients, embedding applications, and scripts from v7.6.0 keep working, and no database change is made. See
 [Upgrading from v7.6.0 to v7.6.1](docs/MIGRATION.md#upgrading-from-v760-to-v761).
 
