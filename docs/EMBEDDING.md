@@ -1211,7 +1211,9 @@ integration suite (`V73Int_RequestBodyFilter`):
   writing, 10 of 10 that wrote first, `Content-Length` and chunked). A larger remainder gets the response and a
   closed connection, which a client that writes first may see as a reset.
 
-The origin may also answer before the body ends (some origins send `413` early). If the client's response has not
+The origin may also answer before the body ends (some origins send `413` early). Its answer is relayed, and no more of
+the body is sent to it or read by the filter (7.6.1, see
+[Origins that answer early](POLICIES.md#origins-that-answer-early)). If the client's response has not
 started when the filter refuses, the filter's response wins; otherwise the client connection is closed. If the
 origin's response is complete before the filter refuses, the origin's response is relayed.
 

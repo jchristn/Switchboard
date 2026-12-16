@@ -101,7 +101,7 @@ the mounted `data` directory:
 docker run -d --name switchboard -p 8000:8000 -p 9000:9000 \
   -v "$(pwd)/sb.json:/app/sb.json" \
   -v "$(pwd)/data:/app/data" \
-  jchristn77/switchboard:v7.6.0
+  jchristn77/switchboard:v7.6.1
 ```
 
 Port 8000 is the gateway (the HTTP listener in `Listeners.Http`). Port 9000 is the management API, OpenAPI,
@@ -189,6 +189,7 @@ so adding or changing one needs a restart.
 
 ## Tags
 
+- `v7.6.1`: fix: an origin's early answer to a large upload (`401`, `404`, `413`) is relayed instead of a `502`
 - `v7.6.0`: Python, JavaScript, and C# scripting
 - `latest`: most recent build
 

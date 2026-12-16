@@ -5,6 +5,7 @@ upgrading across several versions, start with the oldest section that applies an
 
 ## Table of Contents
 
+- [Upgrading from v7.6.0 to v7.6.1](#upgrading-from-v760-to-v761)
 - [Upgrading from v7.5.x to v7.6.0](#upgrading-from-v75x-to-v760)
 - [Upgrading from v7.4.x to v7.5.0](#upgrading-from-v74x-to-v750)
 - [Upgrading from v7.4.0 to v7.4.1](#upgrading-from-v740-to-v741)
@@ -31,6 +32,21 @@ upgrading across several versions, start with the oldest section that applies an
   - [Configuration Reference](#configuration-reference)
 - [Troubleshooting](#troubleshooting)
 - [Getting Help](#getting-help)
+
+---
+
+## Upgrading from v7.6.0 to v7.6.1
+
+No action is required: replace the package, binary, or images. The database and settings do not change, and moving back to
+v7.6.0 is safe.
+
+What you may notice:
+
+- Uploads that an origin refuses without reading them (`401`, `404`, `413`) now get the origin's answer. They got `502`
+  before. Adjust an alert or a client that relied on the `502`. See
+  [Origins that answer early](POLICIES.md#origins-that-answer-early).
+- Such origins are no longer ejected for those requests, and their `4xx` answers appear in history and metrics.
+- A request whose upload ends early can stay open up to 5 seconds after its response, while the client finishes sending.
 
 ---
 

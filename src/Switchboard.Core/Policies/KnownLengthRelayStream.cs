@@ -36,6 +36,11 @@ namespace Switchboard.Core.Policies
         /// </summary>
         public Exception? OriginFailure { get; private set; } = null;
 
+        /// <summary>
+        /// Invoked once, at the first read: the web server has written the response head by then.
+        /// </summary>
+        internal Action? OnFirstRead { get; set; } = null;
+
         /// <inheritdoc />
         public override bool CanRead => true;
 
@@ -113,6 +118,10 @@ namespace Switchboard.Core.Policies
             long remaining = _Length - Interlocked.Read(ref _BytesRead);
             if (remaining <= 0 || buffer.Length == 0) return 0;
             if (buffer.Length > remaining) buffer = buffer.Slice(0, (int)remaining);
+
+            Action? first = OnFirstRead;
+            OnFirstRead = null;
+            first?.Invoke();
 
             CancellationToken token = _IdleCts != null ? _IdleCts.Token : _ClientToken;
             CancellationTokenSource? linked = cancellationToken.CanBeCanceled && cancellationToken != token

@@ -1266,6 +1266,28 @@ Since v6.0.1, a body is held in memory only when it is small, and everything lar
 - Request history records the size of a large response and the placeholder `[streamed body: N bytes]` in
   place of its content. Request bodies that are streamed are not captured.
 
+#### Origins that answer early
+
+An origin may answer before it has read the whole request body, for example to refuse an upload with `401`, `404`, or
+`413`. Since v7.6.1 the client gets that answer, whether the origin closes the connection or keeps it open:
+
+- With a status of 400 or more, no more of the body is sent to the origin. With any other status the body goes on, because
+  the origin may still be reading it, until the origin closes the connection or takes nothing for 10 seconds.
+- The answer is an ordinary response: a `4xx` is neither retried nor counted against the origin, unless
+  `RetryOnStatusCodes` names it; a `5xx` follows the [RetryPolicy](#retrypolicy) and passive health. A streamed body is not
+  sent again.
+- The HTTP/1.1 connection to the origin is closed, not used again.
+- An HTTP/1.1 client that is still sending gets the response with `Connection: close`. Switchboard discards the rest of the
+  body while it sends the response and up to 64 MiB or 5 seconds after it, then closes the connection. An HTTP/2 or HTTP/3
+  client keeps its connection.
+- An origin that closes the connection without answering is a failed origin, as before: `502`.
+
+Two cases cannot be recovered. An origin that closes its connection with unread data can lose the part of its response that
+its system has not yet sent, and the response is then cut off; a short response is not affected. And a client that sends
+its whole body before it reads may see a reset when more than the 64 MiB or 5 seconds above is left to send.
+
+gRPC calls are relayed as before: both sides may send at the same time.
+
 ### Compression
 
 Compresses proxied responses for clients that accept it. Off by default. The gateway picks the encoding from

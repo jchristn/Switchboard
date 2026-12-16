@@ -2,7 +2,41 @@
 
 ## Current Version
 
-v7.6.0
+v7.6.1
+
+### Changes in v7.6.1
+
+A patch release with one fix. Upgrade if clients upload through Switchboard to origins that can refuse a request. Settings
+files, clients, embedding applications, and scripts from v7.6.0 keep working, and no database change is made. See
+[Upgrading from v7.6.0 to v7.6.1](docs/MIGRATION.md#upgrading-from-v760-to-v761).
+
+#### Fixes
+
+- **An origin's answer to an upload it does not read is relayed.** An origin may answer before it has read the request body,
+  with `401`, `404`, or `413` for example, and close the connection. For uploads of about 512 KiB or more, the client got
+  `502` with `no origin servers available` instead of that answer, and the origin could be ejected as failing. If the
+  origin kept the connection open without reading, the request waited until it closed. The cause: .NET's HTTP/1.1 client
+  does not read a response until it has sent the whole request body. Switchboard now reads while it sends:
+  - A status of 400 or more ends the upload to the origin at once. Any other status lets it continue until the origin
+    closes the connection or takes nothing for 10 seconds.
+  - Such an answer is an ordinary response. A `4xx` is not retried and is not counted against the origin. A `5xx` follows
+    `RetryOn5xx`, `RetryPolicy`, and passive health, as before.
+  - A connection whose request was not sent in full is closed, never used again.
+  - An origin that closes without answering is still a failure: `502`, counted for health and ejection.
+- **The client sees the answer, not a reset.** An HTTP/1.1 client that is still sending its body gets the response with
+  `Connection: close`, and Switchboard reads and discards the rest of the body while it sends the response and up to
+  64 MiB or 5 seconds after it. This also applies to errors Switchboard itself gives part way through an upload, such as
+  `502`, `504`, and `413`. It also
+  applies to HTTP/2 origins, whose early answers were relayed but could be lost to the reset.
+
+What cannot be recovered: an origin that closes with unread data can lose the part of its own response that its system has
+not yet sent, so a long response may be cut off. See
+[Origins that answer early](docs/POLICIES.md#origins-that-answer-early).
+
+#### Tests
+
+- Suites `V761Unit_EarlyResponseStream`, `V761Int_EarlyResponse`, and `V761Int_EarlyResponseAccounting`, with a raw-socket
+  origin that closes, keeps the connection open, or stops reading.
 
 ### Changes in v7.6.0
 

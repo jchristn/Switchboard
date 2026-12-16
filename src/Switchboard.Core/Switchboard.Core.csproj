@@ -2,10 +2,10 @@
 
 	<PropertyGroup>
 		<Title>Switchboard is a lightweight application proxy combining reverse proxy and API gateway functionality.</Title>
-		<Version>7.6.0</Version>
+		<Version>7.6.1</Version>
 		<Description>Switchboard is a lightweight application proxy combining reverse proxy and API gateway functionality.</Description>
 		<Copyright>(c)2026 Joel Christner</Copyright>
-		<PackageReleaseNotes>v7.6.0: Scripts can be written in C# as well as Python and JavaScript. Applications add the SwitchboardApplicationProxy.Scripting package to run them. See CHANGELOG.md.</PackageReleaseNotes>
+		<PackageReleaseNotes>v7.6.1: Fix: an origin that answers before it has read the whole request body (an early 401, 404, or 413, for example) has its response relayed; through v7.6.0 a large upload got a 502 instead, or waited until the origin closed the connection. No public API changes; see CHANGELOG.md.</PackageReleaseNotes>
 
 		<TargetFrameworks>net10.0</TargetFrameworks>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>

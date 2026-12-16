@@ -211,6 +211,8 @@ namespace Test.Shared
                 suites.AddRange(V75ScriptingSuites.Integration);
                 suites.AddRange(V75ManagementFixSuites.Unit);
                 suites.AddRange(V75ManagementFixSuites.Integration);
+                suites.AddRange(V761EarlyResponseSuites.Unit);
+                suites.AddRange(V761EarlyResponseSuites.Integration);
                 return suites;
             }
         }
@@ -312,6 +314,7 @@ namespace Test.Shared
                     .Concat(V741DrainSuites.Unit)
                     .Concat(V75ScriptingSuites.Unit)
                     .Concat(V75ManagementFixSuites.Unit)
+                    .Concat(V761EarlyResponseSuites.Unit)
                     .ToList();
             }
         }

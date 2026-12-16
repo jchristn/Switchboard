@@ -616,7 +616,7 @@ part that matters for shared state:
 ```yaml
 services:
   switchboard:
-    image: 'jchristn77/switchboard:v7.6.0'
+    image: 'jchristn77/switchboard:v7.6.1'
     volumes:
       - ./sb.json:/app/sb.json   # with "SharedState": { "Store": "PepperX", "PepperX": { "Endpoint": "pepperx:6379" } }
     depends_on:

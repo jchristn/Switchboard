@@ -74,6 +74,12 @@ namespace Switchboard.Core.Services
         public Switchboard.Core.Policies.ClientBodyContent? RequestBody { get; set; } = null;
 
         /// <summary>
+        /// Reads and discards the rest of the client's body while the response is sent and shortly after (7.6.1: the response
+        /// came before the body ended); null otherwise.
+        /// </summary>
+        public RequestBodyLinger? Linger { get; set; } = null;
+
+        /// <summary>
         /// The origin's error status (500, 502, 503, 504) on an attempt that was not relayed because a stale entry
         /// will be served instead (stale-if-error); 0 otherwise.
         /// </summary>
