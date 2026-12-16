@@ -378,6 +378,48 @@ namespace Test.Shared
                     Check.Equal(ScriptStateEnum.Failed, rig.Status().State, "script");
                 });
 
+            Every(cases, "PackagesInstalledLater", "Packages that cannot be installed fail the scripts, requests do not install them, and a corrected file is picked up without a restart",
+                "def process(req):\n  return {'respond': {'body': 'ok'}}",
+                "function process(req) { return { respond: { body: 'ok' } }; }",
+                """static object Process(JsonNode req) => new { respond = new { body = "ok" } };""",
+                settings =>
+                {
+                    ScriptingSettings scripting = settings.Scripting;
+                    ScriptLanguageEnum language = scripting.Scripts[0].Language;
+                    string file = PackageFile(scripting.ForLanguage(language).ScriptDirectory, language);
+                    File.WriteAllText(file, language == ScriptLanguageEnum.Python ? "./no-such-package" : "{ not valid");
+                    scripting.Python.VirtualEnvironmentPath = Path.Combine(scripting.Python.ScriptDirectory, "venv");
+                    if (language == ScriptLanguageEnum.Python) scripting.Python.RequirementsFile = file;
+                    else if (language == ScriptLanguageEnum.JavaScript) scripting.JavaScript.PackageFile = file;
+                    else scripting.CSharp.ProjectFile = file;
+                }, async rig =>
+                {
+                    rig.Host!.RestartIntervalMs = 3600000;
+                    ScriptLanguageStatus failed = rig.Host.GetStatus().Languages.Single();
+                    Check.True(!String.IsNullOrEmpty(failed.Error) && failed.Version == null, "the reason");
+
+                    File.WriteAllText(PackageFile(rig.Directory, rig.Language), rig.Language switch
+                    {
+                        ScriptLanguageEnum.Python => "# nothing",
+                        ScriptLanguageEnum.JavaScript => "{ }",
+                        _ => "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup></Project>"
+                    });
+                    Check.Equal(500, (await rig.GetAsync("/s/text").ConfigureAwait(false)).Status, "a request does not install packages");
+                    Check.Contains(rig.Status().LastError!, "could not be started", "script status");
+
+                    rig.Host.RestartIntervalMs = 0;
+                    Reply reply = await rig.GetAsync("/s/text").ConfigureAwait(false);
+                    for (int i = 0; i < 600 && reply.Status != 200; i++)
+                    {
+                        await Task.Delay(200).ConfigureAwait(false);
+                        reply = await rig.GetAsync("/s/text").ConfigureAwait(false);
+                    }
+
+                    Check.Equal("200|ok", reply.Status + "|" + reply.Text, "after the file was corrected");
+                    ScriptLanguageStatus started = rig.Host.GetStatus().Languages.Single();
+                    Check.True(started.Error == null && started.Version != null, "language status: " + started.Error);
+                });
+
             Every(cases, "InvalidScriptLeftOut", "A script with a configuration error is reported and left out; the others run",
                 "def process(req):\n  return {'respond': {'body': 'ok'}}",
                 "function process(req) { return { respond: { body: 'ok' } }; }",
@@ -447,6 +489,16 @@ namespace Test.Shared
         private static string Join(Reply reply, string header)
         {
             return reply.Status + "|" + reply.Header(header);
+        }
+
+        private static string PackageFile(string directory, ScriptLanguageEnum language)
+        {
+            return Path.Combine(directory, language switch
+            {
+                ScriptLanguageEnum.Python => "requirements.txt",
+                ScriptLanguageEnum.JavaScript => "package.json",
+                _ => "packages.csproj"
+            });
         }
 
         private static bool OnPath(string command)

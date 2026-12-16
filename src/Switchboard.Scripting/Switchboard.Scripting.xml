@@ -103,6 +103,11 @@
             the interpreters. Thread safe.
             </summary>
         </member>
+        <member name="P:Switchboard.Scripting.ScriptHost.RestartIntervalMs">
+            <summary>
+            Least time between two attempts to start an interpreter that could not be started, in milliseconds.
+            </summary>
+        </member>
         <member name="M:Switchboard.Scripting.ScriptHost.AttachAsync(Switchboard.Core.SwitchboardDaemon,Switchboard.Core.SwitchboardSettings,System.Threading.CancellationToken)">
             <summary>
             Run the scripts in <paramref name="settings"/> for a daemon: register them with the daemon's current

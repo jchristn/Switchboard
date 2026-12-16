@@ -401,9 +401,7 @@ An interpreter starts only if a script uses it.
 The first start creates the environment and installs the packages, which can take a minute. Later starts use what is there. To
 install a changed `requirements.txt`, delete the contents of the environment's directory and restart.
 
-If the installation fails, the server logs a warning and starts without the missing packages, and scripts that import them
-fail. Fix the cause, delete the contents of the directory, and restart: the installation is not tried again while there is an
-environment in it.
+If the installation fails, see [below](#when-packages-cannot-be-installed).
 
 **JavaScript.** Put a `package.json` in the script directory:
 
@@ -411,8 +409,8 @@ environment in it.
 "JavaScript": { "PackageFile": "./scripts/package.json" }
 ```
 
-The first start runs `npm install` without development packages, or `npm ci` if there is a `package-lock.json`. To install changed packages, delete `node_modules` and restart. If the installation fails, the
-scripts of the language fail until a restart installs them; the log says so.
+The first start runs `npm install` without development packages, or `npm ci` if there is a `package-lock.json`. To
+install changed packages, delete `node_modules` and restart.
 
 **C#.** List the packages in a project file, such as `scripts/scripts.csproj`:
 
@@ -433,10 +431,17 @@ scripts of the language fail until a restart installs them; the log says so.
 ```
 
 The first start runs `dotnet publish` on it, which needs the .NET SDK; running scripts needs only the runtime. The packages go to
-`packages/scripts/` next to the project file: the last part is the project file's name. To install changed packages, delete that directory and restart. If the
-installation fails, C# scripts fail until a restart installs the packages; the log says so.
+`packages/scripts/` next to the project file: the last part is the project file's name. To install changed
+packages, delete that directory and restart.
 
 The server does not accept requests until its packages are installed.
+
+### When packages cannot be installed
+
+The server starts anyway, and every script of that language fails, also those that need no packages. The log has the output of
+`pip`, `npm`, or `dotnet`, and the [script status](#watching-scripts) shows the language's error. Correct the cause; a restart is not needed. While requests for these
+scripts arrive, the server tries again in the background, at most every 10 seconds. Requests do not wait for it and fail as
+`OnFailure` says until it succeeds. The same goes for an interpreter that cannot be started.
 
 ## Docker
 

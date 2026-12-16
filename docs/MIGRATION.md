@@ -39,6 +39,10 @@ upgrading across several versions, start with the oldest section that applies an
 No action is required. Settings files, scripts, the management API, the dashboard, and embedding code from v7.5.x keep working,
 and the database does not change.
 
+- Python packages that cannot be installed now stop [every Python script](SCRIPTING.md#when-packages-cannot-be-installed), as JavaScript
+  packages already did. In v7.5.x the server logged a warning and ran scripts without the missing packages, so a typo in
+  `requirements.txt` showed only when a script used the package. Check the log for that warning before you upgrade. An
+  environment that already exists is used as it is.
 - The `Scripting` section of `sb.json` has a new optional part, `CSharp`, for [C# scripts](SCRIPTING.md#c-scripts). .NET is started for
   them only when a script uses it.
 - A client that reads `language` in `GET /scripts`, or the `language` label of the `switchboard_script_*` metrics, can now get
