@@ -306,6 +306,95 @@ namespace Switchboard.Core.Services
             }
         }
 
+        /// <summary>
+        /// Whether an HTTP/1.1 client may still be sending a body that is no longer read for an origin (7.6.1: the origin
+        /// answered early or failed, or the body could not be used). Not for gRPC, nor for a body the request body filter
+        /// refused, which <see cref="SendRequestBodyFilterFailureAsync"/> handles.
+        /// </summary>
+        private static bool NeedsLinger(HttpContextBase ctx, ClientBodyContent body)
+        {
+            return body != null
+                && body.Started
+                && !body.Completed
+                && ctx.Request.Protocol == HttpProtocol.Http1
+                && !IsGrpcRequest(ctx)
+                && (body.Filter == null || !body.Filter.Failed);
+        }
+
+        /// <summary>
+        /// Start reading and discarding what the client still sends, alongside the response: a client that writes its whole
+        /// body before it reads would otherwise stop the relay of a large response, and the relay would stop the client.
+        /// The response says <c>Connection: close</c>. An HTTP/2 origin may go on taking the body while it answers; with
+        /// <paramref name="refused"/> (status 400 or more) it gets no more of it, as on HTTP/1.1.
+        /// </summary>
+        private static void StartLinger(HttpContextBase ctx, ProxyAttemptState state, bool refused)
+        {
+            if (refused) state.RequestBody.Abandon();
+            ctx.Response.Headers.Set("Connection", "close");
+            state.Linger = new RequestBodyLinger(ctx, state.RequestBody, ClientToken(ctx), RequestBodyLingerMs, RequestBodyLingerBytes);
+        }
+
+        /// <summary>
+        /// Keep the web server from closing the client connection as soon as the response is written, which would reset it
+        /// under a client that is still sending. Called once the response head, with its <c>Connection: close</c>, is on the
+        /// wire: the web server decides from the request's keep-alive state (false when the client asked to close), then from
+        /// the <c>Connection</c> header, whether to close after the body. <see cref="FinishRequestBodyAsync"/> has the
+        /// connection closed.
+        /// </summary>
+        private static void KeepOpenForLinger(HttpContextBase ctx)
+        {
+            ctx.Request.Keepalive = true;
+            ctx.Response.Headers.Set("Connection", "keep-alive");
+        }
+
+        /// <summary>
+        /// Send a response body in memory. With <paramref name="linger"/>, the client connection stays open after it; an
+        /// empty body gives no moment to arrange that, so the rest of the request body is read before the response instead.
+        /// </summary>
+        private static async Task SendBodyAsync(HttpContextBase ctx, ProxyAttemptState state, byte[] body, bool linger, CancellationToken token)
+        {
+            if (linger && body.Length > 0 && ctx.Request.Method != HttpMethod.HEAD)
+            {
+                using KnownLengthRelayStream stream = new KnownLengthRelayStream(new MemoryStream(body, false), body.Length, null, 0, token);
+                stream.OnFirstRead = () => KeepOpenForLinger(ctx);
+                await ctx.Response.Send(body.Length, stream, token).ConfigureAwait(false);
+                return;
+            }
+            if (linger) await DiscardStoppedBodyAsync(ctx, state.RequestBody).ConfigureAwait(false);
+            await ctx.Response.Send(body).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The last step of a request whose streamed body was not read to its end (7.6.1): gives a client that is still
+        /// sending its time to read the response (<see cref="StartLinger"/>), then has the connection closed. Ends any read of
+        /// the client's body: the web server reuses the context.
+        /// </summary>
+        private static async Task FinishRequestBodyAsync(HttpContextBase ctx, ProxyAttemptState state)
+        {
+            ClientBodyContent body = state?.RequestBody;
+            if (body == null || !body.Started) return;
+            if (state.Linger != null)
+            {
+                GatewayListener.CloseAfterResponse(ctx);
+                bool open = ctx.Response.ResponseSent && ctx.RouteType != WatsonWebserver.Core.Routing.RouteTypeEnum.WebSocket;
+                await state.Linger.FinishAsync(open).ConfigureAwait(false);
+            }
+            if (!body.Completed)
+            {
+                body.Abandon();
+                body.CancelReads();
+            }
+        }
+
+        /// <summary>
+        /// Stop reading a streamed body for its origin, then read and discard the rest of it before the response, within the
+        /// bounds of <see cref="LingerOnRequestBodyAsync"/>.
+        /// </summary>
+        private static Task DiscardStoppedBodyAsync(HttpContextBase ctx, ClientBodyContent body)
+        {
+            return new RequestBodyLinger(ctx, body, ClientToken(ctx), RequestBodyLingerMs, RequestBodyLingerBytes).FinishAsync(true);
+        }
+
         #endregion
     }
 }

@@ -68,6 +68,23 @@ namespace Switchboard.Core.Policies
         /// </summary>
         internal RequestBodyFilterRun? Filter { get; set; } = null;
 
+        /// <summary>
+        /// The body's state on the origin connection (7.6.1), or null when an early response is not watched for. When the
+        /// origin answers before the whole body was sent, no more of the client's body is read. Set before the content is sent.
+        /// </summary>
+        internal OriginUpload? Upload { get; set; } = null;
+
+        /// <summary>
+        /// A read of the client's body that was under way when the body stopped (7.6.1); null when there is none. It must
+        /// end (see <see cref="CancelReads"/>) before anything else reads the client's body.
+        /// </summary>
+        internal Task<(byte[]? Data, bool IsFinal)>? PendingRead => Volatile.Read(ref _PendingRead);
+
+        /// <summary>
+        /// Completes when the content reads no more of the client's body, apart from <see cref="PendingRead"/>.
+        /// </summary>
+        internal Task Ended => _Ended.Task;
+
         #endregion
 
         #region Private-Members
@@ -80,6 +97,13 @@ namespace Switchboard.Core.Policies
         private long _BytesRead = 0;
         private int _Completed = 0;
         private readonly long _KnownLength;
+        private static readonly byte[] _Filler = new byte[1048576];
+        private readonly CancellationTokenSource _ReadCts = new CancellationTokenSource();
+        private readonly CancellationTokenSource _WriteCts = new CancellationTokenSource();
+        private readonly TaskCompletionSource _Abandoned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _Ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Task<(byte[]? Data, bool IsFinal)>? _PendingRead = null;
+        private long _BytesWritten = 0;
 
         #endregion
 
@@ -102,6 +126,28 @@ namespace Switchboard.Core.Policies
 
         #endregion
 
+        #region Internal-Methods
+
+        /// <summary>
+        /// Stop reading the client's body and writing to the origin: the rest is not wanted. The send ends as a failed one,
+        /// also when a write waits for an HTTP/2 origin that takes nothing more. Idempotent.
+        /// </summary>
+        internal void Abandon()
+        {
+            _Abandoned.TrySetResult();
+            _WriteCts.Cancel();
+        }
+
+        /// <summary>
+        /// Cancel a read of the client's body that is still under way. Idempotent.
+        /// </summary>
+        internal void CancelReads()
+        {
+            _ReadCts.Cancel();
+        }
+
+        #endregion
+
         #region Protected-Methods
 
         /// <inheritdoc />
@@ -117,43 +163,23 @@ namespace Switchboard.Core.Policies
                 throw new InvalidOperationException("The client's request body was already sent and cannot be sent again.");
             OnStarted?.Invoke();
 
-            if (Filter != null)
+            // Reads have a token of their own, so one still under way when the send ends is not cancelled with it: the rest
+            // of the client's body may have to be read from where it stands.
+            using CancellationTokenRegistration reads = cancellationToken.UnsafeRegister(state => ((CancellationTokenSource)state!).Cancel(), _ReadCts);
+            using CancellationTokenRegistration writes = cancellationToken.UnsafeRegister(state => ((CancellationTokenSource)state!).Cancel(), _WriteCts);
+            try
             {
-                await SerializeFilteredAsync(stream, Filter, cancellationToken).ConfigureAwait(false);
-                return;
+                if (Filter != null) await SerializeFilteredAsync(stream, Filter, cancellationToken).ConfigureAwait(false);
+                else await SerializeDirectAsync(stream).ConfigureAwait(false);
             }
-
-            while (true)
+            catch (RequestBodyStoppedException) when (Upload != null && Upload.Stopped)
             {
-                byte[]? data;
-                bool isFinal;
-                try
-                {
-                    (data, isFinal) = await _ReadChunk(cancellationToken).ConfigureAwait(false);
-                }
-                catch (InvalidDataException)
-                {
-                    Volatile.Write(ref _Malformed, 1);
-                    throw;
-                }
-                if (data != null && data.Length > 0)
-                {
-                    long total = Interlocked.Add(ref _BytesRead, data.Length);
-                    if (_MaxBytes > 0 && total > _MaxBytes)
-                    {
-                        // Nothing past the limit reaches the origin.
-                        Volatile.Write(ref _LimitExceeded, 1);
-                        throw new RequestBodyTooLargeException(_MaxBytes, total);
-                    }
-
-                    await stream.WriteAsync(data, cancellationToken).ConfigureAwait(false);
-                    await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-                }
-                if (isFinal || data == null) break;
+                await FinishStoppedAsync(stream, cancellationToken).ConfigureAwait(false);
             }
-
-            Volatile.Write(ref _Completed, 1);
-            OnCompleted?.Invoke();
+            finally
+            {
+                _Ended.TrySetResult();
+            }
         }
 
         /// <inheritdoc />
@@ -167,23 +193,107 @@ namespace Switchboard.Core.Policies
 
         #region Private-Methods
 
+        private async Task SerializeDirectAsync(Stream stream)
+        {
+            while (true)
+            {
+                (byte[]? data, bool isFinal) = await ReadClientAsync().ConfigureAwait(false);
+                if (data != null && data.Length > 0)
+                {
+                    long total = Interlocked.Add(ref _BytesRead, data.Length);
+                    if (_MaxBytes > 0 && total > _MaxBytes)
+                    {
+                        // Nothing past the limit reaches the origin.
+                        Volatile.Write(ref _LimitExceeded, 1);
+                        throw new RequestBodyTooLargeException(_MaxBytes, total);
+                    }
+
+                    await WriteOriginAsync(stream, data).ConfigureAwait(false);
+                }
+                if (isFinal || data == null) break;
+            }
+
+            Complete();
+        }
+
+        private void Complete()
+        {
+            Volatile.Write(ref _Completed, 1);
+            Upload?.MarkHandedOver();
+            OnCompleted?.Invoke();
+        }
+
+        // The client's next chunk. Stops waiting for it, leaving the read under way, when the rest of the body is not wanted.
+        private async Task<(byte[]? Data, bool IsFinal)> ReadClientAsync()
+        {
+            Task<(byte[]? Data, bool IsFinal)> read = _ReadChunk(_ReadCts.Token);
+            if (!read.IsCompleted)
+            {
+                if (Upload != null) await Task.WhenAny(read, _Abandoned.Task, Upload.StoppedTask).ConfigureAwait(false);
+                else await Task.WhenAny(read, _Abandoned.Task).ConfigureAwait(false);
+
+                if (!read.IsCompleted)
+                {
+                    Volatile.Write(ref _PendingRead, read);
+                    // Whoever waits for the read sees how it ended; nobody has to.
+                    _ = read.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                    throw new RequestBodyStoppedException();
+                }
+            }
+
+            try
+            {
+                return await read.ConfigureAwait(false);
+            }
+            catch (InvalidDataException)
+            {
+                Volatile.Write(ref _Malformed, 1);
+                throw;
+            }
+        }
+
+        private async Task WriteOriginAsync(Stream stream, ReadOnlyMemory<byte> data)
+        {
+            try
+            {
+                await stream.WriteAsync(data, _WriteCts.Token).ConfigureAwait(false);
+                await stream.FlushAsync(_WriteCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (_Abandoned.Task.IsCompleted)
+            {
+                throw new RequestBodyStoppedException();
+            }
+            Interlocked.Add(ref _BytesWritten, data.Length);
+            if (_Abandoned.Task.IsCompleted) throw new RequestBodyStoppedException();
+            // The last byte of a body may have been written when the origin's answer came: such a body is complete.
+            if (Upload != null && Upload.Stopped && (_KnownLength < 0 || Interlocked.Read(ref _BytesWritten) < _KnownLength)) throw new RequestBodyStoppedException();
+        }
+
+        // 7.6.1: the origin answered before the whole body was sent, and the connection discards what is still written. The
+        // transport reads the response only after a body of the declared length, so the missing bytes are made up; none of
+        // them leaves this process.
+        private async Task FinishStoppedAsync(Stream stream, CancellationToken cancellationToken)
+        {
+            if (_KnownLength >= 0)
+            {
+                long missing = _KnownLength - Interlocked.Read(ref _BytesWritten);
+                while (missing > 0)
+                {
+                    int count = (int)Math.Min(missing, _Filler.Length);
+                    await stream.WriteAsync(_Filler.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+                    missing -= count;
+                }
+            }
+            OnCompleted?.Invoke();
+        }
+
         // SB-12: the client's body (counted against the limit, as without a filter) goes through the filter, and the
         // filter's output to the origin. A failure of either stops the send, so the origin never gets the end of the body.
         private async Task SerializeFilteredAsync(Stream stream, RequestBodyFilterRun filter, CancellationToken cancellationToken)
         {
             RequestBodyFilterInput input = new RequestBodyFilterInput(async token =>
             {
-                byte[]? data;
-                bool isFinal;
-                try
-                {
-                    (data, isFinal) = await _ReadChunk(token).ConfigureAwait(false);
-                }
-                catch (InvalidDataException)
-                {
-                    Volatile.Write(ref _Malformed, 1);
-                    throw;
-                }
+                (byte[]? data, bool isFinal) = await ReadClientAsync().ConfigureAwait(false);
                 if (data != null && data.Length > 0)
                 {
                     long total = Interlocked.Add(ref _BytesRead, data.Length);
@@ -198,11 +308,7 @@ namespace Switchboard.Core.Policies
 
             try
             {
-                await filter.RunAsync(input, async (data, token) =>
-                {
-                    await stream.WriteAsync(data, token).ConfigureAwait(false);
-                    await stream.FlushAsync(token).ConfigureAwait(false);
-                }, false, cancellationToken).ConfigureAwait(false);
+                await filter.RunAsync(input, async (data, token) => await WriteOriginAsync(stream, data).ConfigureAwait(false), false, cancellationToken).ConfigureAwait(false);
             }
             catch (RequestBodyTooLargeException)
             {
@@ -211,8 +317,7 @@ namespace Switchboard.Core.Policies
                 throw;
             }
 
-            Volatile.Write(ref _Completed, 1);
-            OnCompleted?.Invoke();
+            Complete();
         }
 
         #endregion

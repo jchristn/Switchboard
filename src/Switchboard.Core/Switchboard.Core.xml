@@ -23883,6 +23883,23 @@
             none. Set before the content is sent.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Policies.ClientBodyContent.Upload">
+            <summary>
+            The body's state on the origin connection (7.6.1), or null when an early response is not watched for. When the
+            origin answers before the whole body was sent, no more of the client's body is read. Set before the content is sent.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ClientBodyContent.PendingRead">
+            <summary>
+            A read of the client's body that was under way when the body stopped (7.6.1); null when there is none. It must
+            end (see <see cref="M:Switchboard.Core.Policies.ClientBodyContent.CancelReads"/>) before anything else reads the client's body.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.ClientBodyContent.Ended">
+            <summary>
+            Completes when the content reads no more of the client's body, apart from <see cref="P:Switchboard.Core.Policies.ClientBodyContent.PendingRead"/>.
+            </summary>
+        </member>
         <member name="M:Switchboard.Core.Policies.ClientBodyContent.#ctor(System.Func{System.Threading.CancellationToken,System.Threading.Tasks.Task{System.ValueTuple{System.Byte[],System.Boolean}}},System.Int64,System.Int64)">
             <summary>
             Instantiate over a chunk reader.
@@ -23892,6 +23909,17 @@
             <param name="knownLength">The body's length when the client declared it, sent to the origin as
             Content-Length; -1 when unknown.</param>
             <exception cref="T:System.ArgumentNullException">Thrown when readChunk is null.</exception>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ClientBodyContent.Abandon">
+            <summary>
+            Stop reading the client's body and writing to the origin: the rest is not wanted. The send ends as a failed one,
+            also when a write waits for an HTTP/2 origin that takes nothing more. Idempotent.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.ClientBodyContent.CancelReads">
+            <summary>
+            Cancel a read of the client's body that is still under way. Idempotent.
+            </summary>
         </member>
         <member name="M:Switchboard.Core.Policies.ClientBodyContent.SerializeToStreamAsync(System.IO.Stream,System.Net.TransportContext)">
             <inheritdoc />
@@ -24149,6 +24177,97 @@
             <summary>
             Instantiate.
             </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.EarlyResponseStream">
+            <summary>
+            The stream of one HTTP/1.1 origin connection, between the transport and the socket (or the TLS stream). The
+            transport writes a request's whole body before it reads any of the response, so the answer of an origin that refuses a
+            body without reading it (<c>401</c>, <c>404</c>, <c>413</c>) would be lost: the write fails when the origin closes the
+            connection, or never ends when it does not. While a request body is written (<see cref="F:Switchboard.Core.Policies.OriginUpload.Current"/>),
+            this stream also reads, and when a final response arrives first:
+            <list type="bullet">
+            <item>status 400 or higher: the rest of the body is not sent (RFC 9112, section 9.5);</item>
+            <item>any other status: the body goes on, since such an origin may still be reading it, until a write fails or makes no
+            progress for <see cref="F:Switchboard.Core.Policies.EarlyResponseStream.StallTimeoutMs"/>.</item>
+            </list>
+            Writes after that are accepted and discarded, so the transport goes on to read the response. An early response is
+            given to the transport with <c>Connection: close</c> added, so a connection whose request may be unfinished is never
+            pooled. A write that fails with no response to show for it fails as it would have. Interim (1xx) responses are passed
+            on and stop nothing. Without a request body, everything is handed straight to the inner stream.
+            At most <see cref="F:Switchboard.Core.Policies.EarlyResponseStream.ReadSize"/> bytes are read ahead at a time. Reads and writes may run concurrently, one of each.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.EarlyResponseStream.ReadSize">
+            <summary>
+            Size of a read made while the body is written, and of the pieces a large write is split into.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.EarlyResponseStream.ResponseWaitMs">
+            <summary>
+            After a write failed, how long to wait for a response that is still on its way.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.EarlyResponseStream.StallTimeoutMs">
+            <summary>
+            Once the origin answered with a status below 400, how long one write may make no progress.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.EarlyResponseStream.CanRead">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.EarlyResponseStream.CanSeek">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.EarlyResponseStream.CanWrite">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.EarlyResponseStream.Length">
+            <inheritdoc />
+        </member>
+        <member name="P:Switchboard.Core.Policies.EarlyResponseStream.Position">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.#ctor(System.IO.Stream)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="inner">The connection's stream; disposed with this one.</param>
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.WriteAsync(System.ReadOnlyMemory{System.Byte},System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.WriteAsync(System.Byte[],System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.Write(System.Byte[],System.Int32,System.Int32)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.ReadAsync(System.Memory{System.Byte},System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.ReadAsync(System.Byte[],System.Int32,System.Int32,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.Read(System.Byte[],System.Int32,System.Int32)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.Flush">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.FlushAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.Seek(System.Int64,System.IO.SeekOrigin)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.SetLength(System.Int64)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.DisposeAsync">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.EarlyResponseStream.Dispose(System.Boolean)">
+            <inheritdoc />
         </member>
         <member name="T:Switchboard.Core.Policies.EndpointActionEnum">
             <summary>
@@ -26273,6 +26392,11 @@
             away is not an origin failure and is not recorded here; an idle timeout is.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Policies.KnownLengthRelayStream.OnFirstRead">
+            <summary>
+            Invoked once, at the first read: the web server has written the response head by then.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Policies.KnownLengthRelayStream.CanRead">
             <inheritdoc />
         </member>
@@ -27325,6 +27449,82 @@
             <summary>
             Instantiate.
             </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.OriginUpload">
+            <summary>
+            One request body on its way to an HTTP/1.1 origin, shared between the request's content and the origin connection
+            (<see cref="T:Switchboard.Core.Policies.EarlyResponseStream"/>): the content says when the whole body was handed over, and the connection says when
+            the origin answered early and no more of the body is wanted. Thread-safe.
+            </summary>
+        </member>
+        <member name="F:Switchboard.Core.Policies.OriginUpload.Current">
+            <summary>
+            The body being sent on this execution flow; null outside a request with a body. The transport writes an HTTP/1.1
+            request on the flow that sent it, which is how a pooled connection finds the body it is carrying.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.OriginUpload.Streamed">
+            <summary>
+            True when the body comes from the client as it is sent, so writes may be far apart.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.OriginUpload.HandedOver">
+            <summary>
+            True once the whole body was handed to the transport.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.OriginUpload.Stopped">
+            <summary>
+            True once the origin answered and the rest of the body is not wanted. What is still written goes nowhere.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.OriginUpload.StoppedTask">
+            <summary>
+            Completes when <see cref="P:Switchboard.Core.Policies.OriginUpload.Stopped"/> becomes true.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.OriginUpload.#ctor(System.Boolean)">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="streamed">True when the body comes from the client as it is sent.</param>
+        </member>
+        <member name="M:Switchboard.Core.Policies.OriginUpload.MarkHandedOver">
+            <summary>
+            Note that the whole body was handed to the transport.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.OriginUpload.Stop">
+            <summary>
+            Stop the body: the origin answered without wanting the rest. Idempotent.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.RequestBodyStoppedException">
+            <summary>
+            Thrown inside a request body when the rest of it is not wanted, to stop reading the client. Internal to the gateway.
+            </summary>
+        </member>
+        <member name="T:Switchboard.Core.Policies.BufferedBodyContent">
+            <summary>
+            A request body in memory that tells its <see cref="T:Switchboard.Core.Policies.OriginUpload"/> when it was handed to the transport.
+            </summary>
+        </member>
+        <member name="P:Switchboard.Core.Policies.BufferedBodyContent.Upload">
+            <summary>
+            The body's state on the origin connection, or null. Set before the content is sent.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BufferedBodyContent.#ctor(System.Byte[])">
+            <summary>
+            Instantiate.
+            </summary>
+            <param name="body">The body.</param>
+        </member>
+        <member name="M:Switchboard.Core.Policies.BufferedBodyContent.SerializeToStreamAsync(System.IO.Stream,System.Net.TransportContext)">
+            <inheritdoc />
+        </member>
+        <member name="M:Switchboard.Core.Policies.BufferedBodyContent.SerializeToStreamAsync(System.IO.Stream,System.Net.TransportContext,System.Threading.CancellationToken)">
+            <inheritdoc />
         </member>
         <member name="T:Switchboard.Core.Policies.OriginValidator">
             <summary>
@@ -32501,6 +32701,49 @@
             need nothing: the web server resets only the stream, with <c>NO_ERROR</c>, after the response.
             </summary>
         </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.NeedsLinger(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.ClientBodyContent)">
+            <summary>
+            Whether an HTTP/1.1 client may still be sending a body that is no longer read for an origin (7.6.1: the origin
+            answered early or failed, or the body could not be used). Not for gRPC, nor for a body the request body filter
+            refused, which <see cref="M:Switchboard.Core.Services.GatewayService.SendRequestBodyFilterFailureAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.Policies.RequestBodyFilterRun,Switchboard.Core.Services.RequestCaptureContext)"/> handles.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.StartLinger(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Services.ProxyAttemptState,System.Boolean)">
+            <summary>
+            Start reading and discarding what the client still sends, alongside the response: a client that writes its whole
+            body before it reads would otherwise stop the relay of a large response, and the relay would stop the client.
+            The response says <c>Connection: close</c>. An HTTP/2 origin may go on taking the body while it answers; with
+            <paramref name="refused"/> (status 400 or more) it gets no more of it, as on HTTP/1.1.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.KeepOpenForLinger(WatsonWebserver.Core.HttpContextBase)">
+            <summary>
+            Keep the web server from closing the client connection as soon as the response is written, which would reset it
+            under a client that is still sending. Called once the response head, with its <c>Connection: close</c>, is on the
+            wire: the web server decides from the request's keep-alive state (false when the client asked to close), then from
+            the <c>Connection</c> header, whether to close after the body. <see cref="M:Switchboard.Core.Services.GatewayService.FinishRequestBodyAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Services.ProxyAttemptState)"/> has the
+            connection closed.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.SendBodyAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Services.ProxyAttemptState,System.Byte[],System.Boolean,System.Threading.CancellationToken)">
+            <summary>
+            Send a response body in memory. With <paramref name="linger"/>, the client connection stays open after it; an
+            empty body gives no moment to arrange that, so the rest of the request body is read before the response instead.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.FinishRequestBodyAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Services.ProxyAttemptState)">
+            <summary>
+            The last step of a request whose streamed body was not read to its end (7.6.1): gives a client that is still
+            sending its time to read the response (<see cref="M:Switchboard.Core.Services.GatewayService.StartLinger(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Services.ProxyAttemptState,System.Boolean)"/>), then has the connection closed. Ends any read of
+            the client's body: the web server reuses the context.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.GatewayService.DiscardStoppedBodyAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.ClientBodyContent)">
+            <summary>
+            Stop reading a streamed body for its origin, then read and discard the rest of it before the response, within the
+            bounds of <see cref="M:Switchboard.Core.Services.GatewayService.LingerOnRequestBodyAsync(WatsonWebserver.Core.HttpContextBase)"/>.
+            </summary>
+        </member>
         <member name="M:Switchboard.Core.Services.GatewayService.TransformOriginResponseAsync(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.RequestFacts,Switchboard.Core.ApiEndpoint,Switchboard.Core.OriginServer,Switchboard.Core.Services.ResponseTransformPlan,Switchboard.Core.Services.OriginResponseView,Switchboard.Core.Services.RequestCaptureContext,System.Threading.CancellationToken)">
             <summary>
             Run the response transform step on the final origin response of a request whose decision asked for a transform.
@@ -34282,6 +34525,12 @@
             the attempt failed because the body passed the endpoint's size limit.
             </summary>
         </member>
+        <member name="P:Switchboard.Core.Services.ProxyAttemptState.Linger">
+            <summary>
+            Reads and discards the rest of the client's body while the response is sent and shortly after (7.6.1: the response
+            came before the body ended); null otherwise.
+            </summary>
+        </member>
         <member name="P:Switchboard.Core.Services.ProxyAttemptState.StaleOnErrorStatus">
             <summary>
             The origin's error status (500, 502, 503, 504) on an attempt that was not relayed because a stale entry
@@ -34381,6 +34630,32 @@
             waiting for its response headers, or being relayed. The origin request was cancelled and its
             connection closed. Nothing is retried, nothing more is sent, and the origin is not blamed.
             </summary>
+        </member>
+        <member name="T:Switchboard.Core.Services.RequestBodyLinger">
+            <summary>
+            Reads and discards what an HTTP/1.1 client still sends of a body that no longer goes to an origin (7.6.1), so the
+            client reads its response instead of seeing the connection reset. Starts when constructed, once the origin's content
+            stopped reading. While the response is being sent nothing limits it but the client (every byte is discarded);
+            <see cref="M:Switchboard.Core.Services.RequestBodyLinger.FinishAsync(System.Boolean)"/> gives the client a bounded time and number of bytes more.
+            </summary>
+        </member>
+        <member name="M:Switchboard.Core.Services.RequestBodyLinger.#ctor(WatsonWebserver.Core.HttpContextBase,Switchboard.Core.Policies.ClientBodyContent,System.Threading.CancellationToken,System.Int32,System.Int64)">
+            <summary>
+            Start.
+            </summary>
+            <param name="ctx">HTTP context.</param>
+            <param name="body">The streamed body.</param>
+            <param name="clientToken">Cancelled when the client goes away.</param>
+            <param name="limitMs">Longest time to read after the response was sent, in milliseconds.</param>
+            <param name="limitBytes">Most bytes to read after the response was sent.</param>
+        </member>
+        <member name="M:Switchboard.Core.Services.RequestBodyLinger.FinishAsync(System.Boolean)">
+            <summary>
+            Read what the client still sends until its body ends, it closes the connection, or a limit is reached. Nothing
+            reads the client's body afterwards.
+            </summary>
+            <param name="open">False to stop at once (the client connection is closed already).</param>
+            <returns>Task.</returns>
         </member>
         <member name="T:Switchboard.Core.Services.RequestCaptureContext">
             <summary>

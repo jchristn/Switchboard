@@ -60,6 +60,7 @@ namespace Test.Shared.Harness
         private const byte FrameSettings = 0x4;
         private const byte FramePing = 0x6;
         private const byte FrameGoAway = 0x7;
+        private const byte FrameWindowUpdate = 0x8;
         private const byte FrameContinuation = 0x9;
         private const byte FlagEndStream = 0x1;
         private const byte FlagAck = 0x1;
@@ -163,6 +164,11 @@ namespace Test.Shared.Harness
                         else if (type == FramePing && (flags & FlagAck) == 0)
                         {
                             await WriteFrameAsync(ssl, FramePing, FlagAck, 0, payload, token).ConfigureAwait(false);
+                        }
+                        else if (type == FrameData && length > 0)
+                        {
+                            // Ignored, but given back to the connection's window, which other requests share.
+                            await WriteFrameAsync(ssl, FrameWindowUpdate, 0, 0, new byte[] { (byte)(length >> 24), (byte)(length >> 16), (byte)(length >> 8), (byte)length }, token).ConfigureAwait(false);
                         }
                         else if (type == FrameGoAway)
                         {

@@ -119,7 +119,7 @@ markers for its version in the same commit as the version change. Release steps:
 # Local image, from src/:
 docker build -f Switchboard.Server/Dockerfile -t switchboard:dev .
 # Release images, from the repository root: these PUSH the tag and `latest` to Docker Hub
-./build-server.sh v7.6.0      # also build-dashboard.sh, build-all.sh
+./build-server.sh v7.6.1      # also build-dashboard.sh, build-all.sh
 
 # Run with Docker Compose (from Docker/ directory)
 compose-up.bat    # Windows
@@ -580,6 +580,18 @@ serialized). User guide: `docs/CERTIFICATES.md`; local stack: `Docker/tls-local/
 `OpenApiDocumentationValidator` raises the warnings `OpenApiRouteNotFound` and `OpenApiSchemaNotFound`. In the dashboard,
 documentation and schemas bypass key camel-casing and keep exact numbers (`src/utils/exactJson.js`, opaque paths in
 `src/utils/api.js`). Suites: `V741Unit_OpenApi`, `V741Int_OpenApi`.
+
+**Early origin responses (v7.6.1)** - `SocketsHttpHandler` reads no HTTP/1.1 response until the whole request body is
+written. `OriginHttpClientCache.CreateHandler` therefore wraps every HTTP/1.x origin connection in `EarlyResponseStream`
+(`PlaintextStreamFilter`), which reads while a body is written. `OriginUpload.Current`, an `AsyncLocal` set around
+`SendAsync`, tells the connection which body it carries (none for gRPC). A final status of 400 or more stops the body:
+later writes are discarded, `Connection: close` is added to the response so the connection is never pooled, and
+`ClientBodyContent` fills a declared length with zeros that never leave the process. Below 400 the body goes on until a
+write fails or stalls. `RequestBodyLinger` discards the rest of an HTTP/1.1 client's body, concurrently with the response
+and within `LingerOnRequestBodyAsync`'s bounds after it; `KeepOpenForLinger` keeps Watson from closing the client
+connection in `Send`, and `FinishRequestBodyAsync` (last in `DefaultRoute`) ends every read before the context is reused.
+Suites: `V761Unit_EarlyResponseStream`, `V761Int_EarlyResponse`, `V761Int_EarlyResponseAccounting` (raw-socket
+`EarlyResponseOrigin`).
 
 ### Scripting (`Switchboard.Scripting`, 7.5.0)
 

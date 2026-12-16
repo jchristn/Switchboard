@@ -977,6 +977,11 @@
                         return;
                     }
 
+                    // 7.6.1: the request ends here with an error of the gateway's own, and an HTTP/1.1 client may still be
+                    // sending: read the rest first, as after a refusal, so the client sees the error rather than a reset.
+                    if (outcome != ProxyOutcome.ClientDisconnected && !ctx.Response.ResponseStarted && NeedsLinger(ctx, state.RequestBody))
+                        await DiscardStoppedBodyAsync(ctx, state.RequestBody).ConfigureAwait(false);
+
                     if (state.RequestBody != null && state.RequestBody.Malformed)
                     {
                         // A streamed compressed body turned out not to be valid for its Content-Encoding. Never retried.
@@ -1177,6 +1182,9 @@
                     if (captureContext.StatusCode == 0) captureContext.StatusCode = ctx.Response.StatusCode;
                     RequestHistoryService.Submit(captureContext, listener?.History);
                 }
+
+                // 7.6.1: last, so nothing above waits for it.
+                await FinishRequestBodyAsync(ctx, attemptState).ConfigureAwait(false);
             }
         }
 
@@ -3994,6 +4002,9 @@
 
                         ClientBodyContent streamedBody = null;
                         bool grpcRequest = IsGrpcRequest(ctx);
+                        // 7.6.1: lets the origin connection stop a body the origin answered without reading. A gRPC call may go
+                        // on sending after its response starts.
+                        OriginUpload upload = null;
                         // E4: a body the decision hook replaced (only ever a buffered one) is sent from memory on every
                         // attempt, with its own Content-Length.
                         byte[] replacementBody = facts?.Decision?.ReplacementBody;
@@ -4001,13 +4012,13 @@
                         RequestBodyFilterPlan bodyFilter = facts?.RequestBodyFilter;
                         if (replacementBody != null)
                         {
-                            req.Content = new ByteArrayContent(replacementBody);
+                            req.Content = new BufferedBodyContent(replacementBody);
                         }
                         else if (state.FilteredRequestBody != null)
                         {
                             // SB-12: a body in memory was filtered before any origin was contacted; its output is sent on
                             // every attempt, with its own Content-Length.
-                            req.Content = new ByteArrayContent(state.FilteredRequestBody);
+                            req.Content = new BufferedBodyContent(state.FilteredRequestBody);
                         }
                         else if (grpcRequest)
                         {
@@ -4024,7 +4035,7 @@
                         {
                             // SB-5: a body without a length that the decision hook read in full is sent from memory, with a
                             // Content-Length, on every attempt.
-                            req.Content = new ByteArrayContent(state.DecodedRequestBody ?? state.HookRequestBody);
+                            req.Content = new BufferedBodyContent(state.DecodedRequestBody ?? state.HookRequestBody);
                         }
                         else if (ctx.Request.ChunkedTransfer || IsStreamedRequestBody(ctx))
                         {
@@ -4076,13 +4087,19 @@
                         }
                         else if (state.DecodedRequestBody != null)
                         {
-                            if (state.DecodedRequestBody.Length > 0) req.Content = new ByteArrayContent(state.DecodedRequestBody);
+                            if (state.DecodedRequestBody.Length > 0) req.Content = new BufferedBodyContent(state.DecodedRequestBody);
                         }
                         else if (ctx.Request.DataAsBytes != null && ctx.Request.DataAsBytes.Length > 0)
                         {
-                            req.Content = new ByteArrayContent(ctx.Request.DataAsBytes);
+                            req.Content = new BufferedBodyContent(ctx.Request.DataAsBytes);
                         }
                         state.RequestBody = streamedBody;
+                        if (req.Content != null && !grpcRequest)
+                        {
+                            upload = new OriginUpload(streamedBody != null);
+                            if (streamedBody != null) streamedBody.Upload = upload;
+                            else if (req.Content is BufferedBodyContent buffered) buffered.Upload = upload;
+                        }
 
                         // A streamed upload is limited by the idle timeout, not by the response headers timer, which
                         // would otherwise cap how long a large upload may take: the timer covers connecting, stops
@@ -4245,13 +4262,17 @@
                         {
                             try
                             {
+                                OriginUpload.Current.Value = upload;
                                 resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, sendToken).ConfigureAwait(false);
                             }
                             finally
                             {
+                                OriginUpload.Current.Value = null;
                                 if (timeQueue) Switchboard.Core.Analytics.OriginQueueTimeListener.Request.Value = null;
                             }
                             lock (timerLock) headersArrived = true;
+                            if (upload != null && upload.Stopped)
+                                _Logging.Debug(_Header + "origin " + origin.Identifier + " answered " + (int)resp.StatusCode + " before the request body was sent; the rest is not sent, request " + requestGuid.ToString());
                             if (facts != null && !refreshOnly) NoteOriginResponse(facts, origin, resp, originSentTicks, poolWaitTicks);
                             CountProtocolFallback(origin, requestVersion, resp.Version);
                         }
@@ -4680,6 +4701,9 @@
                         if (facts != null && !refreshOnly) facts.AnalyticsMarks.FirstByteTicks = Stopwatch.GetTimestamp();
                         streamed = isStreamingResponse || largeResponse;
                         relayedBytes = streamed ? 0 : body.Length;
+                        // 7.6.1: the client is still sending (the origin answered early).
+                        bool linger = NeedsLinger(ctx, streamedBody);
+                        if (linger && (relayChunked || body.Length > 0 || largeResponse)) StartLinger(ctx, state, statusCode >= 400);
 
                         if (relayChunked)
                         {
@@ -4758,6 +4782,12 @@
                                     CountCompression(facts, ep.Identifier, chunkCompressor.BytesIn, chunkCompressor.BytesOut);
                                 }
                                 RelayTrailers(resp, ctx);
+                                if (linger)
+                                {
+                                    // Writes the response head when no chunk did.
+                                    await ctx.Response.SendChunk(Array.Empty<byte>(), false).ConfigureAwait(false);
+                                    KeepOpenForLinger(ctx);
+                                }
                                 await ctx.Response.SendChunk(finalChunk, true).ConfigureAwait(false);
                             }
                             finally
@@ -4777,6 +4807,7 @@
                             // Watson (8.0.2+) disposes the stream given to Send however the send ends; disposing it again
                             // here is harmless, and BytesRead and OriginFailure stay readable after disposal.
                             using KnownLengthRelayStream relay = new KnownLengthRelayStream(originStream, originLength, idleCts, ep.Timeouts.IdleTimeoutMs, clientToken);
+                            if (linger) relay.OnFirstRead = () => KeepOpenForLinger(ctx);
                             bool sent;
                             try
                             {
@@ -4802,7 +4833,7 @@
                             SwitchboardTelemetry.RecordCompression(ep.Identifier, ResponseCompressor.Token(compression.Encoding.Value), body.Length, compressed.Length);
                             CountCompression(facts, ep.Identifier, body.Length, compressed.Length);
                             RelayTrailers(resp, ctx);
-                            await ctx.Response.Send(compressed).ConfigureAwait(false);
+                            await SendBodyAsync(ctx, state, compressed, linger, clientToken).ConfigureAwait(false);
                         }
                         else if (isHead
                             && statusCode >= 200 && statusCode != 204 && statusCode != 304
@@ -4819,7 +4850,7 @@
                         else
                         {
                             RelayTrailers(resp, ctx);
-                            await ctx.Response.Send(body).ConfigureAwait(false);
+                            await SendBodyAsync(ctx, state, body, linger, clientToken).ConfigureAwait(false);
                         }
 
                         #endregion
@@ -4966,6 +4997,8 @@
                         if (grpcStatus >= 0) facts.AnalyticsMarks.GrpcStatus = grpcStatus;
                     }
 
+                    // Nothing more of the client's body goes to this origin; DefaultRoute reads what is left of it.
+                    state.RequestBody?.Abandon();
                     if (resp != null) resp.Dispose();
                     responseLease?.Dispose();
                     headersCts.Dispose();

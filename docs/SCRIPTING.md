@@ -665,7 +665,7 @@ The `jchristn77/switchboard` image has Python, with `venv` and `pip`, Node.js, w
 ```yaml
 services:
   switchboard:
-    image: jchristn77/switchboard:v7.6.0
+    image: jchristn77/switchboard:v7.6.1
     volumes:
       - ./sb.json:/app/sb.json
       - ./scripts/:/app/scripts/

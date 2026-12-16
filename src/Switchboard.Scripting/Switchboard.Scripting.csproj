@@ -2,10 +2,10 @@
 
 	<PropertyGroup>
 		<Title>Python, JavaScript, and C# scripting for Switchboard</Title>
-		<Version>7.6.0</Version>
+		<Version>7.6.1</Version>
 		<Description>Runs Python, JavaScript, and C# scripts that inspect and change requests and responses in applications that embed Switchboard (SwitchboardApplicationProxy). The standalone Switchboard server includes it.</Description>
 		<Copyright>(c)2026 Joel Christner</Copyright>
-		<PackageReleaseNotes>v7.6.0: Scripts in C#. See docs/SCRIPTING.md in the repository.</PackageReleaseNotes>
+		<PackageReleaseNotes>v7.6.1: Released with SwitchboardApplicationProxy 7.6.1; no changes to scripting. See CHANGELOG.md in the repository.</PackageReleaseNotes>
 
 		<TargetFrameworks>net10.0</TargetFrameworks>
 		<GeneratePackageOnBuild>True</GeneratePackageOnBuild>

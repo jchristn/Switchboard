@@ -213,7 +213,12 @@ namespace Switchboard.Core.Policies
                 // Never read the rest of a response nobody will use: disposing one that was not read to the end (a
                 // client that disconnected mid-stream) closes the origin connection at once, so the origin sees
                 // the disconnect, instead of draining up to 1 MB or 2 seconds of it to reuse the connection.
-                MaxResponseDrainSize = 0
+                MaxResponseDrainSize = 0,
+                // 7.6.1: the handler reads no response until the whole request body is written, so an origin that answers
+                // early (and closes) would look like a failed one. The stream reads while the body is written. HTTP/2
+                // and HTTP/3 carry both directions at once and need nothing.
+                PlaintextStreamFilter = (context, _) => ValueTask.FromResult(
+                    context.NegotiatedHttpVersion.Major < 2 ? new EarlyResponseStream(context.PlaintextStream) : context.PlaintextStream)
             };
             ApplyTls(handler, settings.Tls, hostname);
             return handler;
